@@ -58,7 +58,7 @@ describe('TitleBar', () => {
     renderTitleBar();
 
     const titlebar = screen.getByTestId('app-titlebar');
-    expect(titlebar).toHaveClass('app-titlebar', 'h-8');
+    expect(titlebar).toHaveClass('app-titlebar', 'sm:h-8');
     expect(titlebar).not.toHaveClass('border-b');
     expect(titlebar).toHaveClass('text-[var(--text-secondary)]');
   });

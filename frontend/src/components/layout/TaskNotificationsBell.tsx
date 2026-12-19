@@ -9,6 +9,7 @@ import { writeEspaciosFocusTarget } from '../espacios/utils/focusTarget';
 import { HoverTooltip } from '@/components/ui/HoverTooltip';
 import { useAnchoredPopover } from '@/hooks/useAnchoredPopover';
 import Button from '@/components/ui/Button';
+import { placeRailPopover } from './railPopoverPosition';
 
 interface TaskNotificationsBellProps {
   onOpenEspacios?: () => void;
@@ -16,9 +17,7 @@ interface TaskNotificationsBellProps {
 }
 
 function placeBesideTrigger(trigger: DOMRect, popup: HTMLElement | null) {
-  const height = popup?.offsetHeight ?? 360;
-  const top = Math.max(8, Math.min(trigger.bottom - height, window.innerHeight - height - 8));
-  return { top, left: trigger.right + 12, width: 320 };
+  return placeRailPopover(trigger, popup, 320, 360);
 }
 
 const URGENCY_DOT: Record<DueUrgency, string> = {
@@ -101,11 +100,11 @@ export default function TaskNotificationsBell({ onOpenEspacios, triggerClassName
             id={panelId}
             role="dialog"
             aria-label="Tareas cercanas a vencer"
-            className="fixed z-menu w-[320px] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-lg"
+            className="fixed z-menu max-h-[calc(100dvh-16px)] overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-lg"
             style={
               position
-                ? { top: position.top, left: position.left }
-                : { top: -9999, left: -9999, visibility: 'hidden' }
+                ? { top: position.top, left: position.left, width: position.width, maxHeight: position.maxHeight }
+                : { top: -9999, left: -9999, width: 320, visibility: 'hidden' }
             }
             onMouseDown={(e) => e.stopPropagation()}
           >

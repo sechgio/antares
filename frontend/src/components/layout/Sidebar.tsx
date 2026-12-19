@@ -1,4 +1,4 @@
-import { lazy, startTransition, useCallback, useEffect, useOptimistic, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { lazy, startTransition, useCallback, useEffect, useOptimistic, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import AfterFirstPaint from './AfterFirstPaint';
 import { createPortal } from 'react-dom';
 import { useTranslation } from '../../i18n';
@@ -41,6 +41,7 @@ import { useKeyboardShortcut } from '../../hooks/useKeyboardShortcut';
 import { useAnchoredPopover, type PopoverPosition } from '../../hooks/useAnchoredPopover';
 import Button from '@/components/ui/Button';
 import { useSidebarPeek } from './useSidebarPeek';
+import { placeRailPopover, isCompactRail, subscribeCompactRail } from './railPopoverPosition';
 
 const TaskNotificationsBell = lazy(() => import('./TaskNotificationsBell'));
 
@@ -140,10 +141,10 @@ const TAB_BY_ID = Object.fromEntries(TAB_DEFINITIONS.map((tab) => [tab.id, tab])
 >;
 
 const RAIL_BG = 'bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-base))]';
-const RAIL_ICON = 'flex size-9 items-center justify-center rounded-lg transition-[color,background-color,box-shadow,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.96] motion-reduce:active:scale-100';
+const RAIL_ICON = 'flex size-10 shrink-0 items-center justify-center rounded-lg sm:size-9 transition-[color,background-color,box-shadow,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.96] motion-reduce:active:scale-100';
 const RAIL_ICON_IDLE = 'text-[var(--text-secondary)] hover:bg-[color:color-mix(in_srgb,var(--text-primary)_6%,transparent)] hover:text-[var(--text-primary)]';
 const RAIL_ICON_ON = 'bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] text-[var(--text-primary)]';
-const PANEL_ROW = 'flex h-8 w-full shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left text-base transition-[color,background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.99] motion-reduce:active:scale-100';
+const PANEL_ROW = 'flex h-11 w-full shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left text-base sm:h-8 transition-[color,background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.99] motion-reduce:active:scale-100';
 const MENU_ITEM = 'flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-base text-[var(--text-primary)] transition-colors duration-150 hover:bg-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)] disabled:pointer-events-none disabled:opacity-45';
 const MENU_ICON = 'size-[15px] shrink-0 text-[var(--text-secondary)]';
 
@@ -154,9 +155,7 @@ function initialsOf(name: string | null, email: string) {
 }
 
 function placeBesideRail(trigger: DOMRect, popup: HTMLElement | null): PopoverPosition {
-  const height = popup?.offsetHeight ?? 220;
-  const top = Math.max(8, Math.min(trigger.bottom - height, window.innerHeight - height - 8));
-  return { top, left: trigger.right + 12, width: ACCOUNT_MENU_WIDTH };
+  return placeRailPopover(trigger, popup, ACCOUNT_MENU_WIDTH, 220);
 }
 
 function useSidebarPanelTransition(expanded: boolean) {
@@ -200,6 +199,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   const { user, signOut } = useAuth();
   const toastAction = useToastAction();
   const [expanded, setExpanded] = useState(false);
+  const compact = useSyncExternalStore(subscribeCompactRail, isCompactRail, () => false);
   const [signingOut, setSigningOut] = useState(false);
   const [browsed, setBrowsed] = useState<{ tab: TabId; group: string } | null>(null);
   if (browsed && browsed.tab !== activeTab) setBrowsed(null);
@@ -226,6 +226,18 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   }, [closePeek, setSnapPanel]);
 
   useKeyboardShortcut('b', () => toggleExpanded(true), { ctrl: true, preventDefault: true });
+  useEffect(() => {
+    if (!expanded) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && compact) setExpanded(false);
+    };
+    window.addEventListener('keydown', dismiss);
+    return () => window.removeEventListener('keydown', dismiss);
+  }, [compact, expanded]);
+
+  const closeCompactPanel = () => {
+    if (compact) setExpanded(false);
+  };
 
   const showGroup = (groupId: string) => {
     closePeek();
@@ -237,6 +249,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   const openTab = (tabId: TabId) => {
     prefetch.cancel();
     closePeek();
+    closeCompactPanel();
     startTransition(() => {
       highlightTab(tabId);
       onTabChange(tabId);
@@ -260,6 +273,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
 
   const runFromMenu = (action: () => void) => {
     account.close();
+    closeCompactPanel();
     action();
   };
 
@@ -316,18 +330,17 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   );
 
   return (
-    <div data-slot="sidebar-shell" className={cn('relative flex min-h-0 min-w-0 flex-1 pb-2', RAIL_BG)}>
+    <div data-slot="sidebar-shell" className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col sm:flex-row sm:pb-2', RAIL_BG)}>
       <aside
         data-testid="app-sidebar"
         data-expanded={expanded ? 'true' : 'false'}
         data-peeking={peeking ? 'true' : 'false'}
         data-slot="sidebar"
         aria-label="Barra lateral de navegación"
-        className="flex shrink-0 flex-col items-center gap-1.5 py-2"
-        style={{ width: RAIL_WIDTH }}
+        className="flex min-w-0 shrink-0 items-center gap-1 px-1 py-1 sm:w-[52px] sm:flex-col sm:gap-1.5 sm:px-0 sm:py-2"
         onMouseLeave={schedulePeekClose}
       >
-        <nav aria-label="Grupos" className="flex flex-col items-center gap-1.5">
+        <nav aria-label="Grupos" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] sm:flex-none sm:flex-col sm:gap-1.5 sm:overflow-visible">
           {NAV_GROUPS.map((group) => {
             const Icon = group.icon;
             const isShown = panelVisible && group.id === shownGroupId;
@@ -341,9 +354,9 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
                     aria-label={group.label}
                     aria-pressed={isShown}
                     onClick={() => (directTab ? openTab(directTab) : showGroup(group.id))}
-                    onMouseEnter={directTab ? () => prefetch.schedule(directTab) : () => peekGroup(group.id)}
+                    onMouseEnter={directTab ? () => prefetch.schedule(directTab) : () => !compact && peekGroup(group.id)}
                     onMouseLeave={prefetch.cancel}
-                    onFocus={directTab ? () => prefetch.focus(directTab) : () => peekGroup(group.id, true)}
+                    onFocus={directTab ? () => prefetch.focus(directTab) : () => !compact && peekGroup(group.id, true)}
                     className={cn(RAIL_ICON, isShown || (!panelVisible && hasActive) ? RAIL_ICON_ON : RAIL_ICON_IDLE)}
                   >
                     <Icon className="size-[18px]" strokeWidth={1.6} />
@@ -355,11 +368,11 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
           })}
         </nav>
 
-        <div className="flex flex-1 flex-col items-center justify-end gap-1.5 self-stretch" onMouseEnter={schedulePeekClose}>
+        <div className="flex shrink-0 items-center justify-end gap-1 self-stretch sm:flex-1 sm:flex-col sm:gap-1.5" onMouseEnter={schedulePeekClose}>
           <AfterFirstPaint fallback={<div className="size-9" aria-hidden />}>
             <TaskNotificationsBell
               triggerClassName={cn(RAIL_ICON, RAIL_ICON_IDLE)}
-              onOpenEspacios={() => onTabChange('espacios')}
+              onOpenEspacios={() => openTab('espacios')}
             />
           </AfterFirstPaint>
 
@@ -372,7 +385,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
               aria-expanded={account.isOpen}
               onClick={account.toggle}
               className={cn(
-                'flex size-7 items-center justify-center rounded-full bg-[var(--accent-primary)] text-xs font-semibold text-[var(--text-on-accent)] transition-[filter,box-shadow,transform] duration-150 ease-[var(--ease-out)] hover:brightness-110 active:scale-[0.96] motion-reduce:active:scale-100',
+                'flex size-10 items-center justify-center rounded-full bg-[var(--accent-primary)] sm:size-7 text-xs font-semibold text-[var(--text-on-accent)] transition-[filter,box-shadow,transform] duration-150 ease-[var(--ease-out)] hover:brightness-110 active:scale-[0.96] motion-reduce:active:scale-100',
                 account.isOpen && 'ring-2 ring-[color:color-mix(in_srgb,var(--accent-primary)_45%,transparent)] ring-offset-2 ring-offset-transparent',
               )}
             >
@@ -383,26 +396,33 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
         </div>
       </aside>
 
-      <div className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-l-2xl bg-[var(--bg-base)] after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-l-2xl after:border after:border-r-0 after:border-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)]">
+      <div className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--bg-base)] sm:rounded-l-2xl sm:after:pointer-events-none sm:after:absolute sm:after:inset-0 sm:after:z-10 sm:after:rounded-l-2xl sm:after:border sm:after:border-r-0 sm:after:border-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)]">
+        {expanded && (
+          <Button variant="none" size="none" aria-label="Cerrar navegación" tabIndex={-1}
+            onClick={() => setExpanded(false)}
+            className="absolute inset-0 z-10 bg-[color:color-mix(in_srgb,var(--bg-base)_70%,transparent)] sm:hidden"
+          />
+        )}
         <div
           aria-hidden={!expanded}
           inert={!expanded ? true : undefined}
-          className={cn('relative shrink-0 rounded-l-2xl', !expanded && 'pointer-events-none')}
-          style={{ width: expanded ? PANEL_WIDTH : 0 }}
+          className={cn(
+            'absolute inset-y-0 left-0 z-20 shrink-0 sm:relative sm:inset-auto sm:z-auto sm:rounded-l-2xl',
+            expanded ? 'sm:w-[232px]' : 'pointer-events-none w-0',
+          )}
         >
           <div
             className={cn(
-              'flex h-full flex-col rounded-l-2xl border-r border-[var(--sidebar-border)] bg-[var(--bg-surface)] text-[var(--sidebar-foreground)] absolute inset-y-0 left-0 z-[5] transition-transform duration-[260ms] ease-[var(--ease-drawer)] motion-reduce:transition-none',
+              'flex h-full w-[min(232px,80vw)] flex-col border-r border-[var(--sidebar-border)] bg-[var(--bg-surface)] text-[var(--sidebar-foreground)] absolute inset-y-0 left-0 z-[5] sm:w-[232px] sm:rounded-l-2xl transition-transform duration-[260ms] ease-[var(--ease-drawer)] motion-reduce:transition-none',
               expanded ? 'translate-x-0' : '-translate-x-full',
               snapPanelClass,
             )}
-            style={{ width: PANEL_WIDTH }}
           >
             {showPanelBody && renderPanelBody(true)}
           </div>
         </div>
 
-        {children}
+        <div className="contents" inert={compact && expanded ? true : undefined}>{children}</div>
       </div>
 
       {!expanded && (
@@ -413,7 +433,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
           onMouseEnter={cancelPeekTimer}
           onMouseLeave={schedulePeekClose}
           className={cn(
-            'absolute z-40 flex flex-col rounded-lg [-webkit-app-region:no-drag] border border-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)] bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-surface))] text-[var(--sidebar-foreground)] shadow-lg transition-[opacity,transform] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none',
+            'absolute z-40 hidden flex-col rounded-lg sm:flex [-webkit-app-region:no-drag] border border-[color:color-mix(in_srgb,var(--text-primary)_7%,transparent)] bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-surface))] text-[var(--sidebar-foreground)] shadow-lg transition-[opacity,transform] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none',
             peeking ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-2 opacity-0',
           )}
           style={{ top: PEEK_INSET, bottom: PEEK_INSET + 8, left: RAIL_WIDTH + PEEK_INSET, width: PANEL_WIDTH }}
@@ -428,11 +448,12 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
           role="menu"
           aria-label="Cuenta"
           data-testid="sidebar-account-menu"
-          className="sidebar-menu-in fixed z-50 flex flex-col rounded-xl border border-[var(--border-medium)] bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-surface))] p-1 text-[var(--popover-foreground)] shadow-lg"
+          className="sidebar-menu-in fixed z-50 flex flex-col overflow-y-auto rounded-xl border border-[var(--border-medium)] bg-[color:color-mix(in_srgb,var(--text-primary)_4%,var(--bg-surface))] p-1 text-[var(--popover-foreground)] shadow-lg"
           style={{
             top: account.position?.top ?? -9999,
+            maxHeight: account.position?.maxHeight,
             left: account.position?.left ?? -9999,
-            width: ACCOUNT_MENU_WIDTH,
+            width: account.position?.width ?? ACCOUNT_MENU_WIDTH,
             visibility: account.position ? 'visible' : 'hidden',
           }}
         >

@@ -101,7 +101,7 @@ function PluginRow({ plugin }: { plugin: NativePluginDef }) {
 
 export default function PluginsView() {
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5 px-6 pb-6">
+    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-5 px-3 pb-6 sm:px-6">
       {GROUPS.map((group) => (
         <section key={group.id} aria-label={group.label}>
           <h3 className="mb-2 text-sm font-medium text-[var(--text-secondary)]">{group.label}</h3>
