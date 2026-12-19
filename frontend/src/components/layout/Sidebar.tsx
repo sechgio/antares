@@ -50,6 +50,7 @@ const PANEL_WIDTH = 232;
 const ACCOUNT_MENU_WIDTH = 264;
 const PEEK_INSET = 6;
 const PANEL_TRANSITION_MS = 260;
+const placeBesideRail = (trigger: DOMRect, popup: HTMLElement | null) => placeRailPopover(trigger, popup, ACCOUNT_MENU_WIDTH, 220);
 
 interface SidebarProps {
   activeTab: TabId;
@@ -201,7 +202,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   if (browsed && browsed.tab !== activeTab) setBrowsed(null);
   const [highlightedTab, highlightTab] = useOptimistic(activeTab);
   const account = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
-    positioner: (trigger, popup) => placeRailPopover(trigger, popup, ACCOUNT_MENU_WIDTH, 220),
+    positioner: placeBesideRail,
     stopEscapePropagation: true,
   });
 
