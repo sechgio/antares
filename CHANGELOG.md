@@ -9,6 +9,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Ubicaciones muestra la hoja, fila y motivo de las incidencias antes de generar, y permite abrir los PDFs del lote y reintentar solo las filas pendientes en modo individual.
+- Ubicaciones y Generador de Reportes pueden guardar y volver a aplicar la última configuración elegida sin guardar los archivos de entrada ni ejecutar la exportación.
+- Historial busca por archivo, módulo y fecha en todas las páginas, e indica si no se completó la búsqueda.
+- Desde Tareas de los Bots puedes enviar una tarea a revisión en Espacios con su estado y los siguientes pasos. El acceso a la corrida original se conserva solo en el escritorio de la cuenta que la envió.
+
 - El lint detecta nuevas capturas vacías, rechazos ignorados y respuestas simuladas. `bun run lint:errors --all` enumera los candidatos por archivo y línea.
 
 - El lint de `agent-eval` valida cada campo de tarea y prueba respuestas por dominio. El evaluador reconoce tablas de mapeo NIS y hallazgos en campos separados, y detecta cifras contradictorias y conclusiones negadas. En las rutinas acepta «la estación afectada es la Norte, fuera de servicio» y detecta recuentos invertidos.
@@ -309,6 +314,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El navegador de Agent resuelve el DNS de cada destino antes de salir: un dominio público que resuelva a una dirección privada o local (DNS del atacante o rebinding) se bloquea en `web_open`, `web_download` y en cada petición de la sesión del navegador (redirecciones y subrecursos incluidos); sin resolución verificable no navega.
 
 ### Fixed
+
+- Generador de Reportes señala las cabeceras duplicadas y evita exportar cuando faltan campos de un mapeo restaurado sin revisar.
+- Cancelar «Guardar» en Panel Aviso de Corte ya no muestra un éxito ni registra una exportación inexistente.
 
 - El catálogo de plantillas vuelve a estar disponible antes al abrir Antares con poca RAM. El servicio local arranca mientras se prepara la ventana y deja el diagnóstico de disco y la exportación CSV para cuando se solicitan.
 - El agente consulta el historial autorizado al preguntar cuándo se hizo una petición. Las citas incluyen la fecha local del mensaje y distinguen la petición de la ejecución.
