@@ -83,3 +83,41 @@ export const ubicacionesApi = {
   ubicacionesKeysSet: (keys: Record<string, string>) =>
     _invoke<{ keys: Record<string, string>; configured?: Record<string, boolean>; storage_confidential?: boolean }>('ubicaciones_keys_set', { keys }),
 };
+
+export interface UbicacionesBatchRow {
+  sheet: string;
+  row: number;
+  code: string;
+  codeId: string;
+  fingerprint: string;
+  state: 'ready' | 'geocode' | 'omitted' | 'written' | 'failed';
+  reason: string | null;
+  filename: string | null;
+  pdfReceipt: string | null;
+  page: number | null;
+}
+
+export interface UbicacionesBatchReview {
+  batchRevision: string;
+  batchHeaders: string[];
+  batchRows: UbicacionesBatchRow[];
+}
+
+interface BatchSelection extends Pick<UbicacionesBatchRow, 'sheet' | 'row' | 'codeId' | 'fingerprint'> {
+  selected: boolean;
+}
+
+export const ubicacionesBatchApi = {
+  review: (excelPath: string, geocode: boolean, geocodeCountry: string) =>
+    _invoke<UbicacionesBatchReview>('generar_ubicaciones', {
+      excelPath, geocode, geocodeCountry, batch: { action: 'review' },
+    }),
+  generate: (body: GenerarUbicacionesParams, rows: BatchSelection[], revision?: string) =>
+    _invoke<GenerarUbicacionesResponse & { batchRows: UbicacionesBatchRow[] }>('generar_ubicaciones', {
+      ...body, batch: { action: revision === undefined ? 'retry' : 'generate', rows, revision },
+    }),
+  open: (outputDir: string, pdfReceipt: string) =>
+    _invoke<{ filename: string; pdfBase64: string }>('generar_ubicaciones', {
+      outputDir, batch: { action: 'open', pdfReceipt },
+    }),
+};

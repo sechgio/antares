@@ -16,12 +16,13 @@ import { SegmentedControl } from './ui/SegmentedControl';
 import { api } from '../api';
 import { useToast } from '../hooks/useToast';
 import { useLocalStorageState } from '../hooks/useLocalStorageState';
-import { acquireStagedFile, type StagedFileHandle } from '../utils/stageFile';
 import { errorMessage } from '../utils/errors';
 import { hasValidCoordinates, parseCombinedCoords } from '../utils/coords';
 import { DesignPanel } from './ubicaciones/DesignPanel';
 import { ManualEntryForm } from './ubicaciones/ManualEntryForm';
 import { EmptyPreviewPanel, RealPreviewPanel, ResultPanel } from './ubicaciones/PreviewPanels';
+import { UbicacionesBatchPanel } from './ubicaciones/UbicacionesBatchPanel';
+import { useUbicacionesBatch } from './ubicaciones/useUbicacionesBatch';
 import { useUbicacionesApiKeys } from './ubicaciones/useUbicacionesApiKeys';
 import { hasManualAddress, useUbicacionesPreview } from './ubicaciones/useUbicacionesPreview';
 import {
@@ -47,8 +48,32 @@ import {
 
 export { ResultPanel, loadCustomStylesFromStorage };
 
+function canStartUbicaciones(
+  mode: 'excel' | 'manual', excel: File | null, batchBusy: boolean,
+  valid: boolean, geocode: boolean, output: string, processing: boolean,
+) {
+  return mode === 'excel' ? Boolean(excel) && !batchBusy : (valid || geocode) && !!output && !processing;
+}
+
+function shouldShowBatch(mode: 'excel' | 'manual', report: unknown) {
+  return mode === 'excel' && Boolean(report);
+}
+
+function generateLabel(mode: 'excel' | 'manual', output: OutputMode) {
+  if (mode === 'excel') return 'Revisar lote';
+  return output === 'consolidado' ? 'Generar PDF Consolidado' : 'Generar PDFs';
+}
+
+function BatchStatus({ busy, error }: { busy: boolean; error: string }) {
+  if (error) return <p role="alert" className="p-3 text-[var(--accent-red)]">{error}</p>;
+  if (busy) return <p role="status" className="p-3 text-[var(--text-muted)]">Procesando lote…</p>;
+  return null;
+}
+
 export const UbicacionesView: React.FC = () => {
   const { addToast } = useToast();
+  const batch = useUbicacionesBatch();
+  const clearBatch = batch.clear;
   const [inputMode, setInputMode] = useLocalStorageState<'excel' | 'manual'>(LS_INPUT_MODE, {
     parse: (s) => (s === 'manual' ? 'manual' : 'excel'),
     fallback: 'excel',
@@ -205,6 +230,7 @@ export const UbicacionesView: React.FC = () => {
   const loadExcelFile = useCallback(
     (file: File) => {
       setExcelFile(file);
+      clearBatch();
       setResult(null);
       clearPreview();
       setPreviewRowIndex(0);
@@ -214,7 +240,7 @@ export const UbicacionesView: React.FC = () => {
       setPreviewLoading(true);
       triggerPreviewFetch(0);
     },
-    [triggerPreviewFetch, formato, clearPreview, setPreviewRowIndex, setTotalFilas, setPreviewLoading, syncParams, prevFormatoRef],
+    [triggerPreviewFetch, formato, clearBatch, clearPreview, setPreviewRowIndex, setTotalFilas, setPreviewLoading, syncParams, prevFormatoRef],
   );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -233,6 +259,7 @@ export const UbicacionesView: React.FC = () => {
   };
 
   const handleRemoveExcel = () => {
+    clearBatch();
     setExcelFile(null);
     syncParams({ excelFile: null, previewRowIndex: 0 });
     clearPreview();
@@ -258,8 +285,11 @@ export const UbicacionesView: React.FC = () => {
   };
 
   const handleGenerate = async () => {
-    if (inputMode === 'excel' && !excelFile) return;
-    if (inputMode === 'manual' && !hasValidManualCoords && !manualCanGeocode) {
+    if (inputMode === 'excel') {
+      if (excelFile) batch.review(excelFile, geocode, geocodeCountry);
+      return;
+    }
+    if (!hasValidManualCoords && !manualCanGeocode) {
       setResult({ success: false, error: 'Ingresa latitud y longitud válidas' });
       return;
     }
@@ -268,7 +298,6 @@ export const UbicacionesView: React.FC = () => {
     setIsProcessing(true);
     setResult(null);
 
-    let stagedFile: StagedFileHandle | undefined;
     try {
       if (!window.electronAPI) {
         setResult({ success: false, error: 'API de Antares no disponible.' });
@@ -276,7 +305,6 @@ export const UbicacionesView: React.FC = () => {
       }
 
       const {
-        inputMode: genInputMode,
         manualData: genManualData,
         formato: genFormato,
         outputDir: genOutputDir,
@@ -289,12 +317,8 @@ export const UbicacionesView: React.FC = () => {
         geocodeCountry: genGeocodeCountry,
       } = lastParamsRef.current;
 
-      if (genInputMode === 'excel' && excelFile) {
-        stagedFile = await acquireStagedFile(excelFile);
-        if (!stagedFile.token) throw new Error('No se pudo preparar el archivo Excel.');
-      }
       const response = await api.generarUbicaciones({
-        excelPath: stagedFile?.token ?? null,
+        excelPath: null,
         outputDir: genOutputDir,
         formato: genFormato,
         consolidado: genOutputMode === 'consolidado',
@@ -302,7 +326,7 @@ export const UbicacionesView: React.FC = () => {
         provider: genProvider,
         zoom: genZoom,
         api_key: genApiKeys[genProvider] || '',
-        manualData: genInputMode === 'manual' ? genManualData : undefined,
+        manualData: genManualData,
         geocode: genGeocode,
         geocodeCountry: genGeocodeCountry,
       });
@@ -310,10 +334,17 @@ export const UbicacionesView: React.FC = () => {
     } catch (err: unknown) {
       setResult({ success: false, error: errorMessage(err, 'Error desconocido') });
     } finally {
-      stagedFile?.release();
       setIsProcessing(false);
     }
   };
+
+  function confirmBatch() {
+    if (!excelFile || !outputDir) return;
+    batch.generate(excelFile, {
+      outputDir, formato, consolidado: outputMode === 'consolidado', provider, zoom,
+      customStyles: customStyles as Record<string, unknown>, geocode, geocodeCountry,
+    });
+  }
 
   const handleManualChange = (field: keyof typeof manualData, value: string) => {
     setResult(null);
@@ -357,7 +388,10 @@ export const UbicacionesView: React.FC = () => {
 
   const hasValidManualCoords = hasValidCoordinates(manualData.lat, manualData.lon);
   const manualCanGeocode = geocode && hasManualAddress(manualData);
-  const canGenerate = (inputMode === 'excel' ? !!excelFile : hasValidManualCoords || manualCanGeocode) && !!outputDir && !isProcessing;
+  const canGenerate = canStartUbicaciones(
+    inputMode, excelFile, batch.busy, hasValidManualCoords, manualCanGeocode, outputDir, isProcessing,
+  );
+  const showBatch = shouldShowBatch(inputMode, batch.report);
   const folderName = outputDir ? outputDir.split('\\').pop() || outputDir.split('/').pop() : '';
 
   const hasData = inputMode === 'excel' ? !!excelFile : true;
@@ -386,6 +420,7 @@ export const UbicacionesView: React.FC = () => {
                 value={inputMode}
                 onChange={(v) => {
                   const nextMode = v as 'excel' | 'manual';
+                  clearBatch();
                   setInputMode(nextMode);
                   syncParams({ inputMode: nextMode });
                   setResult(null);
@@ -580,7 +615,7 @@ export const UbicacionesView: React.FC = () => {
             ) : (
               <>
                 <Upload size={14} />
-                {outputMode === 'consolidado' ? 'Generar PDF Consolidado' : 'Generar PDFs'}
+                {generateLabel(inputMode, outputMode)}
               </>
             )}
           </Button>
@@ -588,7 +623,10 @@ export const UbicacionesView: React.FC = () => {
       </div>
 
       <div data-surface-part="workspace" className="flex-1 flex flex-col bg-[var(--bg-elevated)] overflow-hidden">
-        {result ? (
+        <BatchStatus busy={batch.busy} error={batch.error} />
+        {showBatch ? (
+          <UbicacionesBatchPanel batch={batch} onConfirm={confirmBatch} outputReady={Boolean(outputDir)} currentGeocode={geocode} />
+        ) : result ? (
           <ResultPanel result={result} outputDir={outputDir} />
         ) : hasData ? (
           <RealPreviewPanel
