@@ -115,7 +115,6 @@ def attach_pdf_receipt(row: BatchRow, path: Path) -> None:
     try:
         row.pdfReceipt = register_pdf(path)
     except (OSError, ValidationError):
-        # The write already succeeded. Keep the filename even when the preview cannot be issued.
         row.pdfReceipt = None
 
 
