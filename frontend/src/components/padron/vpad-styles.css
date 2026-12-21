@@ -1396,12 +1396,21 @@
 }
 
 @media (max-width: 1100px) {
-    .vpad-app {
-        grid-template-columns: 1fr;
+    .vpad-app,
+    .vpad-app:has(.vpad-sidebar.collapsed) {
+        grid-template-columns: minmax(0, 1fr);
         height: auto;
         min-height: 100vh;
         max-height: none;
         overflow: visible;
+    }
+    .vpad-app.vpad-app-embedded {
+        min-height: 0;
+        overflow: auto;
+        align-content: start;
+    }
+    .vpad-sidebar.collapsed {
+        display: none;
     }
     .vpad-sidebar {
         height: auto;
@@ -1418,10 +1427,8 @@
         max-height: none;
         min-height: 50vh;
     }
-    .vpad-sheet {
-        width: 100%;
-        min-height: auto;
-        aspect-ratio: auto;
+    .vpad-print-doc {
+        flex: 0 0 auto;
     }
 }
 
@@ -1432,6 +1439,7 @@
         padding: 8px 12px;
         height: auto;
         min-height: 45px;
+        max-height: none;
     }
     .vpad-badges {
         order: 3;
@@ -2325,5 +2333,15 @@
         overflow: hidden;
         clip-path: inset(50%);
         white-space: nowrap;
+    }
+}
+
+@media (max-width: 480px) {
+    .vpad-preview-toolbar .vpad-toolbar-right {
+        display: contents;
+    }
+    .vpad-preview-toolbar .vpad-tool-cluster {
+        max-width: 100%;
+        flex-wrap: wrap;
     }
 }

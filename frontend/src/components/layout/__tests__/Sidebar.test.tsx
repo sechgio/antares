@@ -174,6 +174,32 @@ describe('Sidebar', () => {
     expect(screen.getByRole('heading', { name: 'Reportes' })).toBeInTheDocument();
   });
 
+  it('closes compact navigation after opening a module or dismissing it', () => {
+    const fallback = window.matchMedia;
+    window.matchMedia = (query) => ({ ...fallback(query), matches: query === '(width < 640px)' });
+    try {
+      const onTabChange = vi.fn();
+      renderSidebar({ onTabChange, expanded: false });
+      const sidebar = screen.getByTestId('app-sidebar');
+      const reports = screen.getByTestId('sidebar-group-reportes');
+      fireEvent.focus(reports);
+      expect(sidebar).toHaveAttribute('data-peeking', 'false');
+      fireEvent.click(reports);
+      expect(sidebar).toHaveAttribute('data-expanded', 'true');
+      fireEvent.click(within(panel()).getByRole('button', { name: 'Reportes de Campo' }));
+      expect(onTabChange).toHaveBeenCalledWith('reportesCampo');
+      expect(sidebar).toHaveAttribute('data-expanded', 'false');
+      fireEvent.click(reports);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(sidebar).toHaveAttribute('data-expanded', 'false');
+      fireEvent.click(reports);
+      fireEvent.click(screen.getByRole('button', { name: 'Cerrar navegación' }));
+      expect(sidebar).toHaveAttribute('data-expanded', 'false');
+    } finally {
+      window.matchMedia = fallback;
+    }
+  });
+
   it('keeps the panel content mounted while the collapse transition runs', () => {
     vi.useFakeTimers();
     try {

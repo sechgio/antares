@@ -47,6 +47,22 @@ describe('DatePicker', () => {
     expect(document.body.contains(dialog)).toBe(true);
   });
 
+  it('keeps the calendar scrollable in a short phone viewport', () => {
+    vi.stubGlobal('innerHeight', 320);
+    try {
+      render(<DatePicker value="2026-09-01" onChange={vi.fn()} aria-label="Fecha" />);
+      const trigger = screen.getByRole('button', { name: 'Fecha' });
+      vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(18, 134, 156, 35));
+      fireEvent.click(trigger);
+      const dialog = screen.getByRole('dialog', { name: 'Fecha' });
+      expect(dialog).toHaveClass('overflow-y-auto');
+      expect(Number.parseFloat(dialog.style.maxHeight)).toBeLessThan(160);
+      expect(Number.parseFloat(dialog.style.top) + Number.parseFloat(dialog.style.maxHeight)).toBeLessThanOrEqual(312);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('supports keyboard navigation and returns focus to the trigger on close', () => {
     const onChange = vi.fn();
     render(<DatePicker value="2026-09-01" onChange={onChange} aria-label="Fecha" />);

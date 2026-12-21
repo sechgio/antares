@@ -1,5 +1,5 @@
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
-import { ChevronRight, FolderKanban, Loader2, Plus, RefreshCw, SearchX } from 'lucide-react';
+import { ChevronRight, FolderKanban, Loader2, PanelLeftOpen, Plus, RefreshCw, SearchX, X } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { isEditableKeyboardTarget } from '../../utils/dom';
@@ -68,6 +68,22 @@ function useTaskCounts(tasks: Tarea[]) {
 
 type CreateModal = 'espacio' | 'proyecto' | null;
 
+function sidebarDisplay(open: boolean) {
+  return open ? 'flex' : 'hidden';
+}
+
+function EspaciosSidebarBackdrop({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  return visible ? (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label="Cerrar navegación de Espacios"
+      className="absolute inset-0 z-40 bg-[color:color-mix(in_srgb,var(--bg-base)_74%,transparent)] backdrop-blur-sm sm:hidden"
+      onClick={onClose}
+    />
+  ) : null;
+}
+
 export default function EspaciosApp({ active }: { active?: boolean }) {
   const { user } = useAuth();
   const { confirm } = useDialog();
@@ -87,6 +103,16 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
   const [createDueDate, setCreateDueDate] = useState<string | null>(null);
   const [createStatus, setCreateStatus] = useState<string | null>(null);
   const [createModal, setCreateModal] = useState<CreateModal>(null);
+  const [compactSidebarOpen, setCompactSidebarOpen] = useState(false);
+  const sidebarOpenButton = useRef<HTMLButtonElement>(null);
+  const sidebarCloseButton = useRef<HTMLButtonElement>(null);
+  const closeCompactSidebar = useCallback(() => {
+    setCompactSidebarOpen(false);
+    sidebarOpenButton.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (compactSidebarOpen) sidebarCloseButton.current?.focus();
+  }, [compactSidebarOpen]);
   const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -770,9 +796,17 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
   const hasEspacios = sync.espacios.length > 0;
 
   return (
-    <div className="flex h-full min-h-0 overflow-hidden bg-[var(--bg-base)]">
+    <div className="relative flex h-full min-h-0 overflow-hidden bg-[var(--bg-base)]">
+      <EspaciosSidebarBackdrop visible={compactSidebarOpen} onClose={closeCompactSidebar} />
       <div
-        className="relative flex h-full min-h-0 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
+        id="espacios-sidebar"
+        onKeyDown={(event) => {
+          if (compactSidebarOpen && event.key === 'Escape') {
+            event.stopPropagation();
+            closeCompactSidebar();
+          }
+        }}
+        className={`absolute inset-y-0 left-0 z-50 h-full min-h-0 max-w-[calc(100%_-_44px)] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-elevated)] sm:relative sm:z-auto sm:flex sm:max-w-none ${sidebarDisplay(compactSidebarOpen)}`}
         style={{ width: sidebarWidth }}
       >
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
@@ -788,6 +822,15 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
               <Plus className="h-4 w-4" />
             </Button>
           </WithHoverTooltip>
+          <Button variant="none" size="none"
+            type="button"
+            className="inline-flex h-10 w-10 items-center justify-center sm:hidden"
+            ref={sidebarCloseButton}
+            onClick={closeCompactSidebar}
+            aria-label="Cerrar panel de Espacios"
+          >
+            <X className="h-4 w-4" />
+          </Button>
         </div>
         <SpaceSidebar
           espacios={sync.espacios}
@@ -799,6 +842,7 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
           myTasksActive={showMyTasks}
           onSelectMyTasks={() => {
             setShowMyTasks(true);
+            setCompactSidebarOpen(false);
             setSelectedIds(new Set());
           }}
           onSelectEspacio={(id) => {
@@ -808,6 +852,7 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
           onSelectProyecto={(id) => {
             setShowMyTasks(false);
             sync.setActiveProyectoId(id);
+            setCompactSidebarOpen(false);
           }}
           onAddEspacio={() => setCreateModal('espacio')}
           onAddProyecto={() => setCreateModal('proyecto')}
@@ -822,7 +867,7 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
         <WithHoverTooltip
           label="Arrastrar para cambiar tamaño · Doble clic para restablecer"
           placement="right"
-          className="absolute inset-y-0 -right-1 z-30 w-3"
+          className="absolute inset-y-0 -right-1 z-30 hidden w-3 sm:block"
         >
           <div
             role="separator"
@@ -847,7 +892,18 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
       </div>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="flex h-11 shrink-0 items-center border-b border-[var(--border-subtle)] px-6">
+        <div className="flex h-11 shrink-0 items-center border-b border-[var(--border-subtle)] px-2 sm:px-6">
+          <Button variant="none" size="none"
+            type="button"
+            aria-label="Mostrar navegación de Espacios"
+            aria-controls="espacios-sidebar"
+            aria-expanded={compactSidebarOpen}
+            ref={sidebarOpenButton}
+            onClick={() => setCompactSidebarOpen((open) => !open)}
+            className="mr-1 inline-flex h-10 w-10 shrink-0 items-center justify-center sm:hidden"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </Button>
           {showMyTasks ? (
             <span className="text-sm font-medium text-[var(--text-secondary)]">Mis tareas</span>
           ) : hasEspacios && !sync.activeProyecto ? (

@@ -843,7 +843,7 @@ textarea.vgen-input {
     background-image: radial-gradient(color-mix(in srgb, var(--vgen-ink) 10%, transparent) 1px, transparent 1px);
     background-size: 24px 24px;
     display: flex;
-    justify-content: center;
+    justify-content: safe center;
     align-items: flex-start;
     overflow: auto;
     padding: 40px;

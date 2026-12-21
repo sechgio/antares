@@ -821,3 +821,61 @@
 .ds-modehint button:hover {
   background: var(--border-subtle);
 }
+
+.ds-compact-switch {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .ds-home {
+    padding: 24px 12px 36px;
+  }
+
+  .ds-chrome {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+
+  .ds-chrome-title {
+    min-width: 0;
+  }
+
+  .ds-compact-switch {
+    display: inline-flex;
+  }
+
+  .ds-desktop-switch {
+    display: none;
+  }
+
+  .ds-split,
+  .ds-split.is-focus {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .ds-split[data-compact-pane='workspace'] .ds-chat,
+  .ds-split[data-compact-pane='chat'] .ds-workspace {
+    display: none;
+  }
+
+  .ds-split[data-compact-pane='chat'] .ds-chat {
+    visibility: visible;
+  }
+
+  .ds-tab,
+  .ds-viewer-toolbar button {
+    min-height: 36px;
+  }
+
+  .ds-model > :first-child {
+    max-width: 100%;
+    width: min(140px, 52%);
+  }
+}
+
+@media (hover: none) {
+  .ds-card-delete,
+  .ds-file .ds-ghost {
+    opacity: 1;
+  }
+}

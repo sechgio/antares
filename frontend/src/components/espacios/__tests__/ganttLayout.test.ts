@@ -56,6 +56,21 @@ describe('resolveTaskRange', () => {
     expect(resolveTaskRange(t)).toEqual({ start: '2026-07-10', end: '2026-07-10' });
   });
 
+  it('uses a finite local range when timestamps from storage are invalid', () => {
+    const today = '2026-07-08';
+    const task = makeTarea({
+      id: 'invalid',
+      title: 'Sin fecha válida',
+      created_at: 'not-a-date',
+      start_date: '2026-99-08',
+      due_date: '2026-02-31',
+    });
+    const bars = buildGanttBars([task], today);
+    expect(bars[0]).toMatchObject({ start: today, end: today, durationDays: 1, overdue: false });
+    const range = computeVisibleRange(bars, today);
+    expect(buildDays(range.start, range.end, today)).toHaveLength(21);
+  });
+
   it('anchors undated tasks on the local creation day, not UTC', () => {
     const t = makeTarea({ id: '1', title: 'A', created_at: '2026-07-02T02:00:00.000Z' });
     const expected = toLocalDateString(new Date('2026-07-02T02:00:00.000Z'));

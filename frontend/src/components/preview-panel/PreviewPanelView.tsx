@@ -794,9 +794,9 @@ export default function PreviewPanelView() {
   };
 
   return (
-    <div className="flex h-full w-full bg-[var(--bg-base)] text-[var(--text-primary)] overflow-hidden">
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-y-auto bg-[var(--bg-base)] text-[var(--text-primary)] md:flex-row md:overflow-hidden">
       <aside
-        className={`flex flex-col bg-[var(--bg-surface)] border-r border-[var(--border-subtle)] transition-[width,opacity] duration-300 ${isFocusMode ? "w-0 overflow-hidden opacity-0 border-none" : "w-[340px]"}`}
+        className={`flex min-w-0 shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[width,opacity] duration-300 md:border-b-0 md:border-r ${isFocusMode ? "hidden md:flex md:w-0 md:overflow-hidden md:border-none md:opacity-0" : "w-full md:w-[340px]"}`}
       >
         <div className="shrink-0 h-11 px-3 flex items-center border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2 w-full">
@@ -1401,7 +1401,7 @@ export default function PreviewPanelView() {
         </div>
       </aside>
 
-      <main className="flex-1 flex flex-col h-full overflow-hidden relative">
+      <main className="relative flex h-[65dvh] min-h-80 min-w-0 shrink-0 flex-col overflow-hidden md:h-full md:min-h-0 md:flex-1">
         <AfterFirstPaint fallback={null} immediate={data.length > 0}>
           <PreviewPanel
             ref={panelRef}

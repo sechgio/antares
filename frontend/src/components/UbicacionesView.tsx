@@ -418,7 +418,7 @@ export const UbicacionesView: React.FC = () => {
 
   return (
     <div data-surface="ubicaciones" className="flex h-full overflow-hidden">
-      <div data-surface-part="sidebar" className="w-[340px] flex flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-base)] overflow-hidden">
+      <div data-surface-part="sidebar" className="w-[340px] flex flex-col max-sm:!max-h-none border-r border-[var(--border-subtle)] bg-[var(--bg-base)] overflow-hidden">
         <div className="shrink-0 flex items-center gap-2.5 px-4 h-11 border-b border-[var(--border-subtle)]">
           <MapPin size={16} className="text-[var(--accent-text)] shrink-0" />
           <h2 className="text-md font-semibold text-[var(--text-primary)]">Generador de Ubicaciones</h2>

@@ -210,11 +210,11 @@ export default function ConversionPresets({ currentConfig, onLoadConfig, classNa
       <Button variant="none" size="none"
         onClick={toggle}
         aria-expanded={open}
-        aria-haspopup="menu"
+        aria-haspopup="menu" aria-label="Configuración"
         className="inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] aria-expanded:bg-[var(--bg-elevated)] aria-expanded:text-[var(--text-primary)]"
       >
         <Settings2 className="h-4 w-4" />
-        <span>Configuración</span>
+        <span className="hidden sm:inline">Configuración</span>
         <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
       </Button>
 
@@ -223,7 +223,7 @@ export default function ConversionPresets({ currentConfig, onLoadConfig, classNa
             ref={menuRef}
             role="menu"
             style={{ top: menuPosition.top, left: menuPosition.left }}
-            className="fixed z-popover w-80 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg overflow-hidden animate-scale-in"
+            className="fixed z-popover w-[min(20rem,calc(100vw-1rem))] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg overflow-hidden animate-scale-in"
           >
           <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
             <span className="text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Presets</span>

@@ -1,3 +1,4 @@
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import { agentApi } from '../../api/agentApi';
@@ -172,6 +173,22 @@ function renderFindBar(open: boolean, bar: React.JSX.Element) {
   return open ? bar : null;
 }
 
+function canvasPanelVisibility(
+  compact: boolean,
+  panel: 'left' | 'right' | null,
+  desktopLeftOpen: boolean,
+  desktopRightOpen: boolean,
+) {
+  return {
+    leftPanelOpen: compact ? panel === 'left' : desktopLeftOpen,
+    rightPanelOpen: compact ? panel === 'right' : desktopRightOpen,
+  };
+}
+
+function panelResize<T>(locked: boolean, compact: boolean, resize: T) {
+  return locked || compact ? undefined : resize;
+}
+
 export default function CanvasView({ active = true }: { active?: boolean }) {
   const history = useCanvasHistory(createEmptyDocument('Sin título'));
   const {
@@ -192,9 +209,12 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
   const viewportNavRef = useRef<ViewportNavApi | null>(null);
   const [rightZoomSlot, setRightZoomSlot] = useState<HTMLDivElement | null>(null);
   const [stageZoomSlot, setStageZoomSlot] = useState<HTMLDivElement | null>(null);
-  const [leftPanelOpen, setLeftPanelOpen] = useState(() => readBoolLS(PANEL_CHROME_KEYS.left, true));
+  const [desktopLeftOpen, setLeftPanelOpen] = useState(() => readBoolLS(PANEL_CHROME_KEYS.left, true));
   const [leftPanelWidth, setLeftPanelWidth] = useState(() => readLeftPanelWidth(PANEL_CHROME_KEYS.leftWidth));
-  const [rightPanelOpen, setRightPanelOpen] = useState(() => readBoolLS(PANEL_CHROME_KEYS.right, true));
+  const [desktopRightOpen, setRightPanelOpen] = useState(() => readBoolLS(PANEL_CHROME_KEYS.right, true));
+  const compactCanvas = useMediaQuery('(max-width: 640px)');
+  const [compactPanel, setCompactPanel] = useState<'left' | 'right' | null>(null);
+  const { leftPanelOpen, rightPanelOpen } = canvasPanelVisibility(compactCanvas, compactPanel, desktopLeftOpen, desktopRightOpen);
   const [uiLocked, setUiLocked] = useState(() => readBoolLS(PANEL_CHROME_KEYS.lock, false));
   const [toolbarPosition, setToolbarPosition] = useState<CanvasToolbarPosition>(() =>
     readToolbarPosition(PANEL_CHROME_KEYS.toolbar, 'top'),
@@ -249,11 +269,11 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
   });
 
   useEffect(() => {
-    writeBoolLS(PANEL_CHROME_KEYS.left, leftPanelOpen);
-  }, [leftPanelOpen]);
+    writeBoolLS(PANEL_CHROME_KEYS.left, desktopLeftOpen);
+  }, [desktopLeftOpen]);
   useEffect(() => {
-    writeBoolLS(PANEL_CHROME_KEYS.right, rightPanelOpen);
-  }, [rightPanelOpen]);
+    writeBoolLS(PANEL_CHROME_KEYS.right, desktopRightOpen);
+  }, [desktopRightOpen]);
   useEffect(() => {
     writeBoolLS(PANEL_CHROME_KEYS.lock, uiLocked);
   }, [uiLocked]);
@@ -679,16 +699,18 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
 
   const toggleLeftPanel = useCallback(() => {
     if (uiLockedRef.current) return;
-    setLeftPanelOpen((open) => !open);
-  }, []);
+    if (compactCanvas) {
+      if (rightPanelOpenRef.current && panelBaselineRef.current) onPanelCommitLive();
+      setCompactPanel((panel) => panel === 'left' ? null : 'left');
+    } else setLeftPanelOpen((open) => !open);
+  }, [compactCanvas, onPanelCommitLive, panelBaselineRef]);
 
   const toggleRightPanel = useCallback(() => {
     if (uiLockedRef.current) return;
-    setRightPanelOpen((open) => {
-      if (open && panelBaselineRef.current) onPanelCommitLive();
-      return !open;
-    });
-  }, [onPanelCommitLive, panelBaselineRef]);
+    if (rightPanelOpenRef.current && panelBaselineRef.current) onPanelCommitLive();
+    if (compactCanvas) setCompactPanel((panel) => panel === 'right' ? null : 'right');
+    else setRightPanelOpen((open) => !open);
+  }, [compactCanvas, onPanelCommitLive, panelBaselineRef]);
 
   const toggleUiLock = useCallback(() => {
     setUiLocked((locked) => !locked);
@@ -698,9 +720,12 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     if (uiLockedRef.current) return;
     const next = nextBothPanelsOpen(leftPanelOpenRef.current, rightPanelOpenRef.current);
     if (!next && rightPanelOpenRef.current && panelBaselineRef.current) onPanelCommitLive();
-    setLeftPanelOpen(next);
-    setRightPanelOpen(next);
-  }, [onPanelCommitLive, panelBaselineRef]);
+    if (compactCanvas) setCompactPanel((panel) => panel ? null : 'left');
+    else {
+      setLeftPanelOpen(next);
+      setRightPanelOpen(next);
+    }
+  }, [compactCanvas, onPanelCommitLive, panelBaselineRef]);
 
   const zoomPortalTarget = rightPanelOpen ? rightZoomSlot : stageZoomSlot;
 
@@ -1509,7 +1534,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
           <LeftSidebar
             open={leftPanelOpen}
             width={leftPanelWidth}
-            onWidthChange={uiLocked ? undefined : setLeftPanelWidth}
+            onWidthChange={panelResize(uiLocked, compactCanvas, setLeftPanelWidth)}
             onHidePanel={toggleLeftPanel}
             hidePanelDisabled={uiLocked}
             documentName={history.document.name}

@@ -723,7 +723,7 @@ export default function FormatosView() {
   const isCapped = previewTotal > MAX_PREVIEW_PAGES;
   const previewPillsShown = !!previewBlob && previewPagesShown > 0;
   const previewPending = !previewBlob && !mappingMode && canGenerate && !error;
-  const previewPillsClass = previewPillsShown ? "" : " invisible";
+  const previewPillsClass = previewPillsShown ? "" : " invisible max-sm:hidden";
 
   return (
     <div
@@ -743,7 +743,7 @@ export default function FormatosView() {
           }}
         />
 
-        <div className="relative z-10 flex h-11 items-center justify-between px-6 border-b border-[var(--border-subtle)]">
+        <div className="relative z-10 flex shrink-0 flex-col items-start gap-1 border-b border-[var(--border-subtle)] px-3 py-2 sm:h-11 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-0">
           <div className="flex min-w-0 items-center gap-2.5">
             <ScanLine size={14} className="shrink-0 text-[var(--text-muted)]" />
             <span
@@ -755,14 +755,14 @@ export default function FormatosView() {
                 : "Vista Previa"}
             </span>
           </div>
-          <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 whitespace-nowrap sm:shrink-0 sm:flex-nowrap sm:gap-3">
             <div
               data-testid="formatos-context-title"
-              className="order-last flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-2.5 py-1 bg-[var(--bg-elevated)]"
+              className="flex items-center gap-1.5 border border-[var(--border-subtle)] rounded-sm px-1.5 py-1 sm:order-last sm:px-2.5 bg-[var(--bg-elevated)]"
               style={{ fontFamily: 'var(--app-code-font)' }}
             >
-              <FileText size={12} className="text-[var(--text-muted)]" />
-              <span className="text-2xs font-semibold tracking-eyebrow uppercase text-[var(--text-secondary)]">
+              <FileText size={12} className="hidden text-[var(--text-muted)] sm:block" />
+              <span className="hidden text-2xs font-semibold tracking-eyebrow uppercase text-[var(--text-secondary)] sm:inline">
                 FORMATOS PDF
               </span>
               <div
@@ -846,7 +846,7 @@ export default function FormatosView() {
               </span>
             </div>
             <div
-              className={`flex items-center gap-1.5 ${previewLoading ? "" : "invisible"}`}
+              className={`flex items-center gap-1.5 ${previewLoading ? "" : "invisible max-sm:hidden"}`}
               aria-hidden={!previewLoading}
             >
               <RefreshCw
@@ -915,7 +915,7 @@ export default function FormatosView() {
         className="w-[320px] flex-shrink-0 flex flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-base)]"
       >
         <div
-          className={`flex-1 px-6 pt-5 pb-3 space-y-4 ${mappingMode ? "overflow-y-auto" : "overflow-y-hidden"}`}
+          className={`flex-1 space-y-4 px-3 pb-3 pt-5 sm:px-6 ${mappingMode ? "overflow-y-auto" : "overflow-y-hidden"}`}
         >
           <section>
             <div className="flex items-center justify-between mb-3">
@@ -1296,7 +1296,7 @@ export default function FormatosView() {
         </div>
 
         {!mappingMode && (
-          <div className="px-6 pb-12 pt-3 border-t border-[var(--border-subtle)]">
+          <div className="px-3 pb-4 pt-3 border-t sm:px-6 sm:pb-12 border-[var(--border-subtle)]">
             <Button
               variant="none"
               size="none"

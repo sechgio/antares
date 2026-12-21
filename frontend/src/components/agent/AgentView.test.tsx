@@ -3715,3 +3715,33 @@ it('tras la presentación da la bienvenida con el primer encargo en el cuadro de
   fireEvent.click(screen.getByRole('button', { name: 'Escribir el primer encargo' }));
   expect(screen.getByRole('textbox', { name: 'Mensaje para el agente' })).toHaveFocus();
 });
+
+it('abre el panel del bot como un diálogo móvil y conserva la preferencia de escritorio al cerrarlo', async () => {
+  const narrow = '(max-width: 1023px)';
+  const matchMedia = window.matchMedia.bind(window);
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+    query === narrow ? { ...matchMedia(query), matches: true } : matchMedia(query));
+  const profile = { id: 'p1', name: 'Reportes', description: '', instructions: '', starter: '', tools: null };
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
+  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({
+    sessions: [{ ...session, profile: { id: profile.id, name: profile.name } }],
+  });
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  localStorage.setItem('antares-agent-session', session.id);
+  localStorage.setItem('antares.agent.botPanel', '1');
+
+  render(<AgentView onOpenModule={vi.fn()} />);
+  const toggle = await screen.findByRole('button', { name: 'Panel del agente' });
+  expect(screen.queryByRole('dialog', { name: 'Panel de Reportes' })).not.toBeInTheDocument();
+  toggle.focus();
+  fireEvent.click(toggle);
+  const dialog = await screen.findByRole('dialog', { name: 'Panel de Reportes' });
+  const close = within(dialog).getByRole('button', { name: 'Cerrar panel del agente' });
+  expect(dialog).toHaveAttribute('aria-modal', 'true');
+  expect(within(dialog).getByRole('tab', { name: 'Conectores' })).toBeInTheDocument();
+  expect(close).toHaveFocus();
+  fireEvent.keyDown(close, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'Panel de Reportes' })).not.toBeInTheDocument();
+  expect(toggle).toHaveFocus();
+  expect(localStorage.getItem('antares.agent.botPanel')).toBe('1');
+});

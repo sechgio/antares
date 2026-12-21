@@ -302,7 +302,7 @@ export default function AgentBrowserPanel({
   return (
     <div
       ref={panelRef}
-      className="relative flex w-[clamp(340px,44%,760px)] shrink-0"
+      className="relative flex w-[clamp(340px,44%,760px)] shrink-0 max-md:absolute max-md:inset-0 max-md:z-30 max-md:!w-full max-md:!max-w-full"
       style={{
         width: width === null ? undefined : clampWidth(width),
         maxWidth: layout.available ? maxWidth : undefined,
@@ -317,7 +317,7 @@ export default function AgentBrowserPanel({
         aria-valuemax={Math.round(maxWidth)}
         aria-valuenow={Math.round(width === null ? layout.width : clampWidth(width))}
         title="Arrastra para cambiar el ancho · Doble clic para restablecer"
-        className="agent-browser-resizer"
+        className="agent-browser-resizer max-md:hidden"
         data-resizing={drag ? 'true' : undefined}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
@@ -435,14 +435,14 @@ export default function AgentBrowserPanel({
           </button>
           <button
             type="button"
-            className={iconButton}
+            className={`${iconButton} max-md:hidden`}
             aria-label={expanded ? 'Restaurar el ancho del navegador' : 'Expandir el navegador'}
             title={expanded ? 'Restaurar' : 'Expandir'}
             onClick={() => setWidth(expanded ? null : maxWidth)}
           >
             {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
-          <button type="button" className={iconButton} aria-label="Cerrar el navegador" onClick={onClose}>
+          <button type="button" className={`${iconButton} max-md:size-10`} aria-label="Cerrar el navegador" onClick={onClose}>
             <X size={16} />
           </button>
         </div>

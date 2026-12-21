@@ -163,6 +163,14 @@
   min-width: 0;
 }
 
+.pac-preview-scroll {
+  justify-content: safe center;
+}
+
+.pac-preview-scroll > .pac-sheet {
+  flex: 0 0 auto;
+}
+
 .pac-app [role='button']:focus-visible,
 .pac-app button:focus-visible {
   outline: 2px solid var(--accent-primary);
@@ -190,15 +198,14 @@
   .pac-sidebar {
     width: 100%;
     min-width: 0;
-    max-height: 52%;
-    flex: 0 1 auto;
+    flex: 0 0 auto;
     border-right: 0;
     border-bottom: 1px solid var(--border-subtle);
   }
 
   .pac-preview {
     min-height: 360px;
-    flex: 1 1 auto;
+    flex: 0 0 360px;
   }
 }
 

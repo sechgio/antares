@@ -44,6 +44,8 @@ export default function DatePicker({
     useAnchoredPopover({
       estimatedHeight: POPUP_EST_HEIGHT,
       estimatedWidth: POPUP_EST_WIDTH,
+      maxHeightCap: 440,
+      minHeight: 0,
     });
   const focusedDayRef = useRef<HTMLButtonElement>(null);
   const [currentMonth, setCurrentMonth] = useState(() => parseIsoDateLocal(value) ?? new Date());
@@ -184,13 +186,13 @@ export default function DatePicker({
           <div
             ref={popupRef}
             id={popupId}
-            className="app-date-picker-popup"
+            className="app-date-picker-popup overflow-y-auto overscroll-contain"
             role="dialog"
             aria-label={ariaLabel || label || 'Selector de fecha'}
             aria-modal="true"
             style={
               position
-                ? { top: position.top, left: position.left, width: position.width }
+                ? { top: position.top, left: position.left, width: position.width, maxHeight: position.maxHeight }
                 : { top: -9999, left: -9999, visibility: 'hidden' }
             }
             onMouseDown={(event) => event.stopPropagation()}
