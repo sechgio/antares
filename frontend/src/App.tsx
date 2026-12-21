@@ -211,8 +211,8 @@ function AppContent() {
     setCanvasQueueUser(user?.id ?? null);
     return () => setCanvasQueueUser(null);
   }, [user?.id]);
-  const { activeTab, canvasMounted, setCanvasMounted, getInitialAgentSessions, handleTabChange, returnToConversion } =
-    useAppNavigation();
+  const { activeTab, canvasMounted, setCanvasMounted, getInitialAgentSessions, takeAgentReviewSource, handleTabChange, returnToConversion } =
+    useAppNavigation(user?.id);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsMounted, setSettingsMounted] = useState(false);
   const [settingsAnimateEntry, setSettingsAnimateEntry] = useState(true);
@@ -396,7 +396,7 @@ function AppContent() {
   function renderActiveView() {
     const agentNavigation = { onConfigureProvider: openProvidersSection, onOpenModule: openAgentModule };
     if (activeTab === 'agent') {
-      return <AgentView getInitialSessions={getInitialAgentSessions} {...agentNavigation} />;
+      return <AgentView getInitialSessions={getInitialAgentSessions} takeReviewSource={takeAgentReviewSource} {...agentNavigation} />;
     }
     if (activeTab === 'design') return <DesignView {...agentNavigation} />;
     const ActiveView = VIEWS[activeTab];

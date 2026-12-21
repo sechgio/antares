@@ -1825,6 +1825,23 @@ it('busca mensajes fuera de la última página, navega al resultado y vuelve', a
   expect(screen.queryByText('Respuesta antigua')).not.toBeInTheDocument();
 });
 
+it('al venir de una revisión abre el encargo exacto, no el chat restaurado por defecto', async () => {
+  const sibling = { ...session, id: 'otro', title: 'Otro encargo' };
+  localStorage.setItem('antares-agent-session', sibling.id);
+  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [session, sibling] });
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
+    ...empty, before: 25, messages: [{ id: 25, role: 'user', content: 'Mensaje más reciente', ts: 25 }],
+  });
+  const origin = vi.spyOn(agentApi, 'agentMessageOrigin').mockResolvedValue({ id: 12 });
+  const history = vi.spyOn(agentApi, 'agentMessagesAround').mockResolvedValue({
+    before: null, messages: [{ id: 12, role: 'assistant', content: 'Entrega original', ts: 12 }],
+  });
+  render(<AgentView takeReviewSource={() => ({ sessionId: session.id, taskId: 'encargo-exacto', runId: 'recibo-1' })} />);
+  expect(await screen.findByText('Entrega original')).toBeVisible();
+  expect(origin).toHaveBeenCalledWith(session.id, 'task', 'encargo-exacto');
+  expect(history).toHaveBeenCalledWith(session.id, 12);
+});
+
 it('abre y cierra Tareas de los Bots desde las opciones de la conversación', async () => {
   localStorage.setItem('antares-agent-session', session.id);
   vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ tasks: [], queues: [] });

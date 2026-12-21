@@ -10,9 +10,16 @@ import { DialogSurface } from '../ui/Dialog';
 import { TaskReplyBox } from './AgentQueuePanel';
 import { AgentIdeaCard, AgentProactiveBudget, isProactiveEvent } from './AgentProactive';
 import AgentTaskToEspacios from './AgentTaskToEspacios';
+import AgentEspaciosActions from './AgentEspaciosActions';
+import type { AgentReviewDraft } from './agentReviewDraft';
 import { normalizeTrackedTaskStatus } from './trackedTaskStatus';
 
 type Row = { kind: 'graph'; item: AgentRunNode } | { kind: 'task'; item: AgentTask };
+
+function inboxTitle(draft: { review?: AgentReviewDraft } | null) {
+  if (!draft) return 'Tareas de los Bots';
+  return draft.review ? 'Enviar a revisión' : 'Crear tarea en Espacios';
+}
 
 function ProactiveBudgetToggle({ hidden }: { hidden: boolean }) {
   const [open, setOpen] = useState(false);
@@ -51,7 +58,7 @@ export default function AgentAttentionInbox({
   const [busy, setBusy] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ title: string; userId: string } | null>(null);
+  const [draft, setDraft] = useState<{ title: string; userId: string; review?: AgentReviewDraft } | null>(null);
   const exportDraft = draft && draft.userId === user?.id ? draft : null;
 
   const load = useCallback(async () => {
@@ -100,7 +107,7 @@ export default function AgentAttentionInbox({
     <DialogSurface portal labelledBy={title} onClose={onClose} className="max-w-2xl p-4">
       <header className="mb-3 flex items-center gap-2">
         <h2 id={title} className="flex-1 text-md font-semibold">
-          {exportDraft ? 'Crear tarea en Espacios' : 'Tareas de los Bots'}
+          {inboxTitle(exportDraft)}
         </h2>
         <Button
           size="sm"
@@ -117,7 +124,7 @@ export default function AgentAttentionInbox({
         </Button>
       </header>
       {exportDraft && onOpenEspacios ? (
-        <AgentTaskToEspacios key={exportDraft.userId} userId={exportDraft.userId} taskTitle={exportDraft.title}
+        <AgentTaskToEspacios key={exportDraft.userId} userId={exportDraft.userId} taskTitle={exportDraft.title} review={exportDraft.review}
           onBack={() => setDraft(null)} onOpenEspacios={onOpenEspacios} />
       ) : null}
       <div hidden={Boolean(exportDraft)}>{proposals}</div>
@@ -227,8 +234,9 @@ export default function AgentAttentionInbox({
                     onClick={() => void actOnTask(() => agentApi.agentTurnCancel(stopId))}>Detener</Button>
                 )}
                 {user && onOpenEspacios && (
-                  <Button size="sm" variant="ghost" disabled={busy}
-                    onClick={() => setDraft({ title: content, userId: user.id })}>Crear tarea en Espacios</Button>
+                  <AgentEspaciosActions task={task} session={sessions.find((session) => session.id === (task?.session_id ?? node?.id))}
+                    content={content} disabled={busy}
+                    onDraft={(taskTitle, review) => setDraft({ title: taskTitle, review, userId: user.id })} />
                 )}
               </div>
             </li>

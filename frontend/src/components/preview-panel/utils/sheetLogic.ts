@@ -28,6 +28,38 @@ export function computeAutoMappings(headers: string[]): {
   return { mappings, idColumn: headers[0] || "" };
 }
 
+function columnLetter(index: number): string {
+  let column = index + 1;
+  let letter = "";
+  while (column > 0) {
+    column -= 1;
+    letter = String.fromCharCode(65 + (column % 26)) + letter;
+    column = Math.floor(column / 26);
+  }
+  return letter;
+}
+
+function invalidColumns(headers: string[]): string | null {
+  const seen = new Map<string, number>();
+  for (const [index, header] of headers.entries()) {
+    if (!header) continue;
+    const key = header.normalize("NFKC").toLowerCase();
+    if (["__proto__", "constructor", "prototype"].includes(key)) {
+      return `La columna ${columnLetter(index)} tiene una cabecera reservada en la fila 1: «${header}».`;
+    }
+    const first = seen.get(key);
+    if (first !== undefined) {
+      return `Cabecera duplicada «${header}» en la fila 1, columnas ${columnLetter(first)} y ${columnLetter(index)}. Renombra una columna en una copia del Excel y vuelve a importar.`;
+    }
+    seen.set(key, index);
+  }
+  return null;
+}
+
+function validateColumns(headers: string[]): string | null {
+  return headers.every((h) => !h) ? "El archivo no tiene cabeceras válidas" : invalidColumns(headers);
+}
+
 export function rowsToRecords(
   rows: unknown[][],
 ): { headers: string[]; data: Record<string, unknown>[] } | { error: string } {
@@ -35,9 +67,8 @@ export function rowsToRecords(
     return { error: "El archivo está vacío o no tiene filas con datos" };
   }
   const headers = (rows[0] ?? []).map((v) => String(v ?? "").trim());
-  if (headers.every((h) => !h)) {
-    return { error: "El archivo no tiene cabeceras válidas" };
-  }
+  const columnError = validateColumns(headers);
+  if (columnError) return { error: columnError };
   const data = rows.slice(1).map((row) => {
     const obj: Record<string, unknown> = {};
     headers.forEach((h, i) => {

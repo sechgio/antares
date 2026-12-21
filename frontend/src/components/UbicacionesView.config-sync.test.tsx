@@ -1,9 +1,26 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  EXCEL_TOKEN,
+  generatePayloads,
+  mockGenerate,
+  mockKeysSet,
+  mockPreview,
+  OUTPUT_DIR,
+  previewPayloads,
+  renderView,
+  reviewAndGenerate,
+  selectOutputFolder,
+  setupElectronApi,
+  uploadExcel,
+} from './ubicacionesViewTestFixtures';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AntaresAPIError } from '../api/core';
 
 import { migratePlaintextApiKeys } from './ubicaciones/useUbicacionesApiKeys';
 import { LS_API_KEYS } from './ubicaciones/ubicacionesTypes';
+
+import { loadCustomStylesFromStorage } from './UbicacionesView';
+
 
 it('retains legacy keys until encrypted storage confirms the migration', async () => {
   const original = JSON.stringify({ google: 'fixture' });
@@ -16,101 +33,6 @@ it('retains legacy keys until encrypted storage confirms the migration', async (
   await migratePlaintextApiKeys();
   expect(localStorage.getItem(LS_API_KEYS)).toBeNull();
 });
-
-const previewPayloads: Record<string, unknown>[] = [];
-const generatePayloads: Record<string, unknown>[] = [];
-
-const EXCEL_TOKEN = 'antares-read-test-token';
-const OUTPUT_DIR = 'C:\\salida\\ubicaciones';
-
-const { mockPreview, mockGenerate, mockKeysGet, mockKeysSet, mockDialogFolder } = vi.hoisted(() => ({
-  mockPreview: vi.fn(async (body: Record<string, unknown>) => {
-    previewPayloads.push(body);
-    return {
-      image: 'data:image/png;base64,abc',
-      cod_componente: 'COD-1',
-      direccion: 'Calle 1',
-      localidad: 'Loc',
-      distrito: 'Dist',
-      datos: {
-        cod_componente: 'COD-1',
-        lat: -12.0,
-        lon: -77.0,
-        direccion: 'Calle 1',
-        localidad: 'Loc',
-        distrito: 'Dist',
-      },
-      total_filas: 2,
-      row_index: (body.rowIndex as number) ?? 0,
-      formato: body.formato as string,
-    };
-  }),
-  mockGenerate: vi.fn(async (body: Record<string, unknown>) => {
-    generatePayloads.push(body);
-    return {
-      generados: 1,
-      fallidos: 0,
-      outputDir: OUTPUT_DIR,
-      consolidado: Boolean(body.consolidado),
-      consolidatedPath: null,
-    };
-  }),
-  mockKeysGet: vi.fn(async () => ({ keys: {} })),
-  mockKeysSet: vi.fn(async (keys: Record<string, string>) => ({ keys })),
-  mockDialogFolder: vi.fn(async () => ({ folder: OUTPUT_DIR, paths: [OUTPUT_DIR] })),
-}));
-
-vi.mock('../api', () => ({
-  api: {
-    previewUbicacion: mockPreview,
-    generarUbicaciones: mockGenerate,
-    ubicacionesKeysGet: mockKeysGet,
-    ubicacionesKeysSet: mockKeysSet,
-    dialogFolder: mockDialogFolder,
-  },
-}));
-
-vi.mock('../hooks/useToast', () => ({
-  useToast: () => ({ addToast: vi.fn() }),
-}));
-
-import { UbicacionesView, loadCustomStylesFromStorage } from './UbicacionesView';
-
-function setupElectronApi() {
-  const electronApi = window.electronAPI!;
-  Object.defineProperty(electronApi, 'fileStagedCreate', {
-    value: vi.fn(async () => ({ token: 'antares-staged-test' })),
-    configurable: true,
-  });
-  Object.defineProperty(electronApi, 'fileStagedAppend', {
-    value: vi.fn(async () => ({ bytesWritten: 6 })),
-    configurable: true,
-  });
-  Object.defineProperty(electronApi, 'fileStagedComplete', {
-    value: vi.fn(async () => ({ file_token: EXCEL_TOKEN })),
-    configurable: true,
-  });
-}
-
-async function uploadExcel() {
-  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-  const file = new File(['excel'], 'test.xlsx', {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
-  fireEvent.change(input, { target: { files: [file] } });
-  await waitFor(() => expect(mockPreview).toHaveBeenCalled());
-}
-
-async function selectOutputFolder() {
-  fireEvent.click(screen.getByRole('button', { name: /Seleccionar carpeta/i }));
-  await waitFor(() => {
-    expect(localStorage.getItem('antares:ubicaciones:outputDir')).toBe(OUTPUT_DIR);
-  });
-}
-
-function renderView() {
-  return render(<UbicacionesView />);
-}
 
 describe('UbicacionesView config sync', () => {
   beforeEach(() => {
@@ -241,7 +163,7 @@ describe('UbicacionesView config sync', () => {
     fireEvent.click(screen.getByRole('button', { name: /Consolidado/i }));
 
     mockGenerate.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: /Generar PDF Consolidado/i }));
+    await reviewAndGenerate();
 
     await waitFor(() => expect(mockGenerate).toHaveBeenCalled());
     const payload = generatePayloads.at(-1)!;
@@ -306,7 +228,7 @@ describe('UbicacionesView config sync', () => {
     });
 
     mockGenerate.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: /Generar PDF/i }));
+    await reviewAndGenerate();
 
     await waitFor(() => expect(mockGenerate).toHaveBeenCalled());
     expect(generatePayloads.at(-1)!.geocode).toBe(true);
@@ -346,7 +268,7 @@ describe('UbicacionesView config sync', () => {
     await waitFor(() => previewPayloads.some((p) => p.formato === 'horizontal'));
 
     mockGenerate.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: /Generar PDF/i }));
+    await reviewAndGenerate();
 
     await waitFor(() => expect(mockGenerate).toHaveBeenCalled());
 

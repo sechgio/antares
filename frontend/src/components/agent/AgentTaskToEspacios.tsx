@@ -1,4 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useToast } from '../../hooks/useToast';
+import { saveAgentReviewSource } from '../espacios/utils/agentReviewSource';
+import type { AgentReviewDraft } from './agentReviewDraft';
 import { errorMessage } from '../../utils/errors';
 import { createTarea, fetchEspacios, fetchProyectos } from '../espacios/api/espaciosApi';
 import { writeEspaciosFocusTarget } from '../espacios/utils/focusTarget';
@@ -8,17 +11,64 @@ import ThemedSelect from '../ui/ThemedSelect';
 
 type Destination = { value: string; label: string; espacioId: string };
 
+async function createTaskWithReview({
+  project, userId, title, description, review, onLinkError,
+}: {
+  project: string; userId: string; title: string; description: string; review?: AgentReviewDraft; onLinkError: () => void;
+}) {
+  const details = review && description.trim();
+  const tarea = await createTarea(project, { title: title.trim(), ...(details ? { description: details } : {}) }, userId);
+  if (review) {
+    try {
+      saveAgentReviewSource(userId, tarea.id, review.source);
+    } catch {
+      onLinkError();
+    }
+  }
+  return tarea;
+}
+
+function ReviewDescription({ review, description, onChange, disabled }: {
+  review?: AgentReviewDraft; description: string; onChange: (value: string) => void; disabled: boolean;
+}) {
+  if (!review) return null;
+  return (
+    <label className="block space-y-1">
+      <span>Descripción para el equipo</span>
+      <textarea
+        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2"
+        value={description}
+        onChange={(event) => onChange(event.target.value)}
+        rows={4}
+        disabled={disabled}
+        maxLength={2000}
+      />
+      <span className="block text-sm text-[var(--text-secondary)]">
+        El proyecto elegido verá esta descripción. El enlace al origen queda solo en este equipo y esta cuenta.
+      </span>
+    </label>
+  );
+}
+
+function submitLabel(review?: AgentReviewDraft) {
+  return review ? 'Crear revisión en Espacios' : 'Crear tarea en Espacios';
+}
+
 export default function AgentTaskToEspacios({
   taskTitle,
+  review,
   userId,
   onBack,
   onOpenEspacios,
 }: {
   taskTitle: string;
+  review?: AgentReviewDraft;
   userId: string;
   onBack: () => void;
   onOpenEspacios: () => void;
 }) {
+  const { addToast } = useToast();
+  const [description, setDescription] = useState(review?.description ?? '');
   const [title, setTitle] = useState(taskTitle);
   const [destinations, setDestinations] = useState<Destination[] | null>(null);
   const [proyectoId, setProyectoId] = useState('');
@@ -51,7 +101,10 @@ export default function AgentTaskToEspacios({
     setSaving(true);
     setError('');
     try {
-      const tarea = await createTarea(destination.value, { title: title.trim() }, userId);
+      const tarea = await createTaskWithReview({
+        project: destination.value, userId, title, description, review,
+        onLinkError: () => addToast({ type: 'info', message: 'La tarea se creó, pero no se pudo guardar el enlace al origen en este equipo.' }),
+      });
       writeEspaciosFocusTarget({ espacioId: destination.espacioId, proyectoId, tareaId: tarea.id });
       onOpenEspacios();
     } catch (failure) {
@@ -73,6 +126,7 @@ export default function AgentTaskToEspacios({
           onChange={(event) => setTitle(event.target.value)}
         />
       </label>
+      <ReviewDescription review={review} description={description} onChange={setDescription} disabled={saving} />
       <ThemedSelect
         aria-label="Proyecto de Espacios"
         value={proyectoId}
@@ -94,7 +148,7 @@ export default function AgentTaskToEspacios({
           Volver a la lista
         </Button>
         <Button type="submit" size="sm" disabled={saving || !destination || !title.trim()} pending={saving} pendingLabel="Creando…">
-          Crear tarea en Espacios
+          {submitLabel(review)}
         </Button>
       </div>
     </form>

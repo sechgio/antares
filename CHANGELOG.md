@@ -9,6 +9,11 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Ubicaciones revisa la primera hoja del Excel e indica las incidencias por fila. Permite abrir los PDF del lote completo, explica los fallos de vista previa y reintenta solo las filas pendientes en modo individual.
+- Ubicaciones y Generador de Reportes pueden guardar y volver a aplicar la última configuración elegida sin guardar los archivos de entrada ni ejecutar la exportación.
+- Historial busca por archivo, módulo y fecha en todas las páginas, e indica si no se completó la búsqueda.
+- Desde Tareas de los Bots puedes enviar una tarea a revisión en Espacios con su estado y los siguientes pasos. El acceso a la corrida original se conserva solo en el escritorio de la cuenta que la envió. Si el vínculo guardado es ilegible, Espacios avisa y lo conserva.
+
 - El lint detecta nuevas capturas vacías, rechazos ignorados y respuestas simuladas. `bun run lint:errors --all` enumera los candidatos por archivo y línea.
 
 - El lint de `agent-eval` valida cada campo de tarea y prueba respuestas por dominio. El evaluador reconoce tablas de mapeo NIS y hallazgos en campos separados, y detecta cifras contradictorias y conclusiones negadas. En las rutinas acepta «la estación afectada es la Norte, fuera de servicio» y detecta recuentos invertidos.
@@ -322,6 +327,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Generador de Reportes señala las cabeceras duplicadas y evita exportar cuando faltan campos de un mapeo restaurado sin revisar.
+- Cancelar «Guardar» en Panel Aviso de Corte ya no muestra un éxito ni registra una exportación inexistente.
 - El paquete de Electron incluye el adaptador nativo de Gemini y usa WebSocket sin depender de extensiones nativas opcionales.
 - Las llamadas a herramientas de los modelos Gemini en el endpoint oficial compatible se procesan con el adaptador nativo de Google para conservar la firma entre rondas. El navegador distingue el identificador interno de un control de su texto visible.
 

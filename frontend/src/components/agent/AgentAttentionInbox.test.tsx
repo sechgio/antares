@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 import { agentApi, type AgentRunNode, type AgentSession, type AgentTask } from '../../api/agentApi';
 import * as spaces from '../espacios/api/espaciosApi';
+import { readAgentReviewSource } from '../espacios/utils/agentReviewSource';
 import { consumeEspaciosFocusTarget } from '../espacios/utils/focusTarget';
 import AgentAttentionInbox from './AgentAttentionInbox';
 
@@ -14,6 +15,7 @@ afterEach(() => {
   auth.user = null;
   vi.restoreAllMocks();
   consumeEspaciosFocusTarget();
+  localStorage.clear();
 });
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
 
@@ -142,7 +144,9 @@ it('crea y abre una tarea en el proyecto elegido', async () => {
     start_date: null, due_date: null, sort_order: 0, created_by, created_at: '', updated_at: '',
   }));
   const open = vi.fn();
-  render(<AgentAttentionInbox sessions={[]} onClose={vi.fn()} onOpenTask={vi.fn()} onOpenEspacios={open} />);
+  const visible: AgentSession = { id: 'g', title: 'Resumen', provider: 'local', model: 'm', created_at: 1,
+    updated_at: 1, last_error: null };
+  render(<AgentAttentionInbox sessions={[visible]} onClose={vi.fn()} onOpenTask={vi.fn()} onOpenEspacios={open} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Crear tarea en Espacios' }));
   expect(screen.getByLabelText('Título en Espacios')).toHaveValue('Resumen');
   expect(screen.getByRole('button', { name: 'Crear tarea en Espacios' })).toBeDisabled();
@@ -157,4 +161,62 @@ it('crea y abre una tarea en el proyecto elegido', async () => {
   await waitFor(() => expect(open).toHaveBeenCalledOnce());
   expect(create).toHaveBeenCalledExactlyOnceWith('project', { title: 'Resumen' }, 'user');
   expect(consumeEspaciosFocusTarget()).toEqual({ espacioId: 'space', proyectoId: 'project', tareaId: 'new-task' });
+});
+
+
+it('prepara una revisión editable sin copiar la conversación ni las rutas y conserva su origen local', async () => {
+  auth.user = { id: 'user' };
+  const session: AgentSession = {
+    id: 'original', title: 'Chat privado de operaciones', provider: 'local', model: 'm',
+    created_at: 1, updated_at: 1, last_error: null,
+  };
+  const task: AgentTask = {
+    id: 't-private', session_id: session.id, content: 'Trabajo reservado', status: 'to_verify',
+    output: 'C:/privado/informe.pdf', question: 'Dato interno', created_at: 1, due_at: 0, interval_ms: 0,
+    runs: [{ id: 'run-exact', at: 1, due_at: 0, status: 'delivered',
+      evidence: { status: 'checked', outputs: [{ target: 'C:/privado/informe.pdf' }] } }],
+  };
+  vi.spyOn(agentApi, 'agentRunGraph').mockResolvedValue({ nodes: [], roots: [] });
+  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ tasks: [task], queues: [] });
+  vi.spyOn(spaces, 'fetchEspacios').mockResolvedValue([{ id: 'space', name: 'Equipo', created_at: '', updated_at: '', color: null, created_by: null }]);
+  vi.spyOn(spaces, 'fetchProyectos').mockResolvedValue([{ id: 'project', name: 'Informes', espacio_id: 'space', created_at: '', updated_at: '', color: null, is_favorite: false }]);
+  const create = vi.spyOn(spaces, 'createTarea').mockImplementation(async (proyecto_id, { title, description }, created_by) => ({
+    id: 'review-1', proyecto_id, title, description: description ?? null, status: 'todo', assignee_id: null,
+    start_date: null, due_date: null, sort_order: 0, created_by, created_at: '', updated_at: '',
+  }));
+  const open = vi.fn();
+  render(<AgentAttentionInbox sessions={[session]} onClose={vi.fn()} onOpenTask={vi.fn()} onOpenEspacios={open} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Enviar a revisión' }));
+  const description = screen.getByRole('textbox', { name: /Descripción para el equipo/ });
+  expect((description as HTMLTextAreaElement).value).toContain('1 comprobante(s)');
+  expect((description as HTMLTextAreaElement).value).not.toContain('privado');
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.change(description, { target: { value: 'Pendiente: revisar una vez antes de aprobar.' } });
+  const select = screen.getByRole('button', { name: 'Proyecto de Espacios' });
+  await waitFor(() => expect(select).toBeEnabled());
+  fireEvent.click(select);
+  fireEvent.click(await screen.findByRole('option', { name: 'Equipo · Informes' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Crear revisión en Espacios' }));
+  await waitFor(() => expect(open).toHaveBeenCalledOnce());
+  expect(create).toHaveBeenCalledExactlyOnceWith('project', {
+    title: 'Revisar resultado del Bot', description: 'Pendiente: revisar una vez antes de aprobar.',
+  }, 'user');
+  expect(readAgentReviewSource('user', 'review-1')).toEqual({ sessionId: 'original', taskId: 't-private', runId: 'run-exact' });
+  expect(readAgentReviewSource('different-user', 'review-1')).toBeNull();
+});
+
+it('no ofrece enviar tareas de conversaciones con periodos en incógnito', async () => {
+  auth.user = { id: 'user' };
+  const session: AgentSession = {
+    id: 'private', title: 'Sesión', provider: 'local', model: 'm', created_at: 1, updated_at: 1,
+    last_error: null, incognito_periods: [[1, 2]],
+  };
+  const task: AgentTask = { id: 't', session_id: session.id, content: 'No compartir',
+    status: 'to_verify', created_at: 1, due_at: 0, interval_ms: 0 };
+  vi.spyOn(agentApi, 'agentRunGraph').mockResolvedValue({ nodes: [], roots: [] });
+  vi.spyOn(agentApi, 'agentTasksList').mockResolvedValue({ tasks: [task], queues: [] });
+  render(<AgentAttentionInbox sessions={[session]} onClose={vi.fn()} onOpenTask={vi.fn()} onOpenEspacios={vi.fn()} />);
+  expect(await screen.findByText('No compartir')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Enviar a revisión' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Crear tarea en Espacios' })).not.toBeInTheDocument();
 });

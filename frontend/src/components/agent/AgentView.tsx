@@ -26,6 +26,8 @@ import { useToast } from '../../hooks/useToast';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { useConversationDrafts } from './useConversationDrafts';
 import AgentAttentionInbox from './AgentAttentionInbox';
+import { restoreAgentReviewSource } from './restoreAgentReviewSource';
+import type { AgentReviewSource } from '../espacios/utils/agentReviewSource';
 import { AgentNeedsYou, AgentSuggestions, useAgentInbox } from './AgentNeedsYou';
 import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
@@ -142,9 +144,11 @@ export default function AgentView({
   onConfigureProvider,
   onOpenModule,
   pinnedSessionId,
+  takeReviewSource,
 }: {
   active?: boolean;
   pinnedSessionId?: string;
+  takeReviewSource?: () => AgentReviewSource | undefined;
   getInitialSessions?: () => ReturnType<typeof agentApi.agentSessionsList> | undefined;
   onConfigureProvider?: () => void;
   onOpenModule?: (module: string, id?: string) => void;
@@ -281,11 +285,21 @@ export default function AgentView({
     let active = true;
     void (async () => {
       const restored = await refreshSessions(undefined, getInitialSessions?.());
-      const saved = pinnedSessionId || localStorage.getItem(SESSION_KEY);
-      if (active && sessionSelectionRef.current === 0 && saved && restored?.some((s) => s.id === saved)) setSessionId(saved);
+      if (!active || sessionSelectionRef.current !== 0) return;
+      restoreAgentReviewSource({
+        source: takeReviewSource?.(),
+        sessions: restored,
+        saved: pinnedSessionId || localStorage.getItem(SESSION_KEY),
+        onOpen: (source) => {
+          setPendingTaskOrigin({ session: source.sessionId, id: source.taskId, kind: 'task' });
+          setSessionId(source.sessionId);
+        },
+        onUnavailable: () => addToast({ message: 'No está disponible la conversación original de esta revisión.', type: 'error' }),
+        onRestore: setSessionId,
+      });
     })();
     return () => { active = false; };
-  }, [getInitialSessions, refreshSessions, pinnedSessionId]);
+  }, [getInitialSessions, refreshSessions, pinnedSessionId, takeReviewSource, setPendingTaskOrigin, addToast]);
 
   useEffect(
     () =>
