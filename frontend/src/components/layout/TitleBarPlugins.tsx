@@ -150,7 +150,7 @@ export default function TitleBarPlugins() {
       }}
     >
       <SortableContext items={visible} strategy={horizontalListSortingStrategy}>
-        <div ref={rowRef} className="flex h-full items-stretch">
+        <div ref={rowRef} className="flex min-w-0 flex-wrap items-stretch sm:h-full sm:flex-nowrap">
           {visible.map((id) => {
             const Widget = WIDGETS[id];
             return (

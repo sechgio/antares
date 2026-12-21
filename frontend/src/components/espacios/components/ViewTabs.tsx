@@ -17,7 +17,7 @@ interface ViewTabsProps {
 
 export default function ViewTabs({ active, onChange }: ViewTabsProps) {
   return (
-    <div className="flex items-center gap-0.5 border-b border-[var(--border-subtle)] px-4">
+    <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--border-subtle)] px-2 sm:px-4">
       {VIEWS.map((view) => {
         const Icon = view.icon;
         const isActive = active === view.id;
@@ -25,7 +25,7 @@ export default function ViewTabs({ active, onChange }: ViewTabsProps) {
           <Button variant="none" size="none"
             key={view.id}
             onClick={() => onChange(view.id)}
-            className={`relative flex items-center gap-1.5 px-3 py-2.5 text-base font-medium transition-colors ${
+            className={`relative flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-base font-medium transition-colors ${
               isActive
                 ? 'text-[var(--text-primary)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'

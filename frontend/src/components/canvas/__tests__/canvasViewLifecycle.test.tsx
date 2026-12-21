@@ -109,6 +109,10 @@ vi.mock('../editor/DesignStage', () => ({
     onDrawLayer,
     onPreviewLayers,
     onCancelGesture,
+    showLeftReopen,
+    showRightReopen,
+    onShowLeftPanel,
+    onShowRightPanel,
   }: {
     children?: React.ReactNode;
     document: CanvasDocument;
@@ -116,18 +120,28 @@ vi.mock('../editor/DesignStage', () => ({
     onDrawLayer: (tool: CanvasTool, rect: DrawRect) => void;
     onPreviewLayers: (layers: CanvasDocument['layers']) => void;
     onCancelGesture: () => void;
+    showLeftReopen?: boolean;
+    showRightReopen?: boolean;
+    onShowLeftPanel?: () => void;
+    onShowRightPanel?: () => void;
   }) => {
     latestStageDocument = document;
     latestStageTool = tool;
     latestStageActions = { onDrawLayer, onPreviewLayers, onCancelGesture };
-    return <div data-testid="mock-design-stage">{children}</div>;
+    return (
+      <div data-testid="mock-design-stage">
+        {showLeftReopen && <button type="button" onClick={onShowLeftPanel}>Abrir izquierdo</button>}
+        {showRightReopen && <button type="button" onClick={onShowRightPanel}>Abrir derecho</button>}
+        {children}
+      </div>
+    );
   },
 }));
 
 vi.mock('../editor/RightPanel', () => ({
-  default: (props: { pageMarginMm?: number; onPageMarginChange?: (mm: number) => void }) => {
+  default: (props: { open?: boolean; pageMarginMm?: number; onPageMarginChange?: (mm: number) => void }) => {
     latestRightPanelProps = props;
-    return null;
+    return <div data-testid="mock-right-panel" data-open={props.open} />;
   },
 }));
 
@@ -243,6 +257,27 @@ describe('CanvasView lifecycle', () => {
       expect(api.canvasBootstrap).toHaveBeenCalled();
     });
   }
+
+  it('mantiene un solo panel abierto en móvil sin cambiar la preferencia de escritorio', async () => {
+    const original = window.matchMedia;
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+      ({ ...original(query), matches: query === '(max-width: 640px)' }));
+    await renderReady();
+    const left = screen.getByTestId('canvas-left-panel');
+    const right = screen.getByTestId('mock-right-panel');
+    expect(left).toHaveAttribute('data-open', 'false');
+    expect(right).toHaveAttribute('data-open', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir izquierdo' }));
+    expect(left).toHaveAttribute('data-open', 'true');
+    expect(right).toHaveAttribute('data-open', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir derecho' }));
+    expect(left).toHaveAttribute('data-open', 'false');
+    expect(right).toHaveAttribute('data-open', 'true');
+    expect(localStorage.getItem('antares.canvas.leftPanelOpen')).toBe('true');
+    expect(localStorage.getItem('antares.canvas.rightPanelOpen')).toBe('true');
+  });
 
   it('la edición por capas actualiza el editor, conserva undo y rechaza revisiones locales obsoletas', async () => {
     await renderReady();

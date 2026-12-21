@@ -26,7 +26,7 @@ export function DialogSurface({ children, onClose, onBackdropClose = onClose, la
       className="app-dialog-overlay fixed inset-0 z-modal flex items-center justify-center p-4 animate-fade-in"
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 88%, transparent)', backdropFilter: 'blur(6px)' }}
       onClick={(e) => { if (e.target === overlayRef.current) onBackdropClose(); }}>
-      <div ref={dialogRef} data-testid="app-dialog" className={`app-dialog-panel w-full rounded-xl animate-scale-in ${className}`}
+      <div ref={dialogRef} data-testid="app-dialog" className={`app-dialog-panel w-full min-w-0 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-xl animate-scale-in ${className}`}
         tabIndex={-1} style={{ backgroundColor: 'var(--bg-base)', color: 'var(--text-primary)',
           border: '1px solid var(--border-subtle)', boxShadow: shadow ? 'var(--shadow-lg)' : undefined }}
         role={role} aria-modal="true" aria-labelledby={labelledBy}>
@@ -77,7 +77,7 @@ export default function Dialog() {
         </p>
       )}
 
-      <div className="mt-5 flex items-center justify-end gap-2">
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
         {type !== 'alert' && (
           <button
             type="button"

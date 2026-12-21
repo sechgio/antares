@@ -179,7 +179,7 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
       data-closing={closingAttr}
       aria-hidden={inert}
       inert={inert}
-      className={`app-dialog-overlay fixed inset-0 z-modal-raised flex items-center justify-center p-3 sm:p-6${overlayAnimation}`}
+      className={`app-dialog-overlay fixed inset-0 z-modal-raised flex items-center justify-center p-2 sm:p-6${overlayAnimation}`}
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 85%, transparent)' }}
       onClick={handleOverlayClick}
     >
@@ -189,14 +189,14 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
         aria-modal="true"
         aria-label="Configuración"
         tabIndex={-1}
-        className={`app-dialog-panel relative flex h-full w-full max-w-[1150px] max-h-[860px] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-base)]${panelAnimation}`}
+        className={`app-dialog-panel relative flex h-full w-full max-w-[1150px] max-h-[860px] flex-col overflow-hidden rounded-2xl md:flex-row border border-[var(--border-subtle)] bg-[var(--bg-base)]${panelAnimation}`}
       >
         <aside
           data-testid="settings-modal-sidebar"
           aria-label="Secciones de configuración"
-          className="flex w-[220px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 pb-3 pt-4"
+          className="flex shrink-0 flex-col border-b border-[var(--border-subtle)] bg-[var(--bg-base)] p-1.5 md:w-[220px] md:border-r md:border-b-0 md:px-3 md:pb-3 md:pt-4"
         >
-          <nav className="flex flex-col gap-0.5" aria-label="Secciones">
+          <nav className="grid grid-cols-3 gap-0.5 min-[480px]:grid-cols-6 md:flex md:flex-col" aria-label="Secciones">
             {sections.map((def) => {
               const Icon = def.icon;
               const isActive = section === def.id;
@@ -206,33 +206,33 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
                   onClick={() => onSectionChange(def.id)}
                   aria-current={isActive ? 'page' : undefined}
                   data-testid={`settings-section-${def.id}`}
-                  className={`flex h-9 items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium transition-colors duration-150 ease-[var(--ease-out)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                  className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-center text-xs md:h-9 md:min-h-0 md:flex-row md:justify-start md:gap-2.5 md:px-3 md:text-left md:text-sm font-medium transition-colors duration-150 ease-[var(--ease-out)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
                     isActive
                       ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Icon size={16} strokeWidth={1.8} className="shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">{def.label}</span>
+                  <span className="min-w-0 break-words md:flex-1 md:truncate">{def.label}</span>
                 </Button>
               );
             })}
           </nav>
         </aside>
 
-        <div className="relative flex min-w-0 flex-1 flex-col bg-[var(--bg-base)]">
-          <WithHoverTooltip label="Cerrar (Esc)" placement="bottom" className="absolute right-5 top-[22px] z-10">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg-base)]">
+          <WithHoverTooltip label="Cerrar (Esc)" placement="bottom" className="absolute right-2 top-0 z-10 md:right-5 md:top-[22px]">
             <Button variant="none" size="none"
               onClick={onClose}
               aria-label="Cerrar configuración"
               data-testid="settings-modal-close"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors duration-150 ease-[var(--ease-out)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              className="flex h-11 w-11 items-center md:h-8 md:w-8 justify-center rounded-lg text-[var(--text-secondary)] transition-colors duration-150 ease-[var(--ease-out)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             >
               <X size={18} />
             </Button>
           </WithHoverTooltip>
 
-          <header className="shrink-0 px-6 pb-4 pr-16 pt-6">
+          <header className="shrink-0 px-3 pb-3 pr-14 pt-3 md:px-6 md:pb-4 md:pr-16 md:pt-6">
             <h2 className="truncate text-lg font-semibold leading-relaxed text-[var(--text-primary)]">
               {t(SECTION_LABEL_KEYS[section])}
             </h2>

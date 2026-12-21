@@ -74,6 +74,18 @@ describe('my tasks routing', () => {
     expect(fireEvent.keyDown(document.body, { key: 'n' })).toBe(true);
   });
 
+  it('opens the compact sidebar and returns focus when dismissed with Escape', () => {
+    render(<EspaciosApp />);
+    const open = screen.getByRole('button', { name: 'Mostrar navegación de Espacios' });
+    fireEvent.click(open);
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    const close = screen.getByRole('button', { name: 'Cerrar panel de Espacios' });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: 'Escape' });
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+    expect(open).toHaveFocus();
+  });
+
   it('opens and saves a global task through the same T02 drawer', async () => {
     render(<EspaciosApp />);
     fireEvent.click(screen.getByRole('button', { name: 'Mis tareas' }));

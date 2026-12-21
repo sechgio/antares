@@ -65,6 +65,18 @@ describe('TechnicalReportsApp', () => {
     expect(screen.getByDisplayValue('ACCIONA')).toBeInTheDocument();
   });
 
+  it('lets narrow layouts switch among the named list, preview and editor tabs', async () => {
+    const { container } = render(<TechnicalReportsApp />);
+    await screen.findByText('SUR', { selector: '.tr-list-main' });
+    const pane = container.querySelector('.tr-workspace');
+    for (const [name, view] of [['Informes', 'db'], ['Vista previa', 'preview'], ['Editar', 'form']]) {
+      const tab = screen.getByRole('tab', { name });
+      fireEvent.click(tab);
+      expect(tab).toHaveAttribute('aria-selected', 'true');
+      expect(pane).toHaveAttribute('data-mobile-tab', view);
+    }
+  });
+
   it('saves edits through technicalReportsUpdate', async () => {
     await openReport();
 

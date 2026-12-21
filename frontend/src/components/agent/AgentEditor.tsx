@@ -425,7 +425,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
       className={`flex max-h-full w-full animate-scale-in flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg ${
         profile ? 'h-[640px] max-w-[600px]' : 'max-w-[520px]'}`}
     >
-      <header className="relative shrink-0 px-6 pb-3 pt-5">
+      <header className="relative shrink-0 px-4 pb-3 pt-5 sm:px-6">
         <h2 className="pr-8 text-lg font-semibold leading-snug text-[var(--text-primary)]">{profile ? 'Configurar bot' : browsingTemplates ? 'Plantillas de agentes' : 'Nuevo agente'}</h2>
         <button
           type="button"
@@ -451,7 +451,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
       ) : (
       <>
       {profile && <TabBar value={tab} onChange={setTab} />}
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-5">
+      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-5 sm:px-6">
       <fieldset disabled={saving} className="min-w-0 space-y-4">
         {editTabs || (
           <>
@@ -461,7 +461,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         )}
       </fieldset>
       </div>
-      <footer className="flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-6 py-4">
+      <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-4 py-3 sm:flex-nowrap sm:px-6 sm:py-4">
         {profile && <Button variant="ghost" size="sm" className="text-[var(--accent-red)]" disabled={saving} onClick={() => void remove()}>Borrar</Button>}
         {!profile && (
           <Button variant="ghost" size="sm" disabled={saving} onClick={() => setBrowsingTemplates(true)}>
@@ -470,7 +470,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         )}
         <span className="flex-1" />
         <Button variant="ghost" size="sm" disabled={saving} onClick={onClose}>Cancelar</Button>
-        <Button type="submit" size="sm" className="rounded-lg px-4" disabled={saving || !name.trim()} pending={saving} pendingLabel="Guardando…">
+        <Button type="submit" size="sm" className="rounded-lg px-4 max-sm:ml-auto" disabled={saving || !name.trim()} pending={saving} pendingLabel="Guardando…">
           {profile ? 'Guardar' : canStartChat ? 'Crear y chatear' : 'Crear agente'}
         </Button>
       </footer>

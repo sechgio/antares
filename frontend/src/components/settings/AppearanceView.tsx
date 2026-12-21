@@ -425,7 +425,7 @@ export default function AppearanceView() {
   }
 
   return (
-    <div data-testid="appearance-view" className="h-full min-h-0 w-full overflow-auto bg-[var(--bg-base)] px-6 pb-6 text-[var(--text-primary)]">
+    <div data-testid="appearance-view" className="h-full min-h-0 w-full overflow-auto bg-[var(--bg-base)] px-3 pb-6 sm:px-6 text-[var(--text-primary)]">
       <div data-testid="appearance-workspace" className="mx-auto min-h-0 w-full max-w-[880px]">
         <section className="overflow-visible rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -442,7 +442,7 @@ export default function AppearanceView() {
                     key={option.key}
                     onClick={() => updateMode(option.key)}
                     aria-pressed={active}
-                    className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors ${
+                    className={`inline-flex h-9 items-center gap-1 rounded-full px-2 text-sm sm:h-7 sm:gap-1.5 sm:px-3 font-medium transition-colors ${
                       active ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -456,27 +456,27 @@ export default function AppearanceView() {
 
           <div className="grid overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-base)] sm:grid-cols-2">
             <div className="border-b border-[var(--border-subtle)] sm:border-b-0 sm:border-r">
-              <div className="grid grid-cols-[34px_1fr] font-mono text-xs leading-relaxed">
+              <div className="grid grid-cols-[34px_minmax(0,1fr)] font-mono text-xs leading-relaxed">
                 {[1, 2, 3, 4, 5].map((line) => (
                   <div key={`left-${line}`} className={`px-2 text-right ${line > 1 && line < 5 ? 'bg-accent-red/10 text-accent-red' : 'text-[var(--text-muted)]'}`}>{line}</div>
                 ))}
-                <code className="col-start-2 row-start-1 whitespace-pre px-3 text-[var(--accent-text)]">const <span className="text-accent-yellow">themePreview</span>: <span className="text-accent-blue">ThemeConfig</span> = {'{'}</code>
-                <code className="col-start-2 row-start-2 whitespace-pre bg-accent-red/10 px-3 text-accent-yellow">  surface: <span className="text-accent-green">"sidebar"</span>,</code>
-                <code className="col-start-2 row-start-3 whitespace-pre bg-accent-red/10 px-3 text-accent-yellow">  accent: <span className="text-accent-green">"{visibleTheme.accent}"</span>,</code>
-                <code className="col-start-2 row-start-4 whitespace-pre bg-accent-red/10 px-3 text-accent-yellow">  contrast: <span className="text-accent-secondary">{Math.max(1, Math.round(contrast * 0.7))}</span>,</code>
-                <code className="col-start-2 row-start-5 whitespace-pre px-3 text-[var(--text-primary)]">{'};'}</code>
+                <code className="col-start-2 row-start-1 whitespace-pre-wrap break-words px-3 sm:whitespace-pre text-[var(--accent-text)]">const <span className="text-accent-yellow">themePreview</span>: <span className="text-accent-blue">ThemeConfig</span> = {'{'}</code>
+                <code className="col-start-2 row-start-2 whitespace-pre-wrap break-words sm:whitespace-pre bg-accent-red/10 px-3 text-accent-yellow">  surface: <span className="text-accent-green">"sidebar"</span>,</code>
+                <code className="col-start-2 row-start-3 whitespace-pre-wrap break-words sm:whitespace-pre bg-accent-red/10 px-3 text-accent-yellow">  accent: <span className="text-accent-green">"{visibleTheme.accent}"</span>,</code>
+                <code className="col-start-2 row-start-4 whitespace-pre-wrap break-words sm:whitespace-pre bg-accent-red/10 px-3 text-accent-yellow">  contrast: <span className="text-accent-secondary">{Math.max(1, Math.round(contrast * 0.7))}</span>,</code>
+                <code className="col-start-2 row-start-5 whitespace-pre-wrap break-words px-3 sm:whitespace-pre text-[var(--text-primary)]">{'};'}</code>
               </div>
             </div>
             <div>
-              <div className="grid grid-cols-[34px_1fr] font-mono text-xs leading-relaxed">
+              <div className="grid grid-cols-[34px_minmax(0,1fr)] font-mono text-xs leading-relaxed">
                 {[1, 2, 3, 4, 5].map((line) => (
                   <div key={`right-${line}`} className={`px-2 text-right ${line > 1 && line < 5 ? 'bg-accent-green/10 text-accent-green' : 'text-[var(--text-muted)]'}`}>{line}</div>
                 ))}
-                <code className="col-start-2 row-start-1 whitespace-pre px-3 text-[var(--accent-text)]">const <span className="text-accent-yellow">themePreview</span>: <span className="text-accent-blue">ThemeConfig</span> = {'{'}</code>
-                <code className="col-start-2 row-start-2 whitespace-pre bg-accent-green/10 px-3 text-accent-yellow">  surface: <span className="text-accent-green">"sidebar-elevated"</span>,</code>
-                <code className="col-start-2 row-start-3 whitespace-pre bg-accent-green/10 px-3 text-accent-yellow">  accent: <span className="text-accent-green">"{visibleTheme.accent_light}"</span>,</code>
-                <code className="col-start-2 row-start-4 whitespace-pre bg-accent-green/10 px-3 text-accent-yellow">  contrast: <span className="text-accent-secondary">{contrast}</span>,</code>
-                <code className="col-start-2 row-start-5 whitespace-pre px-3 text-[var(--text-primary)]">{'};'}</code>
+                <code className="col-start-2 row-start-1 whitespace-pre-wrap break-words px-3 sm:whitespace-pre text-[var(--accent-text)]">const <span className="text-accent-yellow">themePreview</span>: <span className="text-accent-blue">ThemeConfig</span> = {'{'}</code>
+                <code className="col-start-2 row-start-2 whitespace-pre-wrap break-words sm:whitespace-pre bg-accent-green/10 px-3 text-accent-yellow">  surface: <span className="text-accent-green">"sidebar-elevated"</span>,</code>
+                <code className="col-start-2 row-start-3 whitespace-pre-wrap break-words sm:whitespace-pre bg-accent-green/10 px-3 text-accent-yellow">  accent: <span className="text-accent-green">"{visibleTheme.accent_light}"</span>,</code>
+                <code className="col-start-2 row-start-4 whitespace-pre-wrap break-words sm:whitespace-pre bg-accent-green/10 px-3 text-accent-yellow">  contrast: <span className="text-accent-secondary">{contrast}</span>,</code>
+                <code className="col-start-2 row-start-5 whitespace-pre-wrap break-words px-3 sm:whitespace-pre text-[var(--text-primary)]">{'};'}</code>
               </div>
             </div>
           </div>
@@ -499,7 +499,7 @@ export default function AppearanceView() {
               <Copy size={14} />
               Copiar tema
             </Button>
-            <div className="relative min-w-[240px] flex-1 sm:flex-none">
+            <div className="relative w-full min-w-0 sm:w-[240px] sm:flex-none">
               <Button variant="none" size="none"
                 onClick={() => setPresetOpen((value) => !value)}
                 className="flex h-8 w-full items-center gap-2 rounded-lg bg-[var(--bg-input)] px-3 text-left text-sm font-medium text-[var(--text-primary)]"

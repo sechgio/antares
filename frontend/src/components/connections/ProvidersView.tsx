@@ -161,7 +161,7 @@ export default function ProvidersView() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[880px] px-6 pb-6">
+      <div className="mx-auto max-w-[880px] px-3 pb-6 sm:px-6">
         <div className="mb-3 flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
           <ShieldCheck size={12} className="shrink-0 text-[var(--accent-green)]" />
           Las claves se guardan cifradas en este equipo.

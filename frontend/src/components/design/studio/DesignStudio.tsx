@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ArrowLeft, FolderOpen, LayoutGrid, Loader2, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { ArrowLeft, FolderOpen, LayoutGrid, Loader2, MessageSquare, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { api } from '@/api';
 import { agentApi } from '@/api/agentApi';
 import { onNotify } from '@/api/core';
@@ -79,6 +79,7 @@ export default function DesignStudio({
   const [sessionId, setSessionId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>({ kind: 'canvas' });
+  const [compactChat, setCompactChat] = useState(false);
   const [tabs, setTabs] = useState<string[]>([]);
   const [chatOpen, setChatOpen] = useLocalStorageState('design.chatOpen', {
     parse: (raw) => raw !== 'false',
@@ -276,6 +277,15 @@ export default function DesignStudio({
           {canvas.title}
         </span>
         <span className="ds-grow" />
+        <button
+          type="button"
+          className="ds-icon ds-compact-switch"
+          onClick={() => setCompactChat((open) => !open)}
+          aria-label={compactChat ? 'Mostrar espacio de trabajo' : 'Mostrar chat del proyecto'}
+          aria-pressed={compactChat}
+        >
+          {compactChat ? <LayoutGrid className="h-4 w-4" /> : <MessageSquare className="h-4 w-4" />}
+        </button>
         <VersionsMenu
           load={async () => (await api.designCanvasHistory(canvasId)).versions}
           onRestore={(v) => void restore(v.versionId)}
@@ -294,6 +304,7 @@ export default function DesignStudio({
       )}
       <div
         className={`ds-split${chatOpen ? '' : ' is-focus'}`}
+        data-compact-pane={compactChat ? 'chat' : 'workspace'}
         style={{ '--ds-chat-w': `${chat.width}px` } as CSSProperties}
       >
         <aside className="ds-chat" aria-label="Chat del proyecto">
@@ -332,7 +343,7 @@ export default function DesignStudio({
           <nav className="ds-tabs" role="tablist" aria-label="Pestañas del proyecto">
             <button
               type="button"
-              className="ds-icon"
+              className="ds-icon ds-desktop-switch"
               onClick={() => setChatOpen(!chatOpen)}
               aria-label={chatOpen ? 'Enfocar el espacio de trabajo' : 'Mostrar chat'}
               title={chatOpen ? 'Enfocar el espacio de trabajo' : 'Mostrar chat'}

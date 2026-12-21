@@ -160,7 +160,7 @@ html[data-theme-mode="dark"] .at-login {
   align-items: center;
   justify-content: center;
   gap: 16px;
-  padding: 96px 20px 40px;
+  padding: 80px 12px 24px;
 }
 
 .at-access__card {
@@ -169,7 +169,7 @@ html[data-theme-mode="dark"] .at-login {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  padding: 30px;
+  padding: clamp(16px, 6vw, 30px);
   border-radius: var(--radius-2xl);
   background: var(--at-surface);
   backdrop-filter: blur(18px);
@@ -395,6 +395,26 @@ html[data-theme-mode="dark"] .at-login {
 
 @keyframes at-spin {
   to { transform: rotate(360deg); }
+}
+
+@media (max-width: 639px) {
+  .at-nav {
+    gap: 8px;
+    padding: 12px;
+  }
+
+  .at-mode-toggle button,
+  .at-field__reveal {
+    min-height: 40px;
+  }
+
+  .at-field__reveal {
+    width: 40px;
+  }
+
+  .at-field input {
+    font-size: max(var(--font-size-md), 1rem);
+  }
 }
 
 @media (min-width: 768px) {

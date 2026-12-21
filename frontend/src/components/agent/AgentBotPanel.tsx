@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   ChevronDown,
   CircleAlert,
@@ -13,8 +13,10 @@ import {
   Plus,
   Search,
   Settings,
+  X,
 } from 'lucide-react';
 import { agentApi, type AgentProfile, type AgentSession, type AgentTask } from '../../api/agentApi';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import { BotAvatar } from './AgentAvatar';
 import AgentBotConnectors from './AgentBotConnectors';
@@ -117,6 +119,8 @@ export default function AgentBotPanel({
   now,
   onSelect,
   onNewChat,
+  onClose,
+  modal = false,
   onSettings,
   onOpenComplementos,
   onProfileSaved,
@@ -128,6 +132,8 @@ export default function AgentBotPanel({
   now: number;
   onSelect: (id: string) => void;
   onNewChat: () => void;
+  onClose?: () => void;
+  modal?: boolean;
   onSettings: () => void;
   onOpenComplementos?: (id?: string) => void;
   onProfileSaved?: (profile: AgentProfile) => void;
@@ -138,6 +144,9 @@ export default function AgentBotPanel({
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
   const tabsId = useId();
+  const panelRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useFocusTrap(panelRef, modal, closeRef);
   const chatIds = chats.map((chat) => chat.id).join(',');
   const lastUpdate = chats[0]?.updated_at ?? 0;
   useEffect(() => {
@@ -173,29 +182,37 @@ export default function AgentBotPanel({
 
   return (
     <aside
+      ref={panelRef}
+      role={modal ? 'dialog' : undefined}
+      aria-modal={modal || undefined}
       aria-label={`Panel de ${profile.name}`}
-      className="agent-bot-panel flex w-[300px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] max-lg:hidden"
+      className="agent-bot-panel flex w-[300px] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] max-lg:absolute max-lg:inset-0 max-lg:z-30 max-lg:w-full"
+      onKeyDown={(event) => { if (modal && event.key === 'Escape') { event.stopPropagation(); onClose?.(); } }}
     >
-      <div role="tablist" aria-label="Secciones del agente" className="flex shrink-0 items-center gap-1 px-2 pb-1 pt-2">
-        {tabs.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            id={`${tabsId}-${item.id}`}
-            aria-selected={tab === item.id}
-            aria-controls={`${tabsId}-${item.id}-panel`}
-            onClick={() => setTab(item.id)}
-            className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-base transition-colors ${
-              tab === item.id
-                ? 'bg-[var(--bg-input)] font-medium text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            {item.icon}
-            {item.label}
-          </button>
-        ))}
+      <div className="flex shrink-0 items-center gap-1 px-2 pb-1 pt-2">
+        <div role="tablist" aria-label="Secciones del agente" className="flex min-w-0 items-center gap-1">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              id={`${tabsId}-${item.id}`}
+              aria-selected={tab === item.id}
+              aria-controls={`${tabsId}-${item.id}-panel`}
+              onClick={() => setTab(item.id)}
+              className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-base transition-colors ${
+                tab === item.id
+                  ? 'bg-[var(--bg-input)] font-medium text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
+        </div>
+        {modal && onClose && <button ref={closeRef} type="button" aria-label="Cerrar panel del agente"
+          onClick={onClose} className={`${ICON_BUTTON} ml-auto !size-10`}><X size={18} /></button>}
       </div>
 
       {tab === 'home' ? (

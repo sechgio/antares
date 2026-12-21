@@ -60,8 +60,8 @@ export function AgentConversationHeader({
   return (
     <>
       {session && (
-        <header className="flex min-h-11 shrink-0 items-center gap-x-2 px-4 pb-2 pt-3 md:py-0">
-          <div className="flex h-8 min-w-0 flex-1 items-center md:pl-8">
+        <header className="flex min-h-11 shrink-0 items-center gap-x-2 px-3 pb-2 pt-2 max-sm:flex-wrap md:px-4 md:py-0">
+          <div className="flex h-8 min-w-0 flex-1 items-center max-sm:basis-full md:pl-8">
             <span title={session.title} className="truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">
               {session.title || 'Conversación'}
             </span>
@@ -162,7 +162,7 @@ function BotPanelToggle({ controls }: { controls?: BotPanelControls }) {
         aria-label="Panel del agente"
         aria-pressed={open}
         onClick={toggle}
-        className={`flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] max-lg:hidden ${open ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
+        className={`flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] ${open ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
       >
         <PanelRight size={14} />
       </button>

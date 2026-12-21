@@ -687,14 +687,14 @@ const PreviewPanel = forwardRef<HTMLIFrameElement, PreviewPanelProps>(
 
     if (!renderedHtml) {
       return (
-        <div className={`flex-1 p-2 overflow-auto flex justify-center items-start ${bgClass}`}>
+        <div className={`flex min-h-0 flex-1 items-start justify-center overflow-auto p-2 ${bgClass}`}>
           <div className="text-[var(--text-muted)] text-base">Seleccione datos y una plantilla para ver la vista previa</div>
         </div>
       );
     }
 
     return (
-      <div className={`flex-1 p-2 overflow-auto flex justify-center items-start ${bgClass}`}>
+      <div className={`flex min-h-0 flex-1 items-start justify-start overflow-auto p-2 md:justify-center ${bgClass}`}>
         <iframe
           ref={ref}
           srcDoc={renderedHtml}

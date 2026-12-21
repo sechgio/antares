@@ -8,74 +8,8 @@
 }
 
 .iv2-app .tr-preview-wrap {
-  display: flex;
-  justify-content: center;
+  justify-content: safe center;
   align-items: flex-start;
-}
-
-@media (max-width: 1200px) {
-  .iv2-app .tr-mobile-tabs {
-    display: flex;
-    align-items: stretch;
-    gap: 2px;
-    padding: 0 10px;
-    height: 36px;
-    min-height: 36px;
-    border-bottom: 1px solid var(--border-subtle);
-    background: var(--bg-base);
-  }
-
-  .iv2-app .tr-mobile-tab {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 0 8px;
-    border: none;
-    border-bottom: 2px solid transparent;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    cursor: pointer;
-  }
-
-  .iv2-app .tr-mobile-tab.is-active {
-    color: var(--accent-text);
-    border-bottom-color: var(--accent-primary);
-  }
-
-  .iv2-app .tr-workspace {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    padding: 0;
-    overflow: hidden;
-  }
-
-  .iv2-app .tr-workspace > .tr-database,
-  .iv2-app .tr-workspace > .tr-preview-wrap,
-  .iv2-app .tr-workspace > .tr-form {
-    display: none;
-    flex: 1;
-    min-height: 0;
-    border-radius: 0;
-    border: none;
-  }
-
-  .iv2-app .tr-workspace[data-mobile-tab='db'] > .tr-database {
-    display: flex;
-  }
-
-  .iv2-app .tr-workspace[data-mobile-tab='preview'] > .tr-preview-wrap {
-    display: flex;
-    overflow: auto;
-  }
-
-  .iv2-app .tr-workspace[data-mobile-tab='form'] > .tr-form {
-    display: flex;
-  }
 }
 
 .iv2-header-switch {
