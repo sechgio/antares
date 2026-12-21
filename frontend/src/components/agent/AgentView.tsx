@@ -1,3 +1,4 @@
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentDecisionTarget, AgentFilePreviewTarget, AgentInboxItem } from '../../api/agentApi';
@@ -60,16 +61,9 @@ function showConversationHero(sessionId: string, messagesSessionId: string, empt
 }
 
 function useAgentSidePanels(browserOpen: boolean, filePreview: ConversationFilePreview | null, sessionId: string) {
-  const mobileQuery = '(max-width: 1023px)';
-  const [narrow, setNarrow] = useState(() => window.matchMedia?.(mobileQuery).matches ?? false);
+  const narrow = useMediaQuery('(max-width: 1023px)');
   const [mobileOpen, setMobileOpen] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia?.(mobileQuery);
-    if (!query?.addEventListener) return;
-    const update = () => { setNarrow(query.matches); setMobileOpen(false); };
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
+  useEffect(() => { setMobileOpen(false); }, [narrow]);
   const [desktopOpen, setOpen] = useState(() => {
     try {
       return localStorage.getItem(BOT_PANEL_KEY) !== '0';

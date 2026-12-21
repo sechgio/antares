@@ -219,53 +219,49 @@ function bridge({ signedIn, dark }) {
     reportRendererError: () => {},
   };
 }
-async function stats(page) {
-  return page
-    .locator('main')
-    .first()
-    .evaluate((main) => {
-      const box = main.getBoundingClientRect();
-      function hasScroller(el) {
-        for (let p = el.parentElement; p && p !== main; p = p.parentElement) {
-          const s = getComputedStyle(p);
-          if (s.overflowX === 'auto' || s.overflowX === 'scroll') return true;
-        }
-        return false;
+async function stats(root) {
+  return root.evaluate((main) => {
+    const box = main.getBoundingClientRect();
+    function hasScroller(el) {
+      for (let p = el.parentElement; p && p !== main; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        if (s.overflowX === 'auto' || s.overflowX === 'scroll') return true;
       }
-      const offenders = [];
-      for (const el of main.querySelectorAll('button, input, select, textarea, [role=button], [role=tab]')) {
-        if (el.closest('[aria-hidden=true], [inert], .hidden') || getComputedStyle(el).visibility !== 'visible')
-          continue;
-        const r = el.getBoundingClientRect();
-        if (!r.width || !r.height || r.top < box.top - 2 || r.bottom > box.bottom + 2 || hasScroller(el)) continue;
-        if (r.right > box.right + 3 || r.left < box.left - 3)
-          offenders.push({
-            x: Math.round(r.left - box.left),
-            w: Math.round(r.width),
-            name: (
-              el.getAttribute('aria-label') ||
-              el.title ||
-              el.textContent ||
-              el.placeholder ||
-              el.getAttribute('data-testid') ||
-              el.tagName
-            )
-              .trim()
-              .slice(0, 75),
-          });
-      }
-      return {
-        width: Math.round(box.width),
-        height: Math.round(box.height),
-        overflow: main.scrollWidth - main.clientWidth,
-        heading: Array.from(main.querySelectorAll('h1,h2,h3'))
-          .filter((e) => e.getBoundingClientRect().height)
-          .map((x) => x.textContent?.trim())
-          .slice(0, 8),
-        clipped: offenders.slice(0, 30),
-        body: (main.textContent ?? '').trim().slice(0, 265),
-      };
-    });
+      return false;
+    }
+    const offenders = [];
+    for (const el of main.querySelectorAll('button, input, select, textarea, [role=button], [role=tab]')) {
+      if (el.closest('[aria-hidden=true], [inert], .hidden') || getComputedStyle(el).visibility !== 'visible') continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || r.top < box.top - 2 || r.bottom > box.bottom + 2 || hasScroller(el)) continue;
+      if (r.right > box.right + 3 || r.left < box.left - 3)
+        offenders.push({
+          x: Math.round(r.left - box.left),
+          w: Math.round(r.width),
+          name: (
+            el.getAttribute('aria-label') ||
+            el.title ||
+            el.textContent ||
+            el.placeholder ||
+            el.getAttribute('data-testid') ||
+            el.tagName
+          )
+            .trim()
+            .slice(0, 75),
+        });
+    }
+    return {
+      width: Math.round(box.width),
+      height: Math.round(box.height),
+      overflow: main.scrollWidth - main.clientWidth,
+      heading: Array.from(main.querySelectorAll('h1,h2,h3'))
+        .filter((e) => e.getBoundingClientRect().height)
+        .map((x) => x.textContent?.trim())
+        .slice(0, 8),
+      clipped: offenders.slice(0, 30),
+      body: (main.textContent ?? '').trim().slice(0, 265),
+    };
+  });
 }
 (async () => {
   const browser = await chromium.launch({
@@ -273,6 +269,13 @@ async function stats(page) {
     headless: true,
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
+  const fixture = await browser.newPage();
+  await fixture.setContent(
+    '<main style="width:320px"><button>Visible</button><button style="margin-left:330px">Recortado</button></main>',
+  );
+  const { clipped } = await stats(fixture.locator('main'));
+  await fixture.close();
+  if (clipped.length !== 1 || clipped[0].name !== 'Recortado') throw new Error('Falló el control de recortes.');
   mkdirSync(out, { recursive: true });
   const results = [];
   const widths = (process.env.MOBILE_WIDTHS || '320,390,430,1280').split(',').map(Number);
@@ -392,12 +395,13 @@ async function stats(page) {
             await main.getByRole('button', { name: 'Lista', exact: true }).waitFor();
             for (const view of ['Lista', 'Tablero', 'Tabla', 'Calendario', 'Gantt']) {
               await press(main.getByRole('button', { name: view, exact: true }));
+              results.push({ w, id: 'espacios-' + view, ...(await stats(main)), errors: errors.slice(e0) });
               if (process.env.MOBILE_SHOTS !== '0')
                 await page.screenshot({ path: out + '/' + w + '-espacios-' + view + '.png' });
             }
             await press(main.getByRole('button', { name: 'Lista', exact: true }));
           }
-          const info = await stats(page);
+          const info = await stats(main);
           results.push({ w, id, ...info, errors: errors.slice(e0) });
           if (process.env.MOBILE_SHOTS !== '0')
             await page.screenshot({ path: out + '/' + w + '-' + id + '.png', timeout: 4500 });
@@ -414,6 +418,7 @@ async function stats(page) {
       }
     }
     if (!nameFilter || nameFilter.includes('settings')) {
+      const settingsStart = errors.length;
       try {
         await press(page.getByRole('button', { name: 'Abrir menú de cuenta' }));
         await press(page.getByRole('menuitem', { name: /Configuración|Ajustes/ }));
@@ -427,7 +432,7 @@ async function stats(page) {
           const section = ((await trigger.textContent()) ?? '').trim();
           await press(trigger);
           await page.waitForTimeout(170);
-          results.push({ w, id: 'settings-' + section, body: ((await modal.textContent()) ?? '').slice(-200) });
+          results.push({ w, id: 'settings-' + section, ...(await stats(modal)), errors: errors.slice(settingsStart) });
           if (process.env.MOBILE_SHOTS !== '0')
             await page.screenshot({ path: out + '/' + w + '-settings-' + section + '.png' });
         }

@@ -1,4 +1,5 @@
-import { lazy, startTransition, useCallback, useEffect, useOptimistic, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { lazy, startTransition, useCallback, useEffect, useOptimistic, useState, type ComponentType, type ReactNode } from 'react';
 import AfterFirstPaint from './AfterFirstPaint';
 import { createPortal } from 'react-dom';
 import { useTranslation } from '../../i18n';
@@ -43,7 +44,7 @@ import Button from '@/components/ui/Button';
 import { compactContentInert, useCompactRailEscape } from './useCompactRailEscape';
 import { useSidebarPrefetch } from './useSidebarPrefetch';
 import { useSidebarPeek } from './useSidebarPeek';
-import { placeRailPopover, isCompactRail, subscribeCompactRail } from './railPopoverPosition';
+import { placeRailPopover, COMPACT_RAIL } from './railPopoverPosition';
 
 const TaskNotificationsBell = lazy(() => import('./TaskNotificationsBell'));
 
@@ -183,7 +184,7 @@ export default function Sidebar({ activeTab, onTabChange, onPrefetchTab, onOpenS
   const { user, signOut } = useAuth();
   const toastAction = useToastAction();
   const [expanded, setExpanded] = useState(false);
-  const compact = useSyncExternalStore(subscribeCompactRail, isCompactRail, () => false);
+  const compact = useMediaQuery(COMPACT_RAIL);
   const [signingOut, setSigningOut] = useState(false);
   const [browsed, setBrowsed] = useState<{ tab: TabId; group: string } | null>(null);
   if (browsed && browsed.tab !== activeTab) setBrowsed(null);

@@ -66,7 +66,7 @@ describe('resolveTaskRange', () => {
       due_date: '2026-02-31',
     });
     const bars = buildGanttBars([task], today);
-    expect(bars[0]).toMatchObject({ start: today, end: today, durationDays: 1 });
+    expect(bars[0]).toMatchObject({ start: today, end: today, durationDays: 1, overdue: false });
     const range = computeVisibleRange(bars, today);
     expect(buildDays(range.start, range.end, today)).toHaveLength(21);
   });

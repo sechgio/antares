@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import { agentApi } from '../../api/agentApi';
 import { registerAgentCanvasEditor } from '../agent/canvasEditor';
@@ -172,15 +173,6 @@ function renderFindBar(open: boolean, bar: React.JSX.Element) {
   return open ? bar : null;
 }
 
-const compactCanvasQuery = '(max-width: 640px)';
-const compactCanvasSnapshot = () => window.matchMedia?.(compactCanvasQuery).matches ?? false;
-const desktopCanvasSnapshot = () => false;
-function subscribeCompactCanvas(onChange: () => void) {
-  const query = window.matchMedia?.(compactCanvasQuery);
-  query?.addEventListener('change', onChange);
-  return () => query?.removeEventListener('change', onChange);
-}
-
 function canvasPanelVisibility(
   compact: boolean,
   panel: 'left' | 'right' | null,
@@ -220,7 +212,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
   const [desktopLeftOpen, setLeftPanelOpen] = useState(() => readBoolLS(PANEL_CHROME_KEYS.left, true));
   const [leftPanelWidth, setLeftPanelWidth] = useState(() => readLeftPanelWidth(PANEL_CHROME_KEYS.leftWidth));
   const [desktopRightOpen, setRightPanelOpen] = useState(() => readBoolLS(PANEL_CHROME_KEYS.right, true));
-  const compactCanvas = useSyncExternalStore(subscribeCompactCanvas, compactCanvasSnapshot, desktopCanvasSnapshot);
+  const compactCanvas = useMediaQuery('(max-width: 640px)');
   const [compactPanel, setCompactPanel] = useState<'left' | 'right' | null>(null);
   const { leftPanelOpen, rightPanelOpen } = canvasPanelVisibility(compactCanvas, compactPanel, desktopLeftOpen, desktopRightOpen);
   const [uiLocked, setUiLocked] = useState(() => readBoolLS(PANEL_CHROME_KEYS.lock, false));
