@@ -18,11 +18,20 @@ const approved: BoardColumn = {
 };
 
 describe('independent task priority', () => {
-  it.each(PRIORITY_OPTIONS)('supports $value without changing the status', ({ value, label }) => {
-    const tarea = task({ priority: value });
-    expect(tareaPriority(tarea)).toBe(value);
-    expect(priorityMeta(tarea).label).toBe(label);
-    expect(tarea.status).toBe('in_progress');
+  it('keeps the priority picker, labels and sort order consistent without changing status', () => {
+    const priorities = PRIORITY_OPTIONS.map(({ value, label }) => {
+      const tarea = task({ priority: value });
+      expect(tareaPriority(tarea)).toBe(value);
+      expect(priorityMeta(tarea).label).toBe(label);
+      expect(tarea.status).toBe('in_progress');
+      return [value, label, priorityRank(tarea)];
+    });
+    expect(priorities).toEqual([
+      ['low', 'Baja', 0],
+      ['normal', 'Normal', 1],
+      ['high', 'Alta', 2],
+      ['urgent', 'Urgente', 3],
+    ]);
   });
 
   it('keeps explicit priority even in the legacy urgent column', () => {
@@ -48,10 +57,6 @@ describe('independent task priority', () => {
     const overdueDoneNoPriority = task({ status: 'approved', due_date: '2000-01-01' });
     expect(tareaPriority(overdueDoneNoPriority)).toBe('normal');
     expect(priorityRank(overdueDoneNoPriority, [approved])).toBe(1);
-  });
-
-  it('sorts priorities independently of dates', () => {
-    expect(PRIORITY_OPTIONS.map(({ value }) => priorityRank(task({ priority: value })))).toEqual([0, 1, 2, 3]);
   });
 
   it.each(['all', 'highest', '', null, undefined, 1])('rejects invalid priority %s', (value) => {

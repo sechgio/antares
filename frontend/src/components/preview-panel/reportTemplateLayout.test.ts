@@ -40,61 +40,12 @@ describe('report.html adaptive photo grid layout', () => {
     expect(html).toContain('alt="foto2.jpg"');
   });
 
-  it('preserves layout-3 with 3 images', () => {
-    const images = [createMockFile('foto1.jpg'), createMockFile('foto2.jpg'), createMockFile('foto3.jpg')];
-    const imageUrls = ['url1', 'url2', 'url3'];
-
-    const html = renderPreviewHtml({
-      data: {},
-      images,
-      imageUrls,
-      customTemplate,
-    });
-
-    expect(html).toContain('class="photo-grid layout-3"');
-    const photoItemMatches = html.match(/<div class="photo-item">/g) || [];
-    expect(photoItemMatches.length).toBe(3);
-    expect(html).not.toContain('<div class="photo-placeholder">');
-  });
-
-  it('preserves layout-4 with 4 images', () => {
-    const images = [
-      createMockFile('f1.jpg'),
-      createMockFile('f2.jpg'),
-      createMockFile('f3.jpg'),
-      createMockFile('f4.jpg'),
-    ];
-    const imageUrls = ['url1', 'url2', 'url3', 'url4'];
-
-    const html = renderPreviewHtml({
-      data: {},
-      images,
-      imageUrls,
-      customTemplate,
-    });
-
-    expect(html).toContain('class="photo-grid layout-4"');
-    const photoItemMatches = html.match(/<div class="photo-item">/g) || [];
-    expect(photoItemMatches.length).toBe(4);
-    expect(html).not.toContain('<div class="photo-placeholder">');
-  });
-
-  it.each([9, 10])('uses layout-9 with %i images', (count) => {
-    const images = Array.from({ length: count }, (_, index) => createMockFile(`foto${index}.jpg`));
-    const html = renderPreviewHtml({
-      data: {},
-      images,
-      imageUrls: images.map(({ name }) => name),
-      customTemplate,
-    });
-
-    expect(html).toContain('class="photo-grid layout-9"');
-  });
-
   it.each([
+    [3, 3],
+    [4, 4],
     [6, 6],
     [9, 9],
-    [12, 9],
+    [10, 9],
   ])('renders %i images with a filled layout capped at 9', (count, expected) => {
     const images = Array.from({ length: count }, (_, i) => createMockFile(`f${i}.jpg`));
     const imageUrls = images.map((_, i) => `url${i}`);
@@ -103,6 +54,7 @@ describe('report.html adaptive photo grid layout', () => {
 
     expect(html).toContain(`class="photo-grid layout-${expected}"`);
     expect((html.match(/<div class="photo-item">/g) || []).length).toBe(expected);
-    expect(html).toContain(`.layout-${expected} .photo-item img`);
+    expect(html).not.toContain('<div class="photo-placeholder">');
+    if (expected >= 6) expect(html).toContain(`.layout-${expected} .photo-item img`);
   });
 });
