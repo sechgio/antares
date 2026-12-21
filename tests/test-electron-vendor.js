@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const { isBuiltin } = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -83,21 +84,17 @@ async function main() {
   try {
     const { metafile } = await buildElectronVendor(path.join(out, 'node_modules'));
     const inputs = Object.keys(metafile.inputs).join('\n');
-    assert(
-      inputs.includes('node_modules/openai/') && inputs.includes('node_modules/@anthropic-ai/sdk/'),
-      'the bundle includes the SDKs the app uses',
-    );
-    for (const unused of ['@google/genai', '@aws-sdk/', '@smithy/', 'esbuild/']) {
+    for (const sdk of ['openai', '@anthropic-ai/sdk', '@google/genai']) {
+      assert(inputs.includes(`node_modules/${sdk}/`), `the bundle includes ${sdk}`);
+    }
+    for (const unused of ['@aws-sdk/', '@smithy/', 'esbuild/']) {
       assert(!inputs.includes(`node_modules/${unused}`), `the bundle leaves out ${unused}`);
     }
     const external = Object.values(metafile.outputs)
       .flatMap((output) => output.imports)
-      .filter((entry) => entry.external)
+      .filter((entry) => entry.external && !isBuiltin(entry.path))
       .map((entry) => entry.path);
-    assert(
-      external.every((name) => name.startsWith('node:') || require('node:module').isBuiltin(name)),
-      `the bundle only depends on Node builtins: ${external.join(', ')}`,
-    );
+    assert(external.length === 0, `the bundle only depends on Node builtins: ${external.join(', ')}`);
 
     const probe = path.join(out, 'probe.mjs');
     fs.writeFileSync(
@@ -108,12 +105,19 @@ async function main() {
       const { defineDoc } = await import('@earendil-works/pi-durable');
       const { openAICompletionsApi } = await import('@earendil-works/pi-ai/api/openai-completions.lazy');
       const { anthropicMessagesApi } = await import('@earendil-works/pi-ai/api/anthropic-messages.lazy');
-      const reached = [];
-      for (const [api, name, baseUrl] of [[openAICompletionsApi(), 'openai-completions', 'http://127.0.0.1:9/v1'], [anthropicMessagesApi(), 'anthropic-messages', 'http://127.0.0.1:9']]) {
+      const { googleGenerativeAIApi } = await import('@earendil-works/pi-ai/api/google-generative-ai.lazy');
+      const reached = {};
+      for (const [api, name, baseUrl] of [
+        [openAICompletionsApi(), 'openai-completions', 'http://127.0.0.1:9/v1'],
+        [anthropicMessagesApi(), 'anthropic-messages', 'http://127.0.0.1:9'],
+        [googleGenerativeAIApi(), 'google-generative-ai', 'http://127.0.0.1:9/v1beta'],
+      ]) {
         const model = { id: 'x', name: 'x', api: name, provider: 'p', baseUrl, reasoning: false, input: ['text'],
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 1000, maxTokens: 10 };
         for await (const event of api.stream(model, { messages: [{ role: 'user', content: 'hola', timestamp: 1 }] }, { apiKey: 'k', maxRetries: 0 })) {
-          if (event.type === 'error') reached.push(String(event.error?.errorMessage));
+          if (event.type !== 'error') continue;
+          if (name in reached) throw new Error('Multiple stream errors for ' + name);
+          reached[name] = String(event.error?.errorMessage);
         }
       }
       console.log(JSON.stringify({
@@ -130,8 +134,10 @@ async function main() {
       'the bundled entries run outside the repository',
     );
     assert(
-      result.reached.length === 2 && result.reached.every((message) => /connection error/i.test(message)),
-      `both lazy SDKs load from the bundle and reach the network: ${JSON.stringify(result.reached)}`,
+      /connection error/i.test(result.reached['openai-completions']) &&
+        /connection error/i.test(result.reached['anthropic-messages']) &&
+        /fetch failed/i.test(result.reached['google-generative-ai']),
+      `all three lazy SDKs load from the bundle and reach the network: ${JSON.stringify(result.reached)}`,
     );
   } finally {
     fs.rmSync(out, { recursive: true, force: true });

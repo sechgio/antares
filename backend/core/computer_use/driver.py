@@ -387,11 +387,15 @@ def _walk_elements(
         condition = iuia.ControlViewCondition if control_view else iuia.CreateTrueCondition()
         found = root.FindAllBuildCache(uia_client.TreeScope_Descendants, condition, cache_request)
         count = int(found.Length)
-        discovered = [cached_root] + [found.GetElement(index) for index in range(count)]
     except Exception as exc:
         raise DriverError("No se pudo consultar el árbol de controles de Windows.") from exc
-    total = 0
-    for el in discovered:
+    truncated = False
+    for index in range(-1, count):
+        _check_worker_active()
+        try:
+            el = cached_root if index == -1 else found.GetElement(index)
+        except Exception as exc:
+            raise DriverError("No se pudo consultar el árbol de controles de Windows.") from exc
         entry = _entry_from_cached(el, control_type_names)
         if entry is None:
             continue
@@ -403,14 +407,12 @@ def _walk_elements(
                 raise DriverError("No se pudo comprobar la visibilidad del control de Windows.") from exc
             if entry["rect"][2] <= 2 or entry["rect"][3] <= 2:
                 continue
-        total += 1
         if len(out) >= max_nodes:
-            continue
+            truncated = True
+            break
         raws[entry["runtime_id"]] = el
+        entry["element_id"] = f"e{len(out)}"
         out.append(entry)
-    truncated = total > len(out)
-    for index, entry in enumerate(out):
-        entry["element_id"] = f"e{index}"
     return out, raws, truncated
 
 
@@ -511,6 +513,32 @@ def focused_is_password() -> bool:
         return _password_flag(lambda: _iuia().GetFocusedElement().GetCurrentPropertyValue(UIA_ISPASSWORD))
 
     return bool(_run_on_worker(run, 5.0))
+
+
+def focused_target() -> str:
+    def check() -> str:
+        control = _iuia().GetFocusedElement()
+        if _password_flag(lambda: control.GetCurrentPropertyValue(UIA_ISPASSWORD)):
+            raise DriverRefused(policy.classify_action("type_text", target_password=True)["reason"])
+        identity = control.GetRuntimeId()
+        if not identity or not control.CurrentIsEnabled or not control.CurrentHasKeyboardFocus:
+            raise DriverRefused("No se pudo confirmar la identidad o el foco del control.")
+        return ",".join(str(int(part)) for part in identity)
+
+    return str(_run_on_worker(check, 5.0))
+
+
+def read_focused_target(identity: str) -> JsonObject:
+    def read() -> JsonObject:
+        iuia = _iuia()
+        control = iuia.GetFocusedElementBuildCache(_uia_cache_request(iuia))
+        entry = _entry_from_cached(control, known_control_types())
+        if (not entry or entry["runtime_id"] != identity or entry["is_password"] or not entry["enabled"]
+                or control.CachedIsOffscreen or not control.CurrentHasKeyboardFocus):
+            raise DriverRefused("El control cambió tras la escritura. Vuelve a observar el escritorio.")
+        return entry
+
+    return cast(JsonObject, _run_on_worker(read, 5.0))
 
 
 _STALE_MESSAGE = (

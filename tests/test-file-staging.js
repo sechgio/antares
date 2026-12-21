@@ -227,7 +227,7 @@ async function main() {
       const viaLink = createFileCapability({ filePath: path.join(linkDir, 'Foto0.JPG'), mode: 'read' });
       assert.strictEqual(resolveCapability(viaLink.token, 'read', null).path, path.join(linkDir, 'Foto0.JPG'));
       await Promise.resolve();
-      fs.rmSync(linkDir, { recursive: false, force: true });
+      fs.unlinkSync(linkDir);
       fs.symlinkSync(realB, linkDir, 'junction');
       assert.throws(
         () => resolveCapability(viaLink.token, 'read', null),

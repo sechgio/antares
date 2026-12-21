@@ -7,6 +7,12 @@ export interface ReportItemEnvelope<TReport> {
   item?: TReport;
 }
 
+export interface ReportImportPreview {
+  valid: number;
+  discarded: number;
+  existing: number;
+}
+
 export interface ReportImportEnvelope {
   success?: boolean;
   message?: string;
@@ -22,6 +28,7 @@ interface ReportApiSpec<TReport> {
   update: (id: string, item: Partial<TReport>) => Promise<ReportItemEnvelope<TReport>>;
   delete: (id: string) => Promise<unknown>;
   clear: () => Promise<unknown>;
+  previewImport: (params: { filename: string; content_b64: string; plantilla?: string }) => Promise<ReportImportPreview>;
   importFile: (params: { filename: string; content_b64: string }) => Promise<ReportImportEnvelope>;
 }
 
@@ -44,6 +51,8 @@ export function createReportApi<TReport, TListItem>(
     update: async (id: string, item: TReport) => (await spec.update(id, item)).item as TReport,
     delete: (id: string) => spec.delete(id),
     clear: () => spec.clear(),
+    previewImport: (filename: string, content_b64: string, extra?: Record<string, unknown>) =>
+      spec.previewImport({ ...(extra ?? {}), filename, content_b64 }),
     importFile: (filename: string, content_b64: string, extra?: Record<string, unknown>) =>
       spec.importFile({ ...(extra ?? {}), filename, content_b64 }),
   };

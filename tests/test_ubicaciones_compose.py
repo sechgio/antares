@@ -46,32 +46,6 @@ def test_dimensions_preview_matches_export_proportions(formato: str) -> None:
 
 
 @pytest.mark.parametrize("formato", ["vertical", "horizontal"])
-def test_compose_output_dimensions(formato: str) -> None:
-    cap_w, cap_h = _map_capture_size(formato, preview=False)
-    img = _compose_ubicacion_image(
-        SAMPLE_DATOS,
-        formato,
-        _fake_map_png(cap_w, cap_h),
-        preview=False,
-    )
-    expected = _dimensions_for(formato, preview=False)
-    assert img.size == (expected[0], expected[1])
-
-
-@pytest.mark.parametrize("formato", ["vertical", "horizontal"])
-def test_compose_preview_dimensions(formato: str) -> None:
-    cap_w, cap_h = _map_capture_size(formato, preview=True)
-    img = _compose_ubicacion_image(
-        SAMPLE_DATOS,
-        formato,
-        _fake_map_png(cap_w, cap_h),
-        preview=True,
-    )
-    expected = _dimensions_for(formato, preview=True)
-    assert img.size == (expected[0], expected[1])
-
-
-@pytest.mark.parametrize("formato", ["vertical", "horizontal"])
 def test_footer_is_black_without_map_strip(formato: str) -> None:
     cap_w, cap_h = _map_capture_size(formato, preview=False)
     map_bytes = _fake_map_png(cap_w, cap_h, (100, 150, 200))
@@ -79,6 +53,7 @@ def test_footer_is_black_without_map_strip(formato: str) -> None:
     out_w, out_h, footer_h = _dimensions_for(formato, preview=False)
     map_h = out_h - footer_h
 
+    assert img.size == (out_w, out_h)
     left = img.getpixel((0, map_h))
     right = img.getpixel((out_w - 1, map_h))
     assert sum(left) < 80
@@ -153,6 +128,7 @@ def test_composed_pin_colored_tip_is_at_map_center(formato: str) -> None:
         custom_styles={"texts": hidden_texts, "map": {"overlayAlpha": 0}},
     )
     out_w, out_h, footer_h = _dimensions_for(formato, preview=True)
+    assert img.size == (out_w, out_h)
     map_center = (out_w / 2, (out_h - footer_h) / 2)
 
     colored_pin_pixels = [
@@ -238,8 +214,6 @@ def test_preview_and_export_reuse_the_same_map_extent(formato: str, monkeypatch:
 
 
 def test_output_pdf_filename_sanitizes_windows_invalid_chars() -> None:
-    invalid = set('<>:"/\\|?*')
-
     assert _output_pdf_filename("A:B") == "A_B.pdf"
     assert _output_pdf_filename("A?B*C") == "A_B_C.pdf"
     assert _output_pdf_filename('A"B|C') == "A_B_C.pdf"
@@ -247,11 +221,7 @@ def test_output_pdf_filename_sanitizes_windows_invalid_chars() -> None:
     assert _output_pdf_filename("A/B\\C") == "A_B_C.pdf"
 
     assert _output_pdf_filename("RA-10") == "RA-10.pdf"
-
-    for cod in ["A:B", "A?B*C", 'A"B|C', "A<B>C", "A/B\\C", "RA-10", "ID 42"]:
-        name = _output_pdf_filename(cod)
-        assert not (invalid & set(name)), f"{name!r} still contains invalid chars"
-        assert name.endswith(".pdf")
+    assert _output_pdf_filename("ID 42") == "ID 42.pdf"
 
 
 def test_compose_skips_resize_when_map_size_matches(monkeypatch: pytest.MonkeyPatch) -> None:

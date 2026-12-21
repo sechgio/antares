@@ -4,17 +4,19 @@ const { browserError } = require('./agent-browser-url');
 const {
   RESULT_BUDGET,
   SECRET_FIELD_JS,
+  SECRET_FIELD_ERROR,
   delay,
   settle,
   DEEP_JS,
+  BODY_TEXT_JS,
+  isolated,
   snapshot,
   refId,
-  refGuard,
-  assertSameDocument,
   inRef,
   ensureDebugger,
   observeAfter,
 } = require('./agent-browser-page');
+const { inspectFields, keyWriteGuard } = require('./agent-browser-fields');
 const { pendingMouseInputs, noteUserInput, assertInteraction } = require('./agent-browser-tabs');
 const { MAX_FILL_FIELDS, WAIT_MAX_MS, WAIT_STEP_MS } = require('./agent-browser-tool-specs');
 
@@ -70,10 +72,6 @@ const VIRTUAL_KEYS = {
   "'": 222,
 };
 
-const SECRET_FIELD_ERROR =
-  'El campo pide una contraseña, un código o datos de tarjeta: el agente no escribe en él. ' +
-  'Cede el control con web_handover para que lo complete el usuario';
-
 async function locate(contents, ref, { scroll = true } = {}) {
   const id = String(ref || '').replace(/[^0-9]/g, '');
   if (!id) throw new Error('Indica la referencia del elemento (web_read)');
@@ -81,10 +79,18 @@ async function locate(contents, ref, { scroll = true } = {}) {
     contents,
     id,
     () => `
-    if (${scroll}) found.el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-    found = byRef('${id}') || found;
+    if (${scroll}) {
+      found.el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      found = byRef('${id}');
+      if (!found || found.changed) return { stale: true };
+    }
     const el = found.el;
     const r = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    if (el.matches(':disabled') || el.closest('[inert],[aria-disabled=true]') ||
+        style.visibility !== 'visible' || style.display === 'none' || r.width <= 1 || r.height <= 1) {
+      return { unavailable: true };
+    }
     const lx = r.left + r.width / 2;
     const ly = r.top + r.height / 2;
     const toggle = el.type === 'checkbox' || el.type === 'radio';
@@ -92,9 +98,9 @@ async function locate(contents, ref, { scroll = true } = {}) {
     for (;;) {
       const hit = root.elementFromPoint ? root.elementFromPoint(x, y) : null;
       const label = hit && hit.closest ? hit.closest('label') : null;
-      const reaches = !hit || hit === surface || surface.contains(hit) || hit.contains(surface)
-        || (label && surface.labels && [...surface.labels].includes(label))
-        || (surface === el && toggle && hit.parentElement === el.parentElement);
+      if (!hit) return { outside: true };
+      const reaches = hit === surface || surface.contains(hit)
+        || (label && surface.labels && [...surface.labels].includes(label));
       if (!reaches) { covered = hit; break; }
       if (root.host) surface = root.host;
       else {
@@ -116,6 +122,13 @@ async function locate(contents, ref, { scroll = true } = {}) {
         .trim().replace(/\\s+/g, ' ').slice(0, 60) + '»' }) };
   `,
   );
+  assertHittable(rect, id);
+  return { ...rect, ref: id };
+}
+
+function assertHittable(rect, id) {
+  if (rect.unavailable) throw browserError('El control está deshabilitado o no es visible', 'UNAVAILABLE');
+  if (rect.outside) throw browserError('El control está fuera de la vista. Desplaza la página y vuelve a leerla', 'OUT_OF_VIEW');
   if (rect.covered) {
     throw browserError(
       `Otro elemento tapa la referencia ${id}: ${rect.covered}. Ciérralo (un aviso de cookies, un diálogo o ` +
@@ -123,15 +136,22 @@ async function locate(contents, ref, { scroll = true } = {}) {
       'COVERED',
     );
   }
-  return rect;
 }
 
-async function send(input, method, event) {
+async function prepareInput(input, beforeSend) {
+  await assertInteraction(input);
+  if (await ensureDebugger(input.contents)) await assertInteraction(input);
+  if (beforeSend) {
+    await beforeSend();
+    await assertInteraction(input);
+  }
+}
+
+async function send(input, method, event, beforeSend) {
   const target = input.contents;
   let mouseInput;
   try {
-    await assertInteraction(input);
-    if (await ensureDebugger(target)) await assertInteraction(input);
+    await prepareInput(input, beforeSend);
     if (method === 'Input.dispatchMouseEvent' && event.type === 'mousePressed') {
       const zoom = target.getZoomFactor();
       mouseInput = {
@@ -159,24 +179,24 @@ async function clickAt(input, point, clicks = 1) {
   const y = Math.round(point.y);
   await send(input, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', clickCount: 1 });
   await delay(30);
-  for (let clickCount = 1; clickCount <= clicks; clickCount += 1) {
-    for (const type of ['mousePressed', 'mouseReleased']) {
-      await send(input, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount });
-      await delay(30);
+  const stable = async () => {
+    const current = await locate(input.contents, point.ref, { scroll: false });
+    if (x !== current.x || y !== current.y) {
+      throw browserError('El control se movió. Vuelve a leer la página antes de hacer clic', 'TARGET_MOVED');
     }
+  };
+  for (let clickCount = 1; clickCount <= clicks; clickCount += 1) {
+    const event = { x, y, button: 'left', clickCount };
+    await send(input, 'Input.dispatchMouseEvent', { type: 'mousePressed', ...event }, stable);
+    await delay(30);
+    await send(input, 'Input.dispatchMouseEvent', { type: 'mouseReleased', ...event });
+    await delay(30);
   }
 }
 
 async function dragTo(input, params) {
   const from = await locate(input.contents, params.ref);
   const to = await locate(input.contents, params.to, { scroll: false });
-  if (to.outside) {
-    throw browserError(
-      'El destino no se ve junto al elemento que arrastras; desplaza la página con web_scroll hasta que ' +
-        'ambos se vean y vuelve a leerla',
-      'OUT_OF_VIEW',
-    );
-  }
   const mouse = (type, x, y, extra = {}) =>
     send(input, 'Input.dispatchMouseEvent', { type, x: Math.round(x), y: Math.round(y), button: 'left', ...extra });
   await mouse('mouseMoved', from.x, from.y);
@@ -219,18 +239,26 @@ async function pressCombo(input, combo) {
     windowsVirtualKeyCode: VIRTUAL_KEYS[keyCode] || keyCode.toUpperCase().charCodeAt(0),
   };
   const text = keyCode === 'Enter' ? '\r' : key.length === 1 && !(mask & 7) ? key : '';
-  await send(input, 'Input.dispatchKeyEvent', { type: 'keyDown', ...event, ...(text ? { text } : {}) });
+  await send(input, 'Input.dispatchKeyEvent', { type: 'keyDown', ...event, ...(text ? { text } : {}) },
+    keyWriteGuard(input, key, mask));
   await send(input, 'Input.dispatchKeyEvent', { type: 'keyUp', ...event });
 }
 
-function selectAllScript(id) {
-  return `(() => {
-    ${DEEP_JS}
-    const found = byRef('${id}');
-    const el = found && found.el;
-    if (el && 'select' in el) el.select();
-    else ((found && found.root.execCommand ? found.root : document)).execCommand('selectAll');
-  })()`;
+async function typeField(input, ref, text, clear, submit = false) {
+  const target = await locate(input.contents, ref);
+  if (target.secret) throw browserError(SECRET_FIELD_ERROR, 'SECRET_FIELD');
+  const check = (mode) => inspectFields(input.contents, [target.ref], mode);
+  await check('preflight');
+  await clickAt(input, target);
+  if (clear) {
+    await assertInteraction(input);
+    await check('clear');
+  }
+  await send(input, 'Input.insertText', { text }, () => check('insert'));
+  if (submit) {
+    await check('submit');
+    await pressCombo(input, 'enter');
+  }
 }
 
 async function waitFor(contents, params, signal) {
@@ -240,7 +268,9 @@ async function waitFor(contents, params, signal) {
   if (!text && !gone && !url) throw new Error('Indica text, gone o url');
   const timeout = Math.min(WAIT_MAX_MS, Math.max(WAIT_STEP_MS, Number(params.timeout_ms) || WAIT_DEFAULT_MS));
   const check = `(() => {
-    const body = (document.body ? document.body.innerText : '').toLowerCase();
+    ${DEEP_JS}
+    ${BODY_TEXT_JS}
+    const body = bodyText(roots(document)).toLowerCase();
     return { text: !${JSON.stringify(text)} || body.includes(${JSON.stringify(text)}),
       gone: !${JSON.stringify(gone)} || !body.includes(${JSON.stringify(gone)}),
       url: !${JSON.stringify(url)} || location.href.includes(${JSON.stringify(url)}) };
@@ -250,7 +280,7 @@ async function waitFor(contents, params, signal) {
   const started = Date.now();
   for (;;) {
     signal?.throwIfAborted();
-    const state = await contents.executeJavaScript(check, true);
+    const state = await isolated(contents, check);
     met = !!(state && state.text && state.gone && state.url);
     if (met || waited >= timeout) break;
     await delay(Math.min(WAIT_STEP_MS, timeout - waited), signal);
@@ -261,7 +291,7 @@ async function waitFor(contents, params, signal) {
     met,
     waited_ms: waited,
     ...(met ? {} : { note: `La condición no se cumplió en ${timeout} ms; no la des por hecha` }),
-    page: await snapshot(contents, 0, RESULT_BUDGET - 400),
+    page: await snapshot(contents, 0, RESULT_BUDGET - 400, { includeOrigin: true }),
   };
 }
 
@@ -288,9 +318,14 @@ async function scrollPage(contents, params, signal) {
   };
 }
 
+function optionValues(values) {
+  if (!Array.isArray(values) || !values.length) throw new Error('Indica las opciones a elegir');
+  if (values.length > 50) throw new Error('Elige como máximo 50 opciones');
+  return values.map((value) => String(value));
+}
+
 async function selectOptions(input, params) {
-  const values = Array.isArray(params.values) ? params.values.map((value) => String(value)).slice(0, 50) : [];
-  if (!values.length) throw new Error('Indica las opciones a elegir');
+  const values = optionValues(params.values);
   const id = refId(params.ref);
   await locate(input.contents, params.ref);
   await assertInteraction(input);
@@ -303,24 +338,32 @@ async function selectOptions(input, params) {
     if (el.localName !== 'select') return { error: 'not_select' };
     const wanted = ${JSON.stringify(values)}.map((value) => value.trim().toLowerCase());
     const options = [...el.options];
-    const chosen = options.filter((option) => wanted.includes(option.value.trim().toLowerCase())
-      || wanted.includes(option.text.trim().toLowerCase()));
+    const matches = wanted.map(value => options.filter(option => option.value.trim().toLowerCase() === value
+      || option.text.trim().toLowerCase() === value));
     const available = options.slice(0, 30).map((option) => option.text.trim());
-    if (!chosen.length) return { error: 'missing', available };
+    if (matches.some(group => group.length !== 1)) return { error: 'missing', available };
+    const chosen = matches.flat();
     if (!el.multiple && wanted.length > 1) return { error: 'single', available };
-    if (el.disabled) return { error: 'disabled', available };
+    if (el.matches(':disabled') || chosen.some(option => option.disabled || option.closest('optgroup[disabled]')))
+      return { error: 'disabled', available };
     options.forEach((option) => { option.selected = chosen.includes(option) && (el.multiple || option === chosen[0]); });
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    return { selected: options.filter((option) => option.selected).map((option) => option.text.trim()) };
+    const selected = [...el.selectedOptions];
+    if (!el.isConnected || chosen.some(option => !selected.includes(option))
+      || selected.some(option => !chosen.includes(option))) return { error: 'changed' };
+    return { selected: selected.map((option) => option.text.trim()) };
   `,
   );
   if (picked.error === 'not_select')
     throw new Error('El elemento no es un desplegable nativo; ábrelo con web_click y elige la opción');
-  if (picked.error === 'disabled') throw new Error('El desplegable está deshabilitado');
+  if (picked.error === 'disabled') throw new Error('El desplegable o una opción están deshabilitados');
+  if (picked.error === 'changed') {
+    throw Object.assign(new Error('La página cambió la selección. Vuelve a leerla con web_read'), { uncertain: true });
+  }
   if (picked.error) {
     throw new Error(
-      `${picked.error === 'single' ? 'El desplegable admite una sola opción' : 'Ninguna opción coincide'}; ` +
+      `${picked.error === 'single' ? 'El desplegable admite una sola opción' : 'Falta una opción o hay coincidencias ambiguas'}; ` +
         `opciones disponibles: ${picked.available.join(' | ')}`,
     );
   }
@@ -344,7 +387,11 @@ async function setChecked(input, params) {
     ref: refId(params.ref),
     checked,
     changed: checked !== null && checked !== target.checked,
-    ...(checked === want ? {} : { note: 'El estado no quedó como pediste; vuelve a leer la página antes de seguir' }),
+    ...(checked === want ? {} : {
+      unconfirmed: [refId(params.ref)],
+      page_time_origin: input.expected.page_time_origin,
+      note: 'El estado no quedó como pediste. Vuelve a leer la página antes de seguir.',
+    }),
     page: await snapshot(input.contents, 0, RESULT_BUDGET - 400),
   };
 }
@@ -359,67 +406,31 @@ async function fillFields(input, params) {
   if (texts.reduce((total, text) => total + text.length, 0) > MAX_FILL_TEXT) {
     throw new Error(`El texto de los campos excede ${MAX_FILL_TEXT} caracteres`);
   }
-  const kinds = await input.contents.executeJavaScript(
-    `(() => {
-    ${refGuard(input.contents)}
-    ${DEEP_JS}
-    const secret = ${SECRET_FIELD_JS};
-    return ${JSON.stringify(ids)}.map((id) => {
-      const found = byRef(id);
-      if (!found) return 'missing';
-      const el = found.el;
-      if (secret(el)) return 'secret';
-      if (el.disabled || el.readOnly) return 'readonly';
-      const text = el.localName === 'textarea' || el.isContentEditable
-        || (el.localName === 'input' && ['text', 'search', 'email', 'tel', 'url', 'number', ''].includes(el.type));
-      return text ? 'text' : 'other';
-    });
-  })()`,
-    true,
-  );
-  assertSameDocument(kinds);
-  const problem = kinds.findIndex((kind) => kind !== 'text');
-  if (problem >= 0) {
-    const ref = ids[problem];
-    if (kinds[problem] === 'secret') throw browserError(SECRET_FIELD_ERROR, 'SECRET_FIELD');
-    throw new Error(
-      kinds[problem] === 'missing'
-        ? `El campo ${ref} ya no está en la página; vuelve a leerla con web_read`
-        : kinds[problem] === 'readonly'
-          ? `El campo ${ref} está deshabilitado o es de solo lectura`
-          : `La referencia ${ref} no es un campo de texto; usa web_select o web_check`,
-    );
-  }
+  await inspectFields(input.contents, ids, 'preflight');
+  const origin = input.expected.page_time_origin;
   let written = 0;
+  let verified;
+  let page;
   try {
     for (let index = 0; index < ids.length; index += 1) {
-      await clickAt(input, await locate(input.contents, ids[index]));
-      await assertInteraction(input);
-      await input.contents.executeJavaScript(selectAllScript(ids[index]), true);
-      await send(input, 'Input.insertText', { text: texts[index] });
+      await typeField(input, ids[index], texts[index], true);
       written += 1;
     }
+    await assertInteraction(input);
+    verified = await inspectFields(input.contents, ids, 'verify', texts);
+    page = await observeAfter(input.contents);
   } catch (error) {
-    if (written)
-      error.message += ` (ya se escribieron ${written} de ${ids.length} campos; vuelve a leer la página antes de seguir)`;
+    if (written) {
+      error.uncertain = true;
+      error.message += ` (se envió texto a ${written} de ${ids.length} campos; vuelve a leer la página antes de seguir)`;
+    }
+    if (error.uncertain && Number.isFinite(origin)) error.page_time_origin = origin;
     throw error;
   }
-  const filledValues = await input.contents.executeJavaScript(
-    `(() => {
-    ${DEEP_JS}
-    return ${JSON.stringify(ids)}.map((id) => {
-      const found = byRef(id);
-      if (!found) return null;
-      return found.el.isContentEditable ? found.el.innerText : found.el.value;
-    });
-  })()`,
-    true,
-  );
   const confirmed = [];
   const unconfirmed = [];
   ids.forEach((id, index) => {
-    const value = Array.isArray(filledValues) ? filledValues[index] : null;
-    (typeof value === 'string' && value.trim() === texts[index].trim() ? confirmed : unconfirmed).push(id);
+    (verified[index] === 'text' ? confirmed : unconfirmed).push(id);
   });
   return {
     filled: written,
@@ -427,10 +438,11 @@ async function fillFields(input, params) {
     ...(unconfirmed.length
       ? {
           unconfirmed,
+          ...(Number.isFinite(origin) ? { page_time_origin: origin } : {}),
           note: 'Estos campos no muestran el texto escrito (la página pudo darle formato o rechazarlo); revísalos con web_read',
         }
       : {}),
-    page: await observeAfter(input.contents),
+    page,
   };
 }
 
@@ -438,18 +450,13 @@ async function uploadFile(input, ref, filePath) {
   const id = String(ref || '').replace(/[^0-9]/g, '');
   if (!id) throw new Error('Indica la referencia del campo (web_read)');
   if (!filePath) throw new Error('Indica la ruta del archivo');
-  const field = await input.contents.executeJavaScript(
-    `(() => {
-    ${refGuard(input.contents)}
-    const el = document.querySelector('[data-antares-ref="${id}"]');
-    if (!el) return null;
+  const inspect = () => inRef(input.contents, id, () => `
+    if (found.root !== document) return null;
+    const el = found.el;
     el.scrollIntoView({ block: 'center', inline: 'center' });
     return { tag: el.tagName.toLowerCase(), type: el.type || '' };
-  })()`,
-    true,
-  );
-  assertSameDocument(field);
-  if (!field) throw new Error('El elemento ya no está en la página; vuelve a leerla con web_read');
+  `);
+  const field = await inspect();
   if (field.tag !== 'input' || field.type !== 'file') throw new Error('El elemento no es un campo de archivo');
   await delay(120);
   await assertInteraction(input);
@@ -460,18 +467,19 @@ async function uploadFile(input, ref, filePath) {
     selector: `[data-antares-ref="${id}"]`,
   });
   if (!node.nodeId) throw new Error('El campo de archivo ya no está en la página; vuelve a leerla con web_read');
+  await inspect();
+  await assertInteraction(input);
   await input.contents.debugger.sendCommand('DOM.setFileInputFiles', { files: [filePath], nodeId: node.nodeId });
   return { uploaded: filePath, ref: id, page: await observeAfter(input.contents) };
 }
 
 module.exports = {
-  SECRET_FIELD_ERROR,
   locate,
   send,
   clickAt,
   dragTo,
   pressCombo,
-  selectAllScript,
+  typeField,
   waitFor,
   scrollPage,
   selectOptions,

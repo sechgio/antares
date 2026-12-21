@@ -138,6 +138,12 @@ async function run() {
     assert(quitCalls === 0, 'failed save keeps the app open');
     assert(killedPython === 0, 'failed save preserves the backend for another attempt');
 
+    const originalSend = mainWindow.webContents.send;
+    mainWindow.webContents.send = () => { throw new Error('renderer unavailable'); };
+    await beforeQuit({ preventDefault: () => { prevented += 1; } });
+    mainWindow.webContents.send = originalSend;
+    assert(quitCalls === 0 && killedPython === 0, 'a missing acknowledgement preserves the live window');
+
     const retryQuit = beforeQuit({ preventDefault: () => { prevented += 1; } });
     const accepted = await flushAck({
       sender: { id: mainWindow.webContents.id, mainFrame: mainWindow.webContents.mainFrame },

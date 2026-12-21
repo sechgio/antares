@@ -8,6 +8,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Generic, TypeVar
 
+from backend.core.exceptions import DatabaseError
 from backend.utils.atomic_write import atomic_write_json
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,7 @@ class JsonConfigStore(Generic[T]):
         serialize: Callable[[T], Any],
         label: str,
         cached: bool = True,
+        strict: bool = False,
     ) -> None:
         self._path_fn = path_fn
         self._default = default
@@ -32,20 +34,34 @@ class JsonConfigStore(Generic[T]):
         self._serialize = serialize
         self._label = label
         self._cached = cached
+        self._strict = strict
         self._lock = threading.RLock()
         self._cache: tuple[Path, T] | None = None
 
     def _read(self, path: Path) -> T:
-        if path.exists():
-            try:
-                with open(path, encoding="utf-8") as f:
-                    data = json.load(f)
-                parsed = self._parse(data)
-                if parsed is not None:
-                    return parsed
-            except (json.JSONDecodeError, OSError, TypeError) as exc:
-                logger.warning("Error leyendo %s, usando defaults: %s", self._label, exc)
+        try:
+            with open(path, encoding="utf-8") as f:
+                return self._parse_checked(json.load(f))
+        except FileNotFoundError:
+            return self._default()
+        except (ValueError, OSError) as exc:
+            return self._read_failure(exc)
+
+    def _parse_checked(self, data: Any) -> T:
+        parsed = self._parse(data)
+        if parsed is None:
+            raise ValueError(f"Formato incompatible de {self._label}")
+        return parsed
+
+    def _read_failure(self, exc: ValueError | OSError) -> T:
+        if self._strict:
+            raise DatabaseError(f"No se pudo leer {self._label}: formato incompatible o inaccesible") from exc
+        logger.warning("Error leyendo %s, usando defaults: %s", self._label, exc)
         return self._default()
+
+    def _cache_value(self, path: Path, value: T) -> None:
+        if self._cached:
+            self._cache = (path, deepcopy(value))
 
     def load(self) -> T:
         with self._lock:
@@ -53,16 +69,16 @@ class JsonConfigStore(Generic[T]):
             if self._cached and self._cache is not None and self._cache[0] == path:
                 return deepcopy(self._cache[1])
             value = self._read(path)
-            if self._cached:
-                self._cache = (path, value)
+            self._cache_value(path, value)
             return deepcopy(value)
 
     def save(self, value: T) -> T:
         with self._lock:
             path = self._path_fn()
+            if self._strict:
+                self._read(path)
             atomic_write_json(path, self._serialize(value))
-            if self._cached:
-                self._cache = (path, value)
+            self._cache_value(path, value)
             return value
 
     def invalidate(self) -> None:

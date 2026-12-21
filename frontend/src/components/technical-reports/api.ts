@@ -11,6 +11,7 @@ export const technicalReportsApi = {
       update: api.technicalReportsUpdate,
       delete: api.technicalReportsDelete,
       clear: api.technicalReportsClear,
+      previewImport: (body) => api.reportImportPreview('technical_reports', body),
       importFile: api.technicalReportsImportFile,
     },
   ),

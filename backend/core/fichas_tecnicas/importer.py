@@ -166,7 +166,24 @@ def _row_to_ficha(row: dict[str, Any], number: int) -> dict[str, Any]:
     return FichaTecnica.normalize(ficha)
 
 
-def import_fichas_from_bytes(filename: str, content: bytes) -> list[dict[str, Any]]:
+def _import_columns() -> set[str]:
+    sample = create_empty_ficha(1)
+    columns = set(sample) - {"id", "last_modified", "status", "servicio", "tratamiento", "obs_rec", "productos"}
+    columns.update(sample["obs_rec"])
+    for section in ("servicio", "tratamiento"):
+        columns.update(f"{section}_{key}" for key in sample[section])
+    columns.add("servicio_limpieza_pozos")
+    columns.update(f"personal_tecnico_{i}" for i in range(1, 7))
+    columns.update(
+        f"producto_{i}_{field}" for i in range(1, 5)
+        for field in ("nombre", "composicion", "lote", "vencimiento", "unidad", "concentracion", "cantidad")
+    )
+    return columns
+
+
+def import_fichas_from_bytes(
+    filename: str, content: bytes, *, counts: dict[str, int] | None = None,
+) -> list[dict[str, Any]]:
     return import_reports(
         filename,
         content,
@@ -174,4 +191,6 @@ def import_fichas_from_bytes(filename: str, content: bytes) -> list[dict[str, An
         parse_xlsx=parse_xlsx_bytes,
         transform_row=_row_to_ficha,
         to_int=_safe_int,
+        counts=counts,
+        known_columns=_import_columns(),
     )

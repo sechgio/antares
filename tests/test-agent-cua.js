@@ -7,6 +7,7 @@ const path = require('node:path');
 const childProcess = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
+const { throws, rejects } = require('node:assert/strict');
 const { assert, finish, stubModule } = require('./helpers/harness');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-cua-test-'));
@@ -49,7 +50,143 @@ childProcess.spawn = (exe, args, options) => fakeChild(args, options);
 const cua = require('../electron/agent-cua');
 const { nativeToolSpecs, nativeToolContext } = require('../electron/agent-native-tools');
 
+function fixture(id, snapshot, elements = [], extra = {}) {
+  return { pid: 72, window_id: id, app_name: 'Editor.exe', window_title: 'Documento ' + id,
+    snapshot_id: snapshot, elements, ...extra };
+}
+
+async function testTargets() {
+  const sessionId = 'demo-A';
+  const remember = (state) => cua.remember('get_window_state', {}, state, sessionId);
+  const target = { pid: 72, element_token: 's00000002:0' };
+  const field = { role: 'Edit', label: 'Cantidad', element_token: target.element_token };
+  remember(fixture(1, 's00000001'));
+  remember(fixture(2, 's00000002', [field]));
+  const context = cua.approvalContext('cua_type_text', target, sessionId);
+  assert(context.window === 'Documento 2' && context.element.includes('Cantidad'),
+    'el token elige la segunda ventana de un mismo proceso');
+  const approve = (params, session = sessionId) => cua.approvalContext('cua_click', params, session);
+  throws(() => approve({ pid: 72 }), /ventana/i);
+  throws(() => approve({ ...target, pid: 88 }), /ventana/i);
+  throws(() => approve({ ...target, window_id: 1 }), /ventana/i);
+  throws(() => approve(target, 'demoA'), /ventana/i);
+  answers.list_windows.structuredContent.windows = [1, 2].map((id) =>
+    ({ pid: 72, window_id: id, title: 'Documento ' + id, app_name: 'Editor.exe' }));
+  answers.type_text = { structuredContent: { effect: 'confirmed' } };
+  const result = await cua.run('cua_type_text', { ...target, text: '12' }, { sessionId });
+  assert(result.pid === 72 && result.window_id === 2 && result.target_label === 'Cantidad' && result.target_role === 'Edit',
+    'se puede verificar la escritura contra el campo de la ventana correcta');
+  answers.list_windows.structuredContent.windows[1].title = 'Otro documento';
+  const sent = calls.filter((c) => c.name === 'type_text').length;
+  await rejects(cua.run('cua_type_text', { ...target, text: '12' }, { sessionId }), /ventana/i);
+  assert(calls.filter((c) => c.name === 'type_text').length === sent, 'un título distinto detiene la entrega');
+  remember(fixture(2, 's00000002', [field]));
+  remember(fixture(2, 's00000003'));
+  throws(() => approve(target), /ventana/i);
+  await rejects(cua.run('cua_click', target, { sessionId }), /ventana/i);
+  remember(fixture(2, 's00000002', [field]));
+  remember(fixture(1, 's00000004', [], { invalidated_snapshot_ids: ['s00000002'] }));
+  throws(() => approve(target), /ventana/i);
+  remember(fixture(2, 's00000002', [field]));
+  answers.list_windows.structuredContent.windows[1].title = 'Documento 2';
+  answers.type_text = { structuredContent: { effect: 'confirmed', window_id: 1 } };
+  await rejects(cua.run('cua_type_text', { ...target, text: '12' }, { sessionId }),
+    { uncertain: true, computerTarget: { pid: 72, window_id: 2 } });
+  throws(() => approve(target), /ventana/i);
+  remember(fixture(2, 's00000002', [field]));
+  answers.type_text = { isError: true, content: [{ type: 'text', text: 'Error: canario de escritura' }] };
+  await rejects(cua.run('cua_type_text', { ...target, text: 'canario de escritura' }, { sessionId }),
+    (error) => !error.message.includes('canario de escritura'));
+}
+
+async function testReads() {
+  const opts = { sessionId: 'demo-B' };
+  const read = (params = {}, options = opts) =>
+    cua.run('cua_window_state', { pid: 72, window_id: 2, ...params }, options);
+  answers.get_window_state = { structuredContent: fixture(2, 's00000005', [],
+    { truncated: true, truncation_reason: 'timeout' }) };
+  const partial = await read();
+  assert(partial.truncated && /tiempo/i.test(partial.note) && calls.at(-1).arguments.include_screenshot === false,
+    'señala lectura incompleta por plazo sin captura por defecto');
+  const elements = Array.from({ length: 300 }, (_, i) =>
+    ({ element_index: i, role: 'Button', label: 'Boton ' + i, element_token: 's00000006:' + i }));
+  elements[299].focused = true;
+  answers.get_window_state.structuredContent = fixture(2, 's00000006', elements);
+  await read({}, { sessionId: 'demoB' });
+  const other = calls.at(-1).arguments;
+  let page = await read();
+  assert(calls.at(-1).arguments.timeout_ms === 5000 && !other.timeout_ms && other.session !== calls.at(-1).arguments.session,
+    'el plazo ampliado se limita a la siguiente lectura autorizada de la misma sesión y ventana');
+  assert(page.projection_truncated && page.next_cursor && page.elements[0].element_index === 299,
+    'el control enfocado llega en la primera página');
+  const cursor = page.next_cursor;
+  const before = calls.length;
+  await rejects(read({ cursor }, { sessionId: 'demoB' }), /página/i);
+  await rejects(read({ cursor, window_id: 1 }), /página/i);
+  const tokens = [];
+  while (page) {
+    assert(JSON.stringify(page).length <= 6000, 'la página conserva sus elementos antes del resumen');
+    tokens.push(...page.elements.map((item) => item.element_token));
+    if (!page.next_cursor) break;
+    page = await read({ cursor: page.next_cursor });
+    if (tokens.length > 300) throw new Error('Paginación no avanza');
+  }
+  assert(tokens.length === 300 && new Set(tokens).size === 300 && page.cached === true && calls.length === before,
+    'las páginas completan la misma instantánea sin volver a recorrer el árbol');
+  elements[0].label = 'X'.repeat(12000);
+  const next = await read({ query: 'Boton 295' });
+  assert(!calls.at(-1).arguments.timeout_ms && next.elements[0].element_index === 295 && JSON.stringify(next).length <= 6000,
+    'una lectura útil restablece el plazo y conserva la coincidencia aunque una etiqueta desborde el presupuesto');
+  await rejects(read({ cursor }), /página/i);
+  const previous = next.next_cursor;
+  answers.get_window_state.structuredContent = fixture(2, 's00000007', [
+    { role: 'Edit', label: 'Clave', is_password: true, value: 'dato privado', element_token: 's00000007:0' },
+  ]);
+  const hidden = await read();
+  assert(!JSON.stringify(hidden).includes('dato privado') && !hidden.elements[0].element_token,
+    'un control marcado como contraseña no expone su valor ni permite actuar con su token');
+  throws(() => cua.approvalContext('cua_type_text', { element_token: 's00000007:0' }, opts.sessionId), /ventana/i);
+  answers.get_window_state.structuredContent = fixture(2, 's00000007', [
+    { role: 'Edit', label: 'API key', value: 'dato privado', element_token: 's00000007:1' },
+    { role: 'Edit', sensitive: true, value: 'dato privado', element_token: 's00000007:2' },
+    { role: 'Edit', isPassword: true, value: 'dato privado', element_token: 's00000007:3' },
+    { role: 'Edit', label: 'Mensaje', value: 'dato visible' },
+  ]);
+  const anonymous = await read({}, {});
+  assert(!JSON.stringify(anonymous).includes('dato privado') && !anonymous.elements.some((row) => row.element_token)
+    && anonymous.elements[3].value === 'dato visible', 'sin sesión también se ocultan los datos y tokens sensibles');
+  await rejects(read({ cursor: previous }), /página/i);
+  for (const count of [1, 30, 100]) {
+    const rows = Array.from({ length: count }, (_, i) => ({
+      role: 'Edit', label: 'Mismo nombre', element_token: 's00000008:' + i, value: 'Valor ' + i,
+    }));
+    answers.get_window_state.structuredContent = fixture(2, 's00000008', rows);
+    const found = await read({ query: 'Valor ' + (count - 1) });
+    assert(found.elements.some((item) => item.value === 'Valor ' + (count - 1)) && JSON.stringify(found).length <= 6000,
+      'el destino al final se conserva aun con etiquetas repetidas (' + count + ' controles)');
+  }
+  answers.get_window_state.structuredContent = fixture(2, 's00000009', [{ role: 'Edit', value: 'a'.repeat(12000) }]);
+  const long = await read();
+  assert(long.elements[0].value_truncated && long.projection_truncated && !long.elements[0].value,
+    'un valor enorme no se muestra como si fuera una lectura completa');
+  answers.get_window_state.structuredContent = fixture(1, 's00000010');
+  await rejects(read(), /otra ventana/i);
+}
+
+function checkFixtureScope() {
+  const { isFixtureRead } = require('./helpers/cua-model-read');
+  const target = { pid: 11, window_id: 7 };
+  const call = { name: 'cua_window_state', arguments: { ...target, query: 'Campo de prueba' } };
+  assert(isFixtureRead([call], target), 'el piloto permite una lectura dirigida al campo del formulario B');
+  const invalid = [{ window_id: 8 }, { pid: 9 }, { include_screenshot: true }, { query: '' },
+    { query: ['Campo'] }, { cursor: 'next' }, { session: 'otra' }];
+  assert(invalid.every((extra) => !isFixtureRead([{ ...call, arguments: { ...call.arguments, ...extra } }], target))
+    && !isFixtureRead([call, call], target) && !isFixtureRead([{ ...call, name: 'cua_click' }], target),
+  'el piloto bloquea otras ventanas, capturas, consultas amplias, parámetros ajenos y acciones adicionales');
+}
+
 async function main() {
+  checkFixtureScope();
   process.env.ANTARES_TEST_SECRET_CANARY = 'secreto-canario';
   const specs = nativeToolSpecs().filter((spec) => spec.name.startsWith('cua_'));
   assert(specs.length === 15 && specs.every((spec) => spec.module === 'computer' && spec.kind === 'native'),
@@ -94,7 +231,7 @@ async function main() {
       window_bounds: { x: 10, y: 20, width: 800, height: 600 }, tree_markdown: '# árbol',
       elements: [{ element_index: 0, element_token: 's00000001:0', role: 'Document', label: 'Editor de texto' }] } };
   const shots = path.join(tmp, 'user', 'drafts', 's1.screens');
-  const state = await cua.run('cua_window_state', { pid: 42, window_id: 7 }, { sessionId: 's1', dir: shots });
+  const state = await cua.run('cua_window_state', { pid: 42, window_id: 7, include_screenshot: true }, { sessionId: 's1', dir: shots });
   const stateArgs = calls.at(-1).arguments;
   assert(stateArgs.max_elements === 300 && stateArgs.max_image_dimension === 1280,
     'la lectura de ventana limita elementos y deja que el driver escale la captura');
@@ -128,6 +265,7 @@ async function main() {
   assert(!('app' in cua.approvalContext('cua_click', { window_id: 55 }, 'conv-B')),
     'la conversación B no hereda las ventanas descubiertas por A');
 
+  answers.list_windows.structuredContent.windows = [listed.windows[0]];
   answers.click = { content: [{ type: 'text', text: 'Clicked' }], structuredContent: { effect: 'suspected_noop', delivery: { mode: 'background' } } };
   const noop = await cua.run('cua_click', { pid: 42, window_id: 7, element_token: 's00000001:0' }, { sessionId: 's1' });
   assert(noop.effect === 'suspected_noop' && noop.note.includes('no la des por hecha'), 'un clic sin efecto avisa de que no está hecho');
@@ -141,6 +279,8 @@ async function main() {
   try { await cua.run('cua_kill_app', { pid: 42 }); } catch (error) { unavailable = error.message; }
   assert(unavailable && unavailable.includes('no disponible'), 'una herramienta fuera del catálogo se rechaza');
 
+  await testTargets();
+  await testReads();
   cua.close();
   assert(daemon.killed && proxy.killed, 'cerrar detiene el daemon y el proxy');
   fs.rmSync(tmp, { recursive: true, force: true });

@@ -54,7 +54,7 @@ function fakeContents(url = '') {
       elements: [],
       time_origin: 1,
     }),
-    executeJavaScriptInIsolatedWorld: async () => ({ url: contents.url, time_origin: 1 }),
+    executeJavaScriptInIsolatedWorld: async (world) => world === 1003 ? contents.executeJavaScript() : { url: contents.url, time_origin: 1 },
     debugger: Object.assign(new EventEmitter(), {
       isAttached: () => false,
       attach: () => {},

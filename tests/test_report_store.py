@@ -60,3 +60,17 @@ def test_resolve_report_store_paths_enables_legacy_only_for_development_default(
     path, legacy = resolve_report_store_paths(None, default_path, default_path, legacy_path)
     assert path == default_path
     assert legacy is None
+
+
+def test_new_report_after_renumber_preserves_existing_document(tmp_path):
+    from backend.core.technical_reports.database import TechnicalReportsDB
+
+    path = tmp_path / "reports.json"
+    store = TechnicalReportsDB(path)
+    store.create_empty()
+    second = store.create_empty()
+    second["metadata"]["informe_id"] = 1
+    second["observaciones"] = "Conservar"
+    store.update(second["id"], second)
+    assert store.create_empty()["id"] == "RPT-0003"
+    assert TechnicalReportsDB(path).get(second["id"])["observaciones"] == "Conservar"

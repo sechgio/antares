@@ -55,55 +55,6 @@ def test_render_pdf_returns_base64(monkeypatch) -> None:
     assert captured["pages"] == 1
 
 
-def test_render_docx_writes_output_path(tmp_path, monkeypatch) -> None:
-    out = tmp_path / "salida.docx"
-
-    def fake_render_docx(document, logos, images, image_paths=None):
-        return b"PK\x03\x04", "evidencia.docx"
-
-    monkeypatch.setattr(handler_module, "render_docx", fake_render_docx)
-
-    resp = handler_module.evidencia_volanteo_render(
-        {
-            **_document_payload(),
-            "logos": {},
-            "images": {},
-            "format": "docx",
-            "output_path": str(out),
-        },
-    )
-
-    assert resp["saved_path"] == str(out)
-    assert out.read_bytes() == b"PK\x03\x04"
-    assert resp["content_base64"] == ""
-
-
-def test_render_pdf_writes_output_path(tmp_path, monkeypatch) -> None:
-    out = tmp_path / "salida.pdf"
-
-    def fake_render_pdf(document, logos, images, image_paths=None):
-        return b"%PDF-disk-test", "evidencia.pdf"
-
-    monkeypatch.setattr(handler_module, "render_pdf", fake_render_pdf)
-
-    resp = handler_module.evidencia_volanteo_render(
-        {
-            **_document_payload(),
-            "logos": {},
-            "images": {},
-            "format": "pdf",
-            "output_path": "antares-write_token_pdf_123",
-            "_resolved_output_path": str(out),
-            "_write_token": "antares-write_token_pdf_123",
-        },
-    )
-
-    assert resp["saved_path"] == str(out)
-    assert resp["filename"] == "salida.pdf"
-    assert out.read_bytes() == b"%PDF-disk-test"
-    assert resp["content_base64"] == ""
-
-
 def test_render_pdf_uses_preview_html_when_provided(monkeypatch) -> None:
     called = {"html": False, "legacy": False}
 
@@ -184,21 +135,30 @@ def test_render_handles_null_images_and_logos(monkeypatch) -> None:
     )
 
 
-@pytest.mark.parametrize("raw_format", ["pdf", "docx", "PDF", "DOCX", "other"])
-@pytest.mark.parametrize("save_to_disk", [False, True])
+@pytest.mark.parametrize(("raw_format", "fmt", "destination"), [
+    ("pdf", "pdf", "memory"),
+    ("docx", "docx", "memory"),
+    ("other", "pdf", "memory"),
+    ("PDF", "pdf", "path"),
+    ("DOCX", "docx", "path"),
+    ("pdf", "pdf", "token"),
+    ("docx", "docx", "token"),
+])
 def test_render_preserves_export_response(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, raw_format: str, save_to_disk: bool,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, raw_format: str, fmt: str, destination: str,
 ) -> None:
-    fmt = "docx" if raw_format.lower() == "docx" else "pdf"
-    content = b"export-content"
+    content = b"PK\x03\x04docx-content" if fmt == "docx" else b"%PDF-1.4content"
     filename = f"evidencia.{fmt}"
     monkeypatch.setattr(handler_module, f"render_{fmt}", lambda *args: (content, filename))
     output = tmp_path / f"salida.{fmt}"
-    response = handler_module.evidencia_volanteo_render({
-        **_document_payload(), "format": raw_format,
-        **({"output_path": "antares-write_token", "_resolved_output_path": str(output),
-            "_write_token": "antares-write_token"} if save_to_disk else {}),
-    })
+    params = {**_document_payload(), "format": raw_format}
+    if destination == "path":
+        params["output_path"] = str(output)
+    elif destination == "token":
+        params.update(output_path="antares-write_token", _resolved_output_path=str(output))
+        params["_write_token"] = "antares-write_token"
+    response = handler_module.evidencia_volanteo_render(params)
+    save_to_disk = destination != "memory"
     expected = {
         "content_base64": "" if save_to_disk else base64.b64encode(content).decode("ascii"),
         **({"saved_path": str(output)} if save_to_disk else {}),

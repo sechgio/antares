@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setCanvasQueueUser } from '../../../lib/canvasQueueOwner';
 import type { CanvasDocument } from '../types';
 
 const serializeDocumentImages = vi.hoisted(() =>
@@ -74,12 +75,15 @@ function makeDoc(overrides: Partial<CanvasDocument> = {}): CanvasDocument {
 describe('restoreCanvasVersion', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setCanvasQueueUser('user-1');
     supabaseMock.responses.length = 0;
     serializeDocumentImages.mockImplementation(async (doc: CanvasDocument) => ({
       ...doc,
       name: `${doc.name}-serialized`,
     }));
   });
+
+  afterEach(() => setCanvasQueueUser(null));
 
   it('serializes before save, force-resurrects via opChain, returns doc for editor reload', async () => {
     const versionDoc = makeDoc();
@@ -100,6 +104,7 @@ describe('restoreCanvasVersion', () => {
     const [row] = (supabaseMock.chainable.upsert as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(row).toMatchObject({
       id: 'doc-1',
+      updated_by: 'user-1',
       name: 'Old version-serialized',
       deleted_at: null,
     });

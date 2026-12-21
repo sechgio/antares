@@ -1019,6 +1019,16 @@ class AgentRunner:
             receipt["usage"] = usage
         return json.dumps(scrub_secrets(receipt), ensure_ascii=False)
 
+    @staticmethod
+    def _tool_failure(err: Exception) -> str:
+        failure: JsonObject = {"error": str(err)[:500]}
+        if isinstance(err, agent_tools.computer_desktop.DesktopUncertain):
+            failure["uncertain"] = True
+            if err.active_window_id:
+                failure["active_window_id"] = err.active_window_id
+            return json.dumps(scrub_secrets(failure), ensure_ascii=False)
+        return json.dumps(failure, ensure_ascii=False)
+
     def _execute(self, call: JsonObject, token: _CancelEvent | None = None) -> str:
         if token is not None and token.cancelled:
             raise RunCancelled()
@@ -1087,7 +1097,7 @@ class AgentRunner:
             except RunCancelled:
                 raise
             except Exception as err:
-                return json.dumps({"error": str(err)[:500]}, ensure_ascii=False)
+                return self._tool_failure(err)
         fn = self._handler_getter(name)
         if fn is None:
             return json.dumps({"error": f"Método desconocido: {name}"})

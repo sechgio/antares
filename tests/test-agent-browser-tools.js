@@ -13,6 +13,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
 const { assert, finish, stubModule, installInertTimers } = require('./helpers/harness');
 const { nativeToolSpecs, nativeToolContext, runNativeTool } = require('../electron/agent-native-tools');
 const browser = require('../electron/agent-browser');
+const { dynamicPage, frameControls } = require('./helpers/agent-browser-dom');
 
 const specs = nativeToolSpecs();
 const web = specs.filter((s) => s.name.startsWith('web_'));
@@ -65,9 +66,11 @@ async function main() {
       if (script.includes('INPUT_ROLES')) { findScripts.push(script); return { ...findResult, time_origin: documentOrigin }; }
       if (script.includes('tagName') && script.includes('scrollIntoView')) return uploadField;
       if (script.includes('scrollIntoView')) return target;
+      if (script.includes('const mode = "preflight"') && script.includes('return ["9","10"].map')) return fillKinds;
+      if (script.includes('const mode = "verify"')) return fillKinds.map(() => 'different');
+      if (script.includes('const mode = ')) return ['text'];
       if (script.includes('document.activeElement')) return focusedSecret;
       if (script.includes('const wanted')) return { selected: ['Perú'] };
-      if (script.includes("'missing'")) return fillKinds;
       if (script.includes('gone:')) {
         onWaitCheck();
         return { text: pageText.includes('listo'), gone: true, url: true };
@@ -75,7 +78,8 @@ async function main() {
       if (script.includes('scrollBy')) return { moved: 800, at_end: false, at_start: false };
       return { url: 'https://files.example.com', title: 'Archivos', text: pageText, elements: [], time_origin: documentOrigin };
     },
-    executeJavaScriptInIsolatedWorld: async () => ({ url: 'https://files.example.com', time_origin: 3 }),
+    executeJavaScriptInIsolatedWorld: async (world, scripts) => world === 1003
+      ? contents.executeJavaScript(scripts[0].code) : { url: 'https://files.example.com', time_origin: 3 },
     capturePage: async () => ({ getSize: () => ({ width: 1280, height: 800 }), toJPEG: () => Buffer.from('jpeg-viewport'), toPNG: () => Buffer.from('png-fallback') }),
     debugger: Object.assign(new Emitter(), {
       isAttached: () => false, attach: () => {},
@@ -292,6 +296,8 @@ async function main() {
     const secretKeys = await failure('web_key', { keys: 'h u n space' });
     assert(secretKeys && secretKeys.code === 'SECRET_FIELD' && sentInput() === before,
       'web_key no escribe caracteres en un campo secreto enfocado');
+    const secretPaste = await failure('web_key', { keys: 'ctrl+v' });
+    assert(secretPaste?.code === 'SECRET_FIELD' && sentInput() === before, 'web_key no pega en el campo sensible');
     const submitted = await browser.run('web_key', { keys: 'enter' });
     assert(submitted.pressed === 'enter' && sentInput() > before, 'web_key puede enviar el formulario que completó el usuario');
     focusedSecret = false;
@@ -324,6 +330,11 @@ async function main() {
     assert(findMissing && findMissing.message === 'Indica text, role o ambos', 'web_find exige un texto o un rol');
     const noMatch = await browser.run('web_find', { text: 'Pagar' });
     assert(noMatch.matches.length === 0 && noMatch.note.includes('Ningún elemento'), 'web_find avisa cuando nada coincide');
+    findResult = { url: 'https://files.example.com', total: 1,
+      matches: [{ ref: '901234567', tag: 'button', label: 'Pedido 82 · A-536' }] };
+    const unique = await browser.run('web_find', { text: 'Pedido 82' });
+    assert(unique.visible_label === 'Pedido 82 · A-536' && unique.matches[0].startsWith('901234567 '),
+      'web_find ofrece por separado el dato visible del único control encontrado');
     findResult = { url: 'https://files.example.com', total: 23,
       matches: [{ ref: '31', tag: 'button', label: 'Enviar pedido', off: true }, { ref: '32', tag: 'a', label: 'Enviar', frame: true }] };
     before = sentInput();
@@ -333,6 +344,9 @@ async function main() {
       'web_find normaliza la consulta y no envía eventos a la página');
     assert(found.matches[0] === '31 button «Enviar pedido» [fuera de vista]' && found.matches[1] === '32 a «Enviar» [marco]'
       && found.matches_more === 21 && found.note.includes('afina'), 'web_find describe las coincidencias como web_read y avisa de las demás');
+    assert(found.match_format.includes('ref interna') && found.match_format.includes('«'),
+      'web_find distingue la referencia de interacción del código visible en la etiqueta');
+    assert(!('visible_label' in found), 'web_find no escoge una etiqueta cuando hay varias opciones');
     documentOrigin = 5;
     const staleFind = await failure('web_click', { ref: '31' });
     assert(staleFind && staleFind.code === 'PAGE_CHANGED', 'las refs de web_find caducan con el documento igual que las de web_read');
@@ -372,6 +386,9 @@ async function main() {
     assert(already.checked === true && already.changed === false && sentInput() === before,
       'web_check no hace clic si ya tiene el estado pedido');
     onPress = () => {};
+    const reverted = await browser.run('web_check', { ref: '9', checked: false });
+    assert(reverted.unconfirmed?.[0] === '9' && reverted.page_time_origin === 3,
+      'una casilla que no cambia exige revisar el documento aprobado');
     target = { x: 10, y: 20, secret: false, checked: null };
     const notToggle = await failure('web_check', { ref: '9', checked: true });
     assert(notToggle && notToggle.message.includes('no es una casilla'), 'web_check rechaza lo que no es una casilla');
@@ -389,6 +406,7 @@ async function main() {
     const inserted = commands.filter(([method]) => method === 'Input.insertText').slice(-2).map(([, params]) => params.text);
     assert(filled.filled === 2 && JSON.stringify(inserted) === '["Ana","Lima"]', 'web_fill escribe cada campo en orden');
     assert(Array.isArray(filled.unconfirmed) && filled.note, 'web_fill señala los campos cuyo valor no pudo confirmar');
+    assert(filled.page_time_origin === 3, 'web_fill conserva el documento aprobado aunque la observación posterior cambie');
 
     const scrolled = await browser.run('web_scroll', { direction: 'down' });
     assert(scrolled.scrolled === 800 && scrolled.page, 'web_scroll desplaza y devuelve la página');
@@ -398,6 +416,8 @@ async function main() {
     pageText = 'listo';
     const met = await browser.run('web_wait', { text: 'Listo', timeout_ms: 250 });
     assert(met.met === true && met.waited_ms === 0, 'web_wait termina en cuanto se cumple la condición');
+    assert(met.page.page_time_origin === documentOrigin && met.page.page_time_origin !== filled.page_time_origin,
+      'web_wait identifica el documento observado después de navegar');
     const noCondition = await failure('web_wait', {});
     assert(noCondition && noCondition.message === 'Indica text, gone o url', 'web_wait exige una condición');
     const controller = new AbortController();
@@ -413,46 +433,7 @@ async function main() {
       { url: 'https://files.example.com', runScripts: 'outside-only' });
     try {
       const doc = dom.window.document;
-      const frame = doc.querySelector('iframe');
-      frame.getBoundingClientRect = () => ({ left: 40, top: 50 });
-      const innerDoc = frame.contentDocument;
-      innerDoc.body.innerHTML = '<button data-antares-ref="9">Enviar</button><div id="host"></div>';
-      for (const win of [dom.window, frame.contentWindow]) {
-        Object.defineProperty(win.HTMLElement.prototype, 'innerText', { get() { return this.textContent; } });
-      }
-      const button = innerDoc.querySelector('button');
-      const host = innerDoc.querySelector('#host');
-      const shadow = host.attachShadow({ mode: 'open' });
-      shadow.innerHTML = '<button data-antares-ref="10">Guardar</button>';
-      const shadowButton = shadow.querySelector('button');
-      for (const el of [button, shadowButton]) {
-        el.scrollIntoView = () => {};
-        el.getBoundingClientRect = () => ({ left: 10, top: 20, width: 100, height: 30 });
-      }
-      let outerHit = doc.querySelector('#overlay');
-      let innerHit = button;
-      doc.elementFromPoint = () => outerHit;
-      innerDoc.elementFromPoint = () => innerHit;
-      shadow.elementFromPoint = () => shadowButton;
-      contents.executeJavaScript = async (script) => dom.window.eval(script);
-      contents.executeJavaScriptInIsolatedWorld = async (_world, scripts) => dom.window.eval(scripts[0].code);
-      await browser.run('web_read', {});
-      before = sentInput();
-      const frameCovered = await failure('web_click', { ref: '9' });
-      assert(frameCovered?.code === 'COVERED' && frameCovered.message.includes('Aceptar cookies') && sentInput() === before,
-        'un aviso del documento superior bloquea el clic dentro de un marco');
-      outerHit = frame;
-      await browser.run('web_click', { ref: '9' });
-      const pressed = commands.filter(([method, params]) => method === 'Input.dispatchMouseEvent' && params.type === 'mousePressed').at(-1);
-      assert(pressed[1].x === 100 && pressed[1].y === 85, 'un marco descubierto recibe el clic en coordenadas de la página');
-      innerHit = host;
-      const shadowClicked = await browser.run('web_click', { ref: '10' });
-      assert(shadowClicked.clicked === '10', 'un control descubierto de shadow DOM dentro de un marco admite el clic');
-      before = sentInput();
-      outerHit = doc.querySelector('#overlay');
-      const shadowCovered = await failure('web_click', { ref: '10' });
-      assert(shadowCovered?.code === 'COVERED' && sentInput() === before,
-        'un aviso superior también bloquea un control de shadow DOM dentro de un marco');
+      await frameControls(dom, contents, commands, failure, sentInput);
 
       doc.body.insertAdjacentHTML('beforeend', '<main><h2>Enviar pedido</h2><p>Texto con enviar dentro</p>'
         + '<input placeholder="Correo electrónico"><a href="/x"><span>Enviar</span></a><span hidden-test>Enviar</span></main>');
@@ -475,6 +456,7 @@ async function main() {
       assert(headings.matches.length === 1 && headings.matches[0].endsWith('h2 «Enviar pedido»'), 'web_find lista por rol sin texto');
       const linkRef = exactLink.matches[0].split(' ')[0];
       assert(doc.querySelector(`a[data-antares-ref="${linkRef}"]`), 'web_find marca la ref en el elemento encontrado');
+      await dynamicPage(doc, contents, commands, failure);
       doc.body.innerHTML = '<button>Fuera de vista</button>'.repeat(450) + '<button>Último control visible</button>';
       for (const el of doc.querySelectorAll('button')) {
         el.getBoundingClientRect = () => ({ left: 0, top: el === doc.body.lastElementChild ? 0 : -100, width: 50, height: 20 });

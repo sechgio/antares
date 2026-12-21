@@ -19,12 +19,10 @@ const {
   profileCleanup,
 } = require('./agent-browser-partitions');
 const {
-  SECRET_FIELD_JS,
   delay,
   load,
   snapshot,
   findElements,
-  refId,
   pageText,
   observeAfter,
   settle,
@@ -60,13 +58,12 @@ const {
   showAgentSurface,
 } = require('./agent-browser-tabs');
 const {
-  SECRET_FIELD_ERROR,
   locate,
   send,
   clickAt,
   dragTo,
   pressCombo,
-  selectAllScript,
+  typeField,
   waitFor,
   scrollPage,
   selectOptions,
@@ -141,7 +138,7 @@ async function resumeHandover(tab, contents, signal) {
   return waitForHandover(tab, contents, signal, async () => {
     assertDestination();
     await settle(contents, signal);
-    const page = await snapshot(contents, 0, undefined, true);
+    const page = await snapshot(contents, 0, undefined, { hideValues: true });
     signal.throwIfAborted();
     assertDestination();
     return {
@@ -248,7 +245,7 @@ async function run(
   }
   const contents = current(tab?.id, sessionId, profileKey);
   if (tab && sessionId) tab.sessionId ||= sessionId;
-  if (name === 'web_read') return snapshot(contents, params.offset);
+  if (name === 'web_read') return snapshot(contents, params.offset, undefined, { includeOrigin: true });
   if (name === 'web_screenshot') return screenshot(contents, dir, params.full_page === true);
   if (name === 'web_back') {
     if (!contents.navigationHistory.canGoBack()) throw new Error('No hay una página anterior');
@@ -296,37 +293,12 @@ async function run(
   if (name === 'web_type') {
     const text = String(params.text ?? '');
     if (text.length > 5000) throw new Error('El texto excede 5000 caracteres');
-    const target = await locate(contents, params.ref);
-    if (target.secret) throw browserError(SECRET_FIELD_ERROR, 'SECRET_FIELD');
-    await clickAt(input, target);
-    if (params.clear === true) {
-      await assertInteraction(input);
-      await contents.executeJavaScript(selectAllScript(refId(params.ref)), true);
-    }
-    await send(input, 'Input.insertText', { text });
-    if (params.submit === true) await pressCombo(input, 'enter');
+    await typeField(input, params.ref, text, params.clear === true, params.submit === true);
     return { typed: text.length, page: await observeAfter(contents, signal), ...pageReported(mark) };
   }
   if (name === 'web_key') {
     const keys = String(params.keys || '').trim();
     if (!keys) throw new Error('Indica las teclas');
-    const writes = keys.split(/\s+/).some((combo) => {
-      const parts = combo.split('+').filter(Boolean);
-      const last = parts[parts.length - 1] || '';
-      return (
-        (last.length === 1 || last.toLowerCase() === 'space') &&
-        !parts.slice(0, -1).some((part) => ['ctrl', 'control', 'alt', 'meta', 'cmd'].includes(part.toLowerCase()))
-      );
-    });
-    if (
-      writes &&
-      (await contents.executeJavaScript(
-        `(() => { const el = document.activeElement; return !!el && (${SECRET_FIELD_JS})(el); })()`,
-        true,
-      ))
-    ) {
-      throw browserError(SECRET_FIELD_ERROR, 'SECRET_FIELD');
-    }
     for (const combo of keys.split(/\s+/)) {
       await pressCombo(input, combo);
       await delay(80);

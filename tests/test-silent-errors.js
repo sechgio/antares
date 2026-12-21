@@ -21,6 +21,7 @@ test('detects empty handlers, fallbacks, fake data and false success', () => {
 test('Google cleans up locally and reports a failed revocation or spreadsheet read', async () => {
   let response;
   const cleared = [];
+  let current = true;
   stubModule('electron/autoimg-user-store.js', {
     loadTokens: () => ({ access_token: 'fixture' }),
     saveTokens: () => {
@@ -31,13 +32,18 @@ test('Google cleans up locally and reports a failed revocation or spreadsheet re
   });
   stubModule('electron/autoimg-user-scope.js', {
     setActiveUser: () => 'fixture',
+    clearActiveUser: () => { current = false; },
     getActiveEmail: () => null,
     normalizeEmail: (email) => email,
     onActiveUserChange: () => () => {},
   });
   stubModule('electron/google-session.js', {
     captureAuthSession: () => 'current',
-    isAuthSessionCurrent: () => false,
+    isAuthSessionCurrent: (session) => current && session === 'current',
+    assertAuthSessionCurrent: (session) => {
+      assert.equal(session, 'current');
+      if (!current) throw new Error('session changed');
+    },
     sessionStoreKey: (session) => session,
     getValidTokens: async () => ({ access_token: 'fixture' }),
   });
@@ -48,6 +54,8 @@ test('Google cleans up locally and reports a failed revocation or spreadsheet re
     throw new Error('offline');
   };
   await assert.rejects(sheets.revokeAuth(), /revocación/);
+  await assert.rejects(sheets.getAuthStatus(), /session changed/);
+  current = true;
   await assert.rejects(sheets.restorePersistedSheet(), /offline/);
   assert.equal((await sheets.getAuthStatus()).unreachable, true);
   response = () => new Response('', { status: 503 });
@@ -55,6 +63,7 @@ test('Google cleans up locally and reports a failed revocation or spreadsheet re
   response = () => new Response('');
   assert.equal((await sheets.revokeAuth()).success, true);
   assert.deepEqual(cleared, ['current', 'current', 'current']);
+  current = true;
   response = () => Response.json({ email: 'fixture@example.test' });
   await assert.rejects(sheets.getAuthStatus(), /storage unavailable/);
 });

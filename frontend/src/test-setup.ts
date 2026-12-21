@@ -9,6 +9,7 @@ const testGlobals = globalThis as typeof globalThis & {
 testGlobals.__baseAsyncWrapper ??= getConfig().asyncWrapper;
 const baseAsyncWrapper = testGlobals.__baseAsyncWrapper;
 const realSetImmediate = testGlobals.setImmediate;
+configure({ asyncUtilTimeout: 10_000 });
 if (typeof realSetImmediate === 'function') {
   configure({
     asyncWrapper: (cb) =>

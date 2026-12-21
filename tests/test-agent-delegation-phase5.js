@@ -167,7 +167,15 @@ async function main() {
       const asked = await tasks.checkDelegations({ session_id: question.session_id }, parent.id);
       return first.status === 'delivered' && second.status === 'delivered' && asked.status === 'delivered';
     });
+    const reportIds = [done, blocked, question].map(({ session_id }) => session_id);
+    const receivedReports = async () => {
+      const entries = await projection.allEntries(await conversation(parent.id));
+      return entries.filter((entry) => entry.kind === 'pi.user')
+        .map((entry) => textOf(entry.model?.[0]?.content))
+        .filter((text) => text.includes('Resultado del agente Relator'));
+    };
     await until(() => requestRoles.some(({ input }) => input.includes('Resultado del agente')));
+    await until(async () => (await receivedReports()).length >= reportIds.length);
     const delegatedRequests = requestRoles.filter(({ input }) => input.includes('FASE5:'));
     assert(delegatedRequests.length >= 6 && delegatedRequests.every(({ delegated }) => delegated),
       'todos los pasos de las delegaciones se identifican como delegados');
@@ -214,11 +222,11 @@ async function main() {
       'una recuperación repetida conserva el primer outcome durable',
     );
 
-    const entries = await projection.allEntries(await conversation(parent.id));
-    const delivered = entries.filter(
-      (entry) => entry.kind === 'pi.user' && textOf(entry.model?.[0]?.content).includes('Resultado del agente Relator'),
-    );
+    const delivered = await receivedReports();
     assert.equal(delivered.length, 3, 'cada informe llega exactamente una vez incluso tras repetir la recuperación');
+    for (const id of reportIds) {
+      assert.equal(delivered.filter((text) => text.includes(`Resultado del agente Relator, conversación ${id}.`)).length, 1);
+    }
 
     await tasks.stop();
     await runtime.shutdown();

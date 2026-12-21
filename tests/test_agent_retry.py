@@ -33,20 +33,8 @@ class _JsonResponse:
         return self._payload[:amount]
 
 
-@pytest.mark.parametrize("code", [429, 500, 502, 503, 504, 529])
-def test_retryable_statuses_include_429_and_transient_5xx(code: int) -> None:
-    assert code in agent_chat._RETRYABLE_HTTP
-
-
-@pytest.mark.parametrize("code", [400, 401, 404, 408, 501, 505, 511, 599, 600])
-def test_non_retryable_statuses_are_not_retried(code: int) -> None:
-    assert code not in agent_chat._RETRYABLE_HTTP
-
-
-def test_retry_after_seconds_are_respected_without_jitter(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(agent_chat.random, "uniform", lambda *_: pytest.fail("Retry-After no usa jitter"))
-    assert agent_chat._retry_delay_s(_http_error(429, "2"), 1) == 2.0
-    assert agent_chat._retry_delay_s(_http_error(503, "45"), 0) == agent_chat._RETRY_AFTER_CAP_S
+def test_only_rate_limits_and_transient_server_errors_are_retryable() -> None:
+    assert {429, 500, 502, 503, 504, 529} == agent_chat._RETRYABLE_HTTP
 
 
 def test_retry_after_http_date_uses_simulated_clock(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -56,17 +44,12 @@ def test_retry_after_http_date_uses_simulated_clock(monkeypatch: pytest.MonkeyPa
     assert agent_chat._retry_delay_s(_http_error(429, retry_after), 0) == 10.0
 
 
-def test_invalid_retry_after_falls_back_to_exponential_jitter(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(agent_chat.random, "uniform", lambda _low, high: high)
-    assert agent_chat._retry_delay_s(_http_error(503, "soon"), 0) == 1.25
-    assert agent_chat._retry_delay_s(_http_error(503), 1) == 5.0
-
-
 def test_negative_retry_after_waits_zero() -> None:
     assert agent_chat._retry_delay_s(_http_error(429, "-1"), 0) == 0.0
 
 
 def test_post_json_honors_retry_after_with_simulated_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agent_chat.random, "uniform", lambda *_: pytest.fail("Retry-After no usa jitter"))
     attempts = iter([_http_error(429, "7"), _http_error(503, "45"), _JsonResponse(b'{"ok": true}')])
     delays: list[float] = []
 
@@ -80,11 +63,11 @@ def test_post_json_honors_retry_after_with_simulated_sleep(monkeypatch: pytest.M
     monkeypatch.setattr(agent_chat.time, "sleep", delays.append)
 
     assert agent_chat._post_json("https://provider.test/chat", {}, {"model": "test"}) == {"ok": True}
-    assert delays == [7.0, agent_chat._RETRY_AFTER_CAP_S]
+    assert delays == [7.0, 30.0]
 
 
-def test_post_json_retries_5xx_with_simulated_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    attempts = iter([_http_error(503), _http_error(504), _JsonResponse(b'{"ok": true}')])
+def test_post_json_retries_5xx_with_invalid_or_missing_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts = iter([_http_error(503, "soon"), _http_error(504), _JsonResponse(b'{"ok": true}')])
     delays: list[float] = []
 
     def open_once(*_args: object, **_kwargs: object) -> _JsonResponse:

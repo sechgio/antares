@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DialogProvider } from '../../hooks/useDialog';
 import { ToastProvider } from '../../hooks/useToast';
+import Dialog from '../ui/Dialog';
+import { fichasTecnicasApi } from './api';
 import FichasTecnicasApp from './FichasTecnicasApp';
 
 const { listMock } = vi.hoisted(() => ({
@@ -16,6 +18,7 @@ vi.mock('./api', () => ({
     update: vi.fn(),
     delete: vi.fn(),
     clear: vi.fn(),
+    previewImport: vi.fn(),
     importFile: vi.fn(),
     renderHtml: vi.fn(),
     renderConsolidatedHtml: vi.fn(),
@@ -26,7 +29,6 @@ vi.mock('./api', () => ({
 vi.mock('../../utils/pdfAssets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../utils/pdfAssets')>()),
   downloadBase64Pdf: vi.fn(),
-  fileToBase64: vi.fn(),
   fileToDataUrl: vi.fn(),
 }));
 
@@ -35,15 +37,30 @@ function renderApp() {
     <ToastProvider>
       <DialogProvider>
         <FichasTecnicasApp />
+        <Dialog />
       </DialogProvider>
     </ToastProvider>,
   );
 }
 
-describe('FichasTecnicasApp focus mode', () => {
+describe('FichasTecnicasApp', () => {
   beforeEach(() => {
     listMock.mockResolvedValue({ reports: [], total: 0 });
     localStorage.clear();
+  });
+
+  it('keeps the catalog when the import preview is cancelled', async () => {
+    vi.mocked(fichasTecnicasApi.previewImport).mockResolvedValue({ valid: 1, discarded: 2, existing: 3 });
+    const { container } = renderApp();
+    const input = container.querySelector('input[type="file"][accept=".csv,.xlsx"]');
+    expect(input).not.toBeNull();
+    fireEvent.change(input!, { target: { files: [new File(['cliente\nAna'], 'fichas.csv')] } });
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('1 registro válido y 2 filas descartadas');
+    expect(dialog).toHaveTextContent('3 registros');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(fichasTecnicasApi.importFile).not.toHaveBeenCalled();
   });
 
   it('gives the preview the full workspace when Ctrl+. hides the sidebars', async () => {

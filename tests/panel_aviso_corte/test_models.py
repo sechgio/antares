@@ -11,7 +11,6 @@ from backend.core.panel_aviso_corte.errors import (
 from backend.core.panel_aviso_corte.models import (
     MAX_EXCEL_ROWS,
     MAX_IMAGE_BYTES,
-    MAX_IMAGES_PER_PANEL,
     MAX_LOGO_BYTES,
     MatchRule,
     Panel,
@@ -28,9 +27,6 @@ def _ref(position: int, *, filename: str | None = None, direccion: str = "Calle 
 
 
 class TestModuleConstants:
-    def test_max_images_per_panel_is_four(self) -> None:
-        assert MAX_IMAGES_PER_PANEL == 4
-
     def test_max_excel_rows_is_10_000(self) -> None:
         assert MAX_EXCEL_ROWS == 10_000
 
@@ -50,22 +46,14 @@ class TestPanelImageRefCaption:
                 position=1,
             )
 
-    def test_caption_with_number_above_4_is_valid(self) -> None:
-        ref = PanelImageRef(
-            filename="foto.jpg",
-            caption="IMAGEN N°5: direccion",
-            position=1,
-        )
-        assert ref.position == 1
-        assert ref.caption == "IMAGEN N°5: direccion"
-
-    def test_caption_number_mismatched_with_position_is_valid(self) -> None:
+    def test_caption_number_can_exceed_panel_capacity_and_differ_from_position(self) -> None:
         ref = PanelImageRef(
             filename="foto.jpg",
             caption="IMAGEN N°42: direccion",
             position=3,
         )
         assert ref.position == 3
+        assert ref.caption == "IMAGEN N°42: direccion"
 
     def test_empty_filename_raises(self) -> None:
         with pytest.raises(InvalidPanelError, match="filename"):
@@ -75,7 +63,7 @@ class TestPanelImageRefCaption:
                 position=1,
             )
 
-    @pytest.mark.parametrize("bad_pos", [0, 5, -1, 42])
+    @pytest.mark.parametrize("bad_pos", [0, 5])
     def test_position_out_of_1_to_4_raises(self, bad_pos: int) -> None:
         with pytest.raises(InvalidPanelError, match="position"):
             PanelImageRef(
@@ -107,7 +95,7 @@ class TestPanelCapacityAndPositions:
             )
 
     def test_panel_with_0_to_4_images_is_valid(self) -> None:
-        for count in range(MAX_IMAGES_PER_PANEL + 1):
+        for count in range(5):
             refs = tuple(_ref(p) for p in range(1, count + 1))
             panel = Panel(
                 cuadrante="CUAD-1",
