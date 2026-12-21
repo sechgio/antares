@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Callable
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -55,10 +56,26 @@ class ReportStore(JsonDocumentStore):
         self._next_number = next_number
         super().__init__(db_path, normalizer, legacy_path=legacy_path)
 
+    def _normalize_new(self, report: ReportDocument) -> ReportDocument:
+        normalized = self._normalizer(deepcopy(report))
+        if str(normalized["id"]) in self._items:
+            raise ValueError("Ya existe un informe con este identificador")
+        return normalized
+
     def create(self, report: ReportDocument) -> ReportDocument:
-        return self.insert(report)
+        with self._lock:
+            normalized = self._normalize_new(report)
+            return self._commit(normalized)
+
+    def _next_empty(self) -> ReportDocument:
+        next_number = self._next_number(list(self._items.values()))
+        document = self._empty_factory(next_number)
+        while str(document["id"]) in self._items:
+            next_number += 1
+            document = self._empty_factory(next_number)
+        return document
 
     def create_empty(self) -> ReportDocument:
         with self._lock:
-            next_number = self._next_number(list(self._items.values()))
-            return self._commit(self._empty_factory(next_number))
+            document = self._next_empty()
+            return self._commit(document)

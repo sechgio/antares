@@ -84,7 +84,7 @@ def test_db_fields_devuelve_campos(monkeypatch) -> None:
 
 
 def test_db_fields_update_rollback_cuando_init_db_falla(monkeypatch) -> None:
-    monkeypatch.setattr("backend.core.config_fields.sanitize_field_defs", lambda f: f)
+    monkeypatch.setattr("backend.core.config_fields.validate_field_defs", lambda f: f)
     monkeypatch.setattr("backend.core.database.validate_fields_migration", lambda _f: None)
     monkeypatch.setattr("backend.core.config_fields.load_fields", lambda: [{"name": "old"}])
 
@@ -124,8 +124,9 @@ def test_db_validate_mapping_rechaza_no_dict() -> None:
 def test_db_columns_devuelve_campos_y_registros(monkeypatch) -> None:
     monkeypatch.setattr(h, "get_field_names", lambda: ["a", "b"])
     monkeypatch.setattr("backend.core.database.obtener_todos", lambda limit=100: [{"a": 1}])
+    monkeypatch.setattr("backend.core.database.count_catalog_rows", lambda: 101)
     out = h.db_columns({})
-    assert out == {"columns": ["a", "b"], "records": [{"a": 1}], "total": 1}
+    assert out == {"columns": ["a", "b"], "records": [{"a": 1}], "total": 101}
 
 
 def test_rename_patterns_handlers(monkeypatch) -> None:

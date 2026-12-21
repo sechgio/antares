@@ -7,6 +7,7 @@ const { MAX_OPENAI_TOOLS, fitDeepSeekToolSchemas, limitOpenAITools } = require('
 const compaction = require('./agent-compaction');
 const { turnState } = require('./agent-turn-state');
 const { apiForStyle } = require('./agent-import');
+const { authBaseUrl, modelApis } = require('./agent-model-transport');
 
 const REASONING_OPENAI_MODEL = /deepseek-(r1|reasoner)|qwq|qwen3|gpt-oss|thinking/i;
 const REASONING_ANTHROPIC_MODEL = /claude-(3-7|(opus|sonnet|haiku|fable)-[4-9])/i;
@@ -211,13 +212,33 @@ async function providerApi(api) {
   return cappedOpenAIApi(await withWorkingWindow(withCacheTelemetry(streams)));
 }
 
+// @external(Gemini) Gemini 3 requires the native signature on tool calls in the next request.
+function providerTransport(info, id) {
+  if (info.style === 'openai_chat' && /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/openai\/?$/.test(info.base_url)
+      && id.startsWith('gemini-')) {
+    return { api: 'google-generative-ai', url: 'https://generativelanguage.googleapis.com/v1beta' };
+  }
+  return { api: apiForStyle(info.style), url: info.base_url };
+}
+
+async function transportApi(api) {
+  if (api !== 'google-generative-ai') return providerApi(api);
+  const { googleGenerativeAIApi } = await import('@earendil-works/pi-ai/api/google-generative-ai.lazy');
+  return withWorkingWindow(withCacheTelemetry(googleGenerativeAIApi()));
+}
+
 async function buildProvider(record) {
   const { createProvider } = await import('@earendil-works/pi-ai');
   const { info, modelIds } = record;
-  const api = apiForStyle(info.style);
-  const anthropic = api === 'anthropic-messages';
   const providerId = info.provider;
   const catalog = await catalogModels(catalogFor(info));
+  const models = [...modelIds].map((id) => {
+    const { api, url } = providerTransport(info, id);
+    return modelDefinition({ ...info, base_url: url }, id, api, api === 'anthropic-messages' ? catalog[id] : undefined, catalog[id]);
+  });
+  const apis = new Set(models.map((model) => model.api));
+  if (!apis.size) apis.add(apiForStyle(info.style));
+  const nativeGoogle = apis.has('google-generative-ai');
   return createProvider({
     id: providerId,
     name: providerId,
@@ -227,20 +248,21 @@ async function buildProvider(record) {
         name: `${providerId} API key`,
         resolve: async () => {
           const fresh = await freshProviderInfo(record, providerId);
+          const baseUrl = authBaseUrl(nativeGoogle, info, fresh);
           for (const secret of [fresh.api_key, ...Object.values(fresh.extra_headers || {})]) record.secrets.add(secret);
           record.info = fresh;
           return {
             auth: {
               apiKey: fresh.api_key || (fresh.auth_type === 'none' ? 'antares-local' : undefined),
-              baseUrl: fresh.base_url || undefined,
+              baseUrl,
               headers: fresh.extra_headers || undefined,
             },
           };
         },
       },
     },
-    models: [...modelIds].map((id) => modelDefinition(info, id, api, anthropic ? catalog[id] : undefined, catalog[id])),
-    api: await providerApi(api),
+    models,
+    api: await modelApis(apis, transportApi),
   });
 }
 
@@ -453,6 +475,7 @@ async function beginModelAttempt(api, context) {
 }
 
 module.exports = {
+  providerTransport,
   sanitizeProviderError,
   supportsReasoning,
   REASONING_EFFORTS,

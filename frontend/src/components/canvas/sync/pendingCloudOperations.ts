@@ -1,3 +1,4 @@
+import { bindCanvasOperation, releaseCanvasOperation } from '../../../lib/canvasQueueOwner';
 import { reportFrontendError } from '../../../utils/observability';
 import { notifyPushHealth } from './pushHealth';
 
@@ -34,8 +35,14 @@ export function pendingCanvasDeletes(readyOnly = false): string[] {
   return readyOnly ? ids.filter((id) => !localDeletesInFlight.has(id)) : ids.slice();
 }
 
+function bindPendingOperation(id: string, pushes: PendingCanvasPush[]): void {
+  bindCanvasOperation(id, pendingCanvasDeleteIds().has(id) || pushes.some((item) => item.id === id));
+}
+
 export function recordPendingCanvasDelete(id: string, localPending = false): void {
-  localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify([...new Set([...pendingCanvasDeletes(), id])]));
+  const ids = pendingCanvasDeletes();
+  bindPendingOperation(id, pendingCanvasPushes());
+  localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify([...new Set([...ids, id])]));
   if (localPending) localDeletesInFlight.add(id);
   else localDeletesInFlight.delete(id);
 }
@@ -87,8 +94,8 @@ function parsePendingPush(item: unknown): PendingCanvasPush {
 }
 
 function updatePendingCanvasPushes(id: string, push?: PendingCanvasPush): void {
-  const queue = readCanvasPushQueue();
-  if (!queue) return;
+  const queue = pendingCanvasPushes();
+  if (push) bindPendingOperation(id, queue);
   const pending = queue.filter((item) => item.id !== id);
   if (push) pending.push(push);
   try {
@@ -104,8 +111,16 @@ export function recordPendingCanvasPush(push: PendingCanvasPush): void {
   updatePendingCanvasPushes(push.id, push);
 }
 
+function releaseIfIdle(id: string): void {
+  const pushes = readCanvasPushQueue();
+  if (pushes && !pushes.some((item) => item.id === id) && !pendingCanvasDeleteIds().has(id)) {
+    releaseCanvasOperation(id);
+  }
+}
+
 export function clearPendingCanvasPush(id: string): void {
   updatePendingCanvasPushes(id);
+  releaseIfIdle(id);
 }
 
 export function clearPendingCanvasDelete(id: string): void {
@@ -113,4 +128,5 @@ export function clearPendingCanvasDelete(id: string): void {
   if (remaining.length) localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify(remaining));
   else localStorage.removeItem(PENDING_DELETES_KEY);
   localDeletesInFlight.delete(id);
+  releaseIfIdle(id);
 }

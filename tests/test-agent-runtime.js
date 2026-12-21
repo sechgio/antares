@@ -8028,6 +8028,8 @@ async function main() {
     ['canvas_list', false, 3, false],
     ['desktop_observe', true, 4, true],
     ['desktop_observe', true, 3, false],
+    ['cua_window_state', true, 4, true],
+    ['cua_window_state', true, 3, false],
     ['fs_write', true, 3, true],
   ]) {
     const { bridge } = makeBridge();
@@ -8049,7 +8051,12 @@ async function main() {
         executed += 1;
         return {
           result: JSON.stringify({
-            active_window: changing ? `Ventana ${executed}` : 'Sin cambios',
+            ...(name === 'cua_window_state'
+              ? {
+                  pid: 1, window_id: 2, snapshot_id: `s${executed}`, walk_elapsed_ms: executed,
+                  elements: [{ role: 'Edit', label: 'Dato', element_token: `s${executed}:1`, value: changing ? String(executed) : 'igual' }],
+                }
+              : { active_window: changing ? `Ventana ${executed}` : 'Sin cambios' }),
             ...(name === 'desktop_observe'
               ? { image: { path: `C:\\fuera\\captura-${executed}.jpg`, mime: 'image/jpeg' } }
               : {}),
@@ -8060,7 +8067,7 @@ async function main() {
     };
     await openFaux(
       [
-        ...(name === 'desktop_observe'
+        ...(name === 'desktop_observe' || name === 'cua_window_state'
           ? [fauxAssistantMessage([fauxToolCall('tools_load', { names: [name] })], { stopReason: 'toolUse' })]
           : []),
         ...Array.from({ length: 4 }, () => fauxAssistantMessage([fauxToolCall(name, {})], { stopReason: 'toolUse' })),
@@ -8450,6 +8457,8 @@ for line in sys.stdin:
             .at(-1).result,
         );
       };
+      const initialState = await rpc('test_state', { session_id: session.id });
+      assert(!initialState.legacy && !initialState.routes.length, 'el bridge Python está listo sin sesión ni llamadas previas');
       faux.setResponses(responses('primera lectura'));
       await runtime.handlers.agent_message_send({ session_id: session.id, content: 'delega la revisión' });
       assert(await waitIdle(session.id), 'desktop y Python completan una delegación sin sesión legacy');

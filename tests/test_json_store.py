@@ -213,3 +213,51 @@ def test_unreadable_catalog_is_backed_up_and_fails_closed(tmp_path, initial, mes
     assert path.read_text(encoding="utf-8") == initial
     (backup,) = tmp_path.glob("docs.json.corrupt.*.bak")
     assert backup.read_text(encoding="utf-8") == initial
+
+
+def test_replace_duplicate_ids_preserves_previous_catalog(tmp_path):
+    store = JsonDocumentStore(tmp_path / "docs.json", _normalize)
+    store.insert({"id": "original"})
+    with pytest.raises(DatabaseError):
+        store.replace_all_counted([{"id": "a"}, {"id": "a"}])
+    assert store.get("original") is not None
+
+
+def test_future_document_is_rejected_before_normalization(tmp_path):
+    from backend.core.technical_reports.database import TechnicalReportsDB
+
+    path = tmp_path / "reports.json"
+    payload = '{"A":{"id":"A","version":999,"future_data":true}}'
+    path.write_text(payload, encoding="utf-8")
+    with pytest.raises(DatabaseError):
+        TechnicalReportsDB(path)
+    assert path.read_text() == payload
+
+
+def test_preserve_unrecognized_fields_on_update(tmp_path):
+    path = tmp_path / "docs.json"
+    path.write_text('{"a":{"id":"a","title":"old","extra":{"custom":true}}}', encoding="utf-8")
+
+    def normalize(item):
+        return {"id": item["id"], "title": item["title"]}
+
+    store = JsonDocumentStore(path, normalize)
+    store.update("a", {"title": "new"})
+    assert JsonDocumentStore(path, normalize).get("a") == {"id": "a", "title": "new", "extra": {"custom": True}}
+
+
+@pytest.mark.parametrize("raw", [
+    '{"a":{"id":"a","schemaVersion":999}}',
+    '{"a":{"id":"a","version":9}}',
+    '{"a":{"id":"b"}}',
+    '{"a":{"title":"sin identificador"}}',
+    '[{"id":null}]',
+    '{"a":{"id":"a","title":"original"},"a":{"id":"a"}}',
+    '{"a":{"id":"a","title":"uno","title":"dos"}}',
+])
+def test_incompatible_catalog_never_normalized_or_rewritten(raw, tmp_path):
+    path = tmp_path / "docs.json"
+    path.write_text(raw, encoding="utf-8")
+    with pytest.raises(DatabaseError):
+        JsonDocumentStore(path, _normalize)
+    assert path.read_text(encoding="utf-8") == raw

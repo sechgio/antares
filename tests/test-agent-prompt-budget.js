@@ -37,13 +37,127 @@ function fixtureSpecs({ extraCore = [] } = {}) {
 }
 
 const cases = {
+  'web_find explícito evita enviar la página completa al abrir, con salida a la lectura original': async () => {
+    const { focusReadTools } = require('../electron/agent-prompt-budget');
+    const toolsAdded = ['tools_load', 'web_open', 'web_find'].map((name) => ({ name }));
+    const system = { role: 'system', toolsAdded };
+    const user = { role: 'user', content: 'Abre el navegador y busca el importe con web_find' };
+    const page = { url: 'https://example.org', title: 'Facturas', text: 'contenido'.repeat(300), elements: ['43 button «Abrir»'] };
+    const open = { role: 'toolResult', toolName: 'web_open', content: [{ type: 'text', text: JSON.stringify(page) }] };
+    const messages = [system, user, open];
+    const view = focusReadTools(messages);
+    const result = JSON.parse(view[2].content[0].text);
+    assert.equal(result.url, page.url);
+    assert.equal(result.title, page.title);
+    assert.equal(result.projection_truncated, true);
+    assert.equal(result.elements, undefined);
+    assert.equal(result.text, undefined);
+    assert.match(result.note, /web_find/);
+    assert.deepEqual(JSON.parse(open.content[0].text), page);
+    for (const message of [{ ...open, isError: true }, { ...open, toolName: 'web_read' }, { ...open, content: [] }])
+      assert.equal(focusReadTools([system, user, message])[2], message);
+    assert.equal(focusReadTools([...messages, { role: 'user', content: 'Lee toda la página' }])[2], open);
+  },
+  'al pedir solo un dato visible la vista omite la referencia de interacción y conserva el estado': async () => {
+    const { focusReadTools } = require('../electron/agent-prompt-budget');
+    const system = { role: 'system', toolsAdded: [{ name: 'tools_load' }, { name: 'web_find' }] };
+    const user = { role: 'user', content: 'Localiza con web_find el envío y devuelve solo la fecha' };
+    const page = { visible_label: 'Entrega 18/08', matches: ['987654321 button «Entrega 18/08» (deshabilitado)'], match_format: 'ref interna' };
+    const found = { role: 'toolResult', toolName: 'web_find', content: [{ type: 'text', text: JSON.stringify(page) }] };
+    const input = [system, user, found];
+    const result = JSON.parse(focusReadTools(input)[2].content[0].text);
+    assert.deepEqual(result.matches, ['button «Entrega 18/08» (deshabilitado)']);
+    assert.equal(result.visible_label, page.visible_label);
+    assert.equal(result.match_format, undefined);
+    assert.deepEqual(JSON.parse(found.content[0].text), page);
+    for (const content of ['Devuelve solo la referencia de web_find', 'Dime solo el identificador interno de web_find',
+      'Busca con web_find el envío', 'Busca con web_find y pulsa el botón']) {
+      assert.equal(focusReadTools([system, { ...user, content }, found])[2], found);
+    }
+    const many = { ...found, content: [{ type: 'text', text: JSON.stringify({ matches: ['1 a', '2 b'] }) }] };
+    assert.equal(focusReadTools([system, user, many])[2], many);
+  },
+  'una búsqueda lista para usar orienta al dato visible sin pedir cargar herramientas otra vez': async () => {
+    const tools = [{ name: 'web_open' }, { name: 'web_find' }];
+    const text = 'Abre la web en el navegador y localiza con web_find el número de seguimiento';
+    const hint = deliveryHint(text, tools);
+    assert.match(hint, /visible_label/);
+    assert.match(hint, /web_find/);
+    assert.match(hint, /sin repetir/);
+    assert.equal(deliveryHint(text, tools.slice(0, 1)), '');
+    assert.equal(deliveryHint('No uses web_find', tools), '');
+    assert.equal(deliveryHint('Localiza con web_find y guarda los resultados', tools), '');
+    assert.equal(deliveryHint('Lee el archivo', tools), '');
+  },
+  'una consulta puntual conserva el catálogo recuperable y omite definiciones ajenas solo durante la lectura': async () => {
+    const { focusReadTools } = require('../electron/agent-prompt-budget');
+    const names = (list) => list.map((name) => ({ name }));
+    const system = { role: 'system', sections: { instructions: 'Permisos' },
+      toolsAdded: names(['tools_load', 'ask_user', 'fs_write', 'shell_run', 'task_plan', 'skills_read']) };
+    const extra = { role: 'system', toolsAdded: names(['web_open', 'web_find']) };
+    const user = { role: 'user', content: 'Abre inventario.html en el navegador. Busca con web_find la fecha de entrega.' };
+    const input = [system, extra, user];
+    const view = focusReadTools(input);
+    assert.deepEqual(view[0].toolsAdded, names(['tools_load', 'ask_user', 'task_plan', 'skills_read']));
+    assert.equal(view[0].sections, system.sections);
+    assert.equal(view[1], extra);
+    assert.equal(system.toolsAdded.length, 6);
+    const tool = (name) => ({ role: 'assistant', content: [{ type: 'toolCall', name }] });
+    assert.deepEqual(focusReadTools([...input, tool('web_open')])[0], view[0]);
+    const load = (args) => ({ role: 'assistant', content: [{ type: 'toolCall', name: 'tools_load', arguments: args }] });
+    const loaded = [...input, load({ names: ['web_find', 'web_open'] }), tool('web_open'), tool('web_find')];
+    assert.deepEqual(focusReadTools(loaded)[0], view[0]);
+    const review = { role: 'user', content: [{ type: 'text', text: shared.CHECK_MARKER + ' Revisa la respuesta' }] };
+    const checked = focusReadTools([...loaded, review]);
+    assert.deepEqual(checked[0], view[0]);
+    assert.equal(checked.at(-1), review);
+    for (const list of [
+      [...input, load({ names: ['web_read', 'web_find'] })], [...input, load({ query: 'navegador' })],
+      [...input, load({ names: [] })], [...loaded, review, { role: 'user', content: 'Otro encargo' }],
+      [...input, tool('tools_load')], [...input, tool('fs_write')], [...input, { role: 'user', content: 'Ahora guarda un archivo' }],
+      [...input, { role: 'system', toolsRemoved: names(['web_open']) }],
+      [system, user], [{ ...system, toolsAdded: system.toolsAdded.slice(1) }, extra, user],
+      [system, extra, { role: 'user', content: 'Busca con web_find y edita la factura' }],
+      [system, extra, { role: 'user', content: 'No uses web_find' }],
+    ]) assert.equal(focusReadTools(list), list);
+    const windows = [system, { role: 'system', toolsAdded: names(['cua_list_windows', 'cua_window_state']) },
+      { role: 'user', content: 'Lista las ventanas abiertas de Windows' }];
+    assert.deepEqual(focusReadTools(windows)[0], view[0]);
+  },
+  'anticipa consultas de Windows sin anticipar acciones ni eludir el catálogo': async () => {
+    const names = ['cua_list_windows', 'cua_window_state'];
+    const tools = [...names, 'cua_click'].map((name) => TOOL(name, 'computer'));
+    const specs = new Map(fixtureSpecs({ extraCore: tools }).map((tool) => [tool.name, tool]));
+    const enabled = [specs.get('tools_load')];
+    const check = (text, workingWindow = 64000) => suggestedWebTools(text, enabled, specs, { workingWindow });
+    assert.deepEqual(await check('Mira la ventana activa en Windows'), names);
+    assert.deepEqual(await check('Lista las ventanas abiertas del escritorio'), names);
+    const task = 'Lee el campo Estado en la ventana de Windows sin pulsar botones';
+    assert.deepEqual(await check(task), names);
+    assert.match(deliveryHint(task, tools), /query/);
+    assert.equal(deliveryHint(task, []), '');
+    assert.equal(deliveryHint('No leas la ventana de Windows', tools), '');
+    assert.deepEqual(await check('Sin pulsar botones, no uses cua_window_state'), []);
+    assert.deepEqual(await check('Usa cua_window_state y cua_click'), ['cua_window_state']);
+    assert.deepEqual(await check('No uses cua_window_state'), []);
+    assert.deepEqual(await check('Sin usar el escritorio, revisa el PDF'), []);
+    assert.deepEqual(await check('Explica qué son las ventanas de Windows'), []);
+    assert.deepEqual(await check('Mira la ventana en Windows', 4096), []);
+    enabled.pop();
+    assert.deepEqual(await check('Mira la ventana en Windows'), []);
+  },
   'anticipa solo lectura web disponible si hay espacio y está permitido descubrir herramientas': async () => {
-    const tools = ['web_open', 'web_read', 'web_click'].map((name) => TOOL(name, 'computer'));
+    const tools = ['web_open', 'web_read', 'web_find', 'web_click'].map((name) => TOOL(name, 'computer'));
     const specs = new Map(fixtureSpecs({ extraCore: tools }).map((tool) => [tool.name, tool]));
     const enabled = [specs.get('tools_load'), specs.get('fs_read')];
     const model = { workingWindow: 64000, maxTokens: 4096 };
     const check = (text) => suggestedWebTools(text, enabled, specs, model);
     assert.deepEqual(await check('Lee la web de la empresa'), ['web_open', 'web_read']);
+    assert.deepEqual(await check('Abre el informe en el navegador integrado. Usa web_find.'), ['web_open', 'web_find']);
+    assert.deepEqual(await check('Localiza la factura con web_find en esta página'), ['web_find']);
+    assert.deepEqual(await check('No uses web_find ni web_click'), []);
+    assert.deepEqual(await check('No abras el navegador integrado. Usa web_find en la página actual'), ['web_find']);
+    assert.deepEqual(await check('No abras ni busques con web_find'), []);
     assert.deepEqual(await check('Necesito que consultes la web después'), ['web_open', 'web_read']);
     assert.deepEqual(await check('No habilites web_open ni web_read'), []);
     assert.deepEqual(await check('No consultes la web'), []);

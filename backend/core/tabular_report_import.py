@@ -13,7 +13,6 @@ from backend.utils.text_decoding import decode_csv_bytes
 
 ReportRow = dict[str, Any]  # allowlist: tabular imports accept heterogeneous spreadsheet values
 NormalizeValue = Callable[[str], str]
-_MAX_CONSECUTIVE_EMPTY_ROWS = 50
 
 
 def normalize_tabular_header(value: str, *, strip_quotes: bool) -> str:
@@ -49,6 +48,22 @@ def _has_xlsx_data(row: ReportRow) -> bool:
     return any(value is not None and (not isinstance(value, str) or value.strip()) for value in row.values())
 
 
+def _valid_report_rows(
+    rows: list[ReportRow], known_columns: set[str], counts: dict[str, int] | None,
+) -> list[ReportRow]:
+    valid = [
+        row for row in rows
+        if any(value is not None and str(value).strip() for key, value in row.items() if key in known_columns)
+    ]
+    if counts is not None:
+        counts.update(valid=len(valid), discarded=len(rows) - len(valid))
+    elif not rows:
+        raise ValueError("El archivo esta vacio o no tiene datos validos")
+    elif not valid:
+        raise ValueError("El archivo no contiene datos en columnas reconocidas")
+    return valid
+
+
 def import_reports(
     filename: str,
     content: bytes,
@@ -57,6 +72,8 @@ def import_reports(
     parse_xlsx: Callable[[bytes], list[ReportRow]],
     transform_row: Callable[[ReportRow, int], ReportRow],
     to_int: Callable[[Any, int], int],
+    known_columns: set[str],
+    counts: dict[str, int] | None = None,
 ) -> list[ReportRow]:
     lower_name = filename.lower()
     if lower_name.endswith(".csv"):
@@ -66,9 +83,7 @@ def import_reports(
     else:
         msg = "Formato no soportado. Use archivos .csv o .xlsx"
         raise ValueError(msg)
-    if not rows:
-        msg = "El archivo esta vacio o no tiene datos validos"
-        raise ValueError(msg)
+    rows = _valid_report_rows(rows, known_columns, counts)
 
     reports: list[ReportRow] = []
     used_numbers: set[int] = set()
@@ -85,7 +100,7 @@ def import_reports(
 
         used_numbers.add(report_number)
         next_report_number = max(next_report_number, report_number) + 1
-        reports.append(transform_row(row, report_number))
+        reports.append(transform_row({**row, "informe_id": report_number}, report_number))
 
     return reports
 
@@ -195,7 +210,6 @@ def parse_xlsx_rows(
                 _has_xlsx_data(_xlsx_row_dict(columns, values))
                 for values in worksheet.iter_rows(
                     min_row=first_data_row,
-                    max_row=first_data_row + _MAX_CONSECUTIVE_EMPTY_ROWS - 1,
                     max_col=columns[-1][0] + 1,
                     values_only=True,
                 )
@@ -211,7 +225,6 @@ def parse_xlsx_rows(
             return []
 
         rows: list[ReportRow] = []
-        consecutive_empty = 0
         for values in selected_sheet.iter_rows(
             min_row=selected_header_index + 2,
             max_col=selected_columns[-1][0] + 1,
@@ -220,11 +233,6 @@ def parse_xlsx_rows(
             row = _xlsx_row_dict(selected_columns, values)
             if _has_xlsx_data(row):
                 rows.append(row)
-                consecutive_empty = 0
-            else:
-                consecutive_empty += 1
-                if consecutive_empty >= _MAX_CONSECUTIVE_EMPTY_ROWS:
-                    break
 
         return rows
     finally:

@@ -8,6 +8,7 @@ const SHA256 = /^[a-f0-9]{64}$/;
 const TEXT_EFFECTS = new Set(['fs_write', 'fs_edit']);
 const OBSERVE_EXCLUDED_MODULES = new Set(['agent', 'plan', 'agenda']);
 const OBSERVE_TOOL_NAMES = new Set([
+  'cua_window_state',
   'desktop_observe',
   'script_run',
   'web_read',
@@ -26,8 +27,23 @@ function countsAsObservation(spec) {
   return !OBSERVE_EXCLUDED_MODULES.has(spec.module);
 }
 
+function parseComputerResult(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    console.warn('No se pudo interpretar el resultado de la herramienta de computadora. Se requiere una nueva lectura.');
+    return null;
+  }
+}
+
 function completeObservation(spec, message) {
   if (!countsAsObservation(spec) || message.isError) return false;
+  if (['cua_window_state', 'desktop_observe', 'web_wait'].includes(spec.name)) {
+    return (message.content || []).some((block) => {
+      if (block.type !== 'text') return false;
+      return usableObservation(spec.name, parseComputerResult(block.text));
+    });
+  }
   if (spec.name !== 'file_read') return true;
   for (const block of message.content || []) {
     if (block.type !== 'text') continue;
@@ -37,6 +53,19 @@ function completeObservation(spec, message) {
     } catch {}
   }
   return true;
+}
+
+function usableObservation(name, result) {
+  if (!result || result.error !== undefined || result.isError || result.uncertain || result.truncated) return false;
+  if (name === 'web_wait') return result.met === true;
+  if (name === 'desktop_observe')
+    return !!result.active_window_id && !result.controls_partial &&
+      typeof result.controls_summary === 'string' && !!result.controls_summary.trim();
+  if (name !== 'cua_window_state') return true;
+  return Number.isSafeInteger(result.pid) && result.pid > 0 &&
+    Number.isSafeInteger(result.window_id) && result.window_id > 0 &&
+    !result.projection_truncated && !result.cached && !result.degraded &&
+    Array.isArray(result.elements) && result.elements.some((element) => element?.role && element.element_token);
 }
 
 function fileKey(value) {
@@ -77,10 +106,11 @@ function needsWriteObservation(turn, args) {
 function tracksGenericEffect(spec, turn, args) {
   const trackedWrite =
     TEXT_EFFECTS.has(spec.name) && typeof args.path === 'string' && turn.fileChecks?.has(fileKey(args.path));
-  return spec.gated && !trackedWrite;
+  return spec.gated && !trackedWrite && (spec.name === 'script_run' || !OBSERVE_TOOL_NAMES.has(spec.name));
 }
 
 function invalidateEditedReceipts(turn, spec, args, result) {
+  if (spec.name === 'cua_window_state' || spec.name === 'desktop_observe') return;
   const dynamicEffect = spec.name === 'mcp_call' || spec.name === 'subagent_run';
   if (!dynamicEffect && (spec.kind === 'meta' || (!spec.gated && spec.replay_safe === true))) return;
   const target = mutationTarget(spec.name, args, result);
@@ -257,6 +287,7 @@ function pendingOutput(turn) {
 
 function incompleteOutputPlan(steps, turn) {
   if (!steps.length || steps.some((step) => step?.status !== 'done')) return '';
+  if (turn.computerChecks?.size) return 'Comprueba el resultado en la ventana o página correspondiente antes de cerrar el plan.';
   const { unchecked, blocked, sheets } = pendingOutput(turn);
   const targets = [...unchecked, ...blocked, ...sheets];
   return targets.length
@@ -273,7 +304,9 @@ module.exports = {
   needsWriteObservation,
   observesOtherFile,
   pendingOutput,
+  parseComputerResult,
   recordOutputEvidence,
   startFileCheck,
   tracksGenericEffect,
+  usableObservation,
 };

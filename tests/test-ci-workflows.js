@@ -975,6 +975,7 @@ function run() {
     viteConfig.includes("pool: 'threads'") &&
       viteConfig.includes('isolate: false') &&
       viteConfig.includes('fileParallelism: false') &&
+      viteConfig.includes('maxWorkers: 1') &&
       viteConfig.includes('mockReset: true'),
     'Frontend Vitest shares module state with sequential files in one worker per shard',
   );

@@ -64,11 +64,11 @@ def db_fields(params: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
 @with_locale
 def db_fields_update(params: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     fields = params.get("fields") or []
-    from backend.core.config_fields import load_fields, sanitize_field_defs, save_fields
+    from backend.core.config_fields import load_fields, save_fields, validate_field_defs
     from backend.core.database import init_db, validate_fields_migration
 
     with _db_schema_lock.write():
-        result = sanitize_field_defs(fields)
+        result = validate_field_defs(fields)
         validate_fields_migration(result)
         old_fields = load_fields()
         save_fields(result)
@@ -132,11 +132,12 @@ def db_validate_mapping(params: dict[str, Any]) -> dict[str, Any]:
 
 @with_locale
 def db_columns(params: dict[str, Any]) -> dict[str, Any]:
-    from backend.core.database import obtener_todos
+    from backend.core.database import count_catalog_rows, obtener_todos
     with _db_schema_lock.read():
         fields = get_field_names()
         records = obtener_todos(limit=100)
-        return {"columns": fields, "records": records, "total": len(records)}
+        total = count_catalog_rows()
+        return {"columns": fields, "records": records, "total": total}
 
 @with_locale
 def rename_patterns_get(params: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:

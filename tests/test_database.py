@@ -652,3 +652,144 @@ class TestMigrationStreaming:
         db.init_db(allow_catalog_wipe=True)
 
         assert db.obtener_todos() == []
+
+
+@pytest.mark.parametrize("rows", [[], [[None, "sin código"]], [["A", "uno"], ["A", "dos"]]])
+def test_importacion_fallida_conserva_catalogo_tras_reabrir(db_path, config_path, tmp_path, rows):
+    from backend.core.config_fields import _invalidate_fields_cache
+    from backend.core.exceptions import DatabaseError
+    from backend.core.repository import close_connection
+
+    save_fields([{"name": "codigo", "type": "TEXT", "required": True, "unique": True},
+                 {"name": "detalle", "type": "TEXT"}])
+    original = load_fields()
+    path = tmp_path / "catalogo.xlsx"
+    write_table(path, ["codigo", "detalle"], [["A", "original"]])
+    db.importar_excel(str(path))
+    write_table(path, ["codigo", "nuevo"], rows)
+    with pytest.raises((ValueError, DatabaseError)):
+        db.importar_excel(str(path))
+    close_connection()
+    _invalidate_fields_cache()
+    db.init_db()
+    assert load_fields() == original
+    assert db.obtener_todos() == [{"codigo": "A", "detalle": "original"}]
+
+
+def test_failed_migration_read_preserves_rows(catalog):
+    import sqlite3
+
+    from backend.core.exceptions import DatabaseError
+    from backend.core.repository import get_connection
+
+    conn = get_connection(catalog)
+    conn.execute("INSERT INTO imagenes(codigo,nombre) VALUES ('A','original')")
+    old = load_fields()
+    save_fields(old[:1])
+
+    def deny_count(action, _arg, name, *_rest):
+        return sqlite3.SQLITE_DENY if action == sqlite3.SQLITE_FUNCTION and name == "count" else sqlite3.SQLITE_OK
+
+    conn.set_authorizer(deny_count)
+    try:
+        with pytest.raises(DatabaseError):
+            db.init_db()
+    finally:
+        conn.set_authorizer(None)
+    save_fields(old)
+    db.init_db()
+    assert db.obtener_todos() == [{"codigo": "A", "nombre": "original"}]
+
+
+def test_toggle_required_and_unique_preserves_rows(catalog):
+    import sqlite3
+
+    from backend.core.repository import get_connection
+
+    conn = get_connection(catalog)
+    conn.execute("INSERT INTO imagenes(codigo,nombre) VALUES ('A','original')")
+    original = load_fields()
+    save_fields([original[0], dict(original[1], required=True, unique=True)])
+    db.init_db()
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO imagenes(codigo) VALUES ('B')")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO imagenes(codigo,nombre) VALUES ('B','original')")
+    save_fields(original)
+    db.init_db()
+    conn.execute("INSERT INTO imagenes(codigo) VALUES ('B')")
+    conn.execute("INSERT INTO imagenes(codigo,nombre) VALUES ('C','original')")
+    assert len(db.obtener_todos()) == 3
+
+
+def test_column_suffix_collision_preserves_all_values(tmp_path, db_path, config_path):
+    path = tmp_path / "headers.xlsx"
+    write_table(path, ["dato", "dato", "dato_2"], [["a", "b", "c"]])
+    db.importar_excel(str(path))
+    assert list(db.obtener_todos()[0].values()) == ["a", "b", "c"]
+
+
+def test_catalog_total_exceeds_preview_size(catalog, tmp_path):
+    from backend.handlers.database import db_columns
+
+    path = tmp_path / "many.xlsx"
+    write_table(path, ["codigo"], [[str(i)] for i in range(110)])
+    db.importar_excel(str(path))
+    result = db_columns({})
+    assert len(result["records"]) == 100
+    assert result["total"] == 110
+
+
+def test_interrupted_excel_publication_restores_matching_config(catalog, tmp_path):
+    import json
+
+    from backend.core.repository import close_connection, get_connection
+
+    conn = get_connection(catalog)
+    conn.execute("INSERT INTO imagenes(codigo,nombre) VALUES ('A','original')")
+    conn.execute("CREATE TABLE catalog_import_rollback AS SELECT ? AS fields", (json.dumps(load_fields()),))
+    save_fields([{"name": "codigo", "type": "TEXT"}, {"name": "otro", "type": "TEXT"}])
+    close_connection()
+    db.init_db()
+    assert db.obtener_todos() == [{"codigo": "A", "nombre": "original"}]
+    path = tmp_path / "next.xlsx"
+    write_table(path, ["codigo", "nuevo"], [["B", "nuevo"]])
+    db.importar_excel(str(path))
+    close_connection()
+    db.init_db()
+    assert db.obtener_todos() == [{"codigo": "B", "nuevo": "nuevo"}]
+
+
+def test_only_ignored_values_do_not_replace_catalog(catalog, tmp_path):
+    from backend.core.repository import get_connection
+
+    get_connection(catalog).execute("INSERT INTO imagenes(codigo,nombre) VALUES ('A','original')")
+    path = tmp_path / "ignored.xlsx"
+    write_table(path, ["id", "nota"], [[7, None]])
+    with pytest.raises(ValueError, match="registros válidos"):
+        db.importar_excel(str(path))
+    assert db.obtener_todos() == [{"codigo": "A", "nombre": "original"}]
+
+
+def test_stream_error_after_first_batch_preserves_catalog(catalog, tmp_path, monkeypatch):
+    from openpyxl.worksheet._read_only import ReadOnlyWorksheet
+
+    from backend.core.repository import close_connection, get_connection
+
+    path = tmp_path / "stream.xlsx"
+    write_table(path, ["codigo", "nota"], [[str(i), "nuevo"] for i in range(500)])
+    get_connection(catalog).execute("INSERT INTO imagenes(codigo,nombre) VALUES ('A','original')")
+    original = ReadOnlyWorksheet.iter_rows
+
+    def interrupted(*args, **kwargs):
+        yield from original(*args, **kwargs)
+        raise OSError("lectura interrumpida")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ReadOnlyWorksheet, "iter_rows", interrupted)
+        with pytest.raises(OSError, match="interrumpida"):
+            db.importar_excel(str(path))
+    close_connection()
+    db.init_db()
+    assert db.obtener_todos() == [{"codigo": "A", "nombre": "original"}]
+    assert db.importar_excel(str(path))["inserted"] == 500

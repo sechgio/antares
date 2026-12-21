@@ -164,6 +164,7 @@ def import_reports_from_bytes(
     filename: str,
     content: bytes,
     plantilla: str | None = None,
+    *, counts: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     def parse_for_import(
         content_to_parse: bytes,
@@ -199,6 +200,8 @@ def import_reports_from_bytes(
         parse_xlsx=lambda data: parse_for_import(data, parse_xlsx_file),
         transform_row=transform_row,
         to_int=_safe_int,
+        counts=counts,
+        known_columns=set(R2_COLUMN_MAPPING.values()),
     )
 
 

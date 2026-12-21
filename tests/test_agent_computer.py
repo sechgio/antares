@@ -91,6 +91,35 @@ def test_write_and_targeted_read_prove_the_complete_file_bytes(store):
     assert _run(store, "fs_read", path="conciliacion.csv", verify_content=True)["sha256"] != expected
 
 
+def test_draft_restart_after_write_before_receipt_does_not_duplicate(store, tmp_path, monkeypatch):
+    args = {"path": "B.md", "content": "Borrador B, versión 2, cantidad 12"}
+    _run(store, "fs_write", path="A.md", content="Borrador A, cantidad 5")
+    intent = agent_internal._intent("s1", "fs_write", args)
+    handlers = agent_internal.HANDLERS
+    approval = handlers["agent_internal_approval_ensure"]({
+        "session_id": "s1", "call_id": "edit-B", "method": "fs_write", "params": args,
+    })["approval"]
+    handlers["agent_internal_approval_decide"]({"approval_id": approval["id"], "approve": True})
+    claim = ("s1", "edit-B", "fs_write", intent, approval["id"])
+    state, pending = store.dispatch_claim(*claim)
+    assert state == "new"
+    saved = _run(store, "fs_write", **args)
+
+    reopened = agent.AgentStore(tmp_path / "agent")
+    monkeypatch.setattr(agent, "get_agent_store", lambda: reopened)
+    state, receipt = reopened.dispatch_claim(*claim)
+    assert state == "existing" and receipt["op_id"] == pending["op_id"]
+    assert receipt["status"] == "uncertain"
+    root = reopened.drafts_dir("s1")
+    assert sorted(path.name for path in root.iterdir()) == ["A.md", "B.md"]
+    assert (root / "A.md").read_text(encoding="utf-8") == "Borrador A, cantidad 5"
+    assert (root / "B.md").read_text(encoding="utf-8") == args["content"]
+    read = _run(reopened, "fs_read", path="B.md", verify_content=True)
+    assert read["path"] == saved["saved_path"] and read["sha256"] == saved["sha256"]
+    _run(reopened, "fs_edit", path="B.md", old="cantidad 12", new="cantidad 5")
+    assert _run(reopened, "fs_read", path="B.md", verify_content=True)["sha256"] != saved["sha256"]
+
+
 def test_results_fit_the_runtime_budget_and_paginate(store):
     _run(store, "fs_write", path="largo.txt", content="\n".join(f"fila {i} " + "x" * 80 for i in range(2000)))
     first = _run(store, "fs_read", path="largo.txt")
@@ -937,6 +966,16 @@ def test_desktop_actions_from_different_sessions_do_not_overlap(store, monkeypat
         assert second.result(timeout=5) == {"clicked": True}
 
 
+def _mock_desktop_focus(monkeypatch, *, password=False):
+    monkeypatch.setattr(computer_desktop, "_last", None)
+    guard = SimpleNamespace(begin=lambda: None, end=lambda: None, broken=False)
+    control = SimpleNamespace(GetCurrentPropertyValue=lambda prop: password, GetRuntimeId=lambda: (1, 2),
+                              CurrentIsEnabled=True, CurrentHasKeyboardFocus=True)
+    monkeypatch.setattr(computer_desktop.input_guard, "InputGuard", lambda: guard)
+    monkeypatch.setattr(computer_desktop.driver, "_iuia", lambda: SimpleNamespace(GetFocusedElement=lambda: control))
+    monkeypatch.setattr(computer_desktop.driver, "_run_on_worker", lambda fn, timeout: fn())
+
+
 def test_desktop_stops_typing_when_the_turn_is_cancelled(store, monkeypatch):
     token = _CancelEvent()
     sent = []
@@ -947,7 +986,7 @@ def test_desktop_stops_typing_when_the_turn_is_cancelled(store, monkeypatch):
 
     monkeypatch.setattr(computer_desktop, "_send", send)
     monkeypatch.setattr(computer_desktop, "_user32", lambda: SimpleNamespace(GetForegroundWindow=lambda: 1))
-    monkeypatch.setattr(computer_desktop.driver, "focused_is_password", lambda: False)
+    _mock_desktop_focus(monkeypatch)
     with pytest.raises(RunCancelled):
         agent_tools.run("desktop_type", {"text": "a" * 64}, store, "s1", token)
     assert len(sent) == 64
@@ -961,14 +1000,14 @@ def test_desktop_control_read_failure_is_not_an_empty_window(monkeypatch):
 
     monkeypatch.setattr(computer_desktop.driver, "_run_on_worker", fail)
     with pytest.raises(TimeoutError, match="UIA"):
-        computer_desktop._elements({"_hwnd": 1})
+        computer_desktop._desktop_observation._elements({"_hwnd": 1}, 1.0)
 
 
 def test_desktop_type_refuses_a_focused_password_field(store, monkeypatch):
     sent = []
     monkeypatch.setattr(computer_desktop, "_send", lambda *inputs: sent.extend(inputs))
     monkeypatch.setattr(computer_desktop, "_user32", lambda: SimpleNamespace(GetForegroundWindow=lambda: 1))
-    monkeypatch.setattr(computer_desktop.driver, "focused_is_password", lambda: True)
+    _mock_desktop_focus(monkeypatch, password=True)
     with pytest.raises(ValueError, match="contraseña"):
         _run(store, "desktop_type", text="secreto")
     assert sent == []
@@ -979,7 +1018,7 @@ def test_desktop_type_stops_if_the_foreground_window_changes(store, monkeypatch)
     foreground = iter([1, 1, 2])
     monkeypatch.setattr(computer_desktop, "_send", lambda *inputs: sent.append(inputs))
     monkeypatch.setattr(computer_desktop, "_user32", lambda: SimpleNamespace(GetForegroundWindow=lambda: next(foreground)))
-    monkeypatch.setattr(computer_desktop.driver, "focused_is_password", lambda: False)
+    _mock_desktop_focus(monkeypatch)
 
     with pytest.raises(ValueError, match="La ventana activa cambió"):
         _run(store, "desktop_type", text="abc\r\ntexto para la ventana original")
@@ -1000,6 +1039,7 @@ def test_desktop_focus_refuses_ambiguous_titles(store, monkeypatch, titles):
 
 @pytest.mark.parametrize("already_focused", [True, False])
 def test_desktop_focus_prefers_the_exact_title_and_verifies_the_active_window(store, monkeypatch, already_focused):
+    _mock_desktop_focus(monkeypatch)
     windows = [{"title": "Informe anterior", "_hwnd": 1}, {"title": "Informe", "_hwnd": 2}]
     foreground = 2 if already_focused else 1
     calls = []
@@ -1015,7 +1055,11 @@ def test_desktop_focus_prefers_the_exact_title_and_verifies_the_active_window(st
     monkeypatch.setattr(computer_desktop, "_windows", lambda *_: windows)
     monkeypatch.setattr(computer_desktop, "_user32", lambda: user32)
     monkeypatch.setattr(computer_desktop, "_send", lambda *_: calls.append("Alt"))
-    monkeypatch.setattr(computer_desktop, "observe", lambda _: {"active_window": windows[foreground - 1]["title"]})
+    def observe(root, *, target, expected_hwnd):
+        assert expected_hwnd == foreground == 2
+        return {"active_window": windows[foreground - 1]["title"]}
+
+    monkeypatch.setattr(computer_desktop, "observe", observe)
 
     assert _run(store, "desktop_focus", title=" INFORME ") == {
         "focused": "Informe", "observation": {"active_window": "Informe"}
@@ -1024,6 +1068,7 @@ def test_desktop_focus_prefers_the_exact_title_and_verifies_the_active_window(st
 
 
 def test_desktop_focus_rejects_an_activation_windows_did_not_apply(store, monkeypatch):
+    _mock_desktop_focus(monkeypatch)
     user32 = SimpleNamespace(
         GetForegroundWindow=lambda: 1, IsIconic=lambda _: False, SetForegroundWindow=lambda _: True
     )

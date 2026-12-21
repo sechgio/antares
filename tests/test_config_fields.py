@@ -1,9 +1,12 @@
+import pytest
+
 from backend.core.config_fields import (
     DEFAULT_FIELDS,
     get_field_names,
     load_fields,
     save_fields,
 )
+from backend.core.exceptions import DatabaseError
 
 
 class TestConfigFields:
@@ -44,15 +47,17 @@ class TestConfigFields:
         save_fields([{"name": "a", "type": "TEXT"}, {"name": "b", "type": "INTEGER"}])
         assert get_field_names() == ["a", "b"]
 
-    def test_corrupt_json_retorna_defaults(self, monkeypatch, tmp_path) -> None:
+    @pytest.mark.parametrize("payload", ['NO ES JSON', '{"version":999,"fields":[]}', '{"fields":[{"name":"a","type":"TEXT"},{"name":"x","type":"FUTURE"}]}'])
+    def test_config_incompatible_no_se_reemplaza(self, monkeypatch, tmp_path, payload) -> None:
         config_path = tmp_path / "fields_config.json"
-        config_path.write_text("NO ES JSON")
+        config_path.write_text(payload)
         monkeypatch.setattr(
             "backend.core.config_fields._config_file",
             lambda: config_path,
         )
-        fields = load_fields()
-        assert fields[0]["name"] == "codigo"
+        with pytest.raises(DatabaseError):
+            load_fields()
+        assert config_path.read_text() == payload
 
     def test_normaliza_nombres_minusculas(self, monkeypatch, tmp_path) -> None:
         config_path = tmp_path / "fields_config.json"
@@ -96,3 +101,15 @@ class TestConfigFields:
             lambda: config_path,
         )
         assert [f["name"] for f in load_fields()] == ["nombre"]
+
+    @pytest.mark.parametrize("invalid", [[], [{"name": "id", "type": "TEXT"}],
+                                          [{"name": "a", "type": "TEXT"}, {"name": "A", "type": "text"}]])
+    def test_rejects_unusable_fields_before_writing(self, monkeypatch, tmp_path, invalid) -> None:
+        path = tmp_path / "fields.json"
+        monkeypatch.setattr("backend.core.config_fields._config_file", lambda: path)
+        save_fields(DEFAULT_FIELDS)
+        original = path.read_bytes()
+        with pytest.raises(ValueError):
+            save_fields(invalid)
+        assert path.read_bytes() == original
+        assert load_fields() == DEFAULT_FIELDS

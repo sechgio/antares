@@ -37,18 +37,20 @@ def _validate_pattern(pattern: str, available_vars: set[str]) -> bool:
 
 
 def _parse_patterns_payload(data: Any) -> list[dict[str, Any]] | None:
-    patterns = data.get("patterns", [])
-    if not (patterns and isinstance(patterns, list)):
+    if not isinstance(data, dict) or set(data) != {"patterns"}:
+        return None
+    patterns = data["patterns"]
+    if not isinstance(patterns, list):
         return None
     validated = []
     for p in patterns:
-        if isinstance(p, dict) and "id" in p and "label" in p and "pattern" in p:
+        if isinstance(p, dict) and set(p) == {"id", "label", "pattern"}:
             validated.append({
                 "id": str(p["id"]),
                 "label": str(p["label"]),
                 "pattern": str(p["pattern"]),
             })
-    return validated if validated else None
+    return validated if len(validated) == len(patterns) else None
 
 
 _store: JsonConfigStore[list[dict[str, Any]]] = JsonConfigStore(
@@ -57,6 +59,7 @@ _store: JsonConfigStore[list[dict[str, Any]]] = JsonConfigStore(
     parse=_parse_patterns_payload,
     serialize=lambda patterns: {"patterns": patterns},
     label="patrones",
+    strict=True,
 )
 
 

@@ -37,9 +37,17 @@ function makeApi(overrides: Partial<ReportWorkspaceApi<TestReport, TestListItem>
     update: vi.fn(async (_id: string, report: TestReport) => report),
     delete: vi.fn(async () => ({})),
     clear: vi.fn(async () => ({})),
+    previewImport: vi.fn(async () => ({ valid: 3, discarded: 2, existing: 7 })),
     importFile: vi.fn(async () => ({ imported_count: 3 })),
     ...overrides,
   };
+}
+
+async function renderSelectedReport(api: ReturnType<typeof makeApi>) {
+  const { result } = renderHook(() => useReportWorkspace(api));
+  await act(async () => Promise.resolve());
+  await act(async () => { await result.current.selectReport('TR-0001'); });
+  return result;
 }
 
 describe('useReportWorkspace', () => {
@@ -72,12 +80,7 @@ describe('useReportWorkspace', () => {
 
   it('selects a report and marks the form clean', async () => {
     const api = makeApi();
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
 
     expect(api.get).toHaveBeenCalledWith('TR-0001');
     expect(result.current.selectedId).toBe('TR-0001');
@@ -88,12 +91,7 @@ describe('useReportWorkspace', () => {
 
   it('tracks dirty state via patchForm and resets on select', async () => {
     const api = makeApi();
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
     act(() => {
       result.current.patchForm({ id: 'TR-0001', title: 'editado' });
     });
@@ -109,11 +107,7 @@ describe('useReportWorkspace', () => {
 
   it('aborts reselect when the dirty confirm is declined', async () => {
     const api = makeApi();
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
     act(() => {
       result.current.patchForm(makeReport('TR-0001'));
     });
@@ -197,11 +191,7 @@ describe('useReportWorkspace', () => {
 
   it('saves the current form and clears dirty state', async () => {
     const api = makeApi();
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
     act(() => {
       result.current.patchForm({ id: 'TR-0001', title: 'editado' });
     });
@@ -222,11 +212,7 @@ describe('useReportWorkspace', () => {
     const api = makeApi({
       update: vi.fn(() => new Promise<TestReport>((resolve) => { resolveUpdate = resolve; })),
     });
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
     act(() => {
       result.current.patchForm({ id: 'TR-0001', title: 'sent' });
     });
@@ -252,11 +238,7 @@ describe('useReportWorkspace', () => {
     const api = makeApi({
       update: vi.fn(() => new Promise<TestReport>((resolve) => { resolveUpdate = resolve; })),
     });
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
 
     let saveDone: Promise<void> | undefined;
     act(() => {
@@ -279,11 +261,7 @@ describe('useReportWorkspace', () => {
     const api = makeApi({
       update: vi.fn(() => new Promise<TestReport>((resolve) => { resolveUpdate = resolve; })),
     });
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
     act(() => {
       result.current.patchForm({ id: 'TR-0001', title: 'sent' });
     });
@@ -308,11 +286,7 @@ describe('useReportWorkspace', () => {
 
   it('keeps busy while an outer operation continues after saveCurrent', async () => {
     const api = makeApi();
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
     act(() => {
       result.current.patchForm({ id: 'TR-0001', title: 'editado' });
     });
@@ -350,11 +324,7 @@ describe('useReportWorkspace', () => {
         .mockResolvedValueOnce({ reports: [{ id: 'TR-0001' }] })
         .mockRejectedValueOnce(new Error('refresh falló')),
     });
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
     act(() => {
       result.current.patchForm({ id: 'TR-0001', title: 'editado' });
     });
@@ -388,11 +358,7 @@ describe('useReportWorkspace', () => {
 
   it('deletes the selected report after confirm and refreshes', async () => {
     const api = makeApi();
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
 
     await act(async () => {
       await result.current.deleteReport();
@@ -407,11 +373,7 @@ describe('useReportWorkspace', () => {
 
   it('skips delete when confirm is declined', async () => {
     const api = makeApi();
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
 
     mocks.confirm.mockResolvedValue(false);
     await act(async () => {
@@ -438,13 +400,48 @@ describe('useReportWorkspace', () => {
     expect(mocks.addToast).toHaveBeenCalledWith({ message: 'Base de informes limpiada', type: 'success' });
   });
 
-  it('imports a file, clears selection and refreshes', async () => {
+  it('keeps dirty edits when cancelling New and saves them before a confirmed replacement', async () => {
+    const api = makeApi();
+    const { result } = renderHook(() => useReportWorkspace(api, { saveBeforeSelect: true }));
+    await act(async () => { await result.current.selectReport('TR-0001'); });
+    const edited = { id: 'TR-0001', title: 'pendiente' };
+    act(() => result.current.patchForm(edited));
+    mocks.confirm.mockResolvedValueOnce(false);
+    await act(async () => { await result.current.createReport(); });
+    expect(api.create).not.toHaveBeenCalled();
+    expect(result.current.formData).toEqual(edited);
+    await act(async () => { await result.current.importFile(new File(['informe'], 'datos.csv')); });
+    expect(api.update).toHaveBeenCalledWith(edited.id, edited);
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ type: 'destructive' }));
+    expect(api.importFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows cancelling replacement even when the selected report is clean', async () => {
     const api = makeApi();
     const { result } = renderHook(() => useReportWorkspace(api));
     await act(async () => Promise.resolve());
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    mocks.confirm.mockResolvedValueOnce(false);
+    await act(async () => { await result.current.importFile(new File(['informe'], 'datos.csv')); });
+    expect(api.previewImport).toHaveBeenCalledWith('datos.csv', expect.any(String), undefined);
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      description: expect.stringMatching(/3.*2.*7/s),
+    }));
+    expect(api.importFile).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty preview without asking to overwrite or losing the selection', async () => {
+    const api = makeApi({ previewImport: vi.fn(async () => ({ valid: 0, discarded: 3, existing: 1 })) });
+    const result = await renderSelectedReport(api);
+    await act(async () => { await result.current.importFile(new File(['x'], 'vacio.csv')); });
+    expect(api.importFile).not.toHaveBeenCalled();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(result.current.selectedId).toBe('TR-0001');
+    expect(mocks.addToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('imports a file, clears selection and refreshes', async () => {
+    const api = makeApi();
+    const result = await renderSelectedReport(api);
 
     const file = new File(['id,title'], 'informes.csv', { type: 'text/csv' });
     await act(async () => {
@@ -473,11 +470,7 @@ describe('useReportWorkspace', () => {
 
   it('asks for confirmation before importing with unsaved changes', async () => {
     const api = makeApi();
-    const { result } = renderHook(() => useReportWorkspace(api));
-    await act(async () => Promise.resolve());
-    await act(async () => {
-      await result.current.selectReport('TR-0001');
-    });
+    const result = await renderSelectedReport(api);
     await act(async () => {
       result.current.patchForm({ id: 'TR-0001', title: 'editado sin guardar' });
     });

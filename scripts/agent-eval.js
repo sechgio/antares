@@ -10,6 +10,7 @@ const { currentTurn, finalAssistant, stepsOf, toolTrace, usageOf, traceUsage, tr
 
 const ROOT = path.resolve(__dirname, '..');
 const { sendAndWait } = require('./lib/agent-eval-polling');
+const { evaluationProvider } = require('./lib/agent-eval-provider');
 
 const DEFAULT_OUT_DIR = path.join(ROOT, 'benchmarks', 'agent-eval');
 const ANSWER_MAX_CHARS = 4_000;
@@ -18,7 +19,7 @@ const { FIXTURES, hasGrader, validateCatalog } = require('./lib/agent-eval-tasks
 const TASKS = require('../tests/fixtures/agent-eval/scenarios');
 const LEGACY_TASKS = require('../tests/fixtures/agent-eval/legacy.json');
 const { sequential } = require('../tests/fixtures/agent-eval/excel-pilot');
-const SCENARIOS = [...TASKS, sequential];
+const SCENARIOS = [...TASKS, sequential, require('../tests/fixtures/agent-eval/ventana-densa')];
 const CATALOG = [...SCENARIOS, ...LEGACY_TASKS];
 const MOCK_MIN_SUCCESS = 1;
 
@@ -65,8 +66,10 @@ function parseArgs(argv) {
 
 function usage() {
   return (
-    'Uso: node scripts/agent-eval.js [--electron] (--mock | --provider openai [--model m]) [--label L] [--out DIR] ' +
-    `[--tasks id,...] [--timeout SEG] [--dry-run]\nTareas disponibles: ${CATALOG.map((task) => task.id).join(', ')}`
+    'Uso: node scripts/agent-eval.js [--electron] (--mock | --provider <id> [--model m]) [--label L] [--out DIR] ' +
+    '[--tasks id,...] [--timeout SEG] [--dry-run]\n' +
+    'Para Gemini aislado usa --provider eval-gemini y la variable AGENT_EVAL_GEMINI_API_KEY.\n' +
+    `Tareas disponibles: ${CATALOG.map((task) => task.id).join(', ')}`
   );
 }
 
@@ -323,8 +326,8 @@ async function main() {
     : TASKS;
   if (!tasks.length || tasks.some((task) => !task)) throw new Error(`Tarea no disponible: ${args.tasks?.join(',')}\n${usage()}`);
   let current;
-  const apiKey = !args.mock && provider === 'openai' ? process.env.AGENT_EVAL_OPENAI_API_KEY : '';
-  delete process.env.AGENT_EVAL_OPENAI_API_KEY;
+  const isolated = evaluationProvider(provider, process.env);
+  const apiKey = isolated?.api_key || '';
   const git = gitInfo();
   const meta = {
     label: sanitizeFilename(args.label || git.branch), provider, model: args.model || '',
@@ -356,10 +359,7 @@ async function main() {
     const bridge = async (method, params) => {
       if (method !== 'agent_internal_provider' || params.provider !== provider) return backend(method, params);
       if (args.mock) return { style: 'openai_chat', default_model: 'faux-1' };
-      if (apiKey) {
-        const { providers: { openai } } = require('../shared/ai-providers-catalog.json');
-        return { provider, style: openai.chat.style, default_model: openai.chat.default_model, base_url: openai.base_url, api_key: apiKey };
-      }
+      if (isolated) return isolated;
       return backend(method, params);
     };
     meta.model ||= (await bridge('agent_internal_provider', { provider })).default_model;

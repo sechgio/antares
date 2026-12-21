@@ -10,6 +10,7 @@ import {
   syncCanvasDocuments,
   _resetCanvasPushQueueForTests,
 } from './canvasCloudSync';
+import { setCanvasQueueUser } from '../../../lib/canvasQueueOwner';
 import { isNewer } from './syncCompare';
 import { notifyPushHealth, subscribeCanvasPushHealth } from './pushHealth';
 import {
@@ -96,6 +97,7 @@ function enqueue(data: unknown, error: unknown = null): void {
 const confirmedAbsence = { category: 'NOT_FOUND', details: { local_absence_confirmed: true } };
 
 function resetMocks(): void {
+  setCanvasQueueUser('user-1');
   for (const id of JSON.parse(localStorage.getItem('antares:canvas:pending-deletes') || '[]')) clearPendingCanvasDelete(id);
   localStorage.clear();
   _resetCanvasPushQueueForTests();
@@ -800,6 +802,67 @@ describe('opChain push serialization', () => {
     expect(localStorage.getItem('antares:canvas:pending-deletes')).toBeNull();
   });
 
+  it('never claims existing ownerless uploads or deletions on sign-in', async () => {
+    const legacy = makeDoc({ id: 'legacy' });
+    localStorage.setItem('antares:canvas:pending-pushes', JSON.stringify([{ id: legacy.id }]));
+    localStorage.setItem('antares:canvas:pending-deletes', '["old-delete"]');
+    vi.mocked(api.canvasGet).mockImplementation(async (id) => {
+      if (id === 'old-delete') throw confirmedAbsence;
+      return { document: legacy };
+    });
+    setCanvasQueueUser('user-1');
+    await expect(queueCanvasCloudPush(makeDoc({ id: 'mine' }))).rejects.toThrow(/cuenta/);
+    expect(supabaseMock.rpc).toHaveBeenCalledTimes(1);
+    expect(supabaseMock.rpc.mock.calls[0]?.[1]).toMatchObject({ p_document: { id: 'mine' } });
+    expect(pendingCanvasPushes().map((item) => item.id)).toEqual(['legacy']);
+    expect(localStorage.getItem('antares:canvas:pending-deletes')).toBe('["old-delete"]');
+    expect(localStorage.getItem('antares:canvas:pending-owner:legacy')).toBeNull();
+    expect(localStorage.getItem('antares:canvas:pending-owner:old-delete')).toBeNull();
+    await expect(queueCanvasCloudPush(legacy)).rejects.toThrow(/cuenta/);
+  });
+
+  it('holds offline uploads for their author while letting another account sync its own document', async () => {
+    const original = makeDoc();
+    const other = makeDoc({ id: 'doc-2' });
+    try {
+      setCanvasQueueUser('user-1');
+      recordPendingCanvasPush({ id: original.id });
+      vi.mocked(api.canvasGet).mockResolvedValue({ document: original });
+      setCanvasQueueUser('user-2');
+      supabaseMock.getSession.mockResolvedValue({ data: { session: { user: { id: 'user-2' } } } });
+      await expect(queueCanvasCloudPush(other)).rejects.toThrow('otra cuenta');
+      expect(supabaseMock.rpc).toHaveBeenCalledTimes(1);
+      expect(supabaseMock.rpc.mock.calls[0]?.[1]).toMatchObject({ p_document: { id: other.id } });
+      expect(pendingCanvasPushes().map((item) => item.id)).toEqual([original.id]);
+
+      setCanvasQueueUser('user-1');
+      supabaseMock.getSession.mockResolvedValue({ data: { session: { user: { id: 'user-1' } } } });
+      await queueCanvasCloudPush(original);
+      expect(pendingCanvasPushes()).toEqual([]);
+      expect(supabaseMock.rpc).toHaveBeenCalledTimes(2);
+    } finally {
+      setCanvasQueueUser(null);
+    }
+  });
+
+  it('keeps a failed deletion for the account that requested it', async () => {
+    vi.mocked(api.canvasGet).mockRejectedValue(confirmedAbsence);
+    vi.mocked(api.canvasList).mockResolvedValue({ documents: [] });
+    supabaseMock.rpc.mockRejectedValueOnce(new Error('offline'));
+    await expect(queueCanvasCloudDelete('doc-1')).rejects.toThrow('offline');
+    supabaseMock.rpc.mockClear();
+    supabaseMock.getSession.mockResolvedValue({ data: { session: { user: { id: 'user-2' } } } });
+    enqueue([]);
+    await syncCanvasDocuments();
+    expect(supabaseMock.rpc).not.toHaveBeenCalled();
+    expect(localStorage.getItem('antares:canvas:pending-deletes')).toBe('["doc-1"]');
+    supabaseMock.getSession.mockResolvedValue({ data: { session: { user: { id: 'user-1' } } } });
+    enqueue([]);
+    await syncCanvasDocuments();
+    expect(supabaseMock.rpc).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('antares:canvas:pending-deletes')).toBeNull();
+  });
+
   it('replays an offline deletion after a restart before importing remote documents', async () => {
     supabaseMock.getSession.mockResolvedValue({ data: { session: null } });
     await queueCanvasCloudDelete('doc-1');
@@ -1069,6 +1132,7 @@ describe('opChain push serialization', () => {
   it('recovers a pending push from the latest local document instead of a stored snapshot', async () => {
     const stale = makeDoc({ id: 'doc-recovered', name: 'stale' });
     const latest = makeDoc({ id: stale.id, name: 'latest', updatedAt: '2026-07-22T12:01:00Z' });
+    recordPendingCanvasPush({ id: stale.id });
     localStorage.setItem('antares:canvas:pending-pushes', JSON.stringify([{ id: stale.id, doc: stale }]));
     vi.mocked(api.canvasGet).mockResolvedValue({ document: latest });
     await queueCanvasCloudPush(makeDoc({ id: 'doc-next' }));
@@ -1109,22 +1173,22 @@ describe('opChain push serialization', () => {
     expect(pendingCanvasPushes()).toEqual([]);
   });
 
-  it('continues pushing when the persistent queue cannot be read', async () => {
+  it('blocks cloud writes when ownership cannot be checked in the persistent queue', async () => {
     const getItem = Storage.prototype.getItem;
     const storage = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (key) {
       if (key === 'antares:canvas:pending-pushes') throw new Error('Storage unavailable');
       return getItem.call(this, key);
     });
     try {
-      await expect(Promise.resolve().then(() => queueCanvasCloudPush(makeDoc()))).resolves.toBeUndefined();
-      expect(supabaseMock.rpc).toHaveBeenCalled();
+      await expect(queueCanvasCloudPush(makeDoc())).rejects.toThrow(/cola/);
+      expect(supabaseMock.rpc).not.toHaveBeenCalled();
     } finally {
       storage.mockRestore();
     }
   });
 
   it('discards a pending push when its document is deleted', async () => {
-    localStorage.setItem('antares:canvas:pending-pushes', JSON.stringify([{ id: 'doc-deleted' }]));
+    recordPendingCanvasPush({ id: 'doc-deleted' });
     vi.mocked(api.canvasGet).mockRejectedValue(confirmedAbsence);
     await queueCanvasCloudDelete('doc-deleted');
     expect(pendingCanvasPushes()).toEqual([]);

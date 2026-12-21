@@ -18,6 +18,9 @@ const READY_GRACE_MS = 1_500;
 const refDocuments = new WeakMap();
 const SECRET_FIELD_JS = `(el) => el.type === 'password' || String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/)
   .some((token) => ['one-time-code', 'current-password', 'new-password'].includes(token) || token.startsWith('cc-'))`;
+const SECRET_FIELD_ERROR =
+  'El campo pide una contraseña, un código o datos de tarjeta: el agente no escribe en él. ' +
+  'Cede el control con web_handover para que lo complete el usuario';
 
 function delay(ms, signal) {
   if (signal) return require('node:timers/promises').setTimeout(ms, undefined, { signal });
@@ -79,7 +82,33 @@ function load(contents, url, signal) {
   return settle(contents, signal, () => contents.loadURL(url));
 }
 
+function isolated(contents, code) {
+  return contents.executeJavaScriptInIsolatedWorld(1003, [{ code }], true);
+}
+
+// @external(Electron) Los mundos aislados comparten el DOM con la página, pero mantienen registros de JavaScript independientes.
 const DEEP_JS = `
+  const registry = window[Symbol.for('antares.nodes')] ??= {
+    next: crypto.getRandomValues(new Uint32Array(1))[0],
+    nodes: new WeakMap(),
+  };
+  const purpose = (el) => JSON.stringify([
+    el.id, el.name, el.type, el.href, el.getAttribute('role'), el.getAttribute('aria-label'),
+    el.getAttribute('aria-labelledby'), el.placeholder, el.form?.action, el.getAttribute('formaction'),
+    el.getAttribute('autocomplete'), el.title,
+    el.labels && [...el.labels].map(label => label.innerText),
+    el.localName === 'button' || el.localName === 'a' || el.getAttribute('role') === 'button' ? el.innerText : null,
+    el.localName === 'input' && ['submit','button','reset'].includes(el.type) ? el.value : null,
+  ]);
+  const reference = (el, root) => {
+    const old = registry.nodes.get(el);
+    const signature = purpose(el);
+    if (old && old.root === root && old.signature === signature && el.getAttribute('data-antares-ref') === old.id) return old.id;
+    const id = String(++registry.next);
+    registry.nodes.set(el, { id, root, signature });
+    el.setAttribute('data-antares-ref', id);
+    return id;
+  };
   const roots = (start) => {
     const out = [];
     const queue = [{ root: start, dx: 0, dy: 0 }];
@@ -102,13 +131,22 @@ const DEEP_JS = `
     }
     return out;
   };
-  const byRef = (id) => {
-    for (const item of roots(document)) {
-      const el = item.root.querySelector('[data-antares-ref="' + id + '"]');
-      if (el) return { el, root: item.root, dx: item.dx, dy: item.dy };
+  const byRef = (id, scopes = roots(document)) => {
+    let found = null;
+    for (const item of scopes) {
+      for (const el of item.root.querySelectorAll('[data-antares-ref="' + id + '"]')) {
+        const prior = registry.nodes.get(el);
+        if (found || !prior || prior.id !== id || prior.root !== item.root || !el.isConnected) return null;
+        found = { el, ...item, changed: prior.signature !== purpose(el) };
+      }
     }
-    return null;
+    return found;
   };
+`;
+
+const BODY_TEXT_JS = `
+  const bodyText = (all) => all.filter(item => item.root.nodeType === 9 && item.root.body)
+    .map(item => item.root.body.innerText).join('\\n\\n[marco]\\n');
 `;
 
 const ELEMENT_JS = `
@@ -123,15 +161,15 @@ const ELEMENT_JS = `
     + '[role=textbox],[role=searchbox],[role=slider],[role=spinbutton],[role=treeitem],[contenteditable=true],[onclick],'
     + '[tabindex]:not([tabindex="-1"])';
   const clean = (value) => String(value || '').trim().replace(/\\s+/g, ' ');
-  const labelOf = (el, root) => {
-    const byIds = clean((el.getAttribute('aria-labelledby') || '').split(/\\s+/)
+  const labelOf = (el, root, index) => {
+    const ids = el.getAttribute('aria-labelledby');
+    const byIds = ids && clean(ids.split(/\\s+/)
       .map((id) => (id && root.getElementById ? root.getElementById(id) : null)).filter(Boolean).map((node) => node.innerText).join(' '));
-    const labels = el.labels && el.labels.length ? clean([...el.labels].map((node) => node.innerText).join(' ')) : '';
+    const nodes = index ? index.get(el) : el.labels;
+    const labels = nodes?.length ? clean([...nodes].map((node) => node.innerText).join(' ')) : '';
     const button = el.localName === 'input' && ['submit', 'button', 'reset'].includes(el.type) ? el.value : '';
-    const image = el.querySelector ? el.querySelector('img[alt]') : null;
-    const inner = el.localName === 'select' ? '' : el.innerText;
-    return clean(el.getAttribute('aria-label') || byIds || labels || inner || button || el.placeholder || el.title
-      || el.name || el.alt || (image && image.alt) || '').slice(0, 80);
+    return clean(el.getAttribute('aria-label') || byIds || labels || (el.localName !== 'select' && el.innerText)
+      || button || el.placeholder || el.title || el.name || el.alt || el.querySelector?.('img[alt]')?.alt || '').slice(0, 80);
   };
   const states = (el) => {
     const out = [];
@@ -154,12 +192,7 @@ const ELEMENT_JS = `
     return top < innerHeight && top + r.height > 0 && left < innerWidth && left + r.width > 0;
   };
   const itemOf = ({ el, root, frame, inView }) => {
-    let ref = el.getAttribute('data-antares-ref');
-    if (!ref) {
-      window.__antaresRef = (window.__antaresRef || 0) + 1;
-      ref = String(window.__antaresRef);
-      el.setAttribute('data-antares-ref', ref);
-    }
+    const ref = reference(el, root);
     const tag = el.localName;
     const item = { ref, tag, label: labelOf(el, root) };
     if (el.type && tag === 'input') item.type = el.type;
@@ -180,6 +213,7 @@ const ELEMENT_JS = `
 const SNAPSHOT = `(() => {
   ${DEEP_JS}
   ${ELEMENT_JS}
+  ${BODY_TEXT_JS}
   const all = roots(document);
   const candidates = [];
   const outside = [];
@@ -208,11 +242,7 @@ const SNAPSHOT = `(() => {
     }
   }
   const elements = candidates.concat(outside).slice(0, ${MAX_ELEMENTS}).map(itemOf);
-  let text = document.body ? document.body.innerText : '';
-  for (const item of all) {
-    if (item.root !== document && item.root.nodeType === 9 && item.root.body) text += '\\n\\n[marco]\\n' + item.root.body.innerText;
-  }
-  text = text.replace(/\\n{3,}/g, '\\n\\n');
+  const text = bodyText(all).replace(/\\n{3,}/g, '\\n\\n');
   return { url: location.href, title: document.title, text, elements, elements_total: total,
     time_origin: performance.timeOrigin };
 })()`;
@@ -250,27 +280,32 @@ function snapshotUrl(url, hideValues) {
   return hideValues ? String(url).split(/[?#]/, 1)[0] : redactUrlSecrets(url);
 }
 
-async function snapshot(contents, offset = 0, budget = RESULT_BUDGET, hideValues) {
-  const page = await contents.executeJavaScript(SNAPSHOT, true);
+async function snapshot(contents, offset = 0, budget = RESULT_BUDGET, { hideValues, includeOrigin } = {}) {
+  const page = await isolated(contents, SNAPSHOT);
   refDocuments.set(contents, page.time_origin);
   const start = Math.max(0, Number(offset) || 0);
   const text = String(page.text || '');
   const result = fit(
     {
       url: snapshotUrl(page.url, hideValues),
+      ...(includeOrigin && Number.isFinite(page.time_origin) ? { page_time_origin: page.time_origin } : {}),
       title: page.title,
       text: text.slice(start, start + MAX_TEXT),
       elements: snapshotElements(page.elements, hideValues),
     },
     budget,
   );
+  return paginatedSnapshot(result, start, text.length, page.elements_total);
+}
+
+function paginatedSnapshot(result, start, textTotal, elementsTotal) {
   const end = start + result.text.length;
-  const more = Number(page.elements_total || 0) - result.elements.length;
+  const more = Number(elementsTotal || 0) - result.elements.length;
   return {
     ...result,
     text_offset: start,
-    text_total: text.length,
-    ...(end < text.length ? { next_offset: end } : {}),
+    text_total: textTotal,
+    ...(end < textTotal ? { next_offset: end } : {}),
     ...(more > 0
       ? {
           elements_more: more,
@@ -287,7 +322,8 @@ const FIND = (query) => `(() => {
   const INPUT_ROLES = { checkbox: 'checkbox', radio: 'radio', range: 'slider', number: 'spinbutton', search: 'searchbox',
     submit: 'button', button: 'button', reset: 'button', image: 'button', hidden: '' };
   const roleOf = (el) => {
-    const explicit = clean(el.getAttribute('role')).toLowerCase().split(' ')[0];
+    const role = el.getAttribute('role');
+    const explicit = role && clean(role).toLowerCase().split(' ')[0];
     if (explicit) return explicit;
     const tag = el.localName;
     if (tag === 'a' || tag === 'area') return el.hasAttribute('href') ? 'link' : '';
@@ -301,16 +337,33 @@ const FIND = (query) => `(() => {
   };
   const named = selector + ',img,h1,h2,h3,h4,h5,h6,label,option,[role],[aria-label],[title]';
   const wanted = query.exact ? clean(query.text) : clean(query.text).toLowerCase();
-  const matches = (value) => (query.exact ? clean(value) === wanted : clean(value).toLowerCase().includes(wanted));
+  const matches = (value) => query.exact ? clean(value) === wanted : clean(value).toLowerCase().includes(wanted);
+  const matchLabel = (el, root, index) => {
+    if (index && el.localName === 'button' && !el.hasAttributes() && !el.childElementCount && !index.has(el)) {
+      const text = clean(el.innerText).slice(0, 80).trimEnd();
+      return text && (query.exact ? text === wanted : text.toLowerCase().includes(wanted));
+    }
+    const label = labelOf(el, root, index);
+    return (label && matches(label)) || (el.placeholder && matches(el.placeholder))
+      || (el.title && matches(el.title)) || (el.alt && matches(el.alt));
+  };
   const ownText = (el) => [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join(' ');
   const found = [];
   let scanned = 0;
   for (const item of roots(document)) {
+    // En Chromium, consultar .labels por candidato puede recorrer todo el documento por cada control.
+    const index = query.text && item.root.nodeType === 9 && item.root.contentType === 'text/html' ? new Map() : null;
+    if (index) for (const label of item.root.querySelectorAll('label')) {
+      const control = label.control;
+      if (!control) continue;
+      if (!index.has(control)) index.set(control, []);
+      index.get(control).push(label);
+    }
     for (const el of item.root.querySelectorAll('*')) {
       if (++scanned > 20000 || found.length >= ${MAX_CANDIDATES}) break;
       if (query.role && roleOf(el) !== query.role) continue;
-      if (query.text && !(el.matches(named)
-        ? [labelOf(el, item.root), el.placeholder, el.title, el.alt].some((value) => value && matches(value))
+      if (query.text && !(el.localName === 'button' || el.matches(named)
+        ? matchLabel(el, item.root, index)
         : matches(ownText(el)))) continue;
       if (!visible(el) || el.closest('[aria-hidden=true]')) continue;
       if (found.some((match) => match.el.contains(el))) continue;
@@ -322,17 +375,24 @@ const FIND = (query) => `(() => {
     time_origin: performance.timeOrigin };
 })()`;
 
+function uniqueLabel(page) {
+  const label = page.total === 1 && page.matches[0]?.label;
+  return label ? { visible_label: label } : {};
+}
+
 async function findElements(contents, params) {
   const text = String(params.text || '').trim();
   const role = String(params.role || '')
     .trim()
     .toLowerCase();
   if (!text && !role) throw new Error('Indica text, role o ambos');
-  const page = await contents.executeJavaScript(FIND({ text, role, exact: params.exact === true }), true);
+  const page = await isolated(contents, FIND({ text, role, exact: params.exact === true }));
   refDocuments.set(contents, page.time_origin);
   const more = page.total - page.matches.length;
   return fit({
     url: redactUrlSecrets(page.url),
+    ...uniqueLabel(page),
+    match_format: 'El dato visible está en «etiqueta visible». El número inicial es una ref interna para acciones.',
     matches: page.matches.map(describe),
     ...(page.total === 0
       ? { note: 'Ningún elemento visible coincide; prueba con otro texto, sin role o desplázate con web_scroll' }
@@ -368,27 +428,31 @@ function refGuard(contents) {
   return `if (performance.timeOrigin !== ${JSON.stringify(refDocuments.get(contents) ?? null)}) return { stale: true };`;
 }
 
+function staleReference(result) {
+  if (result.secret) return browserError(SECRET_FIELD_ERROR, 'SECRET_FIELD');
+  return browserError(
+    'La página cambió desde que la leíste; vuelve a leerla con web_read para obtener referencias nuevas',
+    'PAGE_CHANGED',
+    { recoverable: true },
+  );
+}
+
 function assertSameDocument(result) {
-  if (result && result.stale) {
-    throw browserError(
-      'La página cambió desde que la leíste; vuelve a leerla con web_read para obtener referencias nuevas',
-      'PAGE_CHANGED',
-      { recoverable: true },
-    );
-  }
+  if (result && result.stale) throw staleReference(result);
 }
 
 async function inRef(contents, ref, body) {
   const id = refId(ref);
-  const result = await contents.executeJavaScript(
+  const result = await isolated(
+    contents,
     `(() => {
     ${refGuard(contents)}
     ${DEEP_JS}
     let found = byRef('${id}');
     if (!found) return null;
+    if (found.changed) return { stale: true, secret: (${SECRET_FIELD_JS})(found.el) };
     ${body(id)}
   })()`,
-    true,
   );
   assertSameDocument(result);
   if (!result) throw new Error('El elemento ya no está en la página; vuelve a leerla con web_read');
@@ -416,9 +480,12 @@ module.exports = {
   load,
   RESULT_BUDGET,
   SECRET_FIELD_JS,
+  SECRET_FIELD_ERROR,
   delay,
   settle,
   DEEP_JS,
+  BODY_TEXT_JS,
+  isolated,
   snapshot,
   refId,
   refGuard,

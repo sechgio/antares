@@ -2,7 +2,6 @@
 
 const crypto = require('node:crypto');
 const { channelFor } = require('./agent-channels');
-const { stableJson } = require('./stable-json');
 const { clampRetryAfterMs, redactToolResult } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
 const script = require('./agent-script');
@@ -11,6 +10,7 @@ const {
   completeObservation, countsAsObservation, effectTarget, incompleteOutputPlan, invalidateEditedReceipts, observesOtherFile, recordOutputEvidence,
   tracksGenericEffect,
 } = require('./agent-output-evidence');
+const { observesResult, progressContent, recordComputerResult, unconfirmedResult } = require('./agent-computer-evidence');
 const {
   shared,
   bridge,
@@ -161,6 +161,10 @@ async function dispatchWithOverlay(spec, args, sessionId, api, context) {
   }
   return { text, control };
 }
+function executionFailed(spec, result) {
+  return script.toolFailure(result) || (spec.name.startsWith('cua_') && result?.effect === 'refused');
+}
+
 async function settleTaskPlanResult(spec, args, api, sessionId, text) {
   let parsed = null;
   try {
@@ -175,7 +179,7 @@ async function settleTaskPlanResult(spec, args, api, sessionId, text) {
       text = JSON.stringify(parsed);
     }
   }
-  const isError = script.toolFailure(parsed);
+  const isError = executionFailed(spec, parsed);
   if (spec.name === 'skills_read' && !isError && requiredSkills.get(api.conversationId) === (args || {}).skill_id) {
     requiredSkills.delete(api.conversationId);
   }
@@ -201,6 +205,7 @@ async function trackToolProgress(spec, args, api, context, parsed, isError) {
   if (turn.discoverySteps === undefined) await restoreDiscovery(turn, api, context);
   turn.toolSeq = (turn.toolSeq || 0) + 1;
   noteDiscoveryStep(turn, countsAsObservation(spec), spec.kind === 'meta');
+  recordComputerResult(turn, spec.name, args, parsed);
   invalidateEditedReceipts(turn, spec, args, parsed);
   if (!isError) {
     if (tracksGenericEffect(spec, turn, args)) {
@@ -208,8 +213,7 @@ async function trackToolProgress(spec, args, api, context, parsed, isError) {
       turn.effects = (turn.effects || 0) + 1;
       turn.effectTarget = effectTarget(parsed);
     }
-    const selfObserves = parsed && typeof parsed === 'object' && (parsed.page || parsed.observation || parsed.image || parsed.screenshot);
-    if ((countsAsObservation(spec) || selfObserves) && !observesOtherFile(turn.effectTarget, args, parsed)) {
+    if (observesResult(spec, parsed) && !turn.computerChecks?.size && !observesOtherFile(turn.effectTarget, args, parsed)) {
       turn.lastObserveSeq = turn.toolSeq;
     }
   }
@@ -224,16 +228,11 @@ function accountCallSignature(spec, args, turn, parsed, text, isError, image) {
     calls.set(signature, repeated);
   }
   repeated.executions += 1;
-  let outcome = stableJson(parsed ?? text);
-  const capture = parsed && (parsed.image || (parsed.observation && parsed.observation.image));
-  if (capture && typeof capture.path === 'string') {
-    const fingerprint = image ? crypto.createHash('sha256').update(image.data).digest('hex') : 'captura';
-    outcome = outcome.replaceAll(JSON.stringify(capture.path), JSON.stringify(fingerprint));
-  }
-  const trackOutcome = !spec.gated || spec.name === 'desktop_observe' || spec.name === 'web_click';
-  const progress = spec.name === 'web_click' ? stableJson({ url: parsed && parsed.page && parsed.page.url ? String(parsed.page.url) : '' }) : outcome;
+  const trackOutcome = !spec.gated || ['desktop_observe', 'web_click', 'cua_window_state'].includes(spec.name);
+  const progress = progressContent(spec.name, parsed, text, image);
   const hash = crypto.createHash('sha256').update(progress).digest('hex');
-  noteWorkProgress(turn, spec, !isError && (!trackOutcome || repeated.outcome === undefined || repeated.outcome !== hash));
+  const changed = !trackOutcome || repeated.outcome !== hash;
+  noteWorkProgress(turn, spec, !isError && !unconfirmedResult(parsed) && changed);
   repeated.uncertain = !!(parsed && parsed.uncertain === true && (spec.gated || spec.replay_safe !== true));
   const exempt = !!(!spec.gated && spec.replay_safe === true && isError && parsed && typeof parsed === 'object' && (parsed.retryable === true || parsed.recoverable === true) && parsed.uncertain !== true );
   if (exempt) {
@@ -259,7 +258,7 @@ function accountCallSignature(spec, args, turn, parsed, text, isError, image) {
 function noteWorkProgress(turn, spec, progressed) {
   if (!progressed) return;
   turn.roundProgress = true;
-  if (spec.name !== 'task_plan' && (spec.gated || (countsAsObservation(spec) && withinDiscoveryBudget(turn)))) turn.roundWorkProgress += 1;
+  if (spec.name !== 'task_plan' && (countsAsObservation(spec) ? withinDiscoveryBudget(turn) : spec.gated)) turn.roundWorkProgress += 1;
 }
 function rememberToolFailure(spec, api, parsed, text, isError, exempt, repeated) {
   const failures = turnState(api.conversationId).failures;

@@ -1,8 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReportImportPreview } from '../api/reportApi';
 import { fileToBase64 } from '../utils/pdfAssets';
 import { useDialog } from './useDialog';
 import { useToast } from './useToast';
 import { errorMessage } from '@/utils/errors';
+
+function confirmImport(filename: string, preview: ReportImportPreview, dialog: ReturnType<typeof useDialog>) {
+  const { valid, discarded, existing } = preview;
+  if (![valid, discarded, existing].every((count) => Number.isSafeInteger(count) && count >= 0)) {
+    throw new Error('No se pudo verificar la vista previa de la importación.');
+  }
+  if (!valid) {
+    throw new Error(`«${filename}» no contiene registros válidos. Se conserva la base actual.`);
+  }
+  const incoming = valid === 1 ? '1 registro válido' : `${valid} registros válidos`;
+  const skipped = discarded === 1 ? '1 fila descartada' : `${discarded} filas descartadas`;
+  const current = existing === 1 ? '1 registro' : `${existing} registros`;
+  return dialog.confirm({
+    title: 'Vista previa de importación',
+    description: `«${filename}» tiene ${incoming} y ${skipped}. Se reemplazará la base actual (${current}). `
+      + 'Esta acción no se puede deshacer.',
+    type: 'destructive',
+    confirmLabel: 'Reemplazar',
+    cancelLabel: 'Cancelar',
+  });
+}
 
 export interface ReportWorkspaceApi<TReport, TListItem> {
   list: (summary?: boolean) => Promise<{ reports: TListItem[] }>;
@@ -11,6 +33,7 @@ export interface ReportWorkspaceApi<TReport, TListItem> {
   update: (id: string, report: TReport) => Promise<TReport>;
   delete: (id: string) => Promise<unknown>;
   clear: () => Promise<unknown>;
+  previewImport: (filename: string, content: string, extra?: Record<string, unknown>) => Promise<ReportImportPreview>;
   importFile: (filename: string, content_b64: string, extra?: Record<string, unknown>) => Promise<{ imported_count: number }>;
 }
 
@@ -238,7 +261,7 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
     });
   }, [markClean, maybeRefreshReports, normalizeItem, reportApi, runOperation]);
 
-  const selectReport = useCallback(async (id: string) => {
+  const confirmChanges = useCallback(async () => {
     if (hasChanges) {
       const proceed = await dialog.confirm({
         title: labels.dirtyTitle,
@@ -246,7 +269,7 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
         confirmLabel: labels.dirtyConfirmLabel,
         cancelLabel: labels.dirtyCancelLabel,
       });
-      if (!proceed) return;
+      if (!proceed) return false;
       if (options.saveBeforeSelect && formData) {
         try {
           const saved = normalizeItem(await reportApi.update(formData.id, formData));
@@ -255,10 +278,15 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
           await refreshReports();
         } catch (error) {
           addToast({ message: formatError(error, labels.saveError), type: 'error' });
-          return;
+          return false;
         }
       }
     }
+    return true;
+  }, [addToast, dialog, formData, formatError, hasChanges, labels, markClean, normalizeItem, options.saveBeforeSelect, refreshReports, reportApi]);
+
+  const selectReport = useCallback(async (id: string) => {
+    if (hasChanges && !(await confirmChanges())) return;
     const gen = ++sessionGenRef.current;
     await runOperation(async () => {
       try {
@@ -273,7 +301,7 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
         addToast({ message: formatError(error, labels.openError), type: 'error' });
       }
     });
-  }, [addToast, dialog, formData, formatError, hasChanges, labels, markClean, normalizeItem, options.focusPreviewOnOpen, options.saveBeforeSelect, refreshReports, reportApi, runOperation]);
+  }, [addToast, confirmChanges, formatError, hasChanges, labels, markClean, normalizeItem, options.focusPreviewOnOpen, reportApi, runOperation]);
 
   useEffect(() => {
     if (!options.agentModule) return;
@@ -290,6 +318,7 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
   }, [options.agentModule, selectReport]);
 
   const createReport = useCallback(async (seed?: Partial<TReport>) => {
+    if (hasChanges && !(await confirmChanges())) return;
     const gen = ++sessionGenRef.current;
     await runOperation(async () => {
       try {
@@ -308,7 +337,7 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
         addToast({ message: formatError(error, labels.createError), type: 'error' });
       }
     });
-  }, [addToast, formatError, labels, markClean, maybeRefreshReports, normalizeItem, options.focusPreviewOnOpen, reportApi, runOperation]);
+  }, [addToast, confirmChanges, formatError, hasChanges, labels, markClean, maybeRefreshReports, normalizeItem, options.focusPreviewOnOpen, reportApi, runOperation]);
 
   const saveReport = useCallback(async () => {
     if (!formData) return;
@@ -383,19 +412,15 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
   }, [addToast, dialog, formatError, labels, markClean, options.draftKey, reportApi, runOperation]);
 
   const importFile = useCallback(async (file: File, extra?: Record<string, unknown>) => {
-    if (hasChanges) {
-      const proceed = await dialog.confirm({
-        title: labels.dirtyTitle,
-        description: labels.dirtyDescription,
-        confirmLabel: labels.dirtyConfirmLabel,
-        cancelLabel: labels.dirtyCancelLabel,
-      });
-      if (!proceed) return;
-    }
+    if (hasChanges && !(await confirmChanges())) return;
     const gen = ++sessionGenRef.current;
     await runOperation(async () => {
       try {
         const content = await fileToBase64(file);
+        const preview = await reportApi.previewImport(file.name, content, extra);
+        if (gen !== sessionGenRef.current) return;
+        const confirmed = await confirmImport(file.name, preview, dialog);
+        if (!confirmed || gen !== sessionGenRef.current) return;
         const result = extra
           ? await reportApi.importFile(file.name, content, extra)
           : await reportApi.importFile(file.name, content);
@@ -410,7 +435,7 @@ export function useReportWorkspace<TReport extends { id: string }, TListItem>(
         addToast({ message: formatError(error, labels.importError), type: 'error' });
       }
     });
-  }, [addToast, dialog, formatError, hasChanges, labels, markClean, refreshReports, reportApi, runOperation]);
+  }, [addToast, confirmChanges, dialog, formatError, hasChanges, labels, markClean, refreshReports, reportApi, runOperation]);
 
   return {
     reports,

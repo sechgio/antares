@@ -1,3 +1,4 @@
+import { assertCanvasOperationOwner } from '../../../lib/canvasQueueOwner';
 import { api } from '../../../api';
 import { getSupabaseClient } from '../../../lib/supabaseLazy';
 import type { CanvasDocument } from '../types';
@@ -150,6 +151,7 @@ export async function pushCanvasDocumentResult(
     assertCloudCanvasDocumentSize(doc);
   }
 
+  assertCanvasOperationOwner(doc.id, uid, hasPendingCanvasPush(doc.id));
   const updatedAt = doc.updatedAt || new Date().toISOString();
 
   if (typeof supabase.rpc === 'function') {
@@ -279,6 +281,7 @@ export async function markRemoteCanvasDeleted(id: string): Promise<boolean> {
   if (!supabase) return false;
   const uid = await sessionUserId();
   if (!uid) return false;
+  assertCanvasOperationOwner(id, uid, pendingCanvasDeleteIds().has(id));
   const now = new Date().toISOString();
 
   if (typeof supabase.rpc === 'function') {
@@ -335,9 +338,11 @@ async function replayPendingCanvasDeletes(): Promise<Map<string, Error>> {
   const ids = pendingCanvasDeletes(true);
   if (ids.length === 0) return errors;
   const supabase = await getSupabaseClient();
-  if (!supabase || !await sessionUserId()) return errors;
+  const uid = supabase && await sessionUserId();
+  if (!supabase || !uid) return errors;
   for (const id of ids) {
     try {
+      assertCanvasOperationOwner(id, uid);
       await replayPendingCanvasDelete(id, supabase);
     } catch (err) {
       errors.set(id, err instanceof Error ? err : new Error(errorMessage(err, String(err))));
@@ -958,7 +963,6 @@ function flushPendingPushes(): Promise<void> {
         firstError ??= err;
         if (pendingPushById.get(item.id) === item) {
           pendingPushById.set(item.id, { id: item.id, options: item.options });
-          recordPendingCanvasPush({ id: item.id, options: item.options });
         }
       }
     }
