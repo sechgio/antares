@@ -18,7 +18,6 @@ from backend.core.ubicaciones.client import _coerce_coord
 from backend.core.ubicaciones.geocode import build_geocode_query
 
 MAX_BATCH_ROWS = 10_000
-_MAX_TRACKED_FILES = 2048
 _MAX_OPEN_BYTES = 20 * 1024 * 1024
 _FINGERPRINT_RE = re.compile(r"[a-f0-9]{64}")
 _pdf_receipts: OrderedDict[str, tuple[Path, tuple[int, int, int, int], str]] = OrderedDict()
@@ -105,17 +104,21 @@ def register_pdf(file: Path) -> str:
     key = uuid4().hex
     with _pdf_lock:
         _pdf_receipts[key] = (file.resolve(strict=True), signature, sha256(content).hexdigest())
-        while len(_pdf_receipts) > _MAX_TRACKED_FILES:
+        while len(_pdf_receipts) > MAX_BATCH_ROWS:
             _pdf_receipts.popitem(last=False)
     return key
 
 
 def attach_pdf_receipt(row: BatchRow, path: Path) -> None:
     row.filename = path.name
+    row.pdfReceipt = None
     try:
         row.pdfReceipt = register_pdf(path)
-    except (OSError, ValidationError):
-        row.pdfReceipt = None
+        row.reason = None
+    except ValidationError as exc:
+        row.reason = f"{exc} Revisa el PDF en la carpeta de salida."
+    except OSError:
+        row.reason = "No se pudo preparar la vista previa. Revisa el PDF en la carpeta de salida."
 
 
 def open_pdf(output_dir: object, key: object) -> dict[str, str]:
@@ -239,13 +242,14 @@ def attach_consolidated(receipts: list[BatchRow], path: str | None) -> None:
     for row in receipts:
         if row.state == "written":
             attach_pdf_receipt(row, Path(path))
-            receipt_key = row.pdfReceipt
+            receipt_key, reason = row.pdfReceipt, row.reason
             break
     else:
         return
     for row in receipts:
         if row.state == "written":
             row.pdfReceipt = receipt_key
+            row.reason = reason
             row.filename = Path(path).name
 
 

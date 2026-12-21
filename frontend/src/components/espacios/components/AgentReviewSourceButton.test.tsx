@@ -49,3 +49,17 @@ it('no restaura el origen si pasó por incógnito o dejó de existir', () => {
   restoreAgentReviewSource({ source, sessions: [session], saved: null, ...callbacks });
   expect(callbacks.onOpen).toHaveBeenCalledExactlyOnceWith(source);
 });
+
+it.each(['{"other":1}', '{', ''])('avisa y conserva el vínculo ilegible %j', (stored) => {
+  const key = 'antares:review-source:v1:owner:task';
+  localStorage.setItem(key, stored);
+  const { rerender } = render(<AgentReviewSourceButton userId="owner" taskId="task" />);
+  expect(screen.getByRole('alert')).toHaveTextContent('No se pudo leer el vínculo');
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  expect(localStorage.getItem(key)).toBe(stored);
+  rerender(<AgentReviewSourceButton userId="other" taskId="task" />);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  saveAgentReviewSource('owner', 'task', { sessionId: 'session', taskId: 'source' });
+  rerender(<AgentReviewSourceButton userId="owner" taskId="task" />);
+  expect(screen.getByRole('button', { name: 'Abrir encargo de origen' })).toBeInTheDocument();
+});

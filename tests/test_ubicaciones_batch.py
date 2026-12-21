@@ -9,6 +9,7 @@ from openpyxl import Workbook
 
 from backend.core.exceptions import ValidationError
 from backend.core.ipc_catalog import validate_params_schema
+from backend.core.ubicaciones import batch
 from backend.handlers import ubicaciones
 
 
@@ -153,3 +154,35 @@ def test_preflight_limits_manifest_without_disabling_legacy(monkeypatch, tmp_pat
     assert not destination.exists()
     monkeypatch.setattr(ubicaciones, "generar_imagen_ubicacion", lambda *args, **kwargs: None)
     assert ubicaciones.handle_generar_ubicaciones(base)["generados"] == 2
+
+
+def test_receipts_survive_a_full_batch_and_expire_oldest(monkeypatch, tmp_path: Path) -> None:
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(batch, "_pdf_receipts", batch._pdf_receipts.copy())
+    first = batch.register_pdf(pdf)
+    record = batch._pdf_receipts[first]
+    for index in range(batch.MAX_BATCH_ROWS - 2):
+        batch._pdf_receipts[str(index)] = record
+    last = batch.register_pdf(pdf)
+    assert batch.open_pdf(str(tmp_path), first)["filename"] == pdf.name
+    batch.register_pdf(pdf)
+    with pytest.raises(ValidationError, match="caducó"):
+        batch.open_pdf(str(tmp_path), first)
+    assert batch.open_pdf(str(tmp_path), last)["filename"] == pdf.name
+
+
+def test_unavailable_preview_preserves_written_state_and_explains_why(monkeypatch, tmp_path: Path) -> None:
+    rows = [batch.make_row("Consulta", n, {"cod_componente": n}, "written") for n in range(2)]
+    pdf = tmp_path / "lote.pdf"
+    batch.attach_pdf_receipt(rows[0], pdf)
+    assert rows[0].reason and "carpeta de salida" in rows[0].reason
+    pdf.write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(batch, "_MAX_OPEN_BYTES", 1)
+    batch.attach_consolidated(rows, str(pdf))
+    for row in rows:
+        assert row.state == "written" and row.filename == pdf.name and row.pdfReceipt is None
+        assert row.reason and "límite" in row.reason
+    monkeypatch.setattr(batch, "_MAX_OPEN_BYTES", 100)
+    batch.attach_consolidated(rows, str(pdf))
+    assert all(row.pdfReceipt and row.reason is None for row in rows)

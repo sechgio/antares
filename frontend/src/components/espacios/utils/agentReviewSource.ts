@@ -30,16 +30,19 @@ export function saveAgentReviewSource(userId: string, tareaId: string, source: A
   localStorage.setItem(storageKey(userId, tareaId), JSON.stringify(source));
 }
 
-export function readAgentReviewSource(userId?: string | null, tareaId?: string): AgentReviewSource | null {
+export function readAgentReviewSource(
+  userId?: string | null,
+  tareaId?: string,
+): AgentReviewSource | 'unreadable' | null {
   if (!userId || !tareaId) return null;
   try {
     const stored = localStorage.getItem(storageKey(userId, tareaId));
-    if (!stored) return null;
+    if (stored === null) return null;
     const value: unknown = JSON.parse(stored);
-    return isSource(value) ? value : null;
+    return isSource(value) ? value : 'unreadable';
   } catch {
     reportFrontendError({ kind: 'storage_error', view: 'espacios', name: 'AgentReviewSourceReadError' });
-    return null;
+    return 'unreadable';
   }
 }
 

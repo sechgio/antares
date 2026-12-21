@@ -4,6 +4,9 @@ import { openAgentReviewSource, readAgentReviewSource } from '../utils/agentRevi
 export default function AgentReviewSourceButton({ userId, taskId }: { userId?: string; taskId?: string }) {
   const source = readAgentReviewSource(userId, taskId);
   if (!source || !userId) return null;
+  if (source === 'unreadable') {
+    return <p role="alert">No se pudo leer el vínculo al encargo de origen guardado en este equipo.</p>;
+  }
   return (
     <div className="space-y-1">
       <Button type="button" variant="secondary" size="sm" onClick={() => openAgentReviewSource(userId, source)}>

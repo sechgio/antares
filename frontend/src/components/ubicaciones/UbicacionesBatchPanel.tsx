@@ -85,7 +85,7 @@ export function UbicacionesBatchPanel({
           {report.phase === 'review' ? 'Revisión antes de generar' : 'Resultado por fila'}
         </h3>
         <p className="text-sm text-[var(--text-muted)]">
-          {report.file.name} · {rows.length} filas · {pending} pendientes
+          {report.file.name} · Solo se procesa la primera hoja · {rows.length} filas · {pending} pendientes
           {report.phase === 'done' ? ` · ${written} generadas` : ''}
         </p>
         {report.phase === 'done' && <p className="text-sm break-all">Carpeta de salida: {report.options.outputDir}</p>}

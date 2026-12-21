@@ -33,6 +33,7 @@ describe('UbicacionesView batch', () => {
     await selectOutputFolder();
 
     fireEvent.click(screen.getByRole('button', { name: 'Revisar lote' }));
+    expect(await screen.findByText(/Solo se procesa la primera hoja/)).toBeInTheDocument();
     expect(await screen.findByText('Consulta · Fila 3')).toBeInTheDocument();
     expect(screen.getByText('Faltan coordenadas válidas')).toBeInTheDocument();
     expect(mockGenerate).not.toHaveBeenCalled();

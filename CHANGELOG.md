@@ -9,10 +9,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Ubicaciones muestra la hoja, fila y motivo de las incidencias antes de generar, y permite abrir los PDFs del lote y reintentar solo las filas pendientes en modo individual.
+- Ubicaciones revisa la primera hoja del Excel e indica las incidencias por fila. Permite abrir los PDF del lote completo, explica los fallos de vista previa y reintenta solo las filas pendientes en modo individual.
 - Ubicaciones y Generador de Reportes pueden guardar y volver a aplicar la última configuración elegida sin guardar los archivos de entrada ni ejecutar la exportación.
 - Historial busca por archivo, módulo y fecha en todas las páginas, e indica si no se completó la búsqueda.
-- Desde Tareas de los Bots puedes enviar una tarea a revisión en Espacios con su estado y los siguientes pasos. El acceso a la corrida original se conserva solo en el escritorio de la cuenta que la envió.
+- Desde Tareas de los Bots puedes enviar una tarea a revisión en Espacios con su estado y los siguientes pasos. El acceso a la corrida original se conserva solo en el escritorio de la cuenta que la envió. Si el vínculo guardado es ilegible, Espacios avisa y lo conserva.
 
 - El lint detecta nuevas capturas vacías, rechazos ignorados y respuestas simuladas. `bun run lint:errors --all` enumera los candidatos por archivo y línea.
 
