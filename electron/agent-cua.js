@@ -7,7 +7,8 @@ const readline = require('node:readline');
 const { spawn } = require('node:child_process');
 
 const CATALOG = require('./agent-cua-tools.json');
-
+const snapshots = require('./agent-cua-snapshots');
+const { remember, targetWindow } = snapshots;
 const CALL_TIMEOUT_MS = 60_000;
 const START_TIMEOUT_MS = 15_000;
 const SHOT_DIMENSION = 1280;
@@ -20,26 +21,6 @@ const MISSING_DRIVER =
 
 let runtime = null;
 let starting = null;
-const SESSION_STORE_TTL_MS = 24 * 60 * 60_000;
-const MAX_WINDOWS_PER_SESSION = 200;
-const MAX_ELEMENTS_PER_SESSION = 5000;
-const storesBySession = new Map();
-
-function sessionStore(sessionId) {
-  const key = String(sessionId || '');
-  if (!key) return null;
-  const now = Date.now();
-  for (const [id, store] of storesBySession) {
-    if (now - store.lastSeen > SESSION_STORE_TTL_MS) storesBySession.delete(id);
-  }
-  let store = storesBySession.get(key);
-  if (!store) {
-    store = { windows: new Map(), elements: new Map(), lastSeen: now };
-    storesBySession.set(key, store);
-  }
-  store.lastSeen = now;
-  return store;
-}
 
 function driverDir() {
   return process.resourcesPath && fs.existsSync(path.join(process.resourcesPath, 'cua-driver'))
@@ -99,12 +80,13 @@ function driverEnv() {
 }
 
 function stop() {
+  snapshots.clear();
   const current = runtime;
   runtime = null;
   if (!current) return;
   for (const { reject, timer } of current.pending.values()) {
     clearTimeout(timer);
-    reject(new Error('El driver de computer use se detuvo'));
+    reject(Object.assign(new Error('El driver de computer use se detuvo'), { uncertain: true }));
   }
   current.pending.clear();
   for (const child of [current.proxy, current.daemon]) {
@@ -204,40 +186,9 @@ async function ensureRuntime() {
   return starting;
 }
 
-function remember(tool, args, structured, sessionId) {
-  const store = sessionStore(sessionId);
-  if (!store || !structured || typeof structured !== 'object') return;
-  for (const win of structured.windows || []) {
-    if (store.windows.size >= MAX_WINDOWS_PER_SESSION) store.windows.delete(store.windows.keys().next().value);
-    store.windows.set(String(win.window_id), { pid: win.pid, app: win.app_name, title: win.title, bounds: win.bounds });
-  }
-  if (tool === 'get_window_state' && structured.window_id !== undefined) {
-    if (store.windows.size >= MAX_WINDOWS_PER_SESSION) store.windows.delete(store.windows.keys().next().value);
-    store.windows.set(String(structured.window_id), {
-      pid: structured.pid,
-      app: structured.app_name,
-      title: structured.window_title,
-      bounds: structured.window_bounds,
-    });
-    for (const element of structured.elements || []) {
-      if (element.element_token)
-        store.elements.set(element.element_token, { role: element.role, label: element.label });
-    }
-  }
-  if (store.elements.size > MAX_ELEMENTS_PER_SESSION) store.elements.clear();
-}
-
-function targetWindow(params, sessionId) {
-  const store = sessionStore(sessionId);
-  if (!store) return null;
-  if (params.window_id !== undefined) return store.windows.get(String(params.window_id)) || null;
-  if (params.pid === undefined) return null;
-  return [...store.windows.values()].find((win) => win.pid === params.pid) || null;
-}
-
 function approvalContext(name, params = {}, sessionId = null) {
   if (name === 'cua_launch_app') {
-    const app = String(params.name || path.basename(String(params.path || ''))).trim();
+    const app = String(params.path ? path.basename(String(params.path)) : params.name || '').trim();
     return app ? { app, ...(params.path ? { path: String(params.path) } : {}) } : {};
   }
   const win = targetWindow(params, sessionId);
@@ -248,8 +199,7 @@ function approvalContext(name, params = {}, sessionId = null) {
   } else if (params.pid !== undefined) {
     info.window = `Proceso ${params.pid} (sin leer con cua_list_windows)`;
   }
-  const store = sessionStore(sessionId);
-  const element = params.element_token && store ? store.elements.get(String(params.element_token)) : null;
+  const element = win?.elements?.get(params.element_token);
   if (element) info.element = element.label ? `${element.role} «${element.label}»` : String(element.role || '');
   return info;
 }
@@ -293,41 +243,113 @@ function shape(tool, result, dir) {
     const image = saveShot(shot, dir);
     if (image) out.image = image;
   }
-  if (out.effect === 'suspected_noop' || out.effect === 'refused') {
-    out.note = 'La acción no surtió efecto: no la des por hecha. Vuelve a leer la ventana y prueba otra vía.';
+  if (out.effect === 'refused') {
+    out.note = 'Acción rechazada. Detente y comunica el motivo. No intentes otra vía.';
+  } else if (out.effect === 'suspected_noop') {
+    out.note = 'La acción podría no haber surtido efecto: no la des por hecha. Verifica la misma ventana antes de continuar.';
   } else if (out.effect === 'unverifiable') {
     out.note = 'El driver no pudo comprobar el efecto: lee la ventana y describe lo que ves, no lo que enviaste.';
   }
   return out;
 }
 
-async function run(name, params = {}, { sessionId, dir } = {}) {
-  const spec = TOOLS.get(name);
-  if (!spec) throw new Error(`Herramienta no disponible para el agente: ${name}`);
+function driverArgs(spec, params, sessionId, win) {
   const args = {};
   for (const key of Object.keys(spec.inputSchema.properties)) {
     if (params[key] !== undefined) args[key] = params[key];
   }
   if (spec.tool === 'get_window_state') {
-    if (args.max_elements === undefined) args.max_elements = DEFAULT_MAX_ELEMENTS;
+    args.include_screenshot ??= false;
+    args.max_elements ??= DEFAULT_MAX_ELEMENTS;
     args.max_image_dimension = SHOT_DIMENSION;
+    if (win?.timedOut) args.timeout_ms = 5000;
+    snapshots.invalidate(win);
   }
-  if (sessionId)
-    args.session = `antares-${String(sessionId)
-      .replace(/[^a-z0-9]/gi, '')
-      .slice(0, 24)}`;
+  if (sessionId) {
+    const key = String(sessionId);
+    const id = /^[a-zA-Z0-9]{1,24}$/.test(key) ? key : crypto.createHash('sha256').update(key).digest('hex').slice(0, 28);
+    args.session = `antares-${id}`;
+  }
+  return args;
+}
+
+async function verifyTarget(current, args, win, sessionId) {
+  if (!win) throw new Error('Identifica la ventana con cua_list_windows antes de actuar.');
+  const response = await request(current, 'tools/call', {
+    name: 'list_windows', arguments: { pid: win.pid, session: args.session },
+  }).catch((error) => {
+    throw new Error('No se pudo revalidar la ventana. No se envió la acción.', { cause: error });
+  });
+  const rows = shape('list_windows', response, null).windows || [];
+  const row = rows.find((item) => item.window_id === win.id);
+  if (!snapshots.sameWindow(win, row || {}) || targetWindow(args, sessionId) !== win) {
+    snapshots.invalidate(win);
+    throw new Error('La ventana cambió. Vuelve a identificarla y solicita una nueva aprobación.');
+  }
+  if (!args.element_token && args.window_id === undefined && rows.length !== 1) {
+    throw new Error('Hay varias ventanas. Indica window_id o un element_token vigente.');
+  }
+  args.pid = win.pid;
+  snapshots.dropPage(win);
+}
+
+function annotateTarget(out, win, args, tool) {
+  if (!win) return;
+  out.pid ??= win.pid;
+  out.window_id ??= win.id;
+  if (win.bounds) out.window_rect = [win.bounds.x, win.bounds.y, win.bounds.width, win.bounds.height];
+  if (tool !== 'set_value' && tool !== 'type_text') return;
+  const target = win.elements?.get(args.element_token);
+  if (!target?.label) return;
+  const fields = { target_label: target.label, target_role: target.role };
+  if (JSON.stringify({ ...out, ...fields }).length <= 6000) Object.assign(out, fields);
+}
+
+async function deliver(current, spec, args, win, dir) {
+  try {
+    const result = await request(current, 'tools/call', { name: spec.tool, arguments: args });
+    const out = shape(spec.tool, result || {}, dir);
+    if (win && spec.tool !== 'get_window_state' &&
+        ((out.pid !== undefined && out.pid !== win.pid) || (out.window_id !== undefined && out.window_id !== win.id))) {
+      throw Object.assign(new Error('No se pudo confirmar la ventana de destino. Comprueba el resultado antes de continuar.'), { uncertain: true });
+    }
+    return out;
+  } catch (error) {
+    const input = args.text || args.value;
+    if (input && error.message.includes(input)) error.message = 'El controlador rechazó la escritura.';
+    if (error.uncertain && win) error.computerTarget = { pid: win.pid, window_id: win.id };
+    if (args.element_token || error.uncertain) snapshots.invalidate(win);
+    throw error;
+  }
+}
+
+function checkReadTarget(out, args) {
+  if (out.pid !== args.pid || out.window_id !== args.window_id) {
+    throw new Error('El controlador respondió por otra ventana. Actualiza cua_list_windows.');
+  }
+  if (!Array.isArray(out.elements)) {
+    throw new Error('El controlador no devolvió el árbol de accesibilidad de la ventana.');
+  }
+}
+
+async function run(name, params = {}, { sessionId, dir } = {}) {
+  const spec = TOOLS.get(name);
+  if (!spec) throw new Error(`Herramienta no disponible para el agente: ${name}`);
+  const read = name === 'cua_window_state';
+  const win = spec.gated ? targetWindow(params, sessionId) : null;
+  if (read && params.cursor !== undefined) return snapshots.readPage(win, params);
   const current = await ensureRuntime();
-  const result = await request(current, 'tools/call', { name: spec.tool, arguments: args });
-  const out = shape(spec.tool, result || {}, dir);
-  remember(spec.tool, args, out, sessionId);
-  const win = targetWindow(params, sessionId);
-  if (win && win.bounds) out.window_rect = [win.bounds.x, win.bounds.y, win.bounds.width, win.bounds.height];
-  return out;
+  const args = driverArgs(spec, params, sessionId, win);
+  if (spec.gated && !['get_window_state', 'launch_app'].includes(spec.tool)) await verifyTarget(current, args, win, sessionId);
+  const out = await deliver(current, spec, args, win, dir);
+  if (read) checkReadTarget(out, args);
+  const target = remember(spec.tool, args, out, sessionId) || win;
+  annotateTarget(out, target, args, spec.tool);
+  return read ? snapshots.projectRead(target, out, args.query) : out;
 }
 
 function close() {
   stop();
-  storesBySession.clear();
 }
 
-module.exports = { TOOLS, run, approvalContext, remember, close };
+module.exports = { TOOLS, run, approvalContext, remember, close, driverEnv, verifiedExecutable };

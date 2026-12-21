@@ -138,7 +138,7 @@ async function browserTest() {
       navigationHistory: { canGoBack: () => false, canGoForward: () => false, goBack() {}, goForward() {} },
       loadURL: async (url) => { loaded.push(url); contents.url = url; contents.title = url; },
       executeJavaScript: async () => ({ url: contents.url, title: contents.title, text: '', elements: [] }),
-      executeJavaScriptInIsolatedWorld: async () => ({ url: contents.url, time_origin: 1 }),
+      executeJavaScriptInIsolatedWorld: async (world) => world === 1003 ? contents.executeJavaScript() : { url: contents.url, time_origin: 1 },
       debugger: Object.assign(new EventEmitter(), { isAttached: () => false, attach: () => {}, sendCommand: async () => {} }),
       close() { contents.emit('destroyed'); },
     });

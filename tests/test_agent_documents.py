@@ -93,6 +93,41 @@ def test_delegated_pdf_read_uses_recipient_grant(store, tmp_path):
     assert _tool("file_read", {"path": str(pdf)}, "origen")["pages"] == 2
 
 
+def test_excel_two_files_revocation_and_reversal(store, tmp_path):
+    from openpyxl import Workbook
+
+    sources = []
+    paths = [tmp_path / name for name in ("registro.xlsx", "banco.xlsx")]
+    for path, sheet in zip(paths, ("Registro", "Banco"), strict=True):
+        book = Workbook()
+        assert book.active is not None
+        book.active.title = sheet
+        book.active.append(["ID", "Importe"])
+        book.active.append(["B", 12])
+        book.save(path)
+        sources.append({"path": str(path), "sheet": sheet, "key": "ID", "value": "Importe"})
+    grant = agent_internal.HANDLERS["agent_internal_grants_add"]
+    grant({"session_id": "s1", "paths": [str(path) for path in paths]})
+    initial = [path.read_bytes() for path in paths]
+    assert _tool("file_read", {"reconcile": sources})["counts"]["match"] == 1
+    assert [path.read_bytes() for path in paths] == initial
+    store.revoke_grant("s1", str(paths[1]))
+    denied = _tool("file_read", {"reconcile": sources})
+    assert not denied["complete"] and "counts" not in denied
+    assert "no está autorizado" in denied["sources"][1]["error"]
+    book["Banco"]["B2"] = 13
+    book.save(paths[1])
+    grant({"session_id": "s1", "paths": [str(paths[1])]})
+    changed = paths[1].read_bytes()
+    difference = _tool("file_read", {"reconcile": sources})
+    assert difference["counts"]["different"] == 1
+    assert difference["details"][0]["right_value"] == 13
+    assert [path.read_bytes() for path in paths] == [initial[0], changed]
+    paths[1].write_bytes(initial[1])
+    assert _tool("file_read", {"reconcile": sources})["counts"]["match"] == 1
+    assert [path.read_bytes() for path in paths] == initial
+
+
 def test_reconcile_reads_named_sheets_and_keeps_source_rows(store, tmp_path, monkeypatch):
     from openpyxl import Workbook
 

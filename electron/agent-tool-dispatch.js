@@ -4,6 +4,7 @@ const path = require('path');
 const { channelFor } = require('./agent-channels');
 const { clampRetryAfterMs, dispatchOptions, isLeaseTool } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
+const { uncertainDestination } = require('./agent-computer-evidence');
 const {
   shared,
   bridge,
@@ -371,6 +372,7 @@ async function dispatchNative(spec, request, context, runId) {
           ? { retry_after_ms: Math.round(clampRetryAfterMs(err.retryAfterMs)) }
           : {}),
         ...(uncertain ? { interrupted: true, uncertain: true } : {}),
+        ...uncertainDestination(spec.name, request, err),
       });
   }
   const finished = await bridge('agent_internal_dispatch_finish', {

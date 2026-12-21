@@ -11,6 +11,7 @@ export const fichasTecnicasApi = {
       update: api.fichasTecnicasUpdate,
       delete: api.fichasTecnicasDelete,
       clear: api.fichasTecnicasClear,
+      previewImport: (body) => api.reportImportPreview('fichas_tecnicas', body),
       importFile: api.fichasTecnicasImportFile,
     },
   ),

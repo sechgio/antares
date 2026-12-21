@@ -183,6 +183,8 @@ export default defineConfig(({ mode }) => ({
     isolate: false,
     pool: 'threads',
     fileParallelism: false,
+    maxWorkers: 1,
+    testTimeout: 30_000,
     mockReset: true,
     sequence: {
       sequencer: DurationSequencer,

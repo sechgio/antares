@@ -1,4 +1,5 @@
 import React, { useState, Suspense, useCallback, useEffect } from 'react';
+import { setCanvasQueueUser } from './lib/canvasQueueOwner';
 import Sidebar from './components/layout/Sidebar';
 import TitleBar from './components/layout/TitleBar';
 import PreviewPanelView from './components/preview-panel/PreviewPanelView';
@@ -206,6 +207,10 @@ function AppContent() {
   const { addToast } = useToast();
   const { user, loading: authLoading } = useAuth();
   useTranscriptCacheOwner(user);
+  React.useLayoutEffect(() => {
+    setCanvasQueueUser(user?.id ?? null);
+    return () => setCanvasQueueUser(null);
+  }, [user?.id]);
   const { activeTab, canvasMounted, setCanvasMounted, getInitialAgentSessions, takeAgentReviewSource, handleTabChange, returnToConversion } =
     useAppNavigation(user?.id);
   const [settingsOpen, setSettingsOpen] = useState(false);

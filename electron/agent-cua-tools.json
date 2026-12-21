@@ -47,7 +47,7 @@
       "name": "cua_window_state",
       "tool": "get_window_state",
       "gated": true,
-      "label": "Lee una ventana: elementos de accesibilidad con element_token, rol, etiqueta, valor y acciones, más una captura. Hazlo una vez antes de actuar sobre esa ventana: la lectura siguiente invalida los tokens anteriores. Si solo buscas un elemento usa query e include_screenshot=false para no llenar el contexto",
+      "label": "Lee controles por accesibilidad. Si conoces la etiqueta usa query. Una lectura nueva invalida tokens anteriores. Para seguir en la misma instantánea usa pid, window_id y cursor=next_cursor. Las capturas quedan locales. Un árbol incompleto no prueba ausencia",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -65,11 +65,16 @@
             "type": "string"
           },
           "include_screenshot": {
-            "description": "Default true. Use false for a tree-only refresh before an accessibility action.",
+            "description": "Default false. The screenshot stays local and is not visible to the model.",
             "type": "boolean"
           },
+          "cursor": {
+            "description": "next_cursor of this window. Use with pid and window_id only. A cached page cannot verify a later action.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$"
+          },
           "max_elements": {
-            "description": "Depth-first UIA node cap for tree and elements. Default 5,000. Lower for large trees.",
+            "description": "Depth-first UIA node cap before filtering. Default 300.",
             "minimum": 1,
             "type": "integer"
           },

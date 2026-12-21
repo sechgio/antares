@@ -30,8 +30,6 @@ from backend.core.ubicaciones.consolidator import (
     _MAX_CONSOLIDATED_PAGE_BYTES,
     _write_consolidated_pdf,
     append_page_to_writer,
-    close_consolidated_writer,
-    create_consolidated_writer,
 )
 
 
@@ -96,19 +94,6 @@ def test_consolidator_append_page_size_exceeded(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr(u_consolidator, "_MAX_CONSOLIDATED_PAGE_BYTES", 1)
     with pytest.raises(OSError, match="excede el límite"):
         append_page_to_writer(writer, p)
-
-
-def test_consolidator_writer_lifecycle(tmp_path: Path) -> None:
-    writer = create_consolidated_writer()
-    assert writer is not None
-    p1 = str(tmp_path / "p1.pdf")
-    _create_dummy_pdf(p1)
-    append_page_to_writer(writer, p1)
-    out_dir = str(tmp_path / "out")
-    os.makedirs(out_dir, exist_ok=True)
-    out_path = u_consolidator._save_consolidated_writer(writer, out_dir)
-    assert os.path.isfile(out_path)
-    close_consolidated_writer(writer)
 
 
 def test_generar_ubicaciones_closes_writer_when_all_pages_fail(

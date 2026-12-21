@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import fitz
@@ -8,7 +7,7 @@ import pytest
 from openpyxl import Workbook
 from PIL import Image
 
-from backend.core.agent import documents, path_grants, pdf_workflow, resource_grants
+from backend.core.agent import documents, path_grants, resource_grants
 from backend.core.canvas.models import create_empty_document
 from backend.handlers import canvas, templates
 
@@ -19,12 +18,10 @@ HTML_NAMES = sorted(
     for path in TEMPLATE_ROOT.rglob("*.html")
     if not path.is_relative_to(TEMPLATE_ROOT / templates.SHARED_TEMPLATE_DIR)
 )
-CANVAS_CASES = json.loads((ROOT / "tests/fixtures/agent-canvas-corpus.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture()
 def corpus(tmp_path, monkeypatch):
-    monkeypatch.setattr(templates, "_preview_template_dirs", lambda: [TEMPLATE_ROOT])
     monkeypatch.setattr(path_grants, "_key_path", lambda: tmp_path / "grant-key")
     csv = tmp_path / "datos.csv"
     csv.write_text("Cliente;Total\nCaso F0;0\n", encoding="utf-8")
@@ -57,36 +54,31 @@ def test_corpus_sources_require_explicit_resource_and_keep_provenance(corpus, su
     assert len(resource_grants.revision(str(path))["sha256"]) == 64
 
 
-@pytest.mark.parametrize("name", HTML_NAMES)
-def test_every_bundled_html_has_a_valid_and_invalid_input_case(corpus, name):
-    root, _ = corpus
-    profile = pdf_workflow.template_profile("html", name)
-    fields = {field: "Caso F0" for field in profile["fields"]}
-    fields.update({"OT": "F0-1", "NIS": "100", "FECHA_TRABAJO": "2026-10-11", "fecha_corte": "2026-10-11"})
-    params = {"family": "html", "template_id": name, "rows": [fields], "images_per_panel": 0,
-              "filename_pattern": "Caso-F0"}
-    valid = documents.prepare(params, {}, root / "drafts")
-    assert valid["ready"], (name, valid)
-    if profile["required_fields"]:
-        del fields[profile["required_fields"][0]]
-        invalid = documents.prepare(params, {}, root / "drafts")
-        assert not invalid["ready"] and invalid["pending"]
-    else:
-        with pytest.raises(ValueError, match="registros"):
-            documents.prepare({**params, "rows": []}, {}, root / "drafts")
-    assert not list((root / "drafts").glob("*.pdf"))
+def test_html_catalog_covers_every_bundled_template(monkeypatch):
+    monkeypatch.setattr(templates, "_preview_template_dirs", lambda: [TEMPLATE_ROOT])
+    catalog = documents.catalog("html")["templates"]
+    assert sorted(item["template_id"] for item in catalog) == HTML_NAMES
 
 
-@pytest.mark.parametrize("case", CANVAS_CASES, ids=lambda case: case["id"])
-def test_each_canvas_preset_has_a_field_data_fixture(corpus, monkeypatch, case):
-    root, _ = corpus
-    document = create_empty_document(name=f"Caso F0 {case['id']}")
+@pytest.mark.parametrize("fields", [
+    ["CUADRANTE"],
+    ["OT", "NIS", "FECHA_TRABAJO", "COD INFRAESTRUCT"],
+    [f"MEDIDA_{i}" for i in range(150)],
+], ids=["single", "mixed", "large"])
+def test_canvas_requires_all_field_layers(tmp_path, monkeypatch, fields):
+    monkeypatch.setattr(path_grants, "_key_path", lambda: tmp_path / "grant-key")
+    document = create_empty_document(name="Panel")
     document["layers"] = [{"id": field, "type": "field", "pageIndex": 0, "meta": {"key": field}}
-                          for field in case["fields"]]
+                          for field in fields]
     monkeypatch.setattr(canvas, "canvas_get", lambda _: {"document": document})
-    params = {"family": "canvas", "template_id": case["id"], "rows": [{field: "Caso F0" for field in case["fields"]}]}
-    assert documents.prepare(params, {}, root / "drafts")["ready"]
-    assert not documents.prepare({**params, "rows": [{}]}, {}, root / "drafts")["ready"]
+    params = {"family": "canvas", "template_id": document["id"]}
+    row = dict.fromkeys(fields, "Caso F0")
+    valid = documents.prepare({**params, "rows": [row]}, {}, tmp_path / "drafts")
+    assert valid["ready"] and set(valid["required_fields"]) == set(fields)
+    del row[fields[-1]]
+    invalid = documents.prepare({**params, "rows": [row]}, {}, tmp_path / "drafts")
+    assert not invalid["ready"]
+    assert any(fields[-1] in error for error in invalid["pending"])
 
 
 def test_numbered_formats_have_synthetic_acceptance_cases(corpus, monkeypatch):

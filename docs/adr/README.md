@@ -40,3 +40,4 @@ La búsqueda por cuerpos Python idénticos detectó cuatro grupos. Se unificó e
 - [0006. Dueños del estado local y adaptadores de entrada](0006-ownership-of-local-state.md)
 - [0007. Políticas compartidas de reportes y CSV](0007-report-and-csv-policy.md)
 - [0008. Persistencia y alcance de la memoria del agente](0008-agent-memory.md)
+- [0009. Cómo verificar y acelerar el uso de computadora en Antares (propuesta)](0009-agent-computer-use.md)

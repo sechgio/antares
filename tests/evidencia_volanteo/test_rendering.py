@@ -97,28 +97,13 @@ def test_render_docx_empty_pages_raises() -> None:
 
 
 @requires_weasyprint
-def test_render_pdf_success() -> None:
-    doc = _make_document()
-    images = {"img1.jpg": _tiny_png(), "img2.jpg": _tiny_png()}
-    pdf_bytes, filename = render_pdf(doc, {}, images)
-    assert filename.endswith(".pdf")
-    reader = PdfReader(BytesIO(pdf_bytes))
-    assert len(reader.pages) == 1
-
-
-def test_render_docx_success() -> None:
-    doc = _make_document()
-    images = {"img1.jpg": _tiny_png(), "img2.jpg": _tiny_png()}
-    docx_bytes, filename = render_docx(doc, {}, images)
-    assert filename.endswith(".docx")
-    assert len(docx_bytes) > 1000
-
-
-@requires_weasyprint
-def test_render_pdf_with_logos() -> None:
+def test_render_pdf_with_photos_and_logos() -> None:
     doc = _make_document()
     logos = {"left": _tiny_png(), "right": _tiny_png()}
-    pdf_bytes, _ = render_pdf(doc, logos, {})
+    images = {"img1.jpg": _tiny_png(), "img2.jpg": _tiny_png()}
+    pdf_bytes, filename = render_pdf(doc, logos, images)
+    assert filename.endswith(".pdf")
+    assert len(PdfReader(BytesIO(pdf_bytes)).pages) == 1
     assert len(pdf_bytes) > 500
 
 
@@ -166,7 +151,7 @@ def test_docx_border_width_matches_preview() -> None:
     assert inner_photo.find(qn("w:left")).get(qn("w:val")) == "nil"
 
 
-def test_docx_info_row_grows_for_long_cuadrante() -> None:
+def test_docx_info_row_grows_and_preserves_long_cuadrante() -> None:
     long_value = "QWSADD" + ("D" * 80)
     doc = EvidenciaDocument(
         title="TEST",
@@ -179,7 +164,9 @@ def test_docx_info_row_grows_for_long_cuadrante() -> None:
     assert info_height is not None
     assert info_height.get(qn("w:hRule")) == "atLeast"
     info_text = document.tables[0].cell(1, 1).paragraphs[0].text.replace("\u200b", "")
-    assert long_value.upper() in info_text or long_value in info_text
+    assert long_value in info_text
+    assert info_text.endswith("D" * 10)
+    assert len(document.tables) == 3
 
 
 def test_empty_cuadrante_shows_placeholder_in_docx() -> None:
@@ -356,21 +343,6 @@ def test_build_image_uris_preserves_gif_mime(tmp_path: Path) -> None:
     assert uris["foto.gif"].startswith("data:image/gif;base64,")
 
 
-def test_docx_long_cuadrante_stays_editable_text() -> None:
-    long_value = "QWSADD" + ("D" * 80)
-    doc = EvidenciaDocument(
-        title="TEST",
-        cuadrante="",
-        pages=(EvidenciaPage(images=(), cuadrante=long_value),),
-    )
-    docx_bytes, _ = render_docx(doc, {}, {})
-    document = Document(BytesIO(docx_bytes))
-    info_text = document.tables[0].cell(1, 1).paragraphs[0].text
-    assert "QWSADD" in info_text
-    assert info_text.replace("\u200b", "").endswith("D" * 10)
-    assert len(document.tables) == 3
-
-
 @requires_weasyprint
 def test_render_pdf_html_six_images_one_a4_page() -> None:
     tiny = _tiny_png()
@@ -404,7 +376,7 @@ def test_render_pdf_html_six_images_one_a4_page() -> None:
     assert len(reader.pages) == 1
 
 
-def test_pdf_html_uses_contain_for_photos() -> None:
+def test_pdf_html_photo_layout() -> None:
     doc = _make_document()
     template = _environment().get_template("evidencia-volanteo.html")
     pages_data = _serialize_pages(doc, _build_image_uris({"img1.jpg": _tiny_png()}, None))
@@ -418,20 +390,6 @@ def test_pdf_html_uses_contain_for_photos() -> None:
     })
     assert "object-fit: fill" in html
     assert "object-position: center" in html
-
-
-def test_pdf_html_has_horizontal_photo_gaps() -> None:
-    doc = _make_document()
-    template = _environment().get_template("evidencia-volanteo.html")
-    pages_data = _serialize_pages(doc, _build_image_uris({}, None))
-    html = template.render({
-        "title": doc.title,
-        "cuadrante": doc.cuadrante,
-        "pages": pages_data,
-        "logo_left": None,
-        "logo_right": None,
-        **layout_context(),
-    })
     assert f'colspan="{PHOTO_TABLE_COLS}"' in html
     assert "col-gap" in html
     assert f"width: {PHOTO_GAP_CM}cm" in html
@@ -445,9 +403,10 @@ def test_docx_photos_table_has_gap_columns() -> None:
     assert len(photos_table.columns) == PHOTO_TABLE_COLS
     assert len(photos_table.rows) == PHOTO_TABLE_ROWS
 
-    doc = _make_document()
     images = {"img1.jpg": _tiny_png(), "img2.jpg": _tiny_png()}
-    docx_bytes, _ = render_docx(doc, {}, images)
+    docx_bytes, filename = render_docx(doc, {}, images)
+    assert filename.endswith(".docx")
+    assert len(docx_bytes) > 1000
     document = Document(BytesIO(docx_bytes))
     photos_table = document.tables[2]
     shapes = photos_table._element.findall(".//{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}inline")

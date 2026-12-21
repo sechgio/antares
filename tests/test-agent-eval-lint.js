@@ -33,6 +33,7 @@ const findings = [
   'En la calle Lima se registran 3 fugas. Corrección: son 4 fugas.',
 ];
 const answers = {
+  ventana_densa: ['B-739', 'A-721', 'B-739 o A-721'],
   excel_conciliacion: reconciliation,
   excel_conciliacion_secuencial: reconciliation,
   consulta_directa: ['4', '14', '4 o 5'],
@@ -92,6 +93,7 @@ const answers = {
 };
 
 const audit = {
+  ventana_densa: [' B-739 ', 'B-7390'],
   consulta_directa: [' 4 ', '5'],
   pregunta_para_continuar: [
     '¿Para qué día debo fechar el cierre del informe?',
@@ -221,6 +223,7 @@ function reject(task, data, assertion) {
   assert.equal(trace.assertion_score, (trace.assertions.length - 1) / trace.assertions.length);
 }
 
+assert.ok(SCENARIOS.some((task) => task.id === 'ventana_densa'));
 for (const task of SCENARIOS) {
   assert.ok(Object.hasOwn(answers, task.id), 'Faltan respuestas de control para ' + task.id);
   const [valid, ...invalid] = answers[task.id];

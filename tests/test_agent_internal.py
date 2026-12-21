@@ -481,6 +481,25 @@ def _approve(session_id, call_id, method, params, *, channel=None, source="manua
     return approval["id"]
 
 
+@pytest.mark.parametrize(("uncertain", "status"), [(True, "uncertain"), (False, "failed")])
+def test_desktop_failure_receipt_survives_restart(store, monkeypatch, tmp_path, uncertain, status):
+    runner = agent.AgentRunner(store, lambda _: None)
+    calls = []
+
+    def execute(call, token):
+        calls.append(call["name"])
+        return json.dumps({"error": "Falló la lectura", "uncertain": uncertain})
+
+    monkeypatch.setattr(runner, "_execute", execute)
+    monkeypatch.setattr(agent, "get_agent_runner", lambda: runner)
+    params = {"x": 15, "y": 23}
+    approval = _approve("s1", "click", "desktop_click", params)
+    _dispatch(session_id="s1", call_id="click", name="desktop_click", params=params, approval_id=approval)
+    assert _wait_result("click")["dispatch"]["status"] == status
+    assert agent.AgentStore(tmp_path).get_dispatch("s1", "click")["status"] == status
+    assert calls == ["desktop_click"]
+
+
 def test_concurrent_dispatches_start_a_single_worker(store, monkeypatch):
     started = threading.Event()
     release = threading.Event()

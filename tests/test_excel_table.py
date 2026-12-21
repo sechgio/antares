@@ -89,3 +89,16 @@ def test_write_table_formatea_cabecera_y_cuenta_filas() -> None:
     assert (header.alignment.horizontal, header.alignment.vertical) == ("center", "top")
     assert header.border.top.style == "thin"
     assert not sheet["A2"].font.b
+
+
+def test_text_export_preserves_literal_formula(tmp_path):
+    from openpyxl import load_workbook
+
+    from backend.core.excel_table import write_table
+
+    path = tmp_path / "text.xlsx"
+    write_table(path, ["=1+1"], [["=2+2"], [42]])
+    book = load_workbook(path)
+    assert [row[0].data_type for row in book.active] == ["s", "s", "n"]
+    assert book.active["A2"].value == "=2+2"
+    book.close()

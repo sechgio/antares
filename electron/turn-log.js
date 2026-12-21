@@ -39,7 +39,7 @@ const SECRET_VALUE_PATTERNS = [
 ];
 
 function redactString(value) {
-  let out = value;
+  let out = require('./app-log').redactText(value).replaceAll('[REDACTED]', REDACTED);
   for (const { re, repl } of SECRET_VALUE_PATTERNS) {
     out = out.replace(re, repl);
   }
@@ -49,7 +49,7 @@ function redactString(value) {
 function redactValue(value, depth = 0) {
   if (value == null) return value;
   if (typeof value === 'string') return redactString(value);
-  if (depth >= 8) return value;
+  if (depth >= 8) return REDACTED;
   if (Array.isArray(value)) return value.map((item) => redactValue(item, depth + 1));
   if (typeof value === 'object') {
     const out = {};

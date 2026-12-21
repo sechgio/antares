@@ -616,6 +616,14 @@ def _dispatch_error(message: str) -> JsonObject:
     return {"result": json.dumps({"error": message}, ensure_ascii=False)}
 
 
+def _execution_status(name: str, result: str) -> str:
+    if not _agent.result_failed(result):
+        return "submitted" if name == "artifact_print" else "succeeded"
+    if name.startswith("desktop_") and json.loads(result).get("uncertain") is True:
+        return "uncertain"
+    return "failed"
+
+
 @with_locale
 @validate_params("session_id", "call_id", "name")
 def _dispatch(params: JsonObject) -> JsonObject:
@@ -719,7 +727,7 @@ def _dispatch(params: JsonObject) -> JsonObject:
                      **({"subagent": subagent_profile} if subagent_profile else {})},
                     token,
                 )
-                status = "failed" if _agent.result_failed(result) else "submitted" if name == "artifact_print" else "succeeded"
+                status = _execution_status(name, result)
                 if status == "succeeded":
                     try:
                         payload = json.loads(result)

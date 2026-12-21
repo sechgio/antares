@@ -79,6 +79,7 @@ HEAVY_METHOD_DEPS: dict[str, tuple[str, ...]] = {
     "spreadsheet_export_volantes_template": ("openpyxl",),
     "spreadsheet_get_rows": (),
     "spreadsheet_parse": ("openpyxl",),
+    "report_import_preview": ("openpyxl",),
     "technical_reports_import_file": ("openpyxl",),
     "technical_reports_render_consolidated_html": (),
     "technical_reports_render_html": (),

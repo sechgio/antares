@@ -340,7 +340,7 @@ async function _flushCanvasBeforeQuit(win) {
     }
     const onRendererGone = () => {
       appendLogEvent('WARN', 'app.flush-aborted', { component: 'electron', reason: 'renderer_gone' });
-      settle(false);
+      settle('renderer_gone');
     };
     const timer = setTimeout(() => {
       appendLogEvent('WARN', 'app.flush-timeout', { component: 'electron', timeout_ms: CANVAS_FLUSH_TIMEOUT_MS });
@@ -363,15 +363,23 @@ async function _flushCanvasBeforeQuit(win) {
   return result;
 }
 
+function canQuitAfterFlush(result) {
+  return result === true || result === 'renderer_gone';
+}
+
 async function _flushCanvasAndQuit(win) {
   try {
-    if (win && !win.isDestroyed() && (await _flushCanvasBeforeQuit(win)) === 'save_failed') {
+    const saved = win && !win.isDestroyed() ? await _flushCanvasBeforeQuit(win) : 'renderer_gone';
+    if (!canQuitAfterFlush(saved)) {
       _isQuittingDeferred = false;
-      appendLogEvent('WARN', 'app.flush-aborted', { component: 'electron', reason: 'save_failed' });
+      appendLogEvent('WARN', 'app.flush-aborted', { component: 'electron', reason: String(saved) });
+      win.show?.();
       return;
     }
   } catch (err) {
     console.warn('[main] canvas flush before quit failed:', err && err.message);
+    _isQuittingDeferred = false;
+    return;
   }
   await _cleanupStagedFiles();
   _shutdownOnce();

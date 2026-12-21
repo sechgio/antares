@@ -1,3 +1,4 @@
+const { AsyncLocalStorage } = require('node:async_hooks');
 const store = require('./autoimg-user-store');
 const { fetchWithRetry } = require('./autoimg-google-fetch');
 const { neutralizeCells } = require('./sheets-formula-guard');
@@ -6,6 +7,7 @@ const {
   getOAuthConfigStatus,
   saveOAuthConfig,
   requireOAuthConfig: _requireConfig,
+  assertAuthSessionCurrent,
   captureAuthSession: _captureAuthSession,
   isAuthSessionCurrent: _isAuthSessionCurrent,
   sessionStoreKey: _sessionStoreKey,
@@ -44,20 +46,14 @@ onActiveUserChange(() => {
   _sheetMeta = null;
 });
 
-let _pinnedSession = null;
+const pinnedSessions = new AsyncLocalStorage();
 
 function _currentAuthSession() {
-  return _pinnedSession || _captureAuthSession();
+  return pinnedSessions.getStore() || _captureAuthSession();
 }
 
 async function _withPinnedSession(fn) {
-  const outer = _pinnedSession;
-  if (!outer) _pinnedSession = _captureAuthSession();
-  try {
-    return await fn();
-  } finally {
-    _pinnedSession = outer || null;
-  }
+  return pinnedSessions.run(_currentAuthSession(), fn);
 }
 
 function _buildAuthUrl(redirectUri, codeChallenge, state) {
@@ -155,12 +151,17 @@ async function _resolveGoogleEmail(accessToken) {
 }
 
 async function getAuthStatus() {
-  const tokens = await getValidTokens();
+  const session = _currentAuthSession();
+  const tokens = await getValidTokens(session);
   if (!tokens) return { authenticated: false };
   let res;
   try {
-    res = await _apiFetch('https://www.googleapis.com/oauth2/v2/userinfo');
-  } catch {
+    res = await googleApiFetch('https://www.googleapis.com/oauth2/v2/userinfo', {}, { session });
+    if (res.status === 401 || res.status === 403) return { authenticated: false };
+    if (!res.ok) throw new Error('Google no pudo verificar la cuenta.');
+  } catch (err) {
+    assertAuthSessionCurrent(session);
+    if (err.message === REAUTH_REQUIRED_MESSAGE || !store.loadTokens()) return { authenticated: false };
     if (tokens.access_token) {
       const email = getActiveEmail() || undefined;
       return {
@@ -175,22 +176,14 @@ async function getAuthStatus() {
   const info = await res.json().catch(() => {
     throw new Error('Google devolvió información de cuenta ilegible.');
   });
+  assertAuthSessionCurrent(session);
   const email = info?.email;
   if (typeof email !== 'string' || !email.trim()) throw new Error('Google no identificó la cuenta.');
-  const stored = store.loadTokens();
-  const tokensUnchanged =
-    stored &&
-    stored.access_token === tokens.access_token &&
-    stored.refresh_token === tokens.refresh_token &&
-    stored.expiry_date === tokens.expiry_date;
-  if (!(tokensUnchanged && getActiveEmail() === normalizeEmail(email))) {
+  const currentTokens = store.loadTokens();
+  if (!currentTokens) return { authenticated: false };
+  if (getActiveEmail() !== normalizeEmail(email)) {
     setActiveUser(email);
-    store.saveTokens({
-      access_token: tokens.access_token,
-      refresh_token: tokens.refresh_token,
-      expiry_date: tokens.expiry_date,
-      ...(typeof tokens.scope === 'string' ? { scope: tokens.scope } : {}),
-    });
+    store.saveTokens(currentTokens);
   }
   return { authenticated: true, email, email_masked: maskEmail(email) };
 }
@@ -303,10 +296,12 @@ async function _openSpreadsheetPinned(rawId) {
   );
   const data = await res.json();
   const name = data.properties?.title || '';
+  assertAuthSessionCurrent(_currentAuthSession());
   _sheetId = sheetId;
   _sheetMeta = data;
   try {
     const { created_tabs } = await ensureAutoImgTabs();
+    assertAuthSessionCurrent(_currentAuthSession());
     store.saveSheetConfig(sheetId, name);
     return {
       success: true,
