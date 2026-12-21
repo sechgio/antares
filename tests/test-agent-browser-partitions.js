@@ -27,7 +27,7 @@ function fakeContents(url = '') {
     loadURL: async (next) => { contents.loads.push(next); contents.url = next; contents.title = next; },
     reload() {},
     executeJavaScript: async () => ({ url: contents.url, title: contents.title, text: 'Hola', elements: [], time_origin: 1 }),
-    executeJavaScriptInIsolatedWorld: async () => ({ url: contents.url, time_origin: 1 }),
+    executeJavaScriptInIsolatedWorld: async (world) => world === 1003 ? contents.executeJavaScript() : { url: contents.url, time_origin: 1 },
     debugger: Object.assign(new EventEmitter(), { isAttached: () => false, attach: () => {}, sendCommand: async () => ({}) }),
     close() { if (!contents.destroyed) { contents.destroyed = true; contents.emit('destroyed'); } },
   });

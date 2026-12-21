@@ -296,7 +296,9 @@ def normalize_csv_key(value: str) -> str:
     return normalize_tabular_key(value, COLUMN_MAPPING, normalize_header_value)
 
 
-def import_reports_from_bytes(filename: str, content: bytes) -> list[dict[str, Any]]:
+def import_reports_from_bytes(
+    filename: str, content: bytes, *, counts: dict[str, int] | None = None,
+) -> list[dict[str, Any]]:
     return import_reports(
         filename,
         content,
@@ -304,6 +306,8 @@ def import_reports_from_bytes(filename: str, content: bytes) -> list[dict[str, A
         parse_xlsx=parse_xlsx_file,
         transform_row=transform_flat_to_nested,
         to_int=_safe_int,
+        counts=counts,
+        known_columns=set(COLUMN_MAPPING.values()),
     )
 
 

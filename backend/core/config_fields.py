@@ -80,13 +80,28 @@ def sanitize_field_defs(fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return validated
 
 
+def validate_field_defs(fields: list[Any]) -> list[dict[str, Any]]:
+    if not isinstance(fields, list) or not all(
+        isinstance(f, dict) and isinstance(f.get("name"), str) and isinstance(f.get("type"), str)
+        for f in fields
+    ):
+        raise ValueError("Cada campo debe tener un nombre y un tipo de texto")
+    data = [f for f in fields if not (isinstance(f, dict) and str(f.get("name")).strip().lower() == "id")]
+    validated = sanitize_field_defs(data)
+    if not validated or len({f["name"] for f in validated}) != len(data):
+        raise ValueError("Se necesitan campos válidos con nombres sin duplicar")
+    for f in data:
+        if f.keys() - {"name", "type", "required", "unique"}:
+            raise ValueError("Propiedad de campo desconocida")
+        if any(not isinstance(f.get(k, False), bool) for k in ("required", "unique")):
+            raise ValueError("Restricción de campo inválida")
+    return validated
+
+
 def _parse_fields_payload(data: Any) -> list[dict[str, Any]] | None:
-    fields = data.get("fields", [])
-    if fields and isinstance(fields, list):
-        validated = sanitize_field_defs(fields)
-        if validated:
-            return validated
-    return None
+    if not isinstance(data, dict) or set(data) != {"fields"} or not isinstance(data["fields"], list):
+        return None
+    return validate_field_defs(data["fields"])
 
 
 _store: JsonConfigStore[list[dict[str, Any]]] = JsonConfigStore(
@@ -95,6 +110,7 @@ _store: JsonConfigStore[list[dict[str, Any]]] = JsonConfigStore(
     parse=_parse_fields_payload,
     serialize=lambda fields: {"fields": fields},
     label="configuración de campos",
+    strict=True,
 )
 
 _cached_field_names: tuple[Path, list[str]] | None = None
@@ -114,7 +130,7 @@ def load_fields() -> list[dict[str, Any]]:
 
 def save_fields(fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
     with _db_schema_lock.write():
-        validated = sanitize_field_defs(fields)
+        validated = validate_field_defs(fields)
         _store.save(validated)
         global _cached_field_names
         _cached_field_names = None

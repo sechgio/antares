@@ -15,17 +15,6 @@ class TestRenamerEngine:
 
         assert resultado == "1_2454514245.jpg"
 
-    def test_aplicar_fallback_codigo_para_campo_principal(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo", "nombre")
-
-        engine = RenamerEngine("{codigo}_{nombre}{ext}", secuencia_inicial=1)
-        archivo = tmp_path / "1.jpg"
-        archivo.write_text("dummy")
-
-        resultado = engine.aplicar(archivo, codigo_manual="1")
-
-        assert resultado == "1.jpg"
-
     def test_aplicar_otros_campos_vacios_si_no_estan_en_bd(self, monkeypatch, tmp_path) -> None:
         patch_field_names(monkeypatch, "codigo", "nombre")
 
@@ -47,7 +36,6 @@ class TestRenamerEngine:
         resultado = engine.aplicar(archivo, codigo_manual="1")
 
         assert resultado == "1.jpg"
-        assert "1_1_1_1" not in resultado
 
     def test_limpia_separadores_repetidos_al_faltar_datos(self, monkeypatch, tmp_path) -> None:
         patch_field_names(monkeypatch, "codigo", "nombre", "categoria")

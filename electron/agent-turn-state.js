@@ -220,6 +220,7 @@ function noteTurnStart(api, messages, sessionId, session) {
       agent: session && !session.deleted ? `${session.provider || ''}/${session.model || ''}` : '',
       started_at: new Date().toISOString(),
       input_summary: boundedSummary(messageText(lastUserContent(messages), true)),
+      memoryPrivate: session?.incognito === true,
       tool_calls: [],
     };
   })().catch((err) => {
@@ -272,7 +273,9 @@ function recordToolResult(record, name, text, isError) {
 function turnLogContent(record, message, error) {
   if (record.memoryPrivate) {
     return {
-      tool_calls: record.tool_calls.map(({ name, applied }) => ({ name, applied })),
+      tool_calls: record.tool_calls.map(({ name, applied, verified }) => ({
+        name, applied, verified: verified?.kind ? { kind: verified.kind } : null,
+      })),
       security_reviews: record.security_reviews?.map(({ method, verdict }) => ({ method, verdict })),
       error: error ? 'Error del turno' : null,
     };

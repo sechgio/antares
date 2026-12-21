@@ -231,7 +231,14 @@ def write_table(target: str | Path | IO[bytes], columns: Sequence[str], rows: It
     workbook = Workbook()
     sheet = workbook.worksheets[0]
     sheet.title = "Sheet1"
-    sheet.append(list(columns))
+
+    def append_values(row_number: int, values: Sequence[Any]) -> None:
+        sheet.append(list(values))
+        for index, value in enumerate(values, 1):
+            if isinstance(value, str) and value.startswith("="):
+                sheet.cell(row_number, index).data_type = "s"
+
+    append_values(1, columns)
     side = Side(style="thin")
     for cell in sheet[1] if columns else ():
         cell.font = Font(bold=True)
@@ -239,7 +246,7 @@ def write_table(target: str | Path | IO[bytes], columns: Sequence[str], rows: It
         cell.border = Border(left=side, right=side, top=side, bottom=side)
     count = 0
     for row in rows:
-        sheet.append(list(row))
+        append_values(count + 2, row)
         count += 1
     workbook.save(target)
     return count

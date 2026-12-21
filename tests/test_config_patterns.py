@@ -37,3 +37,12 @@ class TestConfigPatterns:
         loaded = load_patterns()
         assert loaded[0]["id"] == "custom"
         assert loaded[0]["pattern"] == "{codigo}_{seq}{ext}"
+
+
+def test_empty_patterns_survive_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(config_patterns, "_config_file", lambda: tmp_path / "patterns.json")
+    monkeypatch.setattr(config_patterns, "get_field_names", lambda: [])
+    save_patterns([])
+    config_patterns._store.invalidate()
+    assert load_patterns() == []
+    assert config_patterns.reset_to_defaults() == DEFAULT_PATTERNS

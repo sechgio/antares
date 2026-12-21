@@ -35,7 +35,8 @@ appendTurn(
       ' url=https://pepe:hunter2@api.example.com/v1?sig=firma123',
       ' cookie: session=sesion-larga',
     ].join(''),
-    output_summary: '',
+    output_summary: JSON.stringify({ password: 'private-marker', access_token: 'private-marker' }),
+    security_reviews: [{ method: 'read', verdict: 'ok', reason: 'client_secret=private-marker' }],
     error: null,
     tool_calls: [{ name: 'fs_read', args: { password: 'hunter2', nota: 'libre' } }],
   },
@@ -45,6 +46,7 @@ appendTurn(
 const raw = fs.readFileSync(logPath, 'utf8');
 const line = JSON.parse(raw.trim().split('\n').pop());
 
+assert(!raw.includes('private-marker'), 'el registro elimina credenciales en texto y JSON');
 assert(raw.includes('[redacted]'), 'los valores sensibles se redactan en el turno-log');
 for (const secret of [GH_PAT, GOOGLE_KEY, GOOGLE_TOKEN, GOOGLE_REFRESH]) {
   assert(!raw.includes(secret), 'el patrón de proveedor no sobrevive al redactor');

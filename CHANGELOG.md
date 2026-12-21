@@ -105,6 +105,13 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- En Windows el agente puede releer la ventana en cuanto recibe un aviso de accesibilidad. En páginas con muchos controles, la búsqueda evita recorrer las etiquetas de cada control cuando el documento no tiene ninguna.
+- Si pides `web_find`, el agente puede preparar la búsqueda desde la primera ronda. Cuando solo hay una coincidencia, recibe la etiqueta visible por separado y revisa la respuesta si coincide con una referencia interna.
+- En consultas puntuales de navegador y ventanas de Windows, el agente envía al modelo solo las herramientas de lectura necesarias y las de apoyo. El catálogo completo vuelve a estar disponible al pedir otras herramientas o cambiar de encargo.
+- En páginas con muchos controles, `web_find` resuelve las etiquetas HTML una vez por búsqueda. Si pides localizar un control al abrir una página extensa, el modelo recibe primero una vista abreviada. En Windows, el agente usa la etiqueta del campo para acotar la lectura.
+
+- Los agentes identifican la ventana y el control antes de actuar, vuelven a comprobar el foco al escribir y piden verificar los efectos inciertos. Las lecturas de Windows priorizan controles relevantes, permiten consultar más resultados de la misma lectura y amplían el tiempo de espera tras una lectura incompleta.
+
 - Si Windows tiene menos de 1,25 GiB de RAM disponible al abrir Antares, la aplicación usa renderizado por software durante esa sesión para reducir la memoria gráfica reservada. Al salir por completo y volver a abrirla, comprueba otra vez la RAM disponible.
 - Al arrancar, Antares da prioridad a la plantilla y al selector de Excel y CSV. Después del primer contenido carga el mapeo, las imágenes, la exportación, el documento de vista previa, la campana y los complementos, y comprueba la sesión en la nube. Si la ventana sigue oculta, inicia esas tareas al cabo de 1,5 segundos. Recibir el foco al arrancar ya no da por terminada la comprobación de sesión.
 
@@ -252,6 +259,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- Canvas conserva localmente las operaciones antiguas cuya cuenta de origen no puede identificarse y bloquea su envío automático.
+- Los registros de turnos ocultan credenciales y omiten el contenido de los turnos privados. AutoIMG aísla las operaciones concurrentes de Google y Canvas conserva la cuenta de las operaciones pendientes.
+- La exportación del catálogo a Excel mantiene el texto que empieza por `=` como texto. Se actualizan dependencias de compilación y del actualizador.
+
 - Los Bots usan tus claves sin verlas, con pases que caducan.
 - Escaneo de secretos en CI.
 - Actualizado Vite del entorno de desarrollo
@@ -310,6 +321,17 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El navegador de Agent resuelve el DNS de cada destino antes de salir: un dominio público que resuelva a una dirección privada o local (DNS del atacante o rebinding) se bloquea en `web_open`, `web_download` y en cada petición de la sesión del navegador (redirecciones y subrecursos incluidos); sin resolución verificable no navega.
 
 ### Fixed
+
+- El paquete de Electron incluye el adaptador nativo de Gemini y usa WebSocket sin depender de extensiones nativas opcionales.
+- Las llamadas a herramientas de los modelos Gemini en el endpoint oficial compatible se procesan con el adaptador nativo de Google para conservar la firma entre rondas. El navegador distingue el identificador interno de un control de su texto visible.
+
+- El navegador del agente rechaza referencias duplicadas, cambios a campos sensibles y selecciones incompletas. Las esperas de texto también comprueban los marcos accesibles de la página.
+
+- Antes de reemplazar informes o fichas se muestran los registros válidos, los descartados y los existentes. Excel admite bloques iniciales de más de 50 filas vacías.
+- Las actualizaciones con campos inválidos se rechazan completas y los catálogos incompatibles se conservan.
+- Las importaciones vacías o fallidas conservan el catálogo. Las migraciones de SQLite abortan si no pueden leer los datos y respetan las restricciones de los campos.
+- Los informes conservan identificadores únicos al renumerar o importar. Se confirma el reemplazo de registros y se protegen los cambios pendientes al crear otro documento.
+- Se conserva la lista vacía de patrones, se muestra el total del catálogo y se evita cerrar Canvas sin confirmación de guardado mientras la ventana siga activa.
 
 - El catálogo de plantillas vuelve a estar disponible antes al abrir Antares con poca RAM. El servicio local arranca mientras se prepara la ventana y deja el diagnóstico de disco y la exportación CSV para cuando se solicitan.
 - El agente consulta el historial autorizado al preguntar cuándo se hizo una petición. Las citas incluyen la fecha local del mensaje y distinguen la petición de la ejecución.

@@ -2,7 +2,7 @@ import type { FichaTecnica, FichaTecnicaListItem } from '../components/fichas-te
 import type { InformeV2, InformeV2ListItem } from '../components/informes-v2/types';
 import type { TechnicalReport, TechnicalReportListItem } from '../components/technical-reports/types';
 import { _invoke } from './core';
-import type { ReportImportEnvelope, ReportItemEnvelope, ReportListEnvelope } from './reportApi';
+import type { ReportImportEnvelope, ReportImportPreview, ReportItemEnvelope, ReportListEnvelope } from './reportApi';
 
 export interface TechnicalReportsListBody {
   cs?: string;
@@ -64,6 +64,8 @@ export interface FichasTecnicasRenderBody {
 }
 
 export const reportsApi = {
+  reportImportPreview: (kind: 'technical_reports' | 'informes_v2' | 'fichas_tecnicas', body: InformesV2ImportBody) =>
+    _invoke<ReportImportPreview>('report_import_preview', { ...body, kind }),
   technicalReportsList: (body?: TechnicalReportsListBody) =>
     _invoke<ReportListEnvelope<TechnicalReportListItem | TechnicalReport>>('technical_reports_list', body),
   technicalReportsGet: (id: string) =>

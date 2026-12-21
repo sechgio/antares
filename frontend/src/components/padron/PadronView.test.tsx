@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { api } from '../../api';
 import PadronView, { getRenderableExportSheets, paginateLuriganchoItems } from './PadronView';
 import { MAX_PADRON_ITEMS, createInitialItems } from './data';
 import { clearImageBase64Cache } from './pdfHelpers';
@@ -190,7 +191,7 @@ describe('padron PDF export guards', () => {
       }),
     }));
     const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(1123);
-    const invoke = vi.spyOn(window.electronAPI, 'invoke').mockResolvedValue({});
+    const historySave = vi.spyOn(api, 'historySave').mockResolvedValue({ id: 1 });
     const images = vi.spyOn(globalThis, 'Image').mockImplementation(function () {
       const image = document.createElement('img');
       queueMicrotask(() => image.dispatchEvent(new Event('error')));
@@ -210,6 +211,7 @@ describe('padron PDF export guards', () => {
 
       expect(document.querySelector('.vpad-pdf-export-root')).not.toBeInTheDocument();
       expect(save).toHaveBeenCalledWith('padron-1-198.pdf');
+      expect(historySave).toHaveBeenCalledWith(expect.objectContaining({ run_type: 'padron', ok_count: 198 }));
       expect(addPage.mock.calls.map(([jpeg, ...size]) => [jpeg.length, ...size])).toEqual(
         Array.from({ length: 11 }, () => [1, 297, 210]),
       );
@@ -218,7 +220,7 @@ describe('padron PDF export guards', () => {
       save.mockRestore();
       vi.doUnmock('html-to-image');
       width.mockRestore();
-      invoke.mockRestore();
+      historySave.mockRestore();
       images.mockRestore();
       clearImageBase64Cache();
     }

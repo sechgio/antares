@@ -43,6 +43,10 @@ async function buildElectronVendor(destination = outDir) {
     platform: 'node',
     mainFields: ['module', 'main'],
     target: 'node24',
+    define: {
+      'process.env.WS_NO_BUFFER_UTIL': '"1"',
+      'process.env.WS_NO_UTF_8_VALIDATE': '"1"',
+    },
     minifySyntax: true,
     minifyWhitespace: true,
     legalComments: 'eof',

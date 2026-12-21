@@ -308,6 +308,17 @@ async function main() {
     runtime._internal.shared.securityReviewProvider = null;
   }
 
+  const { noteTurnStart, noteToolResult, closeTurnLog } = require('../electron/agent-turn-state');
+  for (const [incognito, name] of [[true, 'canvas_list'], [false, 'memory_read']]) {
+    const api = { conversationId: 'privacy-' + name };
+    await noteTurnStart(api, [{ role: 'user', content: 'private-input' }], 'private', { incognito });
+    noteToolResult(api, name, 'private-result', false);
+    await closeTurnLog({ stopReason: 'stop', content: 'private-reply' }, api);
+    const entry = loggedTurns().at(-1);
+    assert(entry.status === 'ok', 'un resultado privado verificado conserva su estado');
+    assert(!JSON.stringify(entry).includes('private-'), 'el turno privado no incluye texto del usuario ni del bot');
+  }
+
   await runtime.shutdown();
   fs.rmSync(LOG_DIR, { recursive: true, force: true });
   finish();

@@ -28,6 +28,7 @@ const {
   closeTurnLog,
 } = require('./agent-turn-state');
 const { beforeTool } = require('./agent-tool-gating');
+const { computerCheck, restoreComputerChecks } = require('./agent-computer-evidence');
 const { executeTool } = require('./agent-tool-execution');
 const { completeObservation, needsWriteObservation, pendingOutput, startFileCheck } = require('./agent-output-evidence');
 
@@ -153,6 +154,7 @@ async function refreshTools() {
             if (budget?.exhausted)
               await pauseForBudget(api, context, budget.usdExhausted ? 'usd_budget' : 'token_budget');
             await noteTurnStart(api, messages || [], sessionId, session);
+            restoreComputerChecks(turnState(api.conversationId), messages || []);
             const markdown = refreshAutonomy(session, profile || portableProfile);
             const cleaned = withoutMemorySnapshots(messages);
             const instructed = session?.delegation ? cleaned : withCurrentInstructions(cleaned, profile || portableProfile);
@@ -164,7 +166,7 @@ async function refreshTools() {
               context,
             );
             const enriched = shared.state.automaticTools.has(sessionId)
-              ? require('./agent-prompt-budget').focusPdfTools(prepared, shared.state.models.getModel(session.provider, session.model))
+              ? require('./agent-prompt-budget').focusReadTools(prepared, shared.state.models.getModel(session.provider, session.model))
               : prepared;
             const turn = shared.turns.get(api.conversationId);
             withSentNotices(api.conversationId, enriched, function turnNotices(list) {
@@ -422,7 +424,10 @@ function outputCheck(answer, turn, api) {
   if (!['stop', 'length'].includes(answer.stopReason) || answer.errorMessage) return {};
   const { unchecked, blocked, sheets } = pendingOutput(turn);
   const targets = [...unchecked, ...blocked, ...sheets].slice(0, 4).map(shared.neutralizePlanText);
-  if (!targets.length) return {};
+  if (!targets.length) {
+    const exhausted = (shared.rounds.get(api.conversationId) || 0) >= MAX_TOOL_STEPS;
+    return computerCheck(turn, exhausted, shared.CHECK_MARKER, messageText(answer.content));
+  }
   const pending = `Queda pendiente comprobar el resultado de ${targets.join(', ')}.`;
   if (!(unchecked.length || sheets.length) || turn.outputCheckSent ||
       (shared.rounds.get(api.conversationId) || 0) >= MAX_TOOL_STEPS) return { message: pending };
@@ -435,6 +440,7 @@ function outputCheck(answer, turn, api) {
 }
 
 function needsVerification(turn) {
+  if (turn.computerChecks?.size) return true;
   return turn.lastObserveSeq < turn.lastEffectSeq && (turn.planPublished || turn.effects >= 2);
 }
 

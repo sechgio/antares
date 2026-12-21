@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     informesV2Update: vi.fn(),
     informesV2Delete: vi.fn(),
     informesV2Clear: vi.fn(),
+    reportImportPreview: vi.fn(),
     informesV2ImportFile: vi.fn(),
     informesV2DownloadTemplate: vi.fn(),
     informesV2RenderHtml: vi.fn(),
@@ -52,6 +53,7 @@ describe('InformesV2App', () => {
     mocks.api.informesV2Update.mockResolvedValue({ success: true, item: report });
     mocks.api.informesV2Delete.mockResolvedValue({ deleted_id: 'R-1' });
     mocks.api.informesV2Clear.mockResolvedValue({});
+    mocks.api.reportImportPreview.mockResolvedValue({ valid: 2, discarded: 0, existing: 1 });
     mocks.api.informesV2ImportFile.mockResolvedValue({ imported_count: 2 });
     mocks.api.informesV2DownloadTemplate.mockResolvedValue({
       filename: 'informes_v2_plantilla_nueva.xlsx',
@@ -219,6 +221,11 @@ describe('InformesV2App', () => {
     await waitFor(() => expect(mocks.api.informesV2ImportFile).toHaveBeenCalledWith(
       expect.objectContaining({ filename: 'informes.xlsx', plantilla: 'reservorios2' }),
     ));
+    expect(mocks.api.reportImportPreview).toHaveBeenCalledWith(
+      'informes_v2', mocks.api.informesV2ImportFile.mock.calls[0][0],
+    );
+    expect(mocks.api.reportImportPreview).toHaveBeenCalledBefore(mocks.confirm);
+    expect(mocks.confirm).toHaveBeenCalledBefore(mocks.api.informesV2ImportFile);
     expect(mocks.addToast).toHaveBeenCalledWith({ message: '2 informes importados', type: 'success' });
   });
 

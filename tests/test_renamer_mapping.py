@@ -39,20 +39,6 @@ class TestRenamerMapping:
         result = engine.aplicar(archivo, codigo_manual="X", file_mapping={})
         assert result == "X.jpg"
 
-    def test_mapping_does_not_consume_secuencia(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo")
-        engine = RenamerEngine("img_{seq}{ext}", secuencia_inicial=1)
-        mapped = tmp_path / "mapped.jpg"
-        mapped.write_text("x")
-
-        assert engine.aplicar(mapped, file_mapping={"mapped.jpg": "fachada"}) == "fachada.jpg"
-        assert engine.secuencia == 1
-
-        unmapped = tmp_path / "other.jpg"
-        unmapped.write_text("x")
-        assert engine.aplicar(unmapped) == "img_001.jpg"
-        assert engine.aplicar(unmapped) == "img_002.jpg"
-
     def test_mixed_mapping_and_pattern_keeps_secuencia(self, monkeypatch, tmp_path) -> None:
         patch_field_names(monkeypatch, "codigo")
         engine = RenamerEngine("img_{seq}{ext}", secuencia_inicial=1)
@@ -63,6 +49,7 @@ class TestRenamerMapping:
             archivo = tmp_path / f"mapped_{i}.jpg"
             archivo.write_text("x")
             results.append(engine.aplicar(archivo, file_mapping=mapping))
+            assert engine.secuencia == 1
 
         for i in range(1, 6):
             archivo = tmp_path / f"pattern_{i}.jpg"

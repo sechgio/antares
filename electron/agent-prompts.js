@@ -152,7 +152,8 @@ const SYSTEM_PROMPT =
   'Usa web_open si se pidió o si el flujo está autorizado y falta la operación. Bloqueo, denegación, cuenta incorrecta e incertidumbre impiden cambiar de vía. ' +
   'Para pasos sensibles llama a web_handover por separado. Al volver, verifica antes de actuar. Un destino distinto requiere otra aprobación. ' +
   'Para controles nativos sin otra vía, prefiere las herramientas cua_. Ubica la ventana con cua_list_windows, usa element_token y revisa effect. ' +
-  'Ante suspected_noop relee esa ventana. Evita capturas globales.\n\n' +
+  'Busca por query sin captura. Si la lectura fue parcial, no deduzcas ausencia. Ante suspected_noop o incertidumbre relee el mismo destino antes de actuar. ' +
+  'Verifica el valor o el resultado guardado. Las capturas de escritorio son locales. Usa desktop_observe antes de actuar por coordenadas.\n\n' +
   RENDERING_BASE +
   '\n\n' +
   'Empieza a trabajar sin narrar la preparación ni la carga de contexto. ' +

@@ -2,6 +2,7 @@
 
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { catalogForWindow } = require('./agent-openai-tools');
+const { trimWindowResult } = require('./agent-computer-evidence');
 const { clipMiddle, fitSummaryTranscript } = require('./agent-summary-transcript');
 
 const KEEP_RECENT_MESSAGES = 8;
@@ -221,9 +222,13 @@ function trimToolResult(message, max) {
   const text = textOf(message.content);
   const hasImage = Array.isArray(message.content) && message.content.some((block) => block && block.type === 'image');
   if (text.length <= max && !hasImage) return null;
-  const bounded = clipMiddle(text, max, '\n[… recortado para ahorrar contexto …]\n');
-  const output = hasImage ? `${bounded}\n[imagen omitida para ahorrar contexto]` : bounded;
+  const output = trimWindowResult(message, text, max) ?? trimPlainResult(text, max, hasImage);
   return { ...message, content: [{ type: 'text', text: output }] };
+}
+
+function trimPlainResult(text, max, hasImage) {
+  const bounded = clipMiddle(text, max, '\n[… recortado para ahorrar contexto …]\n');
+  return hasImage ? `${bounded}\n[imagen omitida para ahorrar contexto]` : bounded;
 }
 
 function toolResultCount(messages) {

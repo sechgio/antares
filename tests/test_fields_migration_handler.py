@@ -171,14 +171,34 @@ class TestDbFieldsUpdateMigrationSafety:
         names = [f["name"] for f in result["fields"]]
         assert names == [f["name"] for f in db.load_fields()]
 
-    def test_campos_invalidos_se_sanean_sin_efectos(self, db_path, config_path) -> None:
+    def test_campos_invalidos_se_rechazan_sin_efectos(self, db_path, config_path) -> None:
         save_fields([{"name": "codigo", "type": "TEXT", "required": True}])
         db.init_db()
 
-        result = db_fields_update({"fields": [
-            {"name": "codigo", "type": "TEXT", "required": True},
-            {"name": "select", "type": "TEXT"},
-            {"name": "DROP TABLE", "type": "TEXT"},
-        ]})
+        with pytest.raises(ValueError):
+            db_fields_update({"fields": [
+                {"name": "codigo", "type": "TEXT", "required": True},
+                {"name": "select", "type": "TEXT"},
+                {"name": "DROP TABLE", "type": "TEXT"},
+            ]})
+        assert [f["name"] for f in load_fields()] == ["codigo"]
 
-        assert [f["name"] for f in result["fields"]] == ["codigo"]
+
+@pytest.mark.parametrize("invalid", [
+    {"name": "nombre", "type": "FUTURE"},
+    {"name": "nombre", "type": "TEXT", "required": "false"},
+    {"name": "nombre", "type": "TEXT", "metadata": {}},
+    {"name": "nombre"},
+    None,
+])
+def test_partial_invalid_field_update_preserves_schema_and_data(db_path, config_path, invalid):
+    code = {"name": "codigo", "type": "TEXT"}
+    save_fields([code, {"name": "nombre", "type": "TEXT"}])
+    db.init_db()
+    _insert(db_path, ("codigo", "nombre"), ("A", "Conservar"))
+    before = config_path.read_bytes()
+    with pytest.raises(ValueError):
+        db_fields_update({"fields": [code, invalid]})
+    assert config_path.read_bytes() == before
+    db.init_db()
+    assert db.obtener_todos() == [{"codigo": "A", "nombre": "Conservar"}]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
@@ -53,11 +54,17 @@ def _normalize_excel_column_name(name: Any, fallback: str) -> str:
 def _normalize_excel_columns(columns: list[Any]) -> list[str]:
     normalized: list[str] = []
     seen: dict[str, int] = {}
+    used: set[str] = set()
     for idx, column in enumerate(columns, 1):
         base = _normalize_excel_column_name(column, f"columna_{idx}")
-        count = seen.get(base, 0)
-        seen[base] = count + 1
-        normalized.append(base if count == 0 else f"{base}_{count + 1}")
+        count = seen.get(base, 1)
+        name = base
+        while name in used:
+            count += 1
+            name = f"{base}_{count}"
+        seen[base] = count
+        used.add(name)
+        normalized.append(name)
     return normalized
 
 
@@ -87,12 +94,30 @@ def _build_schema(fields: list[dict[str, Any]]) -> str:
     return f"CREATE TABLE IF NOT EXISTS imagenes ({', '.join(columns)})"
 
 
+def _constraints_changed(cursor: sqlite3.Cursor, fields: list[dict[str, object]]) -> bool:
+    required = {row[1] for row in cursor.execute("PRAGMA table_info(imagenes)") if row[3]}
+    unique = {
+        row[0] for row in cursor.execute(
+            "SELECT i.name FROM pragma_index_list('imagenes') AS l "
+            "JOIN pragma_index_info(l.name) AS i WHERE l.origin = 'u'"
+        )
+    }
+    return any(
+        (f["name"] in required) != bool(f.get("required"))
+        or (f["name"] in unique) != bool(f.get("unique"))
+        for f in fields
+    )
+
+
+def _expected_columns(fields: list[dict[str, Any]]) -> dict[str, str]:
+    return {"id": "INTEGER", **{f["name"]: f["type"] for f in fields}}
+
+
 def _table_matches_config(cursor: sqlite3.Cursor, fields: list[dict[str, Any]]) -> bool:
     cursor.execute("PRAGMA table_info(imagenes)")
     existing = {row[1]: row[2].upper() for row in cursor.fetchall()}
-    expected = {f["name"]: f["type"] for f in fields}
-    expected["id"] = "INTEGER"
-    return existing == expected
+    expected = _expected_columns(fields)
+    return existing == expected and not _constraints_changed(cursor, fields)
 
 
 _MIGRATION_NO_OVERLAP_MSG = (
@@ -107,8 +132,7 @@ def _schema_diff(
     fields: list[dict[str, Any]],
     existing_cols: dict[str, str],
 ) -> tuple[dict[str, str], list[str], list[str]]:
-    expected_cols = {f["name"]: f["type"] for f in fields}
-    expected_cols["id"] = "INTEGER"
+    expected_cols = _expected_columns(fields)
     new_cols = {
         name: ftype for name, ftype in expected_cols.items()
         if name not in existing_cols
@@ -153,14 +177,35 @@ def init_db(*, allow_catalog_wipe: bool = False) -> None:
         _init_db(allow_catalog_wipe=allow_catalog_wipe)
 
 
+def _restore_interrupted_import(cursor: sqlite3.Cursor) -> None:
+    pending = cursor.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_import_rollback'"
+    ).fetchone()
+    if pending is None:
+        return
+    rows = cursor.execute("SELECT fields FROM catalog_import_rollback").fetchall()
+    previous = json.loads(rows[0][0]) if len(rows) == 1 else None
+    if (
+        not isinstance(previous, list)
+        or not previous
+        or sanitize_field_defs(previous) != previous
+        or not _table_matches_config(cursor, previous)
+    ):
+        raise DatabaseError("No se pudo recuperar la configuración anterior del catálogo")
+    if load_fields() != previous:
+        save_fields(previous)
+    cursor.execute("DROP TABLE catalog_import_rollback")
+
+
 def _init_db(*, allow_catalog_wipe: bool = False) -> None:
-    fields = load_fields()
     conn = _get_connection()
     with _db_lock:
         cursor = conn.cursor()
 
         cursor.execute("BEGIN IMMEDIATE")
         try:
+            _restore_interrupted_import(cursor)
+            fields = load_fields()
             cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='imagenes'")
             table_exists = cursor.fetchone() is not None
 
@@ -171,7 +216,7 @@ def _init_db(*, allow_catalog_wipe: bool = False) -> None:
                 existing_cols = {row[1]: row[2].upper() for row in cursor.fetchall()}
                 new_cols, removed_cols, changed_cols = _schema_diff(fields, existing_cols)
 
-                if removed_cols or changed_cols:
+                if removed_cols or changed_cols or _constraints_changed(cursor, fields):
                     read_cursor: sqlite3.Cursor | None = None
                     try:
                         cursor.execute("SELECT COUNT(*) FROM imagenes")
@@ -188,8 +233,7 @@ def _init_db(*, allow_catalog_wipe: bool = False) -> None:
                             with report_secondary_failure("No se pudo cerrar el cursor de lectura.", sqlite3.Error):
                                 read_cursor.close()
                             read_cursor = None
-                        has_rows = False
-                        old_cols = []
+                        raise
                     cursor.execute("ALTER TABLE imagenes RENAME TO imagenes_old")
                     cursor.execute(_build_schema(fields))
                     preserved_cols = [
@@ -198,7 +242,7 @@ def _init_db(*, allow_catalog_wipe: bool = False) -> None:
                     ]
                     if has_rows and preserved_cols and read_cursor is not None:
                         data_fields = _data_fields(fields)
-                        new_col_names = [_validate_identifier(f["name"]) for f in data_fields]
+                        new_col_names = ["id", *(_validate_identifier(f["name"]) for f in data_fields)]
                         placeholders = ", ".join(["?"] * len(new_col_names))
                         col_names = ", ".join(_qi(c) for c in new_col_names)
                         defaults = {"INTEGER": 0, "REAL": 0.0, "TEXT": "", "BLOB": b""}
@@ -208,10 +252,10 @@ def _init_db(*, allow_catalog_wipe: bool = False) -> None:
                             chunk_size = 500
                             for i, row in enumerate(read_cursor):
                                 row_dict = dict(zip(old_cols, row, strict=False))
-                                values: list[Any] = []
+                                values: list[Any] = [row_dict.get("id")]
                                 for f in data_fields:
                                     col = f["name"]
-                                    if col in row_dict and row_dict[col] is not None:
+                                    if col in row_dict:
                                         values.append(row_dict[col])
                                     elif f.get("required"):
                                         default = defaults.get(f["type"], "")
@@ -311,6 +355,52 @@ def _validate_fields_migration(fields: list[dict[str, Any]]) -> None:
         raise DatabaseError(_MIGRATION_NO_OVERLAP_MSG)
 
 
+def _insert_excel_rows(
+    cursor: sqlite3.Cursor,
+    rows_iter: Iterable[tuple[Any, ...]],
+    columns: list[str],
+    field_names: list[str],
+    required_set: set[str],
+) -> tuple[int, int]:
+    placeholders = ", ".join(["?"] * len(field_names))
+    col_names = ", ".join(_qi(fn) for fn in field_names)
+    sql = f"INSERT INTO imagenes ({col_names}) VALUES ({placeholders})"
+
+    chunk: list[list[Any]] = []
+    chunk_size = 500
+    inserted = 0
+    skipped = 0
+    for row in rows_iter:
+        row_dict = dict(zip(columns, row, strict=False))
+        values: list[Any] = []
+        valid = True
+        for fn in field_names:
+            val = row_dict.get(fn)
+            if val is not None and str(val).strip():
+                values.append(str(val).strip())
+            elif fn in required_set:
+                valid = False
+                break
+            else:
+                values.append(None)
+        if valid and any(value is not None for value in values):
+            chunk.append(values)
+            if len(chunk) >= chunk_size:
+                cursor.executemany(sql, chunk)
+                inserted += len(chunk)
+                chunk.clear()
+        else:
+            skipped += 1
+
+    if chunk:
+        cursor.executemany(sql, chunk)
+        inserted += len(chunk)
+
+    if not inserted:
+        raise ValueError("El archivo no contiene registros válidos. Se conserva el catálogo anterior.")
+    return inserted, skipped
+
+
 def importar_excel(excel_path: str) -> dict[str, int]:
     try:
         from backend.core.import_guard import serialized_import
@@ -336,6 +426,7 @@ def importar_excel(excel_path: str) -> dict[str, int]:
         columns = _normalize_excel_columns(list(header) if header is not None else [])
 
         with _db_schema_lock.write(), _db_lock:
+            init_db()
             old_fields = load_fields()
             existing_fields = {f["name"]: f for f in old_fields}
             fields = sanitize_field_defs([
@@ -352,73 +443,36 @@ def importar_excel(excel_path: str) -> dict[str, int]:
                 msg = f"El Excel no contiene columnas válidas para importar: {columns}"
                 raise ValueError(msg)
 
-            fields = save_fields(fields)
-            try:
-                init_db(allow_catalog_wipe=True)
-            except Exception:
-                save_fields(old_fields)
-                raise
-
-        with _db_schema_lock.read(), _db_lock:
-            if load_fields() != fields:
-                raise DatabaseError(
-                    "La configuración de campos cambió durante la importación; vuelve a intentarlo."
-                )
             field_names = [_validate_identifier(f["name"]) for f in fields]
             required_set = {f["name"] for f in fields if f.get("required")}
 
             conn = _get_connection()
             cursor = conn.cursor()
 
+            # @external(SQLite) El commit de SQLite no cubre el JSON. El respaldo se elimina al confirmar la tabla.
+            cursor.execute("CREATE TABLE catalog_import_rollback AS SELECT ? AS fields", (json.dumps(old_fields),))
             try:
-                cursor.execute("BEGIN")
+                cursor.execute("BEGIN IMMEDIATE")
+                cursor.execute("DROP TABLE imagenes")
+                cursor.execute(_build_schema(fields))
 
-                cursor.execute("DELETE FROM imagenes")
-
-                placeholders = ", ".join(["?"] * len(field_names))
-                col_names = ", ".join(_qi(fn) for fn in field_names)
-                sql = f"INSERT INTO imagenes ({col_names}) VALUES ({placeholders})"
-
-                chunk: list[list[Any]] = []
-                chunk_size = 500
-                inserted = 0
-                skipped = 0
-                for row in rows_iter:
-                    row_dict = dict(zip(columns, row, strict=False))
-                    values: list[Any] = []
-                    valid = True
-                    for fn in field_names:
-                        val = row_dict.get(fn)
-                        if val is not None and str(val).strip():
-                            values.append(str(val).strip())
-                        elif fn in required_set:
-                            valid = False
-                            break
-                        else:
-                            values.append(None)
-                    if valid:
-                        chunk.append(values)
-                        if len(chunk) >= chunk_size:
-                            cursor.executemany(sql, chunk)
-                            inserted += len(chunk)
-                            chunk.clear()
-                    else:
-                        skipped += 1
-
-                if chunk:
-                    cursor.executemany(sql, chunk)
-                    inserted += len(chunk)
-
+                inserted, skipped = _insert_excel_rows(cursor, rows_iter, columns, field_names, required_set)
+                _create_indexes(cursor, fields)
+                save_fields(fields)
+                cursor.execute("DROP TABLE catalog_import_rollback")
                 cursor.execute("COMMIT")
                 try:
                     conn.execute("ANALYZE imagenes")
                 except sqlite3.Error:
                     logger.debug("ANALYZE after import failed", exc_info=True)
                 return {"inserted": inserted, "skipped": skipped}
-            except sqlite3.Error as exc:
-                cursor.execute("ROLLBACK")
-                msg = f"Error importando datos: {exc}"
-                raise DatabaseError(msg) from exc
+            except BaseException as exc:
+                if conn.in_transaction:
+                    conn.rollback()
+                _restore_interrupted_import(cursor)
+                if isinstance(exc, sqlite3.Error):
+                    raise DatabaseError(f"Error importando datos: {exc}") from exc
+                raise
     finally:
         wb.close()
 
@@ -622,6 +676,12 @@ def obtener_todos(limit: int | None = None, offset: int = 0) -> list[dict[str, A
         cursor.execute(sql, params)
         rows = cursor.fetchall()
     return [dict(r) for r in rows]
+
+
+def count_catalog_rows() -> int:
+    with _db_schema_lock.read(), _db_read_lock:
+        conn = _get_read_connection()
+        return int(conn.execute("SELECT COUNT(*) FROM imagenes").fetchone()[0])
 
 
 def limpiar_base_datos() -> int:

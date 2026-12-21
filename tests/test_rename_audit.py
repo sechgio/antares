@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from backend.core.config_fields import save_fields
 from backend.core.jobs import Job
 from backend.handlers import conversion, conversion_job
@@ -55,7 +57,8 @@ def _make_job(tmp_path, files, **extra):
     return Job(id="audit", job_type="conversion", params=params), src, dst, real_files
 
 
-def test_rename_works_when_keycolumn_matches_file_codes(monkeypatch, tmp_path):
+@pytest.mark.parametrize("key_column", ["sgio", "nis", ""], ids=["explicit", "auto-detected", "legacy"])
+def test_rename_process_uses_catalog_code(monkeypatch, tmp_path, key_column):
     _setup_fields(monkeypatch, tmp_path, [
         {"name": "nis", "type": "TEXT", "required": False, "unique": False},
         {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
@@ -71,165 +74,22 @@ def test_rename_works_when_keycolumn_matches_file_codes(monkeypatch, tmp_path):
     monkeypatch.setattr(conversion_job, "_notify_complete", lambda *a, **k: None)
     monkeypatch.setattr("backend.core.history.save_run", lambda **k: None)
 
-    _patch_catalog_lookup(
-        monkeypatch,
-        lambda codes, col: {"69841274": {"nis": "ABC", "sgio": "454654001"}} if col == "sgio" else {},
-    )
+    record = {"69841274": {"nis": "ABC", "sgio": "454654001"}}
+    _patch_catalog_lookup(monkeypatch, lambda codes, col: record if col == "sgio" and "69841274" in codes else {})
+    if not key_column:
+        monkeypatch.setattr(
+            "backend.core.database.buscar_lote_por_codigos",
+            lambda codes: record if "69841274" in codes else {},
+        )
 
-    job, _src, _dst, _real_files = _make_job(
-        tmp_path, ["69841274_001.jpg"],
-        key_column="sgio",
-    )
+    job, *_ = _make_job(tmp_path, ["69841274_001.jpg"], key_column=key_column)
     conversion._run_conversion_job(job)
 
     assert len(scheduler.submitted) == 1
     _src, out_path, _is_video = scheduler.submitted[0]
-    assert out_path.name == "454654001_001.jpg", (
-        f"Expected renamed file, got {out_path.name}"
-    )
-
-
-def test_preview_works_with_correct_keycolumn(monkeypatch, tmp_path):
-    _setup_fields(monkeypatch, tmp_path, [
-        {"name": "nis", "type": "TEXT", "required": False, "unique": False},
-        {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
-    ])
-
-    f = tmp_path / "69841274_001.jpg"
-    f.write_text("x")
-
-    _patch_catalog_lookup(
-        monkeypatch,
-        lambda codes, col: {"69841274": {"nis": "ABC", "sgio": "454654001"}} if col == "sgio" else {},
-    )
-
-    result = conversion.preview({
-        "files": [str(f)],
-        "patron": "{sgio}{sep}{seq}{ext}",
-        "word_separator": "_",
-        "key_column": "sgio",
-        "use_filename_seq": True,
-        "secuencia": 1,
-    })
-
-    assert result["preview"][0]["en_bd"] is True
-    assert result["preview"][0]["nuevo"] == "454654001_001.jpg"
-
-
-def test_fix_preview_auto_detects_correct_keycolumn(monkeypatch, tmp_path):
-    _setup_fields(monkeypatch, tmp_path, [
-        {"name": "nis", "type": "TEXT", "required": False, "unique": False},
-        {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
-    ])
-
-    f = tmp_path / "69841274_001.jpg"
-    f.write_text("x")
-
-    def mock_buscar(codes, col):
-        if col == "nis":
-            return {}
-        if col == "sgio":
-            return {"69841274": {"nis": "ABC", "sgio": "454654001"}}
-        return {}
-
-    _patch_catalog_lookup(monkeypatch, mock_buscar)
-
-    result = conversion.preview({
-        "files": [str(f)],
-        "patron": "{sgio}{sep}{seq}{ext}",
-        "word_separator": "_",
-        "key_column": "nis",
-        "use_filename_seq": True,
-        "secuencia": 1,
-    })
-
-    assert result["preview"][0]["en_bd"] is True
-    assert result["preview"][0]["nuevo"] == "454654001_001.jpg", (
-        f"Auto-detection should find sgio, got: {result['preview'][0]['nuevo']}"
-    )
-
-
-def test_fix_process_auto_detects_correct_keycolumn(monkeypatch, tmp_path):
-    _setup_fields(monkeypatch, tmp_path, [
-        {"name": "nis", "type": "TEXT", "required": False, "unique": False},
-        {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
-    ])
-
-    scheduler = _RecordingScheduler()
-    copied: list[tuple[str, str]] = []
-
-    monkeypatch.setattr(conversion_job, "get_scheduler", lambda: scheduler)
-    monkeypatch.setattr(conversion_job, "es_video", lambda _p: False)
-    monkeypatch.setattr(conversion_job, "_calculate_chunk_size", lambda: 10)
-    monkeypatch.setattr(conversion_job, "copiar_archivo", lambda s, d, **_kwargs: copied.append((str(s), str(d))))
-    monkeypatch.setattr(conversion_job, "_notify_complete", lambda *a, **k: None)
-    monkeypatch.setattr("backend.core.history.save_run", lambda **k: None)
-
-    def mock_buscar(codes, col):
-        if col == "nis":
-            return {}
-        if col == "sgio":
-            return {"69841274": {"nis": "ABC", "sgio": "454654001"}}
-        return {}
-
-    _patch_catalog_lookup(monkeypatch, mock_buscar)
-
-    job, _src, _dst, _real_files = _make_job(
-        tmp_path, ["69841274_001.jpg"],
-        key_column="nis",
-    )
-    conversion._run_conversion_job(job)
-
-    assert len(scheduler.submitted) == 1
-    _src, out_path, _is_video = scheduler.submitted[0]
-    assert out_path.name == "454654001_001.jpg", (
-        f"Auto-detection should find sgio and rename, got: {out_path.name}"
-    )
+    assert out_path.name == "454654001_001.jpg"
     assert len(copied) == 1
     assert Path(copied[0][1]).name == "454654001_001.jpg"
-
-
-def test_fix_process_auto_detects_when_keycolumn_empty(monkeypatch, tmp_path):
-    _setup_fields(monkeypatch, tmp_path, [
-        {"name": "nis", "type": "TEXT", "required": False, "unique": False},
-        {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
-    ])
-
-    scheduler = _RecordingScheduler()
-    copied: list[tuple[str, str]] = []
-
-    monkeypatch.setattr(conversion_job, "get_scheduler", lambda: scheduler)
-    monkeypatch.setattr(conversion_job, "es_video", lambda _p: False)
-    monkeypatch.setattr(conversion_job, "_calculate_chunk_size", lambda: 10)
-    monkeypatch.setattr(conversion_job, "copiar_archivo", lambda s, d, **_kwargs: copied.append((str(s), str(d))))
-    monkeypatch.setattr(conversion_job, "_notify_complete", lambda *a, **k: None)
-    monkeypatch.setattr("backend.core.history.save_run", lambda **k: None)
-
-    def mock_buscar(codes, col):
-        if col == "nis":
-            return {}
-        if col == "sgio":
-            return {"69841274": {"nis": "ABC", "sgio": "454654001"}}
-        return {}
-
-    _patch_catalog_lookup(monkeypatch, mock_buscar)
-
-    monkeypatch.setattr(
-        "backend.core.database.buscar_lote_por_codigos",
-        lambda codes: {"69841274": {"nis": "ABC", "sgio": "454654001"}} if "69841274" in codes else {},
-    )
-
-    job, _src, _dst, _real_files = _make_job(
-        tmp_path, ["69841274_001.jpg"],
-        key_column="",
-    )
-    conversion._run_conversion_job(job)
-
-    assert len(scheduler.submitted) == 1
-    _src, out_path, _is_video = scheduler.submitted[0]
-    assert out_path.name == "454654001_001.jpg", (
-        f"Legacy path should find record, got: {out_path.name}"
-    )
 
 
 def _mock_nis_sgio_buscar(codes, col):
@@ -317,5 +177,7 @@ def test_preview_default_key_column_exposes_detect_fields(monkeypatch, tmp_path)
     })
 
     assert preview["preview"] == preview_resolved["preview"]
+    assert preview["preview"][0]["en_bd"] is True
+    assert preview["preview"][0]["nuevo"] == "454654001_001.jpg"
     assert preview["detected_key_column"] == "sgio"
     assert preview["detected_key_column_matches"] == 2

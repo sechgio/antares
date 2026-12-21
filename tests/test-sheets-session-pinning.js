@@ -169,6 +169,35 @@ async function main() {
     const tokensB = await sheets.getValidTokens();
     assert(tokensB?.access_token === 'access-b', 'fuera del pin la cuenta nueva opera con normalidad');
 
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    const one = sheets.withPinnedGoogleSession(() => first.promise);
+    const two = sheets.withPinnedGoogleSession(() => second.promise);
+    first.resolve();
+    await one;
+    second.resolve();
+    await two;
+    changeUser('user-a');
+    await sheets.openSpreadsheet('SHEETID-A-0012');
+
+    const started = Promise.withResolvers();
+    const identity = Promise.withResolvers();
+    global.fetch = async () => ({
+      ok: true, status: 200, json: () => { started.resolve(); return identity.promise; },
+    });
+    const checking = sheets.getAuthStatus();
+    await started.promise;
+    changeUser('user-b');
+    identity.resolve({ email: 'a@example.com' });
+    await checking.catch((err) => assert(err instanceof Error, 'se comunica el cambio de sesión'));
+    assert(activeUserKey === 'user-b', 'una consulta tardía no restaura la cuenta anterior');
+
+    global.fetch = async url => ({
+      ok: false, status: url.includes('userinfo') ? 401 : 400, text: async () => 'invalid_grant',
+    });
+    assert(!(await sheets.getAuthStatus()).authenticated, 'una revocación requiere iniciar sesión');
+    assert(!persistedByScope.has('user-b'), 'se eliminan las credenciales revocadas');
+
     console.log('[PASS] Google Sheets: escrituras fijan sesión y fallan cerrado con cambio de cuenta.');
   } finally {
     global.fetch = previousFetch;

@@ -18,20 +18,50 @@ logger = logging.getLogger(__name__)
 _legacy_migration_lock = threading.Lock()
 
 
+_Document = dict[str, Any]
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> _Document:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Clave duplicada en el catálogo")
+    return result
+
+
+def _read_catalog(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+
+
+def _check_stored_id(item: _Document, key: str | None, path: Path) -> None:
+    identifier = item.get("id")
+    if (
+        not isinstance(identifier, (str, int)) or isinstance(identifier, bool)
+        or not str(identifier).strip() or (key is not None and key != str(identifier))
+    ):
+        raise DatabaseError(f"Identificador de documento incompatible en {path}")
+    if {"version", "schema_version", "schemaVersion"} & item.keys():
+        raise DatabaseError(f"Versión de documento incompatible en {path}")
+
+
 def _is_record(item: object) -> bool:
     return isinstance(item, dict)
 
 
 def _items_from_raw(
     raw: Any,
-    normalizer: Callable[[dict[str, Any]], dict[str, Any]],
+    normalizer: Callable[[_Document], _Document],
     path: Path,
-) -> dict[str, dict[str, Any]]:
+) -> dict[str, _Document]:
+    def normalize_stored(item: _Document, key: str | None = None) -> _Document:
+        _check_stored_id(item, key, path)
+        normalized = normalizer(item)
+        return {**item, **normalized}
+
     if isinstance(raw, list):
-        items = map(normalizer, filter(_is_record, raw))
+        items = map(normalize_stored, filter(_is_record, raw))
         indexed = {str(item["id"]): item for item in items if item.get("id") is not None}
     elif isinstance(raw, dict):
-        indexed = {str(k): normalizer(item) for k, item in raw.items() if isinstance(item, dict)}
+        indexed = {str(k): normalize_stored(item, str(k)) for k, item in raw.items() if isinstance(item, dict)}
     else:
         raise DatabaseError(f"Formato JSON incompatible en {path}")
     if len(indexed) == len(raw):
@@ -39,8 +69,15 @@ def _items_from_raw(
     raise DatabaseError(f"Formato JSON incompatible en {path}")
 
 
+def _index_import(imported: list[_Document]) -> dict[str, _Document]:
+    next_items = {str(item["id"]): item for item in imported}
+    if len(next_items) != len(imported):
+        raise DatabaseError("Identificadores duplicados en la importación")
+    return next_items
+
+
 def _read_items(path: Path, normalizer: Callable[[dict[str, Any]], dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw = _read_catalog(path)
     return _items_from_raw(raw, normalizer, path)
 
 
@@ -126,17 +163,17 @@ class JsonDocumentStore:
     def _load(self) -> None:
         with self._lock:
             try:
-                raw = json.loads(self.db_path.read_text(encoding="utf-8"))
+                raw = _read_catalog(self.db_path)
             except FileNotFoundError:
                 self._items = {}
                 self._encoded_items = {}
                 return
-            except json.JSONDecodeError as exc:
+            except ValueError as exc:
                 raise self._backup_load_error("JSON corrupto") from exc
 
             try:
                 self._items = _items_from_raw(raw, self._normalizer, self.db_path)
-            except DatabaseError as exc:
+            except (DatabaseError, KeyError, TypeError, ValueError) as exc:
                 raise self._backup_load_error("Formato JSON incompatible") from exc
             self._encoded_items = {}
 
@@ -171,7 +208,11 @@ class JsonDocumentStore:
         atomic_write_text(self.db_path, content)
         self._encoded_items = encoded_items
 
-    def get_all(self) -> list[dict[str, Any]]:
+    def count(self) -> int:
+        with self._lock:
+            return len(self._items)
+
+    def get_all(self) -> list[_Document]:
         with self._lock:
             return [_copy_item(item) for item in self._items.values()]
 
@@ -217,13 +258,14 @@ class JsonDocumentStore:
                 raise KeyError(self.not_found_template.format(id=key))
             payload = deepcopy(item)
             payload["id"] = key
-            return self._commit(self._normalizer(payload))
+            normalized = self._normalizer(payload)
+            return self._commit({**self._items[key], **normalized})
 
     def replace_all_counted(self, items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
         with self._lock:
             deleted_count = len(self._items)
             imported = [self._normalizer(deepcopy(item)) for item in items]
-            next_items = {str(item["id"]): item for item in imported}
+            next_items = _index_import(imported)
             self._save(next_items)
             self._items = next_items
             return [_copy_item(item) for item in imported], deleted_count

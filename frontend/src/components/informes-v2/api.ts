@@ -11,6 +11,7 @@ export const informesV2Api = {
       update: api.informesV2Update,
       delete: api.informesV2Delete,
       clear: api.informesV2Clear,
+      previewImport: (body) => api.reportImportPreview('informes_v2', body),
       importFile: api.informesV2ImportFile,
     },
   ),

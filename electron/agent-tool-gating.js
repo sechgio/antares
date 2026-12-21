@@ -6,6 +6,7 @@ const { shared, aborted, sessionForConversation, requireSession } = require('./a
 const policyEngine = require('./agent-policy-engine');
 const mcpProxy = require('./agent-mcp-proxy');
 const { MAX_CALLS_PER_SIGNATURE } = require('./agent-turn-policy');
+const { computerBlock } = require('./agent-computer-evidence');
 const { resolveToolApproval } = require('./agent-tool-approval');
 const { ensureProvider } = require('./agent-provider-registry');
 const { profileToolFilter, toolEnabled, recordProfileUsage } = require('./agent-tool-registry');
@@ -264,6 +265,8 @@ async function guardWorkAdmission(session, call, spec, context) {
 function guardRepetition(admitted, api) {
   const { call, spec } = admitted;
   const turn = turnState(api.conversationId);
+  const block = computerBlock(turn, call.name);
+  if (block) return { block };
   const calls = turn.calls;
   const signature = callSignature(call.name, call.arguments);
   let repeated = calls.get(signature);
@@ -317,7 +320,7 @@ function blockRepeatedCall(turn, name, spec, signature, stalled) {
   if (stalled) turn.blockedRead = signature;
   const detail = isWebClickRepeat(spec)
     ? 'sin cambiar de página'
-    : !spec.gated || spec.name === 'desktop_observe'
+    : !spec.gated || spec.name === 'desktop_observe' || spec.name === 'cua_window_state'
       ? 'con el mismo resultado o error'
       : 'con los mismos argumentos';
   return {

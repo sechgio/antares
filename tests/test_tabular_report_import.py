@@ -127,8 +127,8 @@ def test_parse_xlsx_rows_conserva_cero_y_falso_en_filas_dispersas() -> None:
     assert rows[1]["ejecutado"] is False
 
 
-@pytest.mark.parametrize(("blank_rows", "found"), [(49, True), (50, False)])
-def test_parse_xlsx_rows_conserva_limite_de_filas_vacias(blank_rows: int, found: bool) -> None:
+@pytest.mark.parametrize("blank_rows", [49, 50, 250])
+def test_parse_xlsx_rows_permite_filas_vacias_iniciales(blank_rows: int) -> None:
     workbook = Workbook()
     sheet = workbook.active
     sheet.append(["fecha"])
@@ -144,4 +144,41 @@ def test_parse_xlsx_rows_conserva_limite_de_filas_vacias(blank_rows: int, found:
         normalize_key=str.lower,
     )
 
-    assert rows == ([{"fecha": "01/01/2026"}] if found else [])
+    assert rows == [{"fecha": "01/01/2026"}]
+
+
+@pytest.mark.parametrize("module", ["technical_reports", "informes_v2"])
+def test_report_import_preserves_duplicate_numbers_and_rejects_unrelated_data(module):
+    from importlib import import_module
+
+    load = import_module(f"backend.core.{module}.importer").import_reports_from_bytes
+    reports = load("datos.csv", b"informe,suministro\n7,uno\n7,dos")
+    assert len({report["id"] for report in reports}) == 2
+    with pytest.raises(ValueError, match="columnas"):
+        load("datos.csv", b"color,fruta\nrojo,manzana")
+
+
+def test_import_does_not_truncate_rows_after_large_gap():
+    from backend.core.technical_reports.importer import import_reports_from_bytes
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["informe"])
+    sheet.append([1])
+    sheet.cell(row=53, column=1, value=2)
+    data = BytesIO()
+    workbook.save(data)
+    assert len(import_reports_from_bytes("datos.xlsx", data.getvalue())) == 2
+
+
+@pytest.mark.parametrize("module,header", [
+    ("technical_reports", "suministro"), ("informes_v2", "suministro"), ("fichas_tecnicas", "cliente"),
+])
+def test_mixed_import_does_not_create_empty_reports(module, header):
+    from importlib import import_module
+
+    importer = import_module(f"backend.core.{module}.importer")
+    load = importer.import_fichas_from_bytes if module == "fichas_tecnicas" else importer.import_reports_from_bytes
+    reports = load("datos.csv", f"{header},ignorada\nuno,\n ,texto\ndos,".encode())
+    assert len(reports) == 2
+    assert reports[1]["id"].endswith("2")

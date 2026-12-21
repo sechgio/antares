@@ -28,6 +28,15 @@ function pdfQuestion(text) {
 
 function deliveryHint(text, tools) {
   const hints = [];
+  if (tools.some((tool) => tool.name === 'cua_window_state') && require('./agent-prompt-budget').computerReads(text).includes('cua_window_state')) {
+    hints.push('Para leer un campo de Windows, usa cua_window_state con el pid y window_id verificados y su etiqueta en query. ' +
+      'Si falta identificar la ventana, usa cua_list_windows. Si el resultado es único y completo, responde con el valor leído.');
+  }
+  if (tools.some((tool) => tool.name === 'web_find') && require('./agent-prompt-budget').computerReads(text).includes('web_find')) {
+    hints.push('web_find ya está disponible. Úsala directamente en la página solicitada. ' +
+      'Para responder usa el dato de visible_label o del texto visible de la coincidencia. ' +
+      'La ref numérica identifica el control. Cuando tengas el dato, responde sin repetir la búsqueda.');
+  }
   if (/\b(?:exactamente|formato exacto|sin texto adicional|exact format|exactly)\b/i.test(text)) {
     hints.push('Si se especificó un formato exacto, la respuesta completa debe ajustarse a él. ' +
       'Sustituye los campos por los datos vigentes, respetando las correcciones del usuario. ' +

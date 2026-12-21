@@ -59,7 +59,7 @@ async function tabsTest() {
       setWindowOpenHandler() {},
       loadURL: async (url) => { contents.url = url; contents.title = url; },
       executeJavaScript: async () => ({ url: contents.url, title: contents.title, text: '', elements: [] }),
-      executeJavaScriptInIsolatedWorld: async () => ({ url: contents.url, time_origin: 1 }),
+      executeJavaScriptInIsolatedWorld: async (world) => world === 1003 ? contents.executeJavaScript() : { url: contents.url, time_origin: 1 },
       debugger: Object.assign(new EventEmitter(), { isAttached: () => false, attach: () => {}, sendCommand: async () => {} }),
       close() { contents.emit('destroyed'); },
     });
@@ -175,7 +175,11 @@ async function tabsTest() {
   assert(current.active_tab === 'agent' && current.tabs.length === 1 && !mainChildren.has(extraPage),
     'al cerrar la última se activa la del agente y se retira la vista cerrada');
   let isolated = null;
-  agentPage.webContents.executeJavaScriptInIsolatedWorld = async (world, scripts) => { isolated = { world, code: scripts[0].code }; return { tag: 'a' }; };
+  agentPage.webContents.executeJavaScriptInIsolatedWorld = async (world, scripts) => {
+    if (world === 1003) return agentPage.webContents.executeJavaScript();
+    isolated = { world, code: scripts[0].code };
+    return { tag: 'a' };
+  };
   const picked = await browser.inspect(0.5, 0.25);
   assert(picked.tag === 'a' && isolated.world !== 0 && isolated.code.includes('elementFromPoint(0.5 * innerWidth, 0.25 * innerHeight)')
     && !/\.value\b/.test(isolated.code), 'inspeccionar describe el elemento en un mundo aislado sin leer valores de campos');
