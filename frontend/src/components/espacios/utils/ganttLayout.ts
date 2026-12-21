@@ -62,7 +62,7 @@ export function isTaskOverdue(
   today = localTodayString(),
   columns: BoardColumn[] = [],
 ): boolean {
-  return validGanttDate(tarea.due_date) !== null && isOverdue(tarea, columns, today);
+  return isOverdue({ ...tarea, due_date: validGanttDate(tarea.due_date) }, columns, today);
 }
 
 export function packLanes(
