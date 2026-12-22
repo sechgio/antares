@@ -10,6 +10,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Informes OT – Máquina de balde cruza el cuadro con las fotos por SGIO, permite revisar cada OT y genera informes individuales o consolidados en XLSX y PDF con verificación por celda. El PDF y la vista previa requieren Excel para Windows.
+- En Informes OT puedes buscar por OT, SGIO, NIS o dirección, marcar las filas visibles y deshacer el último movimiento de fotos. La página 3 se actualiza al cambiar de OT o mover sus fotos.
 
 - Ubicaciones revisa la primera hoja del Excel e indica las incidencias por fila. Permite abrir los PDF del lote completo, explica los fallos de vista previa y reintenta solo las filas pendientes en modo individual.
 - Ubicaciones y Generador de Reportes pueden guardar y volver a aplicar la última configuración elegida sin guardar los archivos de entrada ni ejecutar la exportación.
