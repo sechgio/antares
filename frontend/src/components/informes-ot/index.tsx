@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { FileSpreadsheet, FolderOpen, ArrowRight } from 'lucide-react';
+import { FileSpreadsheet, FolderOpen, ArrowRight, Check, FolderInput, Images } from 'lucide-react';
 import { otApi, type OtRow, type OtStatus } from '../../api/informesOtApi';
 import { systemApi } from '../../api/systemApi';
 import Button from '../ui/Button';
 import Review, { Choice } from './Review';
 import { inputs, type Slot } from './inputs';
 import './ot.css';
+import './review.css';
 
 const slots = { template: 'Plantilla del informe', cuadro: 'Cuadro de ejecución', photos: 'Carpeta de fotos' };
 const steps = ['Cargar', 'Revisar', 'Exportar'];
@@ -19,7 +20,6 @@ export default function InformesOT() {
   const [sources, setSources] = useState({ template: '', cuadro: '', files: [] as string[] });
   const [rows, setRows] = useState<OtRow[]>([]);
   const [marked, mark] = useState<number[]>([]);
-  const [image, setImage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [format, setFormat] = useState('both');
@@ -57,7 +57,6 @@ export default function InformesOT() {
       setSources((old) => ({ ...old, ...(slot === 'photos' ? { files: result.paths } : { [slot]: result.paths[0] }) }));
       setRows([]);
       mark([]);
-      setImage('');
       setStatus(undefined);
     });
   }
@@ -113,16 +112,17 @@ export default function InformesOT() {
   }, [job]);
   const locked = busy || !!job;
   return (
-    <main className="ot">
+    <main className="ot" data-step={step}>
       <header>
         <div>
           <p>Consorcio Sol / SEDAPAL</p>
           <h1>Informes OT – Máquina de balde</h1>
         </div>
-        <ol>
+        <ol aria-label="Pasos del informe">
           {steps.map((s, i) => (
-            <li key={s} aria-current={step === i ? 'step' : undefined}>
-              {i + 1} · {s}
+            <li key={s} data-done={step > i} aria-current={step === i ? 'step' : undefined}>
+              <span>{step > i ? <Check size={15} /> : i + 1}</span>
+              {s}
             </li>
           ))}
         </ol>
@@ -131,31 +131,43 @@ export default function InformesOT() {
       {step === 0 && (
         <section>
           <h2>Archivos del lote</h2>
-          <p>Selecciona o suelta cada archivo en su fila. Puedes revisar las OT sin fotos.</p>
+          <p>Arrastra los archivos a su fila o selecciónalos desde tu equipo.</p>
           {(Object.keys(slots) as Slot[]).map((slot) => {
             const current = slot === 'photos' ? sources.files.length : sources[slot];
             const last = localStorage.getItem(key + slot);
             return (
               <div
                 className="ot-input"
+                data-loaded={!!current}
+                data-slot={slot}
                 key={slot}
-                onDragOver={(e) => e.preventDefault()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.dataset.over = 'true';
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) delete e.currentTarget.dataset.over;
+                }}
                 onDrop={(e) => {
                   e.preventDefault();
+                  delete e.currentTarget.dataset.over;
                   if (!busy) load(slot, e.dataTransfer);
                 }}
               >
-                {slot === 'photos' ? <FolderOpen /> : <FileSpreadsheet />}
+                <span className="ot-file-icon">{slot === 'photos' ? <Images /> : <FileSpreadsheet />}</span>
                 <div>
                   <strong>{slots[slot]}</strong>
-                  <p>
+                  {slot === 'photos' && !current && <small>Opcional</small>}
+                  <p title={last || undefined}>
                     {current
-                      ? last
+                      ? (slot === 'photos' ? current + ' fotos · ' : '') + (last?.split(/[\\/]/).pop() || last)
                       : last
                         ? 'Última ruta · ' + last
                         : slot === 'photos'
-                          ? 'JPG, JPEG o PNG · Opcional'
-                          : 'Libro de Excel (.xlsx)'}
+                          ? 'JPG, JPEG o PNG · Incluye las subcarpetas'
+                          : slot === 'template'
+                            ? 'Excel (.xlsx) con las hojas CUADRO e INFORME 0001'
+                            : 'Excel (.xlsx) con las órdenes de trabajo'}
                   </p>
                 </div>
                 {slot === 'photos' && current !== 0 && (
@@ -166,13 +178,21 @@ export default function InformesOT() {
                       setSources({ ...sources, files: [] });
                       setRows([]);
                       mark([]);
-                      setImage('');
+                      setStatus(undefined);
                     }}
                   >
                     Quitar ({current})
                   </Button>
                 )}
-                <Button variant="secondary" aria-label={slots[slot]} disabled={busy} onClick={() => load(slot)}>
+                {!!current && <Check className="ot-ready" size={18} aria-label="Cargado" />}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label={slots[slot]}
+                  disabled={busy}
+                  onClick={() => load(slot)}
+                >
+                  {current ? <FolderOpen size={15} /> : <FolderInput size={15} />}
                   {current ? 'Cambiar' : 'Seleccionar'}
                 </Button>
               </div>
@@ -181,24 +201,15 @@ export default function InformesOT() {
         </section>
       )}
       {rows.length > 0 && (
-        <div hidden={step !== 1}>
+        <div className="ot-workspace" hidden={step !== 1}>
           <Review
             rows={rows}
-            files={sources.files}
-            update={(next) => {
-              setRows(next);
-              setImage('');
-            }}
+            sources={sources}
+            visible={step === 1}
+            update={setRows}
             marked={marked}
             mark={mark}
             busy={busy}
-            image={image}
-            preview={(r) =>
-              void act(async () => {
-                setImage('');
-                setImage((await otApi.preview({ ...sources, items: payload([r]) })).image);
-              })
-            }
           />
         </div>
       )}
