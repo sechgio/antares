@@ -8,6 +8,7 @@ block_cipher = None
 backend_dir = Path(sys._getframe().f_code.co_filename).parent.resolve()
 project_dir = backend_dir.parent
 
+_excluded_pillow = {'PIL.ImageMath', 'PIL._imagingmath'}
 _hidden = [
     'backend.utils.validators',
     'backend.utils.paths',
@@ -21,6 +22,7 @@ def _runtime_submodules(pkg: str) -> list[str]:
     return [
         m
         for m in collect_submodules(pkg)
+        if m not in _excluded_pillow
         if '.tests' not in m and '.testing' not in m and not m.endswith('.conftest')
     ]
 
@@ -81,6 +83,7 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
+        *_excluded_pillow,
         'scipy',
         'numba',
         'llvmlite',
@@ -133,6 +136,9 @@ a = Analysis(
     cipher=block_cipher,
     noarchive=False,
 )
+for name, source, _kind in [*a.pure, *a.binaries, *a.datas]:
+    if name in _excluded_pillow or Path(source).name.split('.')[0] in ('ImageMath', '_imagingmath'):
+        raise RuntimeError(f'CVE-2026-137940: módulo prohibido en el paquete: {name}')
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(

@@ -266,6 +266,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- Se actualizan `parse5` a 8.1.1 y `plist` a 5.2.2 para corregir dos vulnerabilidades de denegación de servicio en las herramientas de desarrollo y empaquetado.
+- Antares bloquea ImageMath en desarrollo y lo excluye del ejecutable por CVE-2026-137940. La auditoría comprueba el aislamiento y la excepción caduca al publicarse una nueva versión estable de Pillow.
+
 - Canvas conserva localmente las operaciones antiguas cuya cuenta de origen no puede identificarse y bloquea su envío automático.
 - Los registros de turnos ocultan credenciales y omiten el contenido de los turnos privados. AutoIMG aísla las operaciones concurrentes de Google y Canvas conserva la cuenta de las operaciones pendientes.
 - La exportación del catálogo a Excel mantiene el texto que empieza por `=` como texto. Se actualizan dependencias de compilación y del actualizador.
