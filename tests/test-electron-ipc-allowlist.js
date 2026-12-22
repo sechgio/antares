@@ -10,6 +10,11 @@ const API_DIR = path.join(ROOT, 'frontend', 'src', 'api');
 const PRELOAD_PATH = path.join(ROOT, 'electron', 'preload.js');
 const CATALOG_PATH = path.join(ROOT, 'shared', 'ipc-method-catalog.js');
 const memoryShare = require('../shared/ipc-method-catalog.json').methods;
+for (const method of ['informes_ot_review', 'informes_ot_preview', 'informes_ot_start']) {
+  assert.deepEqual(memoryShare[method].fileTokens, [['template'], ['cuadro'], ['files', '*']]);
+  assert.ok(!memoryShare[method].orchestratable);
+}
+assert.deepEqual(memoryShare.informes_ot_start.writePathKeys, ['output_folder']);
 const profileSave = memoryShare.agent_profile_save;
 if (profileSave.handler !== 'native:agent' || profileSave.internal || profileSave.orchestratable
   || profileSave.inputSchema.required.includes('proposal_id') || profileSave.inputSchema.properties.proposal_id.type !== 'string') {

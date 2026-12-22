@@ -37,6 +37,7 @@ const loadVolantesView = () => import('./components/volantes/VolantesView');
 const loadReportesCampoView = () => import('./components/reportes-campo');
 const loadImageOptimizerView = () => import('./components/image-optimizer');
 const loadTechnicalReportsView = () => import('./components/technical-reports');
+const loadInformesOTView = () => import('./components/informes-ot');
 const loadInformesV2View = () => import('./components/informes-v2');
 const loadPanelAvisoCorteView = () => import('./components/panel-aviso-corte');
 const loadUbicacionesView = () => import('./components/UbicacionesView');
@@ -57,6 +58,7 @@ const VolantesView = React.lazy(loadVolantesView);
 const ReportesCampoView = React.lazy(loadReportesCampoView);
 const ImageOptimizerView = React.lazy(loadImageOptimizerView);
 const TechnicalReportsView = React.lazy(loadTechnicalReportsView);
+const InformesOTView = React.lazy(loadInformesOTView);
 const InformesV2View = React.lazy(loadInformesV2View);
 const PanelAvisoCorteView = React.lazy(loadPanelAvisoCorteView);
 const UbicacionesView = React.lazy(() =>
@@ -86,6 +88,7 @@ const VIEW_LOADERS = {
   volantes: loadVolantesView,
   reportesCampo: loadReportesCampoView,
   technicalReports: loadTechnicalReportsView,
+  informesOT: loadInformesOTView,
   informesV2: loadInformesV2View,
   imageOptimizer: loadImageOptimizerView,
   previewPanel: null,
@@ -128,6 +131,7 @@ const VIEWS: Record<TabId, ViewComponent | React.LazyExoticComponent<ViewCompone
   volantes: VolantesView,
   reportesCampo: ReportesCampoView,
   technicalReports: TechnicalReportsView,
+  informesOT: InformesOTView,
   informesV2: InformesV2View,
   imageOptimizer: ImageOptimizerView,
   previewPanel: PreviewPanelView,

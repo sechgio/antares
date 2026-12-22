@@ -7,6 +7,7 @@ export const TAB_DEFINITIONS = [
   { id: 'volantes', label: 'Generar Volantes', fullBleed: true },
   { id: 'reportesCampo', label: 'Reportes de Campo', fullBleed: true },
   { id: 'technicalReports', label: 'Informes técnicos', fullBleed: true },
+  { id: 'informesOT', label: 'Informes OT – Máquina de balde', fullBleed: true },
   { id: 'informesV2', label: 'Informes v2', fullBleed: true },
   { id: 'imageOptimizer', label: 'Optimizador', fullBleed: true },
   { id: 'previewPanel', label: 'Generador Reportes', fullBleed: true },
