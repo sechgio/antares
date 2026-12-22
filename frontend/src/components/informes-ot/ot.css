@@ -1,0 +1,167 @@
+.ot {
+  height: 100%;
+  overflow: auto;
+  padding: clamp(16px, 3vw, 44px);
+  color: var(--text-primary);
+  font-size: var(--font-size-base);
+}
+.ot header,
+.ot ol,
+.ot footer,
+.ot-fields,
+.ot-input,
+.ot-strip,
+.ot-review {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.ot header,
+.ot-fields {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.ot header,
+.ot-input,
+.ot th,
+.ot td {
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 14px 0;
+}
+.ot h1,
+.ot h2 {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+.ot h2 {
+  font-size: var(--font-size-md);
+}
+.ot p,
+.ot li {
+  color: var(--text-secondary);
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.ot [aria-current],
+.ot strong {
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+}
+.ot [aria-current] {
+  border-bottom: 2px solid var(--primary-fill);
+}
+.ot section {
+  max-width: 860px;
+  margin: 36px auto;
+}
+.ot-input > div {
+  flex: 1;
+  min-width: 0;
+}
+.ot section + footer {
+  max-width: 860px;
+  margin: auto;
+}
+.ot footer button:disabled {
+  color: var(--text-secondary);
+  opacity: 0.8;
+}
+.ot footer {
+  position: sticky;
+  bottom: 0;
+  justify-content: flex-end;
+  background: var(--bg-base);
+  padding: 16px;
+}
+.ot-fields {
+  justify-content: flex-start;
+  margin: 18px 0;
+  align-items: end;
+}
+.ot-fields > div,
+.ot-fields label {
+  min-width: 160px;
+  display: grid;
+  gap: 6px;
+}
+.ot input:not([type='checkbox']) {
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  padding: 6px;
+}
+.ot-review {
+  align-items: flex-start;
+}
+.ot-scroll {
+  overflow: auto;
+  max-height: 55vh;
+  flex: 1;
+}
+.ot aside {
+  width: 34%;
+  max-height: 55vh;
+  overflow: auto;
+}
+.ot table {
+  width: 100%;
+  text-align: left;
+}
+.ot th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elevated);
+}
+.ot td,
+.ot th {
+  padding: 10px;
+  min-width: 115px;
+}
+.ot td label {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.ot-strip {
+  gap: 6px;
+  min-width: 240px;
+  min-height: 56px;
+  flex-wrap: wrap;
+}
+.ot-strip > div {
+  width: 74px;
+  cursor: grab;
+}
+.ot-strip button {
+  height: 54px;
+  width: 100%;
+  cursor: zoom-in;
+}
+.ot-strip img {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}
+.ot-strip input {
+  width: 100%;
+  font-size: var(--font-size-xs);
+}
+.ot-strip [data-extra='true'] {
+  opacity: 0.6;
+}
+.ot .ot-note,
+.ot [role='alert'] {
+  color: var(--accent-red);
+}
+.ot progress {
+  width: 50%;
+  accent-color: var(--primary-fill);
+}
+@media (max-width: 900px) {
+  .ot-review {
+    display: block;
+  }
+  .ot aside {
+    width: 100%;
+  }
+}

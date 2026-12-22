@@ -12,6 +12,18 @@ def _catalog() -> dict:
     return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 
 
+def test_ot_requires_photo_indexes_and_destination():
+    import jsonschema
+
+    schema = _catalog()["methods"]["informes_ot_start"]["inputSchema"]
+    params = {"template": "t", "cuadro": "c", "files": ["p"], "items": [{"row": 7, "revision": "r", "photos": [0]}],
+              "format": "xlsx", "mode": "both", "zip": False, "limit": 24, "output_folder": "out"}
+    jsonschema.validate(params, schema)
+    for change in ({"items": [{"row": 7, "revision": "r", "photos": ["path"]}]}, {"output_folder": ""}, {"limit": -1}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**params, **change}, schema)
+
+
 def test_hall_pass_keeps_secret_collection_and_redemption_private():
     import jsonschema
 

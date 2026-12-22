@@ -74,6 +74,7 @@ const ICONS: Record<TabId, IconComponent> = {
   volantes: Megaphone,
   reportesCampo: Camera,
   technicalReports: ClipboardList,
+  informesOT: FileText,
   informesV2: ClipboardPen,
   imageOptimizer: Image,
   previewPanel: LayoutDashboard,
@@ -103,6 +104,7 @@ const NAV_GROUPS: { id: string; label: string; icon: IconComponent; tabs: TabId[
     tabs: [
       'reportesCampo',
       'technicalReports',
+      'informesOT',
       'informesV2',
       'previewPanel',
       'canvas',

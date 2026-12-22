@@ -9,6 +9,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Informes OT – Máquina de balde cruza el cuadro con las fotos por SGIO, permite revisar cada OT y genera informes individuales o consolidados en XLSX y PDF con verificación por celda. El PDF y la vista previa requieren Excel para Windows.
+
 - Ubicaciones revisa la primera hoja del Excel e indica las incidencias por fila. Permite abrir los PDF del lote completo, explica los fallos de vista previa y reintenta solo las filas pendientes en modo individual.
 - Ubicaciones y Generador de Reportes pueden guardar y volver a aplicar la última configuración elegida sin guardar los archivos de entrada ni ejecutar la exportación.
 - Historial busca por archivo, módulo y fecha en todas las páginas, e indica si no se completó la búsqueda.
@@ -263,6 +265,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Se eliminó código interno sin uso y se redujo la duplicación en Canvas, los informes, la navegación y el empaquetado.
 
 ### Security
+
+- Se actualizan `parse5` a 8.1.1 y `plist` a 5.2.2 para corregir dos vulnerabilidades de denegación de servicio en las herramientas de desarrollo y empaquetado.
+- Antares bloquea ImageMath en desarrollo y lo excluye del ejecutable por CVE-2026-137940. La auditoría comprueba el aislamiento y la excepción caduca al publicarse una nueva versión estable de Pillow.
 
 - Canvas conserva localmente las operaciones antiguas cuya cuenta de origen no puede identificarse y bloquea su envío automático.
 - Los registros de turnos ocultan credenciales y omiten el contenido de los turnos privados. AutoIMG aísla las operaciones concurrentes de Google y Canvas conserva la cuenta de las operaciones pendientes.
