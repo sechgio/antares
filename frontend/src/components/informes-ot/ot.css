@@ -3,7 +3,7 @@
   overflow: auto;
   padding: clamp(16px, 3vw, 44px);
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 .ot header,
 .ot ol,
@@ -30,11 +30,11 @@
 }
 .ot h1,
 .ot h2 {
-  font-size: 21px;
-  font-weight: 600;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
 }
 .ot h2 {
-  font-size: 17px;
+  font-size: var(--font-size-md);
 }
 .ot p,
 .ot li {
@@ -44,7 +44,7 @@
 }
 .ot [aria-current],
 .ot strong {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
 }
 .ot [aria-current] {
@@ -86,7 +86,7 @@
 }
 .ot input:not([type='checkbox']) {
   border: 1px solid var(--border-medium);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--bg-input);
   padding: 6px;
 }
@@ -144,7 +144,7 @@
 }
 .ot-strip input {
   width: 100%;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 .ot-strip [data-extra='true'] {
   opacity: 0.6;
