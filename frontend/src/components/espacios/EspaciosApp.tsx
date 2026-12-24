@@ -1,3 +1,4 @@
+import { sidebarWidthFromKey } from '../ui/sidebarWidthFromKey';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import { ChevronRight, FolderKanban, Loader2, PanelLeftOpen, Plus, RefreshCw, SearchX, X } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -24,6 +25,7 @@ import TableView from './components/views/TableView';
 
 const CalendarView = lazy(() => import('./components/views/CalendarView'));
 import { useEspaciosSync } from './hooks/useEspaciosSync';
+import { useGuardedSubmit } from './hooks/useGuardedSubmit';
 import { useMyTasks } from './hooks/useMyTasks';
 import { useTeamMembers } from './hooks/useTeamMembers';
 import {
@@ -285,7 +287,8 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
     setCreateStatus(null);
   }, []);
 
-  const handleTaskSubmit = useCallback(
+  const handleTaskSubmit = useGuardedSubmit(
+    (input: Partial<TareaInput>) => editingTarea?.id ?? JSON.stringify([sync.activeProyectoId, input]),
     async (input: Partial<TareaInput>, expectedUpdatedAt?: string) => {
       if (editingTarea) {
         await sync.patchTarea(editingTarea.id, input, expectedUpdatedAt);
@@ -297,7 +300,6 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
         addToast({ message: 'Tarea creada', type: 'success' });
       }
     },
-    [editingTarea, sync, showMyTasks, myTasks.reload, addToast],
   );
 
   const handleCompleteTask = useCallback(
@@ -613,7 +615,8 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
     return () => window.removeEventListener('keydown', handler);
   }, [active, showMyTasks, sync.activeProyecto, taskFormOpen, createModal, openTaskForm, handleViewChange]);
 
-  const handleCreate = useCallback(
+  const handleCreate = useGuardedSubmit(
+    (name: string) => JSON.stringify([createModal, createModal === 'proyecto' && sync.activeEspacioId, name]),
     async (name: string) => {
       await toastAction(
         async () => {
@@ -631,7 +634,6 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
         },
       );
     },
-    [createModal, sync, toastAction],
   );
 
   const handleDeleteEspacio = useCallback(
@@ -754,10 +756,10 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
     writeStoredSidebarWidth(sidebarWidthRef.current);
   }, []);
 
-  const handleSidebarResizeReset = useCallback(() => {
-    sidebarWidthRef.current = ESPACIOS_SIDEBAR_DEFAULT_WIDTH;
-    setSidebarWidth(ESPACIOS_SIDEBAR_DEFAULT_WIDTH);
-    writeStoredSidebarWidth(ESPACIOS_SIDEBAR_DEFAULT_WIDTH);
+  const commitSidebarWidth = useCallback((width: number) => {
+    sidebarWidthRef.current = width;
+    setSidebarWidth(width);
+    writeStoredSidebarWidth(width);
   }, []);
 
   if (sync.loading) {
@@ -879,13 +881,19 @@ export default function EspaciosApp({ active }: { active?: boolean }) {
             className={`h-full w-full cursor-col-resize touch-none select-none ${
               isResizingSidebar ? 'bg-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)]' : 'bg-transparent hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_15%,transparent)]'
             }`}
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (isResizingSidebar) return;
+              const next = sidebarWidthFromKey(event, sidebarWidth, ESPACIOS_SIDEBAR_MIN_WIDTH, ESPACIOS_SIDEBAR_MAX_WIDTH);
+              if (next !== undefined) commitSidebarWidth(next);
+            }}
             onPointerDown={handleSidebarPointerDown}
             onPointerMove={handleSidebarPointerMove}
             onPointerUp={handleSidebarPointerUp}
             onPointerCancel={handleSidebarPointerUp}
             onDoubleClick={(e) => {
               e.preventDefault();
-              handleSidebarResizeReset();
+              commitSidebarWidth(ESPACIOS_SIDEBAR_DEFAULT_WIDTH);
             }}
           />
         </WithHoverTooltip>

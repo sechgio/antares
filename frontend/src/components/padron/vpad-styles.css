@@ -70,10 +70,15 @@
     transition: none !important;
 }
 
-.vpad-export-mode .vpad-print-page::before,
-.vpad-export-mode .vpad-print-page:hover {
+.vpad-export-mode .vpad-print-page::before {
     box-shadow: none !important;
     content: none !important;
+}
+@media (hover: hover) {
+  .vpad-export-mode .vpad-print-page:hover {
+      box-shadow: none !important;
+      content: none !important;
+  }
 }
 
 .vpad-export-mode .vpad-sheet {
@@ -128,8 +133,10 @@
     border-radius: var(--radius-sm);
     border: 2px solid var(--vpad-elevated);
 }
-.vpad-config-panel::-webkit-scrollbar-thumb:hover {
-    background: var(--scrollbar-thumb-hover);
+@media (hover: hover) {
+  .vpad-config-panel::-webkit-scrollbar-thumb:hover {
+      background: var(--scrollbar-thumb-hover);
+  }
 }
 
 .vpad-section {
@@ -281,12 +288,14 @@
     opacity: 0.7;
 }
 
-.vpad-inset-control:hover,
-.vpad-inset-control-wrap input:hover,
-.vpad-inset-control-wrap textarea:hover,
-.vpad-inset-control-wrap select:hover,
-.vpad-inset-control-wrap .app-date-picker-trigger:hover:not(:disabled) {
-    border-color: var(--vpad-border-strong);
+@media (hover: hover) {
+  .vpad-inset-control:hover,
+  .vpad-inset-control-wrap input:hover,
+  .vpad-inset-control-wrap textarea:hover,
+  .vpad-inset-control-wrap select:hover,
+  .vpad-inset-control-wrap .app-date-picker-trigger:hover:not(:disabled) {
+      border-color: var(--vpad-border-strong);
+  }
 }
 
 .vpad-inset-control:focus,
@@ -323,9 +332,11 @@
     background: var(--vpad-base);
 }
 
-.vpad-upload-zone:hover {
-    border-color: var(--vpad-accent);
-    background: var(--vpad-elevated);
+@media (hover: hover) {
+  .vpad-upload-zone:hover {
+      border-color: var(--vpad-accent);
+      background: var(--vpad-elevated);
+  }
 }
 
 .vpad-upload-zone.active {
@@ -362,9 +373,11 @@
     background: color-mix(in srgb, var(--accent-green) 12%, transparent);
 }
 
-.vpad-upload-zone:hover .vpad-upload-icon-loaded {
-    background: color-mix(in srgb, var(--accent-green) 18%, transparent);
-    transform: none;
+@media (hover: hover) {
+  .vpad-upload-zone:hover .vpad-upload-icon-loaded {
+      background: color-mix(in srgb, var(--accent-green) 18%, transparent);
+      transform: none;
+  }
 }
 
 .vpad-upload-text {
@@ -418,11 +431,13 @@
     font-family: inherit;
 }
 
-.vpad-field input:hover,
-.vpad-field select:hover,
-.vpad-field textarea:hover,
-.vpad-field .app-date-picker-trigger:hover:not(:disabled) {
-    border-color: var(--vpad-border-strong);
+@media (hover: hover) {
+  .vpad-field input:hover,
+  .vpad-field select:hover,
+  .vpad-field textarea:hover,
+  .vpad-field .app-date-picker-trigger:hover:not(:disabled) {
+      border-color: var(--vpad-border-strong);
+  }
 }
 
 .vpad-field input:focus,
@@ -493,8 +508,10 @@
     box-shadow: none;
 }
 
-.vpad-action-box .vpad-btn-primary:hover:not(:disabled) {
-    filter: brightness(1.06);
+@media (hover: hover) {
+  .vpad-action-box .vpad-btn-primary:hover:not(:disabled) {
+      filter: brightness(1.06);
+  }
 }
 
 .vpad-action-box .vpad-btn-secondary,
@@ -513,19 +530,23 @@
     border-right: 0.5px solid color-mix(in srgb, var(--vpad-primary) 8%, transparent);
 }
 
-.vpad-action-box .vpad-btn-secondary:hover,
-.vpad-action-box .vpad-btn-ghost:hover {
-    background: color-mix(in srgb, var(--vpad-primary) 7%, transparent);
-    border-color: transparent;
-    color: var(--vpad-primary);
+@media (hover: hover) {
+  .vpad-action-box .vpad-btn-secondary:hover,
+  .vpad-action-box .vpad-btn-ghost:hover {
+      background: color-mix(in srgb, var(--vpad-primary) 7%, transparent);
+      border-color: transparent;
+      color: var(--vpad-primary);
+  }
 }
 
 .vpad-action-box .vpad-btn-ghost {
     color: var(--vpad-muted);
 }
 
-.vpad-action-box .vpad-btn-ghost:hover {
-    color: var(--vpad-primary);
+@media (hover: hover) {
+  .vpad-action-box .vpad-btn-ghost:hover {
+      color: var(--vpad-primary);
+  }
 }
 
 .vpad-btn {
@@ -553,7 +574,7 @@
 }
 
 .vpad-btn:active:not(:disabled) {
-    transform: scale(0.96);
+    transform: scale(var(--press-scale, 0.96));
 }
 
 .vpad-btn-primary {
@@ -562,8 +583,10 @@
     width: 100%;
 }
 
-.vpad-btn-primary:hover:not(:disabled) {
-    filter: brightness(1.08);
+@media (hover: hover) {
+  .vpad-btn-primary:hover:not(:disabled) {
+      filter: brightness(1.08);
+  }
 }
 
 .vpad-btn-primary:disabled {
@@ -578,9 +601,11 @@
     border: 1px solid var(--vpad-border);
 }
 
-.vpad-btn-secondary:hover {
-    background: var(--vpad-elevated);
-    border-color: var(--vpad-border-strong);
+@media (hover: hover) {
+  .vpad-btn-secondary:hover {
+      background: var(--vpad-elevated);
+      border-color: var(--vpad-border-strong);
+  }
 }
 
 .vpad-btn-ghost {
@@ -589,9 +614,11 @@
     border: 1px solid transparent;
 }
 
-.vpad-btn-ghost:hover {
-    color: var(--vpad-secondary);
-    background: color-mix(in srgb, var(--vpad-elevated) 70%, transparent);
+@media (hover: hover) {
+  .vpad-btn-ghost:hover {
+      color: var(--vpad-secondary);
+      background: color-mix(in srgb, var(--vpad-elevated) 70%, transparent);
+  }
 }
 
 .vpad-preview-area {
@@ -683,12 +710,14 @@
     transition-timing-function: var(--vpad-ease-out);
 }
 
-.vpad-btn-nav:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--vpad-primary) 12%, transparent);
+@media (hover: hover) {
+  .vpad-btn-nav:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--vpad-primary) 12%, transparent);
+  }
 }
 
 .vpad-btn-nav:active:not(:disabled) {
-    transform: scale(0.96);
+    transform: scale(var(--press-scale, 0.96));
 }
 
 .vpad-btn-nav:disabled {
@@ -725,8 +754,10 @@
     border-radius: var(--radius-sm);
     border: 2px solid var(--vpad-elevated);
 }
-.vpad-preview-scroll-container::-webkit-scrollbar-thumb:hover {
-    background: var(--scrollbar-thumb-hover);
+@media (hover: hover) {
+  .vpad-preview-scroll-container::-webkit-scrollbar-thumb:hover {
+      background: var(--scrollbar-thumb-hover);
+  }
 }
 .vpad-preview-scroll-container::-webkit-scrollbar-corner {
     background: var(--vpad-elevated);
@@ -771,8 +802,10 @@
     overflow: visible;
 }
 
-.vpad-print-page:hover {
-    box-shadow: 0 20px 60px color-mix(in srgb, var(--vpad-base) 45%, transparent);
+@media (hover: hover) {
+  .vpad-print-page:hover {
+      box-shadow: 0 20px 60px color-mix(in srgb, var(--vpad-base) 45%, transparent);
+  }
 }
 
 .vpad-print-page:not(:last-child) {
@@ -1145,8 +1178,10 @@
     background: #f8f9fb;
 }
 
-.vpad-tbl tbody tr:hover {
-    background: #eef3fa;
+@media (hover: hover) {
+  .vpad-tbl tbody tr:hover {
+      background: #eef3fa;
+  }
 }
 
 .vpad-sheet-foot {
@@ -1594,22 +1629,23 @@
     max-width: none;
 }
 
-.vpad-preview-toolbar .vpad-tool-chip:hover,
-.vpad-preview-toolbar .vpad-folio-menu--toolbar .vpad-folio-menu-trigger:hover {
-    background: color-mix(in srgb, var(--vpad-primary) 10%, transparent);
-    color: var(--vpad-primary) !important;
-    -webkit-text-fill-color: var(--vpad-primary);
-}
-
-.vpad-preview-toolbar .vpad-tool-chip:hover svg,
-.vpad-preview-toolbar .vpad-folio-menu--toolbar .vpad-folio-menu-trigger:hover .vpad-folio-menu-chevron {
-    color: var(--vpad-primary) !important;
-    stroke: var(--vpad-primary);
+@media (hover: hover) {
+  .vpad-preview-toolbar .vpad-tool-chip:hover,
+  .vpad-preview-toolbar .vpad-folio-menu--toolbar .vpad-folio-menu-trigger:hover {
+      background: color-mix(in srgb, var(--vpad-primary) 10%, transparent);
+      color: var(--vpad-primary) !important;
+      -webkit-text-fill-color: var(--vpad-primary);
+  }
+  .vpad-preview-toolbar .vpad-tool-chip:hover svg,
+  .vpad-preview-toolbar .vpad-folio-menu--toolbar .vpad-folio-menu-trigger:hover .vpad-folio-menu-chevron {
+      color: var(--vpad-primary) !important;
+      stroke: var(--vpad-primary);
+  }
 }
 
 .vpad-preview-toolbar .vpad-tool-chip:active,
 .vpad-preview-toolbar .vpad-folio-menu--toolbar .vpad-folio-menu-trigger:active {
-    transform: scale(0.96);
+    transform: scale(var(--press-scale, 0.96));
     transition-duration: 70ms;
 }
 
@@ -1639,12 +1675,14 @@
     stroke: var(--vpad-accent);
 }
 
-.vpad-preview-toolbar .vpad-tool-chip.is-active:hover,
-.vpad-preview-toolbar .vpad-tool-chip.is-open:hover,
-.vpad-preview-toolbar .vpad-tool-chip.vpad-btn-folio-active:hover,
-.vpad-preview-toolbar .vpad-tool-chip.vpad-btn-folio-open:hover,
-.vpad-preview-toolbar .vpad-folio-menu--toolbar.is-open .vpad-folio-menu-trigger:hover {
-    background: color-mix(in srgb, var(--vpad-accent) 22%, var(--vpad-elevated));
+@media (hover: hover) {
+  .vpad-preview-toolbar .vpad-tool-chip.is-active:hover,
+  .vpad-preview-toolbar .vpad-tool-chip.is-open:hover,
+  .vpad-preview-toolbar .vpad-tool-chip.vpad-btn-folio-active:hover,
+  .vpad-preview-toolbar .vpad-tool-chip.vpad-btn-folio-open:hover,
+  .vpad-preview-toolbar .vpad-folio-menu--toolbar.is-open .vpad-folio-menu-trigger:hover {
+      background: color-mix(in srgb, var(--vpad-accent) 22%, var(--vpad-elevated));
+  }
 }
 
 .vpad-preview-toolbar .vpad-tool-chip-quiet {
@@ -1658,9 +1696,11 @@
     stroke: var(--vpad-secondary);
 }
 
-.vpad-preview-toolbar .vpad-tool-chip-quiet:hover {
-    color: var(--vpad-primary) !important;
-    -webkit-text-fill-color: var(--vpad-primary);
+@media (hover: hover) {
+  .vpad-preview-toolbar .vpad-tool-chip-quiet:hover {
+      color: var(--vpad-primary) !important;
+      -webkit-text-fill-color: var(--vpad-primary);
+  }
 }
 
 .vpad-folio-wrapper {
@@ -1876,10 +1916,6 @@
     appearance: textfield;
 }
 
-.vpad-folio-control:focus {
-    outline: none;
-}
-
 .vpad-folio-cell:focus-within .vpad-folio-label {
     color: var(--vpad-accent);
 }
@@ -1970,13 +2006,15 @@
     transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
-.vpad-folio-menu-trigger:hover {
-    background: color-mix(in srgb, var(--vpad-primary) 6%, transparent);
-    color: var(--vpad-primary);
+@media (hover: hover) {
+  .vpad-folio-menu-trigger:hover {
+      background: color-mix(in srgb, var(--vpad-primary) 6%, transparent);
+      color: var(--vpad-primary);
+  }
 }
 
 .vpad-folio-menu-trigger:active {
-    transform: scale(0.97);
+    transform: scale(var(--press-scale, 0.97));
     transition-duration: 70ms;
 }
 
@@ -2069,19 +2107,28 @@
     transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
-.vpad-folio-menu-option:hover,
 .vpad-folio-menu-option:focus-visible {
     outline: none;
     background: color-mix(in srgb, var(--vpad-primary) 7%, transparent);
+}
+@media (hover: hover) {
+  .vpad-folio-menu-option:hover {
+      outline: none;
+      background: color-mix(in srgb, var(--vpad-primary) 7%, transparent);
+  }
 }
 
 .vpad-folio-menu-option.is-selected {
     background: color-mix(in srgb, var(--vpad-accent) 12%, transparent);
 }
 
-.vpad-folio-menu-option.is-selected:hover,
 .vpad-folio-menu-option.is-selected:focus-visible {
     background: color-mix(in srgb, var(--vpad-accent) 16%, transparent);
+}
+@media (hover: hover) {
+  .vpad-folio-menu-option.is-selected:hover {
+      background: color-mix(in srgb, var(--vpad-accent) 16%, transparent);
+  }
 }
 
 .vpad-folio-menu-option-label {
@@ -2170,12 +2217,14 @@
     transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
-.vpad-folio-reset:not(:disabled):hover {
-    background: color-mix(in srgb, var(--vpad-accent) 10%, transparent);
+@media (hover: hover) {
+  .vpad-folio-reset:not(:disabled):hover {
+      background: color-mix(in srgb, var(--vpad-accent) 10%, transparent);
+  }
 }
 
 .vpad-folio-reset:not(:disabled):active {
-    transform: scale(0.97);
+    transform: scale(var(--press-scale, 0.97));
 }
 
 .vpad-folio-reset:disabled {
@@ -2300,9 +2349,11 @@
     transition-property: color, background-color, border-color, box-shadow, opacity, transform;
 }
 
-.vpad-excel-modal-close:hover {
-    background: var(--vpad-elevated);
-    color: var(--vpad-primary);
+@media (hover: hover) {
+  .vpad-excel-modal-close:hover {
+      background: var(--vpad-elevated);
+      color: var(--vpad-primary);
+  }
 }
 
 .vpad-excel-modal-body {
@@ -2327,12 +2378,7 @@
         display: none;
     }
     .vpad-preview-toolbar .vpad-tool-chip-label {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
+        @apply sr-only;
     }
 }
 

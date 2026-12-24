@@ -8,13 +8,22 @@ const FOCUSABLE_SELECTOR = [
   'select:not([disabled])',
   'textarea:not([disabled])',
   '[contenteditable="true"]',
+  '[contenteditable="plaintext-only"]',
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+function isTabStop(element: HTMLElement) {
+  return !element.matches(':disabled, [tabindex="-1"]') && !element.closest('[hidden], [inert], [aria-hidden="true"]');
+}
+
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (element) => element.getAttribute('aria-hidden') !== 'true',
-  );
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isTabStop);
+}
+
+function shouldTrapTab(event: KeyboardEvent, container: HTMLElement) {
+  if (event.key !== 'Tab' || event.defaultPrevented) return false;
+  const owner = document.activeElement?.closest('[aria-modal="true"]');
+  return !owner || owner.contains(container);
 }
 
 export function useFocusTrap<T extends HTMLElement>(
@@ -35,7 +44,7 @@ export function useFocusTrap<T extends HTMLElement>(
     (initialFocusRef?.current || focusables[0] || container).focus({ preventScroll: true });
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab') return;
+      if (!shouldTrapTab(event, container)) return;
 
       const currentFocusables = getFocusableElements(container);
       if (currentFocusables.length === 0) {

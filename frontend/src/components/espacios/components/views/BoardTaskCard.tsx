@@ -90,7 +90,7 @@ export function TaskCard({
       onDoubleClick={() => onEdit?.()}
     >
       {showActions && onEdit && onComplete && onDelete && (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 opacity-0 transition-opacity group-hover/card:pointer-events-auto group-hover/card:opacity-100 group-focus-within/card:pointer-events-auto group-focus-within/card:opacity-100">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 opacity-0 transition-opacity group-hover/card:pointer-events-auto group-hover/card:opacity-100 [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto group-focus-within/card:pointer-events-auto group-focus-within/card:opacity-100">
           <TaskCardActions
             title={tarea.title}
             isDone={isDone}

@@ -94,7 +94,7 @@ export default function AgentFileCards({ sessionId, text, since }: { sessionId: 
       addToast({ message: errorMessage(err, 'No se pudo descargar el archivo'), type: 'error' });
     }
   };
-  const reveal = 'opacity-0 transition-opacity group-hover/file:opacity-100 group-focus-within/file:opacity-100';
+  const reveal = 'opacity-0 transition-opacity group-hover/file:opacity-100 [@media(hover:none)]:opacity-100 group-focus-within/file:opacity-100';
   return (
     <div role="group" aria-label="Archivos creados" className="flex w-[360px] max-w-full flex-col gap-2">
       {files.map((file) => {

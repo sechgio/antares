@@ -1,8 +1,7 @@
-import React, { useRef, useState } from 'react';
-import { AnimatePresence, useReducedMotion } from 'framer-motion';
-import { motion } from '../../../lib/motion';
-import type { Variants } from 'framer-motion';
-import { ChevronDown, Upload, X, FileText, MapPin, Briefcase, Image as ImageIcon, Minus, Plus, RotateCcw } from 'lucide-react';
+import { useRef } from 'react';
+import { useReducedMotion } from 'framer-motion';
+import { Upload, X, FileText, MapPin, Briefcase, Minus, Plus, RotateCcw } from 'lucide-react';
+import FormSection from './FormSection';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import DatePicker from '../../ui/DatePicker';
 import type { FieldDef, LogoData, ReportTypeConfig } from '../types';
@@ -29,30 +28,6 @@ interface HeaderFormProps {
     onLogoRemove: (side: 'left' | 'right') => void;
 }
 
-const sectionOrder = ['generales', 'localizacion', 'trabajo'] as const;
-
-const sectionLabels: Record<string, string> = {
-    generales: 'Datos Generales',
-    localizacion: 'Localización',
-    trabajo: 'Orden de Trabajo',
-};
-
-const sectionIcons: Record<string, React.ReactNode> = {
-    generales: <FileText size={12} />,
-    localizacion: <MapPin size={12} />,
-    trabajo: <Briefcase size={12} />,
-};
-
-const collapseVariants: Variants = {
-    open: { height: 'auto', opacity: 1, transition: { duration: 0.22, ease: [0.4, 0, 0.2, 1] } },
-    collapsed: { height: 0, opacity: 0, transition: { duration: 0.18, ease: [0.4, 0, 0.2, 1] } },
-};
-
-const instantCollapseVariants: Variants = {
-    open: { height: 'auto', opacity: 1, transition: { duration: 0 } },
-    collapsed: { height: 0, opacity: 0, transition: { duration: 0 } },
-};
-
 export default function HeaderForm({
     config,
     fields,
@@ -67,30 +42,28 @@ export default function HeaderForm({
     const logoLeftRef = useRef<HTMLInputElement>(null);
     const logoRightRef = useRef<HTMLInputElement>(null);
 
-    const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-        generales: true,
-        localizacion: true,
-        trabajo: true,
-    });
-
-    const toggle = (key: string) => setOpenSections((p) => ({ ...p, [key]: !p[key] }));
-
-    const grouped = sectionOrder
-        .map((section) => ({
-            section,
-            fields: fields.filter((f) => (f.section ?? 'generales') === section),
-        }))
-        .filter((g) => g.fields.length > 0);
-
-    const generalesFields = grouped.find((g) => g.section === 'generales');
-    const tituloField = generalesFields?.fields.find((f) => f.key === 'titulo');
-    const otherGenerales = generalesFields?.fields.filter((f) => f.key !== 'titulo') ?? [];
+    const logos = [
+        { side: 'left', name: 'Logo izquierdo', logo: logoLeft, input: logoLeftRef },
+        { side: 'right', name: 'Logo derecho', logo: logoRight, input: logoRightRef },
+    ] as const;
 
     const renderField = (field: FieldDef) => {
-        const hasValue = !!(header[field.key] ?? '').trim();
+        if (field.type === 'date') {
+            return (
+                <DatePicker
+                    key={field.key}
+                    label={field.label}
+                    value={header[field.key] ?? ''}
+                    onChange={(value) => onFieldChange(field.key, value)}
+                    placeholder="dd/mm/aaaa"
+                    size="sm"
+                />
+            );
+        }
+
         const fieldId = `rcampo-${field.key}`;
         return (
-            <div className={`rcampo-field ${hasValue ? 'has-value' : ''}`} key={field.key}>
+            <div className="rcampo-field" key={field.key}>
                 <label className="rcampo-field-label" htmlFor={fieldId}>
                     {field.label}
                 </label>
@@ -101,15 +74,6 @@ export default function HeaderForm({
                         rows={field.rows}
                         value={header[field.key] ?? ''}
                         onChange={(e) => onFieldChange(field.key, e.target.value)}
-                        placeholder={field.label}
-                    />
-                ) : field.type === 'date' ? (
-                    <DatePicker
-                        value={header[field.key] ?? ''}
-                        onChange={(value) => onFieldChange(field.key, value)}
-                        aria-label={field.label}
-                        placeholder={field.label}
-                        size="sm"
                     />
                 ) : (
                     <input
@@ -118,7 +82,6 @@ export default function HeaderForm({
                         className="rcampo-input"
                         value={header[field.key] ?? ''}
                         onChange={(e) => onFieldChange(field.key, e.target.value)}
-                        placeholder={field.label}
                     />
                 )}
             </div>
@@ -128,8 +91,6 @@ export default function HeaderForm({
     const filledCount = (sectionFields: FieldDef[]) =>
         sectionFields.filter((f) => !!(header[f.key] ?? '').trim()).length;
 
-    const generalesTotal = (tituloField ? 1 : 0) + otherGenerales.length;
-    const generalesFilled = filledCount(generalesFields?.fields ?? []);
     const tituloStyle = resolveTituloStyle(header);
     const tituloStyleIsCustom =
         tituloStyle.fontSizePx !== DEFAULT_TITULO_SIZE_PX || tituloStyle.color !== DEFAULT_TITULO_COLOR;
@@ -137,239 +98,144 @@ export default function HeaderForm({
     const canDecreaseSize = tituloStyle.fontSizePx > sizePresets[0];
     const canIncreaseSize = tituloStyle.fontSizePx < sizePresets[sizePresets.length - 1];
 
-    return (
+    const tituloField = fields.find((field) => field.key === 'titulo');
+    const generalControls = (
         <>
-            <div className={`rcampo-section ${openSections.generales ? 'is-open' : ''}`}>
-                <Button variant="none" size="none" className="rcampo-section-header" onClick={() => toggle('generales')} aria-expanded={openSections.generales}>
-                    <span className="rcampo-section-title">
-                        <span className="rcampo-section-icon">{sectionIcons.generales}</span>
-                        {sectionLabels.generales}
-                    </span>
-                    <span className="rcampo-section-meta">
-                        <span className="rcampo-section-badge">{generalesFilled}/{generalesTotal}</span>
-                        <span className={`rcampo-section-toggle ${openSections.generales ? 'open' : ''}`}>
-                            <ChevronDown size={12} />
-                        </span>
-                    </span>
-                </Button>
-                <AnimatePresence initial={false}>
-                    {openSections.generales && (
-                        <motion.div
-                            initial={reducedMotion ? false : 'collapsed'}
-                            animate="open"
-                            exit={reducedMotion ? undefined : 'collapsed'}
-                            variants={reducedMotion ? instantCollapseVariants : collapseVariants}
-                            style={{ overflow: 'hidden' }}
-                        >
-                            <div className="rcampo-section-body">
-                                {tituloField && (
-                                    <div className={`rcampo-field ${(header[tituloField.key] ?? '').trim() ? 'has-value' : ''}`}>
-                                        <label className="rcampo-field-label">{tituloField.label}</label>
-                                        <input
-                                            type="text"
-                                            className="rcampo-input"
-                                            value={header[tituloField.key] ?? ''}
-                                            onChange={(e) => onFieldChange(tituloField.key, e.target.value)}
-                                            placeholder={config.defaultTitulo}
-                                        />
-                                        <div className="rcampo-titulo-toolbar" data-testid="titulo-style-controls">
-                                            <div className="rcampo-titulo-stepper" title="Tamaño del título">
-                                                <Button variant="none" size="none"
-                                                    className="rcampo-titulo-step"
-                                                    disabled={!canDecreaseSize}
-                                                    aria-label="Reducir tamaño del título"
-                                                    onClick={() =>
-                                                        onFieldChange(
-                                                            TITULO_SIZE_KEY,
-                                                            String(stepTituloSize(tituloStyle.fontSizePx, -1)),
-                                                        )
-                                                    }
-                                                >
-                                                    <Minus size={12} />
-                                                </Button>
-                                                <span className="rcampo-titulo-size-value" aria-live="polite">
-                                                    {tituloStyle.fontSizePx}
-                                                </span>
-                                                <Button variant="none" size="none"
-                                                    className="rcampo-titulo-step"
-                                                    disabled={!canIncreaseSize}
-                                                    aria-label="Aumentar tamaño del título"
-                                                    onClick={() =>
-                                                        onFieldChange(
-                                                            TITULO_SIZE_KEY,
-                                                            String(stepTituloSize(tituloStyle.fontSizePx, 1)),
-                                                        )
-                                                    }
-                                                >
-                                                    <Plus size={12} />
-                                                </Button>
-                                            </div>
+            {tituloField && (
+                <div className="rcampo-field">
+                    <label className="rcampo-field-label" htmlFor="rcampo-titulo">{tituloField.label}</label>
+                    <input
+                        id="rcampo-titulo"
+                        type="text"
+                        className="rcampo-input"
+                        value={header[tituloField.key] ?? ''}
+                        onChange={(e) => onFieldChange(tituloField.key, e.target.value)}
+                        placeholder={config.defaultTitulo}
+                    />
+                    <div className="rcampo-titulo-toolbar" data-testid="titulo-style-controls">
+                        <div className="rcampo-titulo-stepper" title="Tamaño del título">
+                            <Button variant="none" size="none"
+                                className="rcampo-titulo-step"
+                                disabled={!canDecreaseSize}
+                                aria-label="Reducir tamaño del título"
+                                onClick={() =>
+                                    onFieldChange(
+                                        TITULO_SIZE_KEY,
+                                        String(stepTituloSize(tituloStyle.fontSizePx, -1)),
+                                    )
+                                }
+                            >
+                                <Minus size={12} />
+                            </Button>
+                            <span className="rcampo-titulo-size-value" aria-live="polite">
+                                {tituloStyle.fontSizePx} px
+                            </span>
+                            <Button variant="none" size="none"
+                                className="rcampo-titulo-step"
+                                disabled={!canIncreaseSize}
+                                aria-label="Aumentar tamaño del título"
+                                onClick={() =>
+                                    onFieldChange(
+                                        TITULO_SIZE_KEY,
+                                        String(stepTituloSize(tituloStyle.fontSizePx, 1)),
+                                    )
+                                }
+                            >
+                                <Plus size={12} />
+                            </Button>
+                        </div>
 
-                                            <span className="rcampo-titulo-sep" aria-hidden="true" />
+                        <span className="rcampo-titulo-sep" aria-hidden="true" />
 
-                                            <label className="rcampo-titulo-chip rcampo-titulo-chip-color" title="Color del título">
-                                                <span
-                                                    className="rcampo-titulo-swatch"
-                                                    style={{ backgroundColor: tituloStyle.color }}
-                                                />
-                                                <input
-                                                    type="color"
-                                                    className="rcampo-titulo-color-native"
-                                                    value={tituloStyle.color}
-                                                    onChange={(e) => onFieldChange(TITULO_COLOR_KEY, e.target.value.toUpperCase())}
-                                                    aria-label="Color del título"
-                                                />
-                                            </label>
+                        <label className="rcampo-titulo-chip" title="Color del título">
+                            <span
+                                className="rcampo-titulo-swatch"
+                                style={{ backgroundColor: tituloStyle.color }}
+                            />
+                            <span>Color</span>
+                            <input
+                                type="color"
+                                className="rcampo-titulo-color-native"
+                                value={tituloStyle.color}
+                                onChange={(e) => onFieldChange(TITULO_COLOR_KEY, e.target.value.toUpperCase())}
+                                aria-label="Color del título"
+                            />
+                        </label>
 
-                                            {tituloStyleIsCustom && (
-                                                <>
-                                                    <span className="rcampo-titulo-sep" aria-hidden="true" />
-                                                    <WithHoverTooltip label="Restablecer estilo" placement="bottom">
-                                                        <Button variant="none" size="none"
-                                                            className="rcampo-titulo-reset"
-                                                            aria-label="Restablecer estilo del título"
-                                                            onClick={() => {
-                                                                onFieldChange(TITULO_SIZE_KEY, String(DEFAULT_TITULO_SIZE_PX));
-                                                                onFieldChange(TITULO_COLOR_KEY, DEFAULT_TITULO_COLOR);
-                                                            }}
-                                                        >
-                                                            <RotateCcw size={12} />
-                                                        </Button>
-                                                    </WithHoverTooltip>
-                                                </>
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
-
-                                <div className="rcampo-logos">
-                                    <div className="rcampo-logo-slot">
-                                        <span className="rcampo-logo-label">
-                                            <ImageIcon size={12} />
-                                            Logo Izquierdo
-                                        </span>
-                                        <div
-                                            role="button"
-                                            tabIndex={0}
-                                            aria-label="Subir o cambiar logo izquierdo"
-                                            className={`rcampo-logo-btn ${logoLeft ? 'has-logo' : ''}`}
-                                            onClick={() => logoLeftRef.current?.click()}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter' || e.key === ' ') {
-                                                    e.preventDefault();
-                                                    logoLeftRef.current?.click();
-                                                }
-                                            }}
-                                        >
-                                            {logoLeft ? (
-                                                <img src={logoLeft.url} alt="Logo izquierdo" />
-                                            ) : (
-                                                <span className="rcampo-logo-placeholder">
-                                                    <Upload size={14} />
-                                                    <span>Subir</span>
-                                                </span>
-                                            )}
-                                            {logoLeft && (
-                                                <Button variant="none" size="none"
-                                                    className="rcampo-logo-remove"
-                                                    aria-label="Quitar logo izquierdo"
-                                                    onClick={(e) => { e.stopPropagation(); onLogoRemove('left'); }}
-                                                >
-                                                    <X size={12} />
-                                                </Button>
-                                            )}
-                                        </div>
-                                        <FileImportInput ref={logoLeftRef} accept="image/*" className="hidden" onFiles={(files) => onLogoChange('left', files)} />
-                                    </div>
-                                    <div className="rcampo-logo-slot">
-                                        <span className="rcampo-logo-label">
-                                            <ImageIcon size={12} />
-                                            Logo Derecho
-                                        </span>
-                                        <div
-                                            role="button"
-                                            tabIndex={0}
-                                            aria-label="Subir o cambiar logo derecho"
-                                            className={`rcampo-logo-btn ${logoRight ? 'has-logo' : ''}`}
-                                            onClick={() => logoRightRef.current?.click()}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter' || e.key === ' ') {
-                                                    e.preventDefault();
-                                                    logoRightRef.current?.click();
-                                                }
-                                            }}
-                                        >
-                                            {logoRight ? (
-                                                <img src={logoRight.url} alt="Logo derecho" />
-                                            ) : (
-                                                <span className="rcampo-logo-placeholder">
-                                                    <Upload size={14} />
-                                                    <span>Subir</span>
-                                                </span>
-                                            )}
-                                            {logoRight && (
-                                                <Button variant="none" size="none"
-                                                    className="rcampo-logo-remove"
-                                                    aria-label="Quitar logo derecho"
-                                                    onClick={(e) => { e.stopPropagation(); onLogoRemove('right'); }}
-                                                >
-                                                    <X size={12} />
-                                                </Button>
-                                            )}
-                                        </div>
-                                        <FileImportInput ref={logoRightRef} accept="image/*" className="hidden" onFiles={(files) => onLogoChange('right', files)} />
-                                    </div>
-                                </div>
-
-                                {otherGenerales.map(renderField)}
-                            </div>
-                        </motion.div>
-                    )}
-                </AnimatePresence>
-            </div>
-
-            <div className="rcampo-divider" />
-
-            {grouped
-                .filter((g) => g.section !== 'generales')
-                .map(({ section, fields: sectionFields }) => {
-                    const isOpen = openSections[section] ?? true;
-                    const sectionFilled = filledCount(sectionFields);
-                    return (
-                        <React.Fragment key={section}>
-                            <div className={`rcampo-section ${isOpen ? 'is-open' : ''}`}>
-                                <Button variant="none" size="none" className="rcampo-section-header" onClick={() => toggle(section)} aria-expanded={isOpen}>
-                                    <span className="rcampo-section-title">
-                                        <span className="rcampo-section-icon">{sectionIcons[section]}</span>
-                                        {sectionLabels[section]}
-                                    </span>
-                                    <span className="rcampo-section-meta">
-                                        <span className="rcampo-section-badge">{sectionFilled}/{sectionFields.length}</span>
-                                        <span className={`rcampo-section-toggle ${isOpen ? 'open' : ''}`}>
-                                            <ChevronDown size={12} />
-                                        </span>
-                                    </span>
+                        {tituloStyleIsCustom && (
+                            <WithHoverTooltip label="Restablecer estilo" placement="bottom">
+                                <Button variant="none" size="none"
+                                    className="rcampo-titulo-reset"
+                                    aria-label="Restablecer estilo del título"
+                                    onClick={() => {
+                                        onFieldChange(TITULO_SIZE_KEY, String(DEFAULT_TITULO_SIZE_PX));
+                                        onFieldChange(TITULO_COLOR_KEY, DEFAULT_TITULO_COLOR);
+                                    }}
+                                >
+                                    <RotateCcw size={14} />
                                 </Button>
-                                <AnimatePresence initial={false}>
-                                    {isOpen && (
-                                        <motion.div
-                                            initial={reducedMotion ? false : 'collapsed'}
-                                            animate="open"
-                                            exit={reducedMotion ? undefined : 'collapsed'}
-                                            variants={reducedMotion ? instantCollapseVariants : collapseVariants}
-                                            style={{ overflow: 'hidden' }}
-                                        >
-                                            <div className="rcampo-section-body">
-                                                {sectionFields.map(renderField)}
-                                            </div>
-                                        </motion.div>
-                                    )}
-                                </AnimatePresence>
-                            </div>
-                            <div className="rcampo-divider" />
-                        </React.Fragment>
-                    );
-                })}
+                            </WithHoverTooltip>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            <div className="rcampo-logos">
+                {logos.map(({ side, name, logo, input }) => (
+                    <div key={side} className="rcampo-logo-slot">
+                        <Button
+                            variant="none"
+                            size="none"
+                            aria-label={`Subir o cambiar ${name.toLowerCase()}`}
+                            className={`rcampo-logo-btn ${logo ? 'has-logo' : ''}`}
+                            onClick={() => input.current?.click()}
+                        >
+                            {logo ? <img src={logo.url} alt={name} /> : (
+                                <>
+                                    <Upload size={15} aria-hidden="true" />
+                                    <span>{name}</span>
+                                </>
+                            )}
+                        </Button>
+                        {logo && (
+                            <Button
+                                variant="none"
+                                size="none"
+                                className="rcampo-logo-remove"
+                                aria-label={`Quitar ${name.toLowerCase()}`}
+                                onClick={() => onLogoRemove(side)}
+                            >
+                                <X size={12} />
+                            </Button>
+                        )}
+                        <FileImportInput ref={input} accept="image/*" className="hidden" onFiles={(files) => onLogoChange(side, files)} />
+                    </div>
+                ))}
+            </div>
         </>
     );
+
+    const sections = [
+        { key: 'generales', title: 'Datos generales', icon: FileText, controls: generalControls },
+        { key: 'localizacion', title: 'Localización', icon: MapPin, controls: null },
+        { key: 'trabajo', title: 'Orden de trabajo', icon: Briefcase, controls: null },
+    ] as const;
+
+    return sections.map(({ key, title, icon, controls }) => {
+        const group = fields.filter((field) => (field.section ?? 'generales') === key);
+        if (!group.length && !controls) return null;
+        return (
+            <FormSection
+                key={key}
+                title={title}
+                icon={icon}
+                count={filledCount(group)}
+                total={group.length}
+                reducedMotion={reducedMotion}
+            >
+                {controls}
+                {group.filter((field) => field.key !== 'titulo').map(renderField)}
+            </FormSection>
+        );
+    });
 }

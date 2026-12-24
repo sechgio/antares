@@ -250,6 +250,18 @@ class JobManager:
             job.state.cancel_requested = True
         return {"cancelled": True, "job_id": job_id}
 
+    def cancel_and_wait(self, job_type: str, *, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        with self._lock:
+            active = [job for job in self._jobs.values() if job.job_type == job_type and job.state.running]
+        for job in active:
+            self.cancel_job(job.id)
+        for job in active:
+            if job.thread is not None:
+                job.thread.join(timeout=max(0.0, deadline - time.monotonic()))
+                if job.thread.is_alive():
+                    logger.warning("Se agotó el plazo de cierre de %s", job_type)
+
     @staticmethod
     def _slim_completed_job(job: Job) -> None:
         params = job.params

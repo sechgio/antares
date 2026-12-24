@@ -48,6 +48,18 @@ describe('CropEditor', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('mantiene el foco en el diálogo y permite cancelar con Escape', () => {
+    const onClose = vi.fn();
+    const onSave = vi.fn();
+    render(<CropEditor image={makeImage()} aspectRatio="1:1" cropOrigin="bottom" onClose={onClose} onSave={onSave} />);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('tabindex', '-1');
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it('guarda el offset y cierra al aplicar', () => {
     const onSave = vi.fn();
     const onClose = vi.fn();

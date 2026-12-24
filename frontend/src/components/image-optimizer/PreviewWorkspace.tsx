@@ -193,7 +193,7 @@ export default function PreviewWorkspace({
             </div>
           )}
 
-          <div className="absolute inset-0 flex items-start justify-end p-1.5 opacity-0 transition-opacity duration-100 group-hover:opacity-100">
+          <div className="absolute inset-0 flex items-start justify-end p-1.5 opacity-0 transition-opacity duration-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-focus-within:opacity-100">
             <WithHoverTooltip label={t('optimizer.preview.adjustCrop')} placement="bottom">
               <Button variant="none" size="none"
                 aria-label={t('optimizer.preview.adjustCrop')}

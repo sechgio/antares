@@ -90,7 +90,7 @@ export default function CuadranteRangesEditor({
               {ranges.length > 1 && (
                 <Button variant="none" size="none"
                   onClick={() => onChange(ranges.filter((r) => r.id !== range.id))}
-                  className="p-1 text-[var(--text-muted)] hover:text-[var(--accent-red)] opacity-0 group-hover:opacity-100 transition-opacity"
+                  className="p-1 text-[var(--text-muted)] hover:text-[var(--accent-red)] opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-focus-within:opacity-100 transition-opacity"
                   aria-label="Eliminar rango"
                 >
                   <Trash2 size={14} />

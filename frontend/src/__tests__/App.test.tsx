@@ -265,6 +265,9 @@ describe('App', () => {
 
     for (const tab of TAB_DEFINITIONS) {
       fireEvent.click(await findSidebarTab(tab.label));
+      if (tab.id === 'design') {
+        expect(await screen.findByLabelText('Describe lo que quieres generar')).toBeVisible();
+      }
       await waitFor(
         () => {
           expect(screen.queryByTestId('app-header')).not.toBeInTheDocument();

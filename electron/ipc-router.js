@@ -68,6 +68,7 @@ const IPC_TELEMETRY_LARGE_BYTES = 1 * 1024 * 1024;
 const DEFAULT_MAX_PENDING_REQUESTS = 64;
 const DEFAULT_MAX_PENDING_PER_METHOD = 8;
 const MAX_PENDING_REQUEST_BYTES = 64 * 1024 * 1024;
+const STDIN_QUEUE_WAIT_MS = 250;
 
 function _positiveIntegerEnv(name, fallback) {
   const raw = Number(process.env[name]);
@@ -475,10 +476,9 @@ function resetIpcBackpressureWaits() {
   _ipcBackpressureWaits = 0;
 }
 
-function _rejectWhileDraining(proc, method) {
-  if (!_stdinBackpressure.has(proc)) return false;
+function _usesAgentDeadline(method) {
   const catalog = _ipcCatalog();
-  return !catalog.INTERNAL_METHODS.has(method) || catalog.METHODS[method].handler !== 'backend:agent_internal';
+  return catalog.INTERNAL_METHODS.has(method) && catalog.METHODS[method].handler === 'backend:agent_internal';
 }
 
 function _resumeStdin(proc, error) {
@@ -492,12 +492,20 @@ function _resumeStdin(proc, error) {
 function _writeWhenReady(entry, payload) {
   const { proc } = entry;
   if (!_stdinBackpressure.has(proc)) return _writeStdinWithBackpressure(proc, payload);
+  entry.waitedForDrain = true;
   return new Promise((resolve, reject) => {
+    const deadline = _usesAgentDeadline(entry.method) ? Infinity : performance.now() + STDIN_QUEUE_WAIT_MS;
+    const saturated = () => _capacityError('ipc_stdin_backpressure', 1, 1);
+    const timer = Number.isFinite(deadline)
+      ? setTimeout(() => entry.resumeWrite(saturated()), STDIN_QUEUE_WAIT_MS)
+      : null;
     entry.resumeWrite = (error) => {
+      clearTimeout(timer);
       entry.resumeWrite = null;
       if (entry.pendingReleased) return resolve();
       if (error) return reject(error);
       if (proc.killed || proc !== getProcess()) return reject(new Error('Backend process changed before write'));
+      if (performance.now() >= deadline) return reject(saturated());
       resolve(_writeStdinWithBackpressure(proc, payload));
     };
   }).then(() => ({ waitedForDrain: true }));
@@ -512,51 +520,44 @@ function _writeStdinWithBackpressure(proc, payload) {
     let settled = false;
     let onDrain = null;
     let onError = null;
-    const finish = (waitedForDrain) => {
+    const settle = (err, waitedForDrain) => {
       if (settled) return;
       settled = true;
       if (onDrain) proc.stdin.removeListener('drain', onDrain);
       if (onError) proc.stdin.removeListener('error', onError);
       proc.stdin.removeListener?.('close', onClose);
       proc.removeListener?.('close', onClose);
-      _resumeStdin(proc);
-      resolve({ waitedForDrain: !!waitedForDrain });
-    };
-    const fail = (err) => {
-      if (settled) return;
-      settled = true;
-      if (onDrain) proc.stdin.removeListener('drain', onDrain);
-      if (onError) proc.stdin.removeListener('error', onError);
-      proc.stdin.removeListener?.('close', onClose);
-      proc.removeListener?.('close', onClose);
+      proc.removeListener?.('exit', onClose);
       _resumeStdin(proc, err);
-      reject(err);
+      if (err) reject(err);
+      else resolve({ waitedForDrain });
     };
-    const onClose = () => fail(new Error('Backend stdin closed'));
+    const onClose = () => settle(new Error('Backend stdin closed'));
 
     let ok;
     try {
       ok = proc.stdin.write(payload);
     } catch (err) {
-      fail(err);
+      settle(err instanceof Error ? err : new Error(String(err)));
       return;
     }
 
     if (ok !== false) {
-      finish(false);
+      settle(null, false);
       return;
     }
 
     _ipcBackpressureWaits += 1;
     _stdinBackpressure.add(proc);
-    onDrain = () => finish(true);
+    onDrain = () => settle(null, true);
     onError = (err) => {
-      fail(err instanceof Error ? err : new Error(String(err)));
+      settle(err instanceof Error ? err : new Error(String(err)));
     };
     proc.stdin.once('drain', onDrain);
     proc.stdin.once('error', onError);
     proc.stdin.once('close', onClose);
     proc.once?.('close', onClose);
+    proc.once?.('exit', onClose);
   });
 }
 
@@ -572,9 +573,6 @@ function _sendRequest(method, params) {
   const startedAt = Date.now();
   const reservation = _reservePendingRequest(method);
   let admissionError = reservation.error;
-  if (!admissionError && _rejectWhileDraining(proc, method)) {
-    admissionError = _capacityError('ipc_stdin_backpressure', 1, 1);
-  }
   let line;
   let requestBytes = 0;
   if (!admissionError) {
@@ -662,9 +660,9 @@ function _sendRequest(method, params) {
         });
         settle(resolve, result);
       },
-      reject: (err) => {
+      reject: (err, reason) => {
         if (settled) return;
-        const outcome = err && err.message && /timeout/i.test(err.message) ? 'timeout' : 'error';
+        const outcome = reason ? 'rejected' : /timeout/i.test(err?.message) ? 'timeout' : 'error';
         if (err && typeof err === 'object') {
           try {
             err.ipc_request_id = id;
@@ -679,6 +677,7 @@ function _sendRequest(method, params) {
           outcome,
           waitedForDrain: entry.waitedForDrain,
           errorCode: _ipcErrorCode(err),
+          reason,
         });
         settle(reject, err);
       },
@@ -700,7 +699,8 @@ function _sendRequest(method, params) {
         clearTimeout(entry.timeout);
         _pendingRequests.delete(id);
         entry.releasePending();
-        entry.reject(_transientBackendError(`Backend stdin write failed: ${err.message}`));
+        if (err.details?.reason === 'ipc_stdin_backpressure') entry.reject(err, err.details.reason);
+        else entry.reject(_transientBackendError(`Backend stdin write failed: ${err.message}`));
       })
       .finally(() => {
         writeFinished = true;

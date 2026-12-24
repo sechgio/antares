@@ -14,7 +14,7 @@
 }
 
 .pp-template-picker-option:active {
-  transform: scale(0.98);
+  transform: scale(var(--press-scale, 0.98));
 }
 
 @keyframes pp-template-picker-in {
@@ -80,8 +80,10 @@
   transition: background-color 0.2s ease;
 }
 
-.pp-data-table-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--accent-primary);
+@media (hover: hover) {
+  .pp-data-table-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--accent-primary);
+  }
 }
 
 .pp-data-table-scroll::-webkit-scrollbar-corner {

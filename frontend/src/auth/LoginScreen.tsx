@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from '../i18n';
 import { motion } from '../lib/motion';
 import {
@@ -113,12 +113,40 @@ function useLoginAppearance() {
   return { appearanceMode, chooseAppearance, themeError };
 }
 
+function useLoginField(id: string, minLength: number, message: string) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const errorId = invalid ? id + '-error' : undefined;
+
+  function validate() {
+    const valid = ref.current?.validity.valid && value.length >= minLength;
+    setInvalid(!valid);
+    if (!valid) ref.current?.focus();
+    return valid;
+  }
+
+  function onChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const input = event.target;
+    setValue(input.value);
+    if (invalid && input.validity.valid && input.value.length >= minLength) setInvalid(false);
+  }
+
+  return {
+    validate,
+    error: invalid && <span role="alert" id={errorId}>{message}</span>,
+    props: { id, ref, value, onChange, minLength, required: true, 'aria-invalid': invalid || undefined, 'aria-describedby': errorId },
+  };
+}
+
 export default function LoginScreen() {
   const { t } = useTranslation();
   const { signIn, error, loading } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const email = useLoginField('login-email', 1, t('auth.errorEmail'));
+  const password = useLoginField('login-password', 6, t('auth.errorShortPassword'));
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const busy = loading || submitting;
   const [localError, setLocalError] = useState<string | null>(null);
   const { appearanceMode, chooseAppearance, themeError } = useLoginAppearance();
   const reducedMotion = useReducedMotion();
@@ -126,20 +154,18 @@ export default function LoginScreen() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setLocalError(null);
-
-    if (!email || !password) {
-      setLocalError(t('auth.errorEmpty'));
-      return;
+    if (!email.validate() || !password.validate()) return;
+    setSubmitting(true);
+    try {
+      const result = await signIn(email.props.value, password.props.value);
+      setLocalError(result.error);
+    } catch {
+      setLocalError(t('auth.errorSignIn'));
+    } finally {
+      setSubmitting(false);
     }
-
-    if (password.length < 6) {
-      setLocalError(t('auth.errorShortPassword'));
-      return;
-    }
-
-    const result = await signIn(email, password);
-    if (result.error) setLocalError(result.error);
   };
 
   const animate = <P,>(props: P) =>
@@ -201,15 +227,13 @@ export default function LoginScreen() {
               <div className="at-field__control">
                 <Mail size={16} aria-hidden="true" />
                 <input
-                  id="login-email"
+                  {...email.props}
                   type="email"
                   autoComplete="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
                   placeholder={t('auth.emailPlaceholder')}
-                  required
                 />
               </div>
+              {email.error}
             </div>
 
             <div className="at-field">
@@ -217,13 +241,10 @@ export default function LoginScreen() {
               <div className="at-field__control">
                 <LockKeyhole size={16} aria-hidden="true" />
                 <input
-                  id="login-password"
+                  {...password.props}
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
                   placeholder={t('auth.passwordPlaceholder')}
-                  required
                 />
                 <Button variant="none" size="none"
                   className="at-field__reveal"
@@ -233,12 +254,13 @@ export default function LoginScreen() {
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </Button>
               </div>
+              {password.error}
             </div>
 
-            <Button variant="none" size="none" type="submit" className="at-submit" disabled={loading}>
-              <span>{loading ? t('auth.working') : t('auth.signIn')}</span>
+            <Button variant="none" size="none" type="submit" className="at-submit" pending={busy}>
+              <span>{t('auth.signIn')}</span>
               <span className="at-submit__icon" aria-hidden="true">
-                {loading ? <Loader2 size={16} className="at-spinner" /> : <ArrowRight size={16} />}
+                {busy ? <Loader2 size={16} className="at-spinner" /> : <ArrowRight size={16} />}
               </span>
             </Button>
           </form>

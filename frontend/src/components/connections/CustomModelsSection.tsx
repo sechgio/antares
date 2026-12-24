@@ -172,6 +172,10 @@ function ModelCombobox({
 
   useEffect(() => setHighlighted(0), [value, suggestions]);
 
+  useEffect(() => {
+    if (showList) document.getElementById(`${listId}-${highlighted}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [highlighted, listId, showList]);
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape' && showList) {
       event.stopPropagation();
@@ -227,6 +231,7 @@ function ModelCombobox({
               key={item.model}
               id={`${listId}-${index}`}
               role="option"
+              tabIndex={-1}
               aria-selected={item.model === value.trim()}
               onMouseDown={(event) => { event.preventDefault(); onChange(item.model); setOpen(false); }}
               onMouseEnter={() => setHighlighted(index)}

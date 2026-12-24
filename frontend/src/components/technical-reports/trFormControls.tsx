@@ -16,9 +16,10 @@ export function LogoInput({
   onChange: (file: File | null) => void;
 }) {
   const title = side === 'izq' ? 'Logo izquierdo' : 'Logo derecho';
+  const action = value ? `Cambiar ${title.toLowerCase()}` : `Subir ${title.toLowerCase()}`;
   return (
     <div className={`tr-logo-chip${value ? ' tr-logo-chip--filled' : ''}`}>
-      <WithHoverTooltip label={value ? `Cambiar ${title.toLowerCase()}` : `Subir ${title.toLowerCase()}`} placement="bottom">
+      <WithHoverTooltip label={action} placement="bottom">
         <label className="tr-logo-chip-hit">
           <span className={`tr-logo-chip-thumb${value ? '' : ' tr-logo-chip-thumb--empty'}`}>
             {value ? <img src={value} alt={title} /> : <Upload size={14} />}
@@ -28,6 +29,8 @@ export function LogoInput({
             <span className="tr-logo-chip-hint">{value ? 'Clic para cambiar' : 'PNG · JPG · WebP'}</span>
           </span>
           <FileImportInput
+            className="sr-only"
+            aria-label={action}
             accept={LOGO_ACCEPT}
             onFiles={(files) => onChange(files?.[0] || null)}
           />

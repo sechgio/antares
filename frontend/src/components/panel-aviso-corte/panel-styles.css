@@ -268,12 +268,14 @@
   letter-spacing: var(--tracking-wide);
 }
 
-.pac-sidebar-export__btn:hover:not(:disabled) {
-  opacity: 0.88;
+@media (hover: hover) {
+  .pac-sidebar-export__btn:hover:not(:disabled) {
+    opacity: 0.88;
+  }
 }
 
 .pac-sidebar-export__btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(var(--press-scale, 0.98));
 }
 
 .pac-sidebar-export__btn:disabled {

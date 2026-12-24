@@ -493,7 +493,6 @@ function LayerNode({
             margin: 0,
             padding: 0,
             border: 'none',
-            outline: 'none',
             resize: 'none',
             background: 'transparent',
             color: 'inherit',

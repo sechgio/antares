@@ -96,6 +96,22 @@ describe('UbicacionesView config sync', () => {
     expect(screen.getByText('2 / 2')).toBeInTheDocument();
   });
 
+  it('mantiene el modo de salida y el diseño sin mostrar las acciones de configuración anterior', async () => {
+    const key = 'antares:ubicaciones:recipe:v1';
+    const stored = '{"version":2}';
+    localStorage.setItem(key, stored);
+    renderView();
+
+    expect(screen.queryByText('Recordar configuración')).not.toBeInTheDocument();
+    expect(screen.queryByText('Usar configuración anterior')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Consolidado$/i }));
+    await waitFor(() => expect(localStorage.getItem('antares:ubicaciones:outputMode')).toBe('consolidado'));
+    fireEvent.click(screen.getByRole('button', { name: /^Individual$/i }));
+    expect(screen.getByRole('button', { name: /Personalización de Diseño/i })).toBeEnabled();
+    await waitFor(() => expect(localStorage.getItem('antares:ubicaciones:outputMode')).toBe('individual'));
+    expect(localStorage.getItem(key)).toBe(stored);
+  });
+
   it('persists design settings across remount', async () => {
     const { unmount } = renderView();
     fireEvent.click(screen.getByRole('button', { name: /Personalización de Diseño/i }));
@@ -139,6 +155,7 @@ describe('UbicacionesView config sync', () => {
     expect(localStorage.getItem('antares:ubicaciones:outputMode')).toBe('consolidado');
     expect(screen.getByText(OUTPUT_DIR)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Generar PDF Consolidado/i })).toBeInTheDocument();
+    expect(localStorage.getItem('antares:ubicaciones:recipe:v1')).toBeNull();
   });
 
   it('sends updated formato to preview when orientation changes', async () => {

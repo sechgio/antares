@@ -49,6 +49,11 @@ it('coloca la página sobre su hueco, la retira al cerrarse y refleja lo que hac
   expect(screen.queryByRole('progressbar', { name: 'Cargando la página' })).not.toBeInTheDocument();
   await act(async () => { notify?.('agent.browser', { ...base, open: true, loading: true, url: 'https://es.wikipedia.org/wiki/Lima', reason: 'page' }); });
   expect(screen.getByRole('progressbar', { name: 'Cargando la página' })).toBeInTheDocument();
+  const reload = screen.getByRole('button', { name: 'Recargar' });
+  expect(reload).toHaveAttribute('aria-busy', 'true');
+  await act(async () => { notify?.('agent.browser', { ...base, open: true, reason: 'page' }); });
+  expect(reload).toHaveAttribute('aria-busy', 'false');
+  expect(screen.queryByRole('progressbar', { name: 'Cargando la página' })).not.toBeInTheDocument();
 
   unmount();
   expect(call).toHaveBeenLastCalledWith('bounds', { bounds: null });

@@ -61,3 +61,21 @@ it('activa el modo incógnito desde el menú de la conversación', async () => {
   await act(async () => { fireEvent.click(toggle); });
   expect(onIncognito).toHaveBeenCalledWith(true);
 });
+
+it('bloquea el reenvío al renombrar y devuelve el foco al terminar', async () => {
+  const request = Promise.withResolvers<undefined>();
+  const onRename = vi.fn(() => request.promise);
+  render(<ConversationMenu session={session} messages={messages} view="normal" onView={vi.fn()} onRename={onRename} onDelete={vi.fn()} onCopied={vi.fn()} />);
+  const trigger = screen.getByLabelText('Opciones de la conversación');
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem', { name: /Renombrar/ }));
+  const submit = screen.getByRole('button', { name: 'Guardar' });
+  submit.focus();
+  fireEvent.click(submit);
+  fireEvent.submit(submit.closest('form')!);
+  expect(onRename).toHaveBeenCalledOnce();
+  expect(submit).toHaveFocus();
+  expect(submit).toHaveAttribute('aria-busy', 'true');
+  await act(async () => request.resolve(undefined));
+  expect(trigger).toHaveFocus();
+});

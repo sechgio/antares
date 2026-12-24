@@ -22,7 +22,6 @@ import { DesignPanel } from './ubicaciones/DesignPanel';
 import { ManualEntryForm } from './ubicaciones/ManualEntryForm';
 import { EmptyPreviewPanel, RealPreviewPanel, ResultPanel } from './ubicaciones/PreviewPanels';
 import { UbicacionesBatchPanel } from './ubicaciones/UbicacionesBatchPanel';
-import { UbicacionesRecipe, type UbicacionesRecipeSettings } from './ubicaciones/UbicacionesRecipe';
 import { useUbicacionesBatch } from './ubicaciones/useUbicacionesBatch';
 import { useUbicacionesApiKeys } from './ubicaciones/useUbicacionesApiKeys';
 import { hasManualAddress, useUbicacionesPreview } from './ubicaciones/useUbicacionesPreview';
@@ -221,20 +220,6 @@ export const UbicacionesView: React.FC = () => {
       scheduleMapRefetch(300);
     }
   }, [setGeocodeCountry, syncParams, geocode, excelFile, inputMode, scheduleMapRefetch]);
-
-  function applyRecipe(settings: UbicacionesRecipeSettings) {
-    setFormato(settings.formato);
-    setOutputMode(settings.outputMode);
-    setZoom(settings.zoom);
-    setProvider(settings.provider);
-    setGeocode(settings.geocode);
-    setGeocodeCountry(settings.geocodeCountry);
-    setCustomStyles(settings.customStyles);
-    syncParams(settings);
-    prevFormatoRef.current = settings.formato;
-    clearPreview();
-    scheduleMapRefetch(50);
-  }
 
   const resetStyles = useCallback(() => {
     setCustomStyles(DEFAULT_STYLES);
@@ -602,13 +587,6 @@ export const UbicacionesView: React.FC = () => {
                 />
               </div>
             </section>
-
-            <UbicacionesRecipe
-              settings={{ formato, outputMode, zoom, provider, geocode, geocodeCountry, customStyles }}
-              columns={batch.headers}
-              disabled={isProcessing || batch.busy}
-              onApply={applyRecipe}
-            />
 
             <DesignPanel
               customStyles={customStyles}

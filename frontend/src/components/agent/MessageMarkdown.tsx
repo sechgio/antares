@@ -139,7 +139,7 @@ function CopyTableButton({ headers, rows }: Pick<TableBlock, 'headers' | 'rows'>
   }
   return <>
     <Button size="sm" variant="ghost" aria-label={copied ? 'Copiado' : 'Copiar tabla'} title="Se pega en Excel con sus columnas"
-      onClick={copyTable} pending={copied} pendingLabel={<><Check size={14} className="text-[var(--accent-green)]" />Copiado</>}>
+      onClick={copyTable} aria-busy={false} pending={copied} pendingLabel={<><Check size={14} className="text-[var(--accent-green)]" />Copiado</>}>
       <Copy size={14} />Copiar tabla
     </Button>
     {error}

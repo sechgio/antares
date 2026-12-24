@@ -6,6 +6,73 @@ import { REPORT_TYPES } from '../constants';
 describe('HeaderForm in reportes-campo', () => {
     const config = REPORT_TYPES.find((t) => t.id === 'panel-fotografico')!;
 
+    it('mantiene los logos y omite las secciones sin campos ni controles', () => {
+        render(
+            <HeaderForm
+                config={config}
+                fields={[]}
+                header={{}}
+                onFieldChange={vi.fn()}
+                logoLeft={null}
+                logoRight={null}
+                onLogoChange={vi.fn()}
+                onLogoRemove={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByRole('button', { name: 'Datos generales, 0 de 0' })).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Subir o cambiar logo izquierdo' })).toBeVisible();
+        expect(screen.queryByRole('button', { name: /Localización|Orden de trabajo/ })).toBeNull();
+    });
+
+    it('conserva el título y el progreso al cerrar y abrir una sección con el teclado', () => {
+        render(
+            <HeaderForm
+                config={config}
+                fields={config.fields}
+                header={{ titulo: 'Inspección', CENTRO: '  ' }}
+                onFieldChange={vi.fn()}
+                logoLeft={null}
+                logoRight={null}
+                onLogoChange={vi.fn()}
+                onLogoRemove={vi.fn()}
+            />,
+        );
+
+        const toggle = screen.getByRole('button', { name: /Datos generales/i });
+        const title = () => screen.queryByRole('textbox', { name: /Título del reporte/i });
+        expect(title()).toHaveValue('Inspección');
+        fireEvent.click(toggle, { detail: 0 });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(toggle).toHaveTextContent('1/4');
+        expect(title()).toBeNull();
+        fireEvent.click(toggle, { detail: 0 });
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        expect(title()).toHaveValue('Inspección');
+    });
+
+    it('permite quitar el logo sin activar el selector de archivo', () => {
+        const onLogoRemove = vi.fn();
+        render(
+            <HeaderForm
+                config={config}
+                fields={config.fields}
+                header={{}}
+                onFieldChange={vi.fn()}
+                logoLeft={{ url: 'blob:logo', file: new File([], 'logo.png') }}
+                logoRight={null}
+                onLogoChange={vi.fn()}
+                onLogoRemove={onLogoRemove}
+            />,
+        );
+
+        const upload = screen.getByRole('button', { name: 'Subir o cambiar logo izquierdo' });
+        const remove = screen.getByRole('button', { name: 'Quitar logo izquierdo' });
+        expect(upload).not.toContainElement(remove);
+        fireEvent.click(remove);
+        expect(onLogoRemove).toHaveBeenCalledWith('left');
+    });
+
     it('renders custom DatePicker for Fecha de Trabajo and triggers onFieldChange', () => {
         const onFieldChange = vi.fn();
         const header = {

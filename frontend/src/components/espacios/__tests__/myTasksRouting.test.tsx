@@ -74,6 +74,19 @@ describe('my tasks routing', () => {
     expect(fireEvent.keyDown(document.body, { key: 'n' })).toBe(true);
   });
 
+  it('restores the keyboard width on remount and allows resetting it', () => {
+    const { unmount } = render(<EspaciosApp />);
+    const handle = () => screen.getByRole('separator', { name: 'Cambiar tamaño del panel lateral' });
+    fireEvent.doubleClick(handle());
+    const width = Number(handle().getAttribute('aria-valuenow'));
+    fireEvent.keyDown(handle(), { key: 'ArrowRight' });
+    unmount();
+    render(<EspaciosApp />);
+    expect(handle()).toHaveAttribute('aria-valuenow', String(width + 10));
+    fireEvent.keyDown(handle(), { key: 'ArrowLeft' });
+    expect(handle()).toHaveAttribute('aria-valuenow', String(width));
+  });
+
   it('opens the compact sidebar and returns focus when dismissed with Escape', () => {
     render(<EspaciosApp />);
     const open = screen.getByRole('button', { name: 'Mostrar navegación de Espacios' });

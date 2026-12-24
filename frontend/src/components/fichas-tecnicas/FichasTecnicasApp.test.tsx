@@ -49,6 +49,15 @@ describe('FichasTecnicasApp', () => {
     localStorage.clear();
   });
 
+  it('keeps the logo picker in the tab order', async () => {
+    renderApp();
+    const upload = await screen.findByLabelText('Subir logo');
+    expect(upload).toHaveAttribute('type', 'file');
+    expect(upload.tabIndex).toBe(0);
+    upload.focus();
+    expect(upload).toHaveFocus();
+  });
+
   it('keeps the catalog when the import preview is cancelled', async () => {
     vi.mocked(fichasTecnicasApi.previewImport).mockResolvedValue({ valid: 1, discarded: 2, existing: 3 });
     const { container } = renderApp();

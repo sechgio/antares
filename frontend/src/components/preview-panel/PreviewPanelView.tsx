@@ -22,13 +22,10 @@ import { useToast } from "../../hooks/useToast";
 import { useBackendStatus } from "../../hooks/useBackendStatus";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useLocalStorageState } from "../../hooks/useLocalStorageState";
-import { useLiveRef } from "../../hooks/useLiveRef";
 import { mapWithConcurrencyLimit } from "../../utils/mapWithConcurrencyLimit";
 import { sanitizeHtmlForPdf } from "../../../../shared/html-sanitizer.js";
 import AfterFirstPaint from "../layout/AfterFirstPaint";
 import TemplatePicker from "./TemplatePicker";
-import ReportRecipePanel, { ReportRecipeReview } from "./ReportRecipePanel";
-import { readReportRecipe, reconcileReportRecipe, type ReportRecipe } from "./reportRecipe";
 import { REPORT_FIELDS } from "./constants";
 import { validateTemplateStructure } from "./utils";
 import {
@@ -70,18 +67,6 @@ const loadPreviewPanel = () => import("./PreviewPanel");
 const PreviewPanel = lazy(loadPreviewPanel);
 const DataPreviewModal = lazy(() => import("./DataPreviewModal"));
 
-function isLocalTemplate(template: { name: string } | null, catalogTemplate: string | null) {
-  return template !== null && catalogTemplate === null;
-}
-
-function hasRecipeSettings(headers: string[], needsReview: boolean) {
-  return headers.length > 0 && !needsReview;
-}
-
-function exportUnavailable(rowCount: number, loading: boolean, needsReview: boolean) {
-  return rowCount === 0 || loading || needsReview;
-}
-
 export default function PreviewPanelView() {
   const { addToast } = useToast();
   const { backendState } = useBackendStatus();
@@ -89,7 +74,6 @@ export default function PreviewPanelView() {
 
   const [data, setData] = useState<Record<string, unknown>[]>([]);
   const [headers, setHeaders] = useState<string[]>([]);
-  const currentHeaders = useLiveRef(headers);
   const [images, setImages] = useState<File[]>([]);
   const [sheets, setSheets] = useState<
     Array<{ name: string; rows: unknown[][]; rowCount?: number }>
@@ -110,10 +94,7 @@ export default function PreviewPanelView() {
 
   const [mappings, setMappings] = useState<Record<string, string>>({});
   const [idColumn, setIdColumn] = useState("");
-  const pendingRecipeRef = useRef<ReportRecipe | null>(null);
-  const [headingsToReview, setHeadingsToReview] = useState<string[]>([]);
   const [catalogTemplate, setCatalogTemplate] = useState<string | null>(null);
-  const mappingNeedsReview = headingsToReview.length > 0;
 
   const [selectedIndex, setSelectedIndex] = useState("");
   const [searchOrder, setSearchOrder] = useState("");
@@ -302,51 +283,9 @@ export default function PreviewPanelView() {
     });
   }, []);
 
-  const restoreRecipeMappings = useCallback((headings: string[], recipe: ReportRecipe) => {
-    const result = reconcileReportRecipe(headings, recipe);
-    setMappings(result.mappings);
-    setIdColumn(result.idColumn);
-    setHeadingsToReview(result.headingsToReview);
-  }, []);
-
-  function captureRecipe() {
-    return readReportRecipe({
-      version: 1,
-      template: catalogTemplate,
-      idColumn,
-      mappings,
-      requiresImages,
-      exportScope,
-      pdfQuality,
-    });
-  }
-
-  async function applyReportRecipe(recipe: ReportRecipe) {
-    let restored: typeof customTemplate = null;
-    if (recipe.template) {
-      if (!availableTemplates.some((item) => item.filename === recipe.template)) {
-        throw new Error("La plantilla guardada ya no está disponible en el catálogo.");
-      }
-      const data = await api.templateGet(recipe.template);
-      const validation = validateTemplateStructure(data.content);
-      if (!validation.valid) throw new Error(validation.error || "No se pudo recuperar la plantilla guardada.");
-      restored = { name: data.name, content: data.content };
-    }
-    pendingRecipeRef.current = recipe;
-    setCatalogTemplate(recipe.template);
-    setCustomTemplate(restored);
-    setTemplateStatus(restored ? "valid" : null);
-    setTemplateError("");
-    setRequiresImages(recipe.requiresImages);
-    setExportScope(recipe.exportScope);
-    setPdfQuality(recipe.pdfQuality);
-    if (currentHeaders.current.length > 0) restoreRecipeMappings(currentHeaders.current, recipe);
-  }
-
   const clearSheetData = useCallback(() => {
     setHeaders([]);
     setData([]);
-    setHeadingsToReview([]);
     setSelectedIndex("");
     setShowDataPreview(false);
   }, []);
@@ -360,18 +299,12 @@ export default function PreviewPanelView() {
       }
       setHeaders(result.headers);
       setData(result.data);
-      const recipe = pendingRecipeRef.current;
-      if (recipe) {
-        pendingRecipeRef.current = null;
-        restoreRecipeMappings(result.headers, recipe);
-      } else {
-        autoMapFields(result.headers);
-      }
+      autoMapFields(result.headers);
       setSelectedIndex("");
       setShowDataPreview(true);
       return true;
     },
-    [addToast, autoMapFields, restoreRecipeMappings],
+    [addToast, autoMapFields],
   );
 
   const fetchSheetRows = useCallback(
@@ -907,13 +840,6 @@ export default function PreviewPanelView() {
                 />
               </label>
 
-              <ReportRecipePanel
-                capture={captureRecipe}
-                onApply={applyReportRecipe}
-                unsupportedTemplate={isLocalTemplate(customTemplate, catalogTemplate)}
-                canSave={hasRecipeSettings(headers, mappingNeedsReview)}
-                disabled={isPdfLoading}
-              />
               <TemplatePicker
                 aria-label="Elegir plantilla"
                 placeholder={
@@ -1057,7 +983,6 @@ export default function PreviewPanelView() {
                   onChange={handleFileUpload}
                 />
               </label>
-              <ReportRecipeReview headings={headingsToReview} onReview={() => setHeadingsToReview([])} />
               {sheets.length > 1 && (
                 <div>
                   <label className="block text-[var(--text-muted)] text-2xs mb-0.5 font-semibold uppercase tracking-eyebrow">
@@ -1368,7 +1293,8 @@ export default function PreviewPanelView() {
                     onClick={handleDownloadPdf}
                     disabled={
                       (exportScope === "single" && selectedIndex === "") ||
-                      exportUnavailable(data.length, isPdfLoading, mappingNeedsReview)
+                      data.length === 0 ||
+                      isPdfLoading
                     }
                     className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] py-2 px-3 text-xs font-semibold text-[var(--text-on-accent)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--accent-primary)_40%,transparent)] transition-colors hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
                   >

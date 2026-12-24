@@ -94,7 +94,7 @@ export default function PetMascot() {
   const dragOffsetRef = useRef({ x: 0, y: 0 });
   const posRef = useRef<Position | null>(null);
   const configRef = useRef(config);
-  const mascotRef = useRef<HTMLDivElement | null>(null);
+  const mascotRef = useRef<HTMLButtonElement | null>(null);
 
   const readPosition = useCallback((): Position => {
     if (!posRef.current) posRef.current = loadSavedPosition(1);
@@ -251,7 +251,7 @@ export default function PetMascot() {
     }, durationMs);
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
 
     pauseBehavior();
@@ -313,7 +313,10 @@ export default function PetMascot() {
   };
 
   const handleClick = () => {
-    if (didDragRef.current) return;
+    if (didDragRef.current) {
+      didDragRef.current = false;
+      return;
+    }
     react('clicked', 1500);
   };
 
@@ -323,12 +326,16 @@ export default function PetMascot() {
 
   return (
     <WithHoverTooltip label="Arrastra para mover. Clic para saltar." placement="bottom">
-      <div
+      <button
+        type="button"
         data-testid="pet-mascot-container"
         ref={mascotRef}
         className="z-float"
         onPointerDown={handlePointerDown}
         onMouseEnter={handleMouseEnter}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') didDragRef.current = false;
+        }}
         onClick={handleClick}
         aria-label="Arrastra para mover. Clic para saltar."
         style={{
@@ -345,8 +352,9 @@ export default function PetMascot() {
           userSelect: 'none',
         }}
       >
-        <div
+        <span
           style={{
+            display: 'block',
             width: `${SPRITE_W}px`,
             height: `${SPRITE_H}px`,
             transform: `scale(${config.scale})`,
@@ -354,11 +362,12 @@ export default function PetMascot() {
             pointerEvents: 'none',
           }}
         >
-          <div
+          <span
             key={activeRow}
             data-testid="pet-mascot-sprite"
             className="pet-mascot-frames"
             style={{
+              display: 'block',
               width: `${SPRITE_W * SPRITE_COLUMNS}px`,
               height: `${SPRITE_H}px`,
               backgroundImage: `url(${config.spritesheetUrl})`,
@@ -367,8 +376,8 @@ export default function PetMascot() {
               imageRendering: 'pixelated',
             }}
           />
-        </div>
-      </div>
+        </span>
+      </button>
     </WithHoverTooltip>
   );
 }

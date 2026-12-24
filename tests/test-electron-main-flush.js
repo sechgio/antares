@@ -15,8 +15,10 @@ function installStub(modulePath, exports) {
 async function run() {
   console.log('Testing Electron Canvas flush authentication...\n');
 
+  const shutdownOrder = [];
   const mainWindow = {
     isDestroyed: () => false,
+    destroy: () => shutdownOrder.push('renderer'),
     webContents: Object.assign(new EventEmitter(), {
       id: 42,
       send: () => {},
@@ -25,6 +27,7 @@ async function run() {
   };
   let quitCalls = 0;
   let killedPython = 0;
+  let finishedPython = false;
   const app = new EventEmitter();
   app.isPackaged = false;
   app.disableHardwareAcceleration = () => {};
@@ -53,7 +56,12 @@ async function run() {
     }),
     installStub('../electron/backend-spawner.js', {
       startPythonBackend: async () => {},
-      killPython: () => { killedPython += 1; },
+      killPython: async (graceMs) => {
+        shutdownOrder.push('backend');
+        killedPython += 1;
+        await new Promise((resolve) => setImmediate(resolve));
+        finishedPython = graceMs > 0;
+      },
     }),
     installStub('../electron/ipc-router.js', { registerIpcHandlers: () => {} }),
     installStub('../electron/renderer-observability.js', { registerRendererObservability: () => {} }),
@@ -143,6 +151,7 @@ async function run() {
     await beforeQuit({ preventDefault: () => { prevented += 1; } });
     mainWindow.webContents.send = originalSend;
     assert(quitCalls === 0 && killedPython === 0, 'a missing acknowledgement preserves the live window');
+    assert(shutdownOrder.length === 0, 'No se destruye la ventana si no se confirma el guardado');
 
     const retryQuit = beforeQuit({ preventDefault: () => { prevented += 1; } });
     const accepted = await flushAck({
@@ -153,6 +162,8 @@ async function run() {
     assert(accepted.ok === true, 'ACK from the main renderer is accepted');
     assert(quitCalls === 1, 'accepted ACK allows deferred quit to complete');
     assert(killedPython === 1, 'shutdown is run exactly once');
+    assert(finishedPython, 'El cierre confirmado espera a que Python libere Excel');
+    assert(shutdownOrder.join() === 'renderer,backend', 'Detiene la precarga antes de cerrar Python');
 
     evictModule('electron/main.js');
     require('../electron/main.js');

@@ -364,18 +364,18 @@ export default function DataPreviewModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
+      ref={modalRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="data-preview-modal-title"
     >
       <div
-        ref={modalRef}
         className={`w-full flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-lg transition-[height,max-width,max-height] duration-200 animate-scale-in ${
           isFullScreen
             ? "h-[96vh] max-w-[98vw]"
             : "h-[90vh] max-h-[940px] max-w-[1500px]"
         }`}
-        tabIndex={-1}
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--bg-surface)_80%,transparent)] px-5 py-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -1159,7 +1159,7 @@ export default function DataPreviewModal({
                               variant="none"
                               size="none"
                               onClick={() => copyToClipboard(text, header)}
-                              className="opacity-0 group-hover/field:opacity-100 p-0.5 rounded-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] transition"
+                              className="opacity-0 group-hover/field:opacity-100 [@media(hover:none)]:opacity-100 group-focus-within/field:opacity-100 p-0.5 rounded-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] transition"
                               title={`Copiar ${header}`}
                             >
                               <Copy size={12} />

@@ -169,7 +169,7 @@ export default function EspaciosWelcome({ onCreateEspacio }: EspaciosWelcomeProp
                   {index === 0 && (
                     <Button variant="none" size="none"
                       onClick={onCreateEspacio}
-                      className="shrink-0 self-center rounded-lg px-2 py-1 text-xs font-medium text-[var(--accent-text)] opacity-0 transition-opacity hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] group-hover:opacity-100"
+                      className="shrink-0 self-center rounded-lg px-2 py-1 text-xs font-medium text-[var(--accent-text)] opacity-0 transition-opacity hover:bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-focus-within:opacity-100"
                     >
                       Empezar →
                     </Button>

@@ -168,7 +168,12 @@ describe('task detail panel', () => {
     render(<TaskForm {...p} />);
     fireEvent.change(screen.getByLabelText('Descripción'), { target: { value: 'Editado' } });
     const form = screen.getByRole('dialog').querySelector('form')!;
+    const save = screen.getByRole('button', { name: 'Guardar cambios' });
+    save.focus();
     fireEvent.submit(form);
+    expect(save).toHaveFocus();
+    expect(save).toHaveAttribute('aria-busy', 'true');
+    expect(save).toHaveAttribute('aria-disabled', 'true');
     expect(closeButton()).toBeDisabled();
     fireEvent.click(closeButton());
     fireEvent.keyDown(window, { key: 'Escape' });

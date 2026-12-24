@@ -40,8 +40,10 @@
   transition-timing-function: ease-out;
 }
 
-.iv2-header-switch > button:hover:not(:disabled):not([aria-pressed='true']) {
-  color: var(--text-secondary);
+@media (hover: hover) {
+  .iv2-header-switch > button:hover:not(:disabled):not([aria-pressed='true']) {
+    color: var(--text-secondary);
+  }
 }
 
 .iv2-header-switch > button[aria-pressed='true'] {

@@ -59,7 +59,7 @@ describe('configuraciones del Generador de Reportes', () => {
     };
   });
 
-  it('reuses the previous mapping on a newly selected CSV and pauses export until a changed column is reviewed', async () => {
+  it('mantiene la carga y el selector de plantilla sin mostrar ni aplicar la configuración guardada', async () => {
     localStorage.setItem(
       REPORT_RECIPE_KEY,
       JSON.stringify({
@@ -85,17 +85,19 @@ describe('configuraciones del Generador de Reportes', () => {
       ],
       warnings: [],
     });
+    const saved = localStorage.getItem(REPORT_RECIPE_KEY);
     const { container } = renderView();
-    fireEvent.click(screen.getByRole('button', { name: 'Usar configuración anterior' }));
-    await screen.findByText(/Configuración recuperada/);
+    expect(screen.getByLabelText('Subir plantilla HTML')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Elegir plantilla' })).toBeEnabled();
+    expect(screen.queryByText('Recordar configuración')).not.toBeInTheDocument();
+    expect(screen.queryByText('Usar configuración anterior')).not.toBeInTheDocument();
     fireEvent.change(container.querySelector('input[accept=".csv,.xlsx,.xls"]')!, {
       target: { files: [new File(['datos'], 'datos.csv')] },
     });
-    await screen.findByText(/Columnas cambiadas o ausentes: Dirección/);
     fireEvent.click(await screen.findByLabelText('Cerrar vista previa'));
-    expect(screen.getByRole('button', { name: 'PDF Consolidado' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar mapeo revisado' }));
-    expect(screen.getByRole('button', { name: 'PDF Consolidado' })).toBeEnabled();
+    expect(screen.queryByText(/Columnas cambiadas o ausentes/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Descargar PDF' })).toBeDisabled();
+    expect(localStorage.getItem(REPORT_RECIPE_KEY)).toBe(saved);
   });
 
   it('reports the sheet and both physical columns instead of overwriting duplicate headers', async () => {
@@ -118,6 +120,6 @@ describe('configuraciones del Generador de Reportes', () => {
     });
     await screen.findByText(/Hoja «Datos»: Cabecera duplicada «NIS» en la fila 1, columnas A y B/);
     expect(screen.queryByText('1 registros cargados')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Recordar configuración' })).toBeDisabled();
+    expect(screen.queryByText('Recordar configuración')).not.toBeInTheDocument();
   });
 });

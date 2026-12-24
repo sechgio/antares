@@ -19,6 +19,16 @@ def test_ot_requires_photo_indexes_and_destination():
     params = {"template": "t", "cuadro": "c", "files": ["p"], "items": [{"row": 7, "revision": "r", "photos": [0]}],
               "format": "xlsx", "mode": "both", "zip": False, "limit": 24, "output_folder": "out"}
     jsonschema.validate(params, schema)
+    for method, key in (("informes_ot_start", "live_preview"), ("informes_ot_preview", "full_document")):
+        ot_schema = _catalog()["methods"][method]["inputSchema"]
+        inputs = {k: params[k] for k in ot_schema["required"]}
+        jsonschema.validate(inputs, ot_schema)
+        jsonschema.validate({**inputs, key: True}, ot_schema)
+        jsonschema.validate({**inputs, key: True, "pdf_preview": True}, ot_schema)
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**inputs, "pdf_preview": "true"}, ot_schema)
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**inputs, key: "true"}, ot_schema)
     for change in ({"items": [{"row": 7, "revision": "r", "photos": ["path"]}]}, {"output_folder": ""}, {"limit": -1}):
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({**params, **change}, schema)

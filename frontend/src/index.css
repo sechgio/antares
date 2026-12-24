@@ -136,6 +136,23 @@ html.theme-light {
 @tailwind utilities;
 
 @layer base {
+  :where(button, a[href], summary, [role="button"], select, input[type="checkbox"], input[type="radio"]) {
+    touch-action: manipulation;
+  }
+  button {
+    user-select: none;
+  }
+  :where(button:disabled, button[aria-disabled="true"]) {
+    opacity: 0.45;
+  }
+  :where(button, summary, [role="button"]):active:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+    background-image: linear-gradient(rgb(0 0 0 / 0.09) 0 0);
+  }
+  a[href]:active {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+
   html, body, #root {
     height: 100%;
   }
@@ -163,8 +180,10 @@ html.theme-light {
     background: var(--scrollbar-thumb);
     border-radius: var(--radius-full);
   }
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--scrollbar-thumb-hover);
+  @media (hover: hover) {
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--scrollbar-thumb-hover);
+    }
   }
   ::selection {
     background: var(--selection-bg);
@@ -245,8 +264,10 @@ html.theme-light {
       background-color 140ms var(--ease-out);
   }
 
-  .app-date-picker-trigger:hover:not(:disabled) {
-    border-color: var(--text-muted);
+  @media (hover: hover) {
+    .app-date-picker-trigger:hover:not(:disabled) {
+      border-color: var(--text-muted);
+    }
   }
 
   .app-date-picker-trigger:focus-visible,
@@ -284,9 +305,13 @@ html.theme-light {
     color: var(--text-muted);
   }
 
-  .app-date-picker-trigger.is-open .app-date-picker-trigger-icon,
-  .app-date-picker-trigger:hover:not(:disabled) .app-date-picker-trigger-icon {
+  .app-date-picker-trigger.is-open .app-date-picker-trigger-icon {
     color: var(--accent-text);
+  }
+  @media (hover: hover) {
+    .app-date-picker-trigger:hover:not(:disabled) .app-date-picker-trigger-icon {
+      color: var(--accent-text);
+    }
   }
 
   .app-date-picker-trigger-value {
@@ -378,9 +403,11 @@ html.theme-light {
       color 120ms var(--ease-out);
   }
 
-  .app-date-picker-nav:hover {
-    color: var(--text-primary);
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  @media (hover: hover) {
+    .app-date-picker-nav:hover {
+      color: var(--text-primary);
+      background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    }
   }
 
   .app-date-picker-nav:active {
@@ -435,8 +462,10 @@ html.theme-light {
     opacity: 0.45;
   }
 
-  .app-date-picker-day:hover:not(.is-selected) {
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  @media (hover: hover) {
+    .app-date-picker-day:hover:not(.is-selected) {
+      background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    }
   }
 
   .app-date-picker-day.is-today:not(.is-selected)::after {
@@ -462,8 +491,10 @@ html.theme-light {
     font-weight: var(--font-weight-semibold);
   }
 
-  .app-date-picker-day.is-selected:hover {
-    background: var(--accent-primary-hover);
+  @media (hover: hover) {
+    .app-date-picker-day.is-selected:hover {
+      background: var(--accent-primary-hover);
+    }
   }
 
   .app-date-picker-day:active:not(.is-selected) {
@@ -496,9 +527,11 @@ html.theme-light {
       color 120ms var(--ease-out);
   }
 
-  .app-date-picker-action:hover {
-    color: var(--text-primary);
-    background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  @media (hover: hover) {
+    .app-date-picker-action:hover {
+      color: var(--text-primary);
+      background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    }
   }
 
   .app-date-picker-action.is-primary {
@@ -506,9 +539,11 @@ html.theme-light {
     color: var(--accent-text);
   }
 
-  .app-date-picker-action.is-primary:hover {
-    color: var(--accent-primary-hover);
-    background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+  @media (hover: hover) {
+    .app-date-picker-action.is-primary:hover {
+      color: var(--accent-primary-hover);
+      background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+    }
   }
 }
 
@@ -558,8 +593,10 @@ html.theme-light {
     background: var(--scrollbar-thumb);
     border-radius: var(--radius-full);
   }
-  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: var(--scrollbar-thumb-hover);
+  @media (hover: hover) {
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: var(--scrollbar-thumb-hover);
+    }
   }
   .custom-scrollbar {
     scrollbar-width: thin;
@@ -761,8 +798,10 @@ html.theme-light {
   transition: background 0.2s;
 }
 
-.zoom-slider:hover {
-  background: color-mix(in srgb, var(--border-medium) 60%, var(--accent-primary));
+@media (hover: hover) {
+  .zoom-slider:hover {
+    background: color-mix(in srgb, var(--border-medium) 60%, var(--accent-primary));
+  }
 }
 
 .zoom-slider::-webkit-slider-thumb {
@@ -778,9 +817,11 @@ html.theme-light {
   transition: transform 0.15s, box-shadow 0.15s;
 }
 
-.zoom-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.25);
-  box-shadow: var(--shadow-focus);
+@media (hover: hover) {
+  .zoom-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.25);
+    box-shadow: var(--shadow-focus);
+  }
 }
 
 .zoom-slider::-moz-range-thumb {
@@ -947,4 +988,60 @@ html.theme-light {
 ::view-transition-new(root) {
   animation-duration: 220ms;
   animation-timing-function: var(--ease-out);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+html :is(button, input, textarea, select, [role="button"]):is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
+}
+
+html button[aria-busy="true"] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button:is([data-slot="button"]:not([data-variant="none"], [data-variant="nav"]), .at-submit):enabled:active:not(
+    [aria-pressed], [role="toolbar"] *, [role="group"] *, [class*="active:scale-"], [aria-disabled="true"]
+  ) {
+    scale: 0.98;
+    transition-duration: 100ms;
+    transition-timing-function: cubic-bezier(0.3, 0.6, 0.3, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --press-scale: 1; }
+  button[class*="active:scale-"]:active {
+    --tw-scale-x: 1;
+    --tw-scale-y: 1;
+  }
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+  }
+  button:is([aria-pressed="true"], [aria-selected="true"], [aria-current="page"]) {
+    border-color: Highlight;
+    text-decoration: underline;
+  }
+  button:active:enabled:not([aria-disabled="true"]) {
+    outline: 2px solid ButtonText;
+    outline-offset: -3px;
+  }
+}
+
+@media (pointer: coarse) {
+  button:is([data-variant="primary"], [data-variant="secondary"], [data-variant="danger"], [role="switch"], [role="menuitem"]),
+  [role="group"] > button[aria-pressed],
+  .at-field__reveal,
+  .tpl-action,
+  .tutorial-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
