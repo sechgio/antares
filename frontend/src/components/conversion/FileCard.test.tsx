@@ -34,8 +34,8 @@ describe('FileCard', () => {
   });
 
   it('propaga click y doble click', () => {
-    const { props, container } = renderCard();
-    const card = container.firstElementChild!;
+    const { props } = renderCard();
+    const card = screen.getByRole('button', { name: 'IMG_001.jpg' });
     fireEvent.click(card);
     fireEvent.doubleClick(card);
     expect(props.onClick).toHaveBeenCalledTimes(1);
@@ -43,8 +43,8 @@ describe('FileCard', () => {
   });
 
   it('propaga onRemove desde el botón de quitar', () => {
-    const { props, container } = renderCard({ isPrimary: true });
-    const removeBtn = container.querySelector('button')!;
+    const { props } = renderCard({ isPrimary: true });
+    const removeBtn = screen.getByRole('button', { name: 'Quitar IMG_001.jpg' });
     fireEvent.click(removeBtn);
     expect(props.onRemove).toHaveBeenCalledTimes(1);
   });
@@ -60,4 +60,15 @@ describe('FileCard', () => {
     expect(screen.getByText('VIDEO')).toBeInTheDocument();
     expect(screen.getByText('MP4')).toBeInTheDocument();
   });
+});
+
+it('separa la selección del archivo de la acción de quitarlo', () => {
+  const { props } = renderCard({ selected: true });
+  const select = screen.getByRole('button', { name: 'IMG_001.jpg', pressed: true });
+  const remove = screen.getByRole('button', { name: 'Quitar IMG_001.jpg' });
+  expect(select).not.toContainElement(remove);
+  fireEvent.click(remove);
+  expect(props.onClick).not.toHaveBeenCalled();
+  fireEvent.click(select, { ctrlKey: true });
+  expect(props.onClick).toHaveBeenCalledOnce();
 });

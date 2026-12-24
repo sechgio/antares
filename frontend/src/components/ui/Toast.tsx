@@ -49,7 +49,7 @@ const ToastCard = memo(function ToastCard({ toast, onRemove }: { toast: ToastIte
         type="button"
         aria-label="Cerrar notificación"
         onClick={() => onRemove(toast.id)}
-        className="flex h-5 w-5 shrink-0 items-center justify-center text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+        className="flex size-6 shrink-0 items-center justify-center text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>

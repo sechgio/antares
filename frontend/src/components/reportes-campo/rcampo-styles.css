@@ -123,9 +123,11 @@
     gap: 4px;
 }
 
-.rcampo-type-pill:hover {
-    color: var(--rcampo-primary);
-    background: var(--rcampo-soft);
+@media (hover: hover) {
+  .rcampo-type-pill:hover {
+      color: var(--rcampo-primary);
+      background: var(--rcampo-soft);
+  }
 }
 
 .rcampo-type-pill.active {
@@ -241,9 +243,11 @@
     white-space: nowrap;
 }
 
-.rcampo-toolbar-btn:hover:not(:disabled) {
-    color: var(--rcampo-primary);
-    background: var(--rcampo-hover);
+@media (hover: hover) {
+  .rcampo-toolbar-btn:hover:not(:disabled) {
+      color: var(--rcampo-primary);
+      background: var(--rcampo-hover);
+  }
 }
 
 .rcampo-toolbar-btn:disabled {
@@ -265,9 +269,11 @@
     border-color: color-mix(in srgb, var(--rcampo-accent) 70%, transparent);
 }
 
-.rcampo-toolbar-btn-primary:hover:not(:disabled) {
-    background: var(--rcampo-accent-hover);
-    color: var(--rcampo-on-accent);
+@media (hover: hover) {
+  .rcampo-toolbar-btn-primary:hover:not(:disabled) {
+      background: var(--rcampo-accent-hover);
+      color: var(--rcampo-on-accent);
+  }
 }
 
 .rcampo-toolbar-btn-primary:disabled {
@@ -336,8 +342,10 @@
     min-width: 0;
 }
 
-.rcampo-panel-item-main:hover {
-    background: var(--rcampo-hover);
+@media (hover: hover) {
+  .rcampo-panel-item-main:hover {
+      background: var(--rcampo-hover);
+  }
 }
 
 .rcampo-panel-item-index {
@@ -373,9 +381,11 @@
     flex-shrink: 0;
 }
 
-.rcampo-panel-item-delete:hover {
-    color: var(--rcampo-danger);
-    background: color-mix(in srgb, var(--rcampo-danger) 10%, transparent);
+@media (hover: hover) {
+  .rcampo-panel-item-delete:hover {
+      color: var(--rcampo-danger);
+      background: color-mix(in srgb, var(--rcampo-danger) 10%, transparent);
+  }
 }
 
 .rcampo-workspace {
@@ -434,216 +444,154 @@
     transition: background 0.15s ease;
 }
 
-.sash-module_sash__K-9lB:hover::after,
 .sash-module_sash__K-9lB.sash-active::after {
     background: var(--rcampo-accent);
 }
-
-.rcampo-section {
-    margin-bottom: 2px;
-    border-radius: var(--radius-md);
-    border: 1px solid transparent;
-    transition: border-color 0.2s ease, background 0.2s ease;
+@media (hover: hover) {
+  .sash-module_sash__K-9lB:hover::after {
+      background: var(--rcampo-accent);
+  }
 }
 
-.rcampo-section.is-open {
-    border-color: var(--rcampo-border);
-    background: color-mix(in srgb, var(--rcampo-surface) 60%, var(--rcampo-base) 40%);
+.rcampo-section {
+    container-type: inline-size;
+    --rcampo-control-border: color-mix(in srgb, var(--rcampo-border-strong) 60%, var(--rcampo-elevated));
+}
+
+.rcampo-section + .rcampo-section {
+    border-top: 1px solid var(--rcampo-border);
+    padding-top: 2px;
+    margin-top: 2px;
 }
 
 .rcampo-section-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    cursor: pointer;
-    padding: 7px 8px;
-    background: transparent;
-    border: none;
+    gap: 8px;
+    padding: 9px 6px;
     width: 100%;
-    border-radius: var(--radius-sm);
-    transition: background 0.12s ease;
-}
-
-.rcampo-section-header:hover {
-    background: var(--rcampo-hover);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    text-align: left;
 }
 
 .rcampo-section-title {
-    font-size: var(--font-size-2xs);
+    flex: 1;
+    font-size: var(--font-size-sm);
     font-weight: var(--font-weight-semibold);
-    letter-spacing: var(--tracking-eyebrow);
-    text-transform: uppercase;
-    color: var(--rcampo-secondary);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.rcampo-section-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--rcampo-accent) 15%, transparent);
-    color: var(--rcampo-accent);
-    flex-shrink: 0;
-}
-
-.rcampo-section-icon svg {
-    width: 10px;
-    height: 10px;
-}
-
-.rcampo-section.is-open .rcampo-section-title {
     color: var(--rcampo-primary);
 }
 
-.rcampo-section.is-open .rcampo-section-icon {
-    background: var(--rcampo-accent);
-    color: var(--rcampo-on-accent);
-}
-
-.rcampo-section-meta {
-    display: flex;
-    align-items: center;
-    gap: 5px;
+.rcampo-section-icon {
+    flex-shrink: 0;
+    color: var(--accent-text);
 }
 
 .rcampo-section-badge {
     font-size: var(--font-size-2xs);
     font-weight: var(--font-weight-medium);
-    font-family: var(--app-code-font);
-    padding: 1px 5px;
-    border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--rcampo-accent) 12%, transparent);
-    color: var(--rcampo-accent);
-    letter-spacing: var(--tracking-wide);
-    line-height: var(--leading-normal);
-}
-
-.rcampo-section-title svg {
-    width: 11px;
-    height: 11px;
-    color: var(--rcampo-muted);
+    font-variant-numeric: tabular-nums;
+    padding: 1px 6px;
+    border-radius: var(--radius-full);
+    background: var(--rcampo-soft);
+    color: var(--rcampo-secondary);
 }
 
 .rcampo-section-toggle {
-    color: var(--rcampo-muted);
-    transition: transform 0.2s ease, color 0.15s ease;
+    color: var(--rcampo-secondary);
+    transform: rotate(-90deg);
 }
 
-.rcampo-section-toggle.open {
-    transform: rotate(180deg);
-    color: var(--rcampo-accent);
+.rcampo-section-header[aria-expanded="true"] .rcampo-section-toggle {
+    transform: rotate(0);
 }
 
-.rcampo-section-toggle svg {
-    width: 11px;
-    height: 11px;
+.rcampo-section-header:not(:focus-visible) .rcampo-section-toggle[data-motion="true"] {
+    transition: transform 150ms var(--ease-out);
 }
 
 .rcampo-section-body {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 4px 8px 10px;
+    gap: 9px;
+    padding: 5px 6px 10px;
 }
 
 .rcampo-field {
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    padding: 4px 0 4px 8px;
-    border-left: 2px solid transparent;
-    border-radius: var(--radius-sm);
-    transition: border-color 0.15s ease;
+    gap: 4px;
 }
 
-.rcampo-field.has-value {
-    border-left-color: var(--rcampo-accent);
-}
-
-.rcampo-field-label {
+.rcampo-field-label,
+.rcampo-section .app-date-picker-label {
     font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    letter-spacing: var(--tracking-eyebrow);
-    text-transform: uppercase;
-    color: var(--rcampo-secondary);
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    transition: color 0.15s ease;
-}
-
-.rcampo-field.has-value .rcampo-field-label {
-    color: var(--rcampo-primary);
-}
-
-.rcampo-input,
-.rcampo-textarea {
-    width: 100%;
-    background: transparent;
-    border: none;
-    border-bottom: 1px solid var(--rcampo-border);
-    border-radius: 0;
-    padding: 5px 0;
-    font-size: var(--font-size-sm);
-    color: var(--rcampo-primary);
-    transition: border-color 0.2s ease, background 0.2s ease;
-    outline: none;
-    color-scheme: dark;
-}
-
-.rcampo-input[type="date"]::-webkit-calendar-picker-indicator {
-    cursor: pointer;
-    opacity: 0.5;
-    transition: opacity 0.2s ease;
-}
-
-.rcampo-input[type="date"]::-webkit-calendar-picker-indicator:hover {
-    opacity: 1;
-}
-
-.rcampo-input::placeholder,
-.rcampo-textarea::placeholder {
-    color: color-mix(in srgb, var(--rcampo-muted) 50%, transparent);
-    font-style: italic;
-    font-weight: var(--font-weight-regular);
-}
-
-.rcampo-input:hover,
-.rcampo-textarea:hover {
-    border-bottom-color: var(--rcampo-border-strong);
-}
-
-.rcampo-input:focus,
-.rcampo-textarea:focus {
-    border-bottom-color: var(--rcampo-accent);
-    background: color-mix(in srgb, var(--rcampo-accent) 4%, transparent);
-}
-
-.rcampo-textarea {
-    resize: none;
+    font-weight: var(--font-weight-medium);
     line-height: var(--leading-normal);
+    color: var(--rcampo-secondary);
 }
 
-.rcampo-input.error,
-.rcampo-textarea.error {
-    border-bottom-color: var(--rcampo-danger);
+.rcampo-field:focus-within .rcampo-field-label,
+.rcampo-section .app-date-picker:focus-within .app-date-picker-label {
+    color: var(--rcampo-primary);
+}
+
+.rcampo-field .rcampo-input,
+.rcampo-field .rcampo-textarea,
+.rcampo-section .app-date-picker-trigger {
+    width: 100%;
+    min-height: 32px;
+    padding: 6px 9px;
+    background: var(--rcampo-elevated);
+    border: 1px solid var(--rcampo-control-border);
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+    line-height: var(--leading-normal);
+    color: var(--rcampo-primary);
+}
+
+.rcampo-input::placeholder {
+    color: var(--rcampo-muted);
+}
+
+.rcampo-textarea {
+    resize: vertical;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .rcampo-section-header:hover {
+        background: var(--rcampo-soft);
+    }
+
+    .rcampo-field :is(.rcampo-input, .rcampo-textarea):hover,
+    .rcampo-section .app-date-picker-trigger:hover {
+        border-color: var(--border-control);
+    }
+}
+
+.rcampo-field :is(.rcampo-input, .rcampo-textarea):focus,
+.rcampo-section .app-date-picker-trigger:is(:focus-visible, .is-open) {
+    border-color: var(--rcampo-accent);
+    outline-offset: -1px;
+    box-shadow: var(--shadow-focus);
+}
+
+.rcampo-field .rcampo-input:has(+ .rcampo-titulo-toolbar) {
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    position: relative;
 }
 
 .rcampo-titulo-toolbar {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 2px;
-    margin-top: 6px;
-    height: 28px;
-    padding: 2px;
-    border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--rcampo-soft) 70%, transparent);
-    border: 1px solid color-mix(in srgb, var(--rcampo-border) 80%, transparent);
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: -4px;
+    padding: 3px 4px;
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+    background: var(--rcampo-elevated);
+    border: 1px solid var(--rcampo-control-border);
+    border-top: none;
 }
 
 .rcampo-titulo-stepper {
@@ -657,8 +605,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     border: none;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -668,13 +616,15 @@
     transition: color 0.12s ease, background 0.12s ease;
 }
 
-.rcampo-titulo-step:hover:not(:disabled) {
-    color: var(--rcampo-primary);
-    background: color-mix(in srgb, var(--rcampo-hover) 70%, transparent);
+@media (hover: hover) {
+  .rcampo-titulo-step:hover:not(:disabled) {
+      color: var(--rcampo-primary);
+      background: color-mix(in srgb, var(--rcampo-hover) 70%, transparent);
+  }
 }
 
-.rcampo-titulo-step:active:not(:disabled) {
-    transform: scale(0.94);
+.rcampo-titulo-step:active:not(:disabled, :focus-visible) {
+    transform: scale(var(--press-scale, 0.94));
 }
 
 .rcampo-titulo-step:disabled {
@@ -683,7 +633,8 @@
 }
 
 .rcampo-titulo-size-value {
-    min-width: 1.6rem;
+    min-width: 3em;
+    white-space: nowrap;
     text-align: center;
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-semibold);
@@ -698,15 +649,19 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    margin-right: auto;
     height: 24px;
-    padding: 0 8px;
-    border-radius: var(--radius-md);
+    padding: 0 4px;
+    color: var(--rcampo-secondary);
+    font-size: var(--font-size-xs);
+    border-radius: var(--radius-sm);
     cursor: pointer;
-    transition: background 0.12s ease;
 }
 
-.rcampo-titulo-chip:hover {
-    background: color-mix(in srgb, var(--rcampo-hover) 55%, transparent);
+@media (hover: hover) {
+  .rcampo-titulo-chip:hover {
+      background: color-mix(in srgb, var(--rcampo-hover) 55%, transparent);
+  }
 }
 
 .rcampo-titulo-sep {
@@ -714,20 +669,17 @@
     height: 14px;
     background: var(--rcampo-border);
     flex-shrink: 0;
-    margin: 0 2px;
 }
 
-.rcampo-titulo-chip-color {
-    width: 28px;
-    padding: 0;
-    justify-content: center;
+.rcampo-titulo-chip:focus-within {
+    outline: 2px solid var(--rcampo-accent);
 }
 
 .rcampo-titulo-swatch {
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    border: 1.5px solid var(--rcampo-border-strong);
+    border: 1px solid var(--border-control);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rcampo-primary) 8%, transparent);
     flex-shrink: 0;
 }
@@ -758,76 +710,80 @@
     transition: color 0.15s ease, background 0.15s ease;
 }
 
-.rcampo-titulo-reset:hover {
-    color: var(--rcampo-primary);
-    background: color-mix(in srgb, var(--rcampo-hover) 55%, transparent);
+@media (hover: hover) {
+  .rcampo-titulo-reset:hover {
+      color: var(--rcampo-primary);
+      background: color-mix(in srgb, var(--rcampo-hover) 55%, transparent);
+  }
 }
 
 .rcampo-logos {
-    display: flex;
-    gap: 6px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
 }
 
 .rcampo-logo-slot {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-}
-
-.rcampo-logo-label {
-    font-size: var(--font-size-2xs);
-    color: var(--rcampo-secondary);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-wide);
-    font-weight: var(--font-weight-medium);
-    display: flex;
-    align-items: center;
-    gap: 3px;
-}
-
-.rcampo-logo-label svg {
-    color: var(--rcampo-muted);
-}
-
-.rcampo-logo-btn {
-    width: 100%;
-    height: 44px;
-    border: 1px dashed var(--rcampo-border-strong);
-    border-radius: var(--radius-md);
-    background: var(--rcampo-input);
-    color: var(--rcampo-secondary);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: 0.2s ease;
-    transition-property: color, background-color, border-color, box-shadow, opacity, transform;
-    overflow: hidden;
     position: relative;
 }
 
-.rcampo-logo-placeholder {
+.rcampo-logo-btn,
+.rcampo-dropzone {
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
-    color: var(--rcampo-muted);
-    transition: color 0.15s ease;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 4px;
+    border: 1px dashed var(--rcampo-border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--rcampo-elevated);
+    color: var(--rcampo-secondary);
+    text-align: center;
+    cursor: pointer;
 }
 
-.rcampo-logo-placeholder span {
-    font-size: var(--font-size-2xs);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-eyebrow);
+.rcampo-logo-btn span,
+.rcampo-dropzone-text {
+    font-size: var(--font-size-xs);
+    line-height: var(--leading-normal);
     font-weight: var(--font-weight-medium);
 }
 
-.rcampo-logo-btn:hover {
-    border-color: var(--rcampo-accent);
-    border-style: dashed;
-    background: color-mix(in srgb, var(--rcampo-accent) 6%, var(--rcampo-surface));
-    color: var(--rcampo-accent);
+.rcampo-logo-btn.has-logo {
+    border-style: solid;
+}
+
+@container (max-width: 15em) {
+    .rcampo-section-header {
+        gap: 5px;
+    }
+
+    .rcampo-section-badge {
+        padding-inline: 4px;
+    }
+
+    .rcampo-logo-btn span {
+        font-size: var(--font-size-2xs);
+    }
+
+    .rcampo-titulo-toolbar {
+        gap: 2px;
+    }
+}
+
+@container (max-width: 13em) {
+    .rcampo-titulo-chip span:last-of-type {
+        display: none;
+    }
+}
+
+.rcampo-logo-btn img {
+    height: 36px;
+    max-width: 100%;
+    object-fit: contain;
 }
 
 .rcampo-logo-btn:focus-visible,
@@ -837,79 +793,78 @@
     outline-offset: 2px;
 }
 
-.rcampo-logo-btn:hover .rcampo-logo-placeholder {
-    color: var(--rcampo-accent);
+@media (hover: hover) and (pointer: fine) {
+    .rcampo-logo-btn:hover,
+    .rcampo-dropzone:hover {
+        border-color: var(--rcampo-accent);
+        background: color-mix(in srgb, var(--rcampo-accent) 8%, var(--rcampo-elevated));
+        color: var(--rcampo-primary);
+    }
 }
 
-.rcampo-logo-btn.has-logo {
-    border-style: solid;
-    border-color: var(--rcampo-border);
-    background: var(--rcampo-elevated);
-}
-
-.rcampo-logo-btn.has-logo:hover {
-    border-color: var(--rcampo-accent);
-}
-
-.rcampo-logo-btn img {
-    max-width: 88%;
-    max-height: 88%;
-    object-fit: contain;
-}
-
-.rcampo-logo-btn svg {
-    color: currentColor;
-    width: 14px;
-    height: 14px;
+@media (prefers-reduced-motion: no-preference) and (pointer: fine) {
+    .rcampo-logo-btn:active:not(:focus-visible),
+    .rcampo-dropzone:active:not(:focus-visible) {
+        transform: scale(var(--press-scale, 0.97));
+    }
 }
 
 .rcampo-logo-remove {
     position: absolute;
-    top: -4px;
-    right: -4px;
-    width: 14px;
-    height: 14px;
+    top: 0;
+    right: 0;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
-    background: var(--rcampo-danger);
-    color: var(--rcampo-on-accent);
-    border: none;
+    background: var(--danger-fill) padding-box;
+    color: var(--text-on-danger);
+    border: 3px solid transparent;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     opacity: 0;
-    transition: opacity 0.12s ease, transform 0.12s ease;
+    transition: opacity 120ms ease;
     z-index: 2;
-    transform: scale(0.8);
 }
 
-.rcampo-logo-slot:hover .rcampo-logo-remove {
+.rcampo-logo-slot:focus-within .rcampo-logo-remove {
     opacity: 1;
-    transform: scale(1);
+}
+@media (hover: hover) {
+  .rcampo-logo-slot:hover .rcampo-logo-remove {
+      opacity: 1;
+  }
 }
 
-.rcampo-logo-remove svg {
-    width: 7px;
-    height: 7px;
-    color: currentColor;
+@media (hover: none) {
+    .rcampo-logo-remove {
+        opacity: 1;
+        transform: none;
+    }
 }
 
 .rcampo-dropzone {
-    border: 1px dashed var(--rcampo-border-strong);
-    border-radius: var(--radius-md);
-    padding: 10px 8px;
-    text-align: center;
-    cursor: pointer;
-    transition: 0.15s ease;
-    transition-property: color, background-color, border-color, box-shadow, opacity, transform;
-    background: var(--rcampo-input);
-    color: var(--rcampo-secondary);
+    height: auto;
+    min-height: 78px;
+    gap: 2px;
+    background: color-mix(in srgb, var(--rcampo-accent) 6%, var(--rcampo-surface));
+    border-color: color-mix(in srgb, var(--rcampo-accent) 45%, var(--rcampo-border-strong));
+    transition: transform 120ms var(--ease-out);
 }
 
-.rcampo-dropzone:hover {
-    border-color: var(--rcampo-accent);
-    background: var(--rcampo-hover);
+.rcampo-dropzone-icon {
+    color: var(--accent-text);
+    margin-bottom: 2px;
+}
+
+.rcampo-dropzone-text {
     color: var(--rcampo-primary);
+}
+
+.rcampo-dropzone-hint {
+    font-size: var(--font-size-2xs);
+    text-wrap: balance;
 }
 
 .rcampo-dropzone.dragging {
@@ -925,45 +880,32 @@
     pointer-events: none;
 }
 
-.rcampo-dropzone-icon {
-    color: currentColor;
-    margin-bottom: 2px;
-    transition: color 0.15s ease;
-}
-
-.rcampo-dropzone-text {
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
-    color: currentColor;
-    transition: color 0.15s ease;
-}
-
-.rcampo-photos-count {
-    font-size: var(--font-size-2xs);
-    color: var(--rcampo-secondary);
-}.rcampo-photos-clear{
-    color: var(--rcampo-muted);
-    background: transparent;
-    border: none;
-    cursor: pointer;
+.rcampo-photos-summary {
     display: flex;
+    justify-content: space-between;
     align-items: center;
-    transition: color 0.15s ease, background 0.15s ease;
-    border-radius: var(--radius-sm);
+}
+
+.rcampo-photos-count,
+.rcampo-photos-summary .rcampo-photos-clear {
+    font-size: var(--font-size-xs);
+    color: var(--rcampo-secondary);
 }
 
 .rcampo-photos-clear {
-    font-size: var(--font-size-2xs);
-    gap: 2px;
-    padding: 1px 4px;
-}.rcampo-photos-clear:hover{
-    color: var(--rcampo-danger);
-    background: color-mix(in srgb, var(--rcampo-danger) 12%, transparent);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
 }
 
-.rcampo-photos-clear svg {
-    width: 9px;
-    height: 9px;
+@media (hover: hover) and (pointer: fine) {
+    .rcampo-photos-summary .rcampo-photos-clear:hover {
+        color: var(--rcampo-danger);
+        background: color-mix(in srgb, var(--rcampo-danger) 12%, transparent);
+    }
 }
 
 .rcampo-canvas {
@@ -984,18 +926,6 @@
     width: 100%;
     padding: 10px 16px 16px;
     box-sizing: border-box;
-}
-
-.rcampo-divider {
-    height: 1px;
-    background: linear-gradient(
-        90deg,
-        transparent 0%,
-        var(--rcampo-border) 20%,
-        var(--rcampo-border) 80%,
-        transparent 100%
-    );
-    margin: 6px 8px;
 }
 
 @media (max-width: 900px) {

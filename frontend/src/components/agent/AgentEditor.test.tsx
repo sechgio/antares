@@ -435,3 +435,18 @@ it('marca el Bot principal y comparte sus chats con otros Bots solo al activarlo
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
   expect(save.mock.calls[0][0]).toMatchObject({ primary: true, share_chats: true });
 });
+
+it('devuelve el foco al botón de origen al cerrar el editor', async () => {
+  const { rerender } = render(<button type="button">Crear bot</button>);
+  const trigger = screen.getByRole('button');
+  trigger.focus();
+  const close = () => rerender(<button type="button">Crear bot</button>);
+  await act(async () => {
+    rerender(<><button type="button">Crear bot</button>
+      <AgentEditor profile={null} onClose={close} onSaved={vi.fn()} onDeleted={vi.fn()} /></>);
+  });
+  const name = screen.getByLabelText('Nombre del agente');
+  expect(name).toHaveFocus();
+  fireEvent.keyDown(name, { key: 'Escape' });
+  expect(trigger).toHaveFocus();
+});

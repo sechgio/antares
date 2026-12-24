@@ -38,12 +38,14 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
   onZoomChange,
   onResetStyles,
 }) => {
+  const keyId = React.useId();
   const [designOpen, setDesignOpen] = useState(false);
   const [designTab, setDesignTab] = useState<'texts' | 'pin' | 'map'>('texts');
 
   return (
     <div className="border-t border-[var(--border-subtle)] pt-3">
       <Button variant="none" size="none"
+        aria-expanded={designOpen}
         onClick={() => setDesignOpen(o => !o)}
         className="flex items-center justify-between w-full text-left group"
       >
@@ -59,6 +61,7 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
             {(['texts', 'pin', 'map'] as const).map(tab => (
               <Button variant="none" size="none"
                 key={tab}
+                aria-pressed={designTab === tab}
                 onClick={() => setDesignTab(tab)}
                 className={`flex-1 text-2xs font-medium py-1 rounded-md transition ${
                   designTab === tab
@@ -281,20 +284,17 @@ export const DesignPanel: React.FC<DesignPanelProps> = ({
 
                 {MAP_PROVIDER_BY_ID[provider]?.needsKey && (
                   <div className="space-y-0.5">
-                    <label className="text-2xs text-[var(--text-muted)] flex justify-between">
-                      <span>API Key ({MAP_PROVIDER_BY_ID[provider]?.label ?? provider})</span>
+                    <div className="text-2xs text-[var(--text-muted)] flex justify-between">
+                      <label htmlFor={keyId}>API Key ({MAP_PROVIDER_BY_ID[provider]?.label ?? provider})</label>
                       {MAP_PROVIDER_BY_ID[provider]?.helpUrl && (
-                      <span
-                        className="text-2xs text-[var(--accent-text)] hover:underline cursor-pointer"
-                        onClick={() => {
-                          window.open(MAP_PROVIDER_BY_ID[provider].helpUrl, '_blank', 'noopener,noreferrer');
-                        }}
-                      >
-                        ¿Cómo obtenerla?
-                      </span>
+                        <a href={MAP_PROVIDER_BY_ID[provider].helpUrl} target="_blank" rel="noopener noreferrer"
+                          className="text-2xs text-[var(--accent-text)] hover:underline">
+                          ¿Cómo obtenerla?
+                        </a>
                       )}
-                    </label>
+                    </div>
                     <input
+                      id={keyId}
                       type="password"
                       value={apiKeys[provider] || ''}
                       onChange={e => onApiKeyChange(provider, e.target.value)}

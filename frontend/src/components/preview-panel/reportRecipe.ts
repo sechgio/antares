@@ -1,9 +1,9 @@
-import { RECIPE_ERROR } from '../ui/DesktopRecipeActions';
 import type { PdfQuality } from '../../utils/pdfAssets';
 import type { PdfExportScope } from './pdfExport';
 import { REPORT_FIELDS } from './constants';
 
 export const REPORT_RECIPE_KEY = 'antares:report-generator:recipe:v1';
+const RECIPE_ERROR = 'No se reconoce esta configuración guardada. Se conserva la copia original.';
 
 export interface ReportRecipe {
   version: 1;

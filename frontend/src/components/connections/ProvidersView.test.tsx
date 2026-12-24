@@ -182,6 +182,23 @@ function pick(name: string, steps: number) {
   fireEvent.keyDown(select, { key: 'Enter' });
 }
 
+it('recorre y elige modelos desde el teclado sin salir del campo', async () => {
+  render(<ProvidersView />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Añadir modelo' }));
+  const model = screen.getByRole('combobox', { name: 'Modelo personalizado' });
+  fireEvent.focus(model);
+  fireEvent.keyDown(model, { key: 'Escape' });
+  expect(model).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.keyDown(model, { key: 'ArrowDown' });
+  fireEvent.keyDown(model, { key: 'ArrowDown' });
+  const option = screen.getAllByRole('option')[1];
+  expect(option).toHaveAttribute('tabindex', '-1');
+  expect(model).toHaveAttribute('aria-activedescendant', option.id);
+  fireEvent.keyDown(model, { key: 'Enter' });
+  expect(model).toHaveValue(option.firstElementChild?.textContent);
+  expect(model).not.toHaveAttribute('aria-activedescendant');
+});
+
 it('añade un modelo de Anthropic con el endpoint del preset y el ID como nombre', async () => {
   const save = vi.spyOn(aiProvidersApi, 'aiProviderCustomSave').mockResolvedValue({ id: customProvider.id, provider: customProvider });
   render(<ProvidersView />);

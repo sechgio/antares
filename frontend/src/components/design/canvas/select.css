@@ -60,11 +60,14 @@
     color: var(--text-primary);
     font-size: var(--font-size-sm);
     cursor: pointer;
-    outline: none;
   }
-  .cv-select option:hover,
   .cv-select option:focus-visible {
     background: var(--bg-input);
+  }
+  @media (hover: hover) {
+    .cv-select option:hover {
+      background: var(--bg-input);
+    }
   }
   .cv-select option:checked {
     font-weight: var(--font-weight-medium);
@@ -93,8 +96,10 @@
   outline: none;
   transition: border-color 0.1s ease;
 }
-.ds-select-box:hover {
-  border-color: var(--border-medium);
+@media (hover: hover) {
+  .ds-select-box:hover {
+    border-color: var(--border-medium);
+  }
 }
 .ds-select-box:focus-visible {
   border-color: var(--accent-primary);

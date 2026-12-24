@@ -51,6 +51,46 @@ function fixture(t, blockedWrites = 1) {
   };
 }
 
+test('una pausa breve conserva el orden de las consultas y envía una mutación una sola vez', async (t) => {
+  const { proc, writes, reply, router, pending } = fixture(t, 2);
+  const methods = ['panel_aviso_corte_compute_match', 'version', 'theme_save', 'theme_get'];
+  const results = Promise.allSettled(methods.map((method) => router._callBackend(method, {})));
+  await new Promise(setImmediate);
+  assert.equal(pending(), 4);
+  assert.equal(writes.length, 1);
+  proc.stdin.emit('drain');
+  assert.equal(writes.length, 2);
+  proc.stdin.emit('drain');
+  proc.stdin.emit('drain');
+  assert.deepEqual(writes.map((request) => request.method), methods);
+  for (const i of [2, 3, 0, 1]) reply(i);
+  assert.deepEqual(await results, methods.map((value) => ({ status: 'fulfilled', value })));
+  assert.equal(pending(), 0);
+  assert.equal(proc.stdin.listenerCount('drain'), 0);
+});
+
+test('la saturación prolongada libera el cupo y un drain tardío no ejecuta la mutación', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { proc, router, writes, reply, pending } = fixture(t);
+  const first = router._sendRequest('formats', {});
+  const blocked = assert.rejects(router._sendRequest('theme_save', {}), {
+    category: 'CAPACITY_EXCEEDED',
+    details: { reason: 'ipc_stdin_backpressure', retryable: true, pending: 1, limit: 1 },
+  });
+  assert.equal(pending(), 2);
+  t.mock.timers.tick(250);
+  await blocked;
+  assert.equal(pending(), 1);
+  proc.stdin.emit('drain');
+  assert.equal(writes.length, 1);
+  reply(0);
+  await first;
+  const next = router._sendRequest('theme_save', {});
+  reply(1);
+  assert.equal(await next, 'theme_save');
+  assert.equal(pending(), 0);
+});
+
 test('un segundo chat espera al contexto de memoria y conserva el orden tras dos pausas', async (t) => {
   const { proc, writes, reply, router, pending } = fixture(t, 2);
   const methods = [memory, artifacts, approvals];
@@ -131,15 +171,15 @@ test('una señal tardía del proceso anterior no envía la operación a ninguno 
   assert.equal(pending(), 0);
 });
 
-for (const event of ['error', 'close']) {
+for (const event of ['error', 'close', 'exit']) {
   test(`un ${event} libera los turnos pendientes sin reenviarlos`, async (t) => {
     const { proc, router, pending, writes } = fixture(t);
     const requests = Promise.allSettled(
-      [memory, artifacts, approvals].map((method) => router._sendRequest(method, {})),
+      [memory, artifacts, approvals, 'theme_save'].map((method) => router._sendRequest(method, {})),
     );
-    assert.equal(pending(), 3);
+    assert.equal(pending(), 4);
     if (event === 'error') proc.stdin.emit('error', new Error('EPIPE'));
-    else proc.emit('close');
+    else proc.emit(event);
     for (const result of await requests) {
       assert.equal(result.status, 'rejected');
       assert.match(result.reason.message, /EPIPE|process exited/);

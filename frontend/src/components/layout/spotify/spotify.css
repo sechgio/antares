@@ -5,7 +5,9 @@
 .antares-spotify-bar .radio-name{flex:none;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font-size:var(--font-size-xs);line-height:var(--leading-normal)}
 .antares-spotify-bar[data-spotify-playing=true] .radio-name{color:var(--accent-text)}
 .antares-spotify-bar:not([data-spotify-ready=true]) .antares-radio-action{opacity:.4}
-.antares-spotify-bar:not([data-spotify-ready=true]) .antares-radio-action:hover{opacity:1}
+@media (hover: hover) {
+  .antares-spotify-bar:not([data-spotify-ready=true]) .antares-radio-action:hover{opacity:1}
+}
 @media (max-width:680px){
   .antares-spotify-bar .radio-name,.antares-radio-bar .radio-name{display:none}
   .antares-radio-waveform{display:none}
@@ -24,7 +26,9 @@
 .antares-spotify-device{display:flex;align-items:center;gap:4px;margin-top:3px;font-size:var(--font-size-2xs);color:var(--text-muted)}
 .antares-spotify-tabs{display:flex;gap:2px;padding:4px 2px 2px;border-top:1px solid var(--border-subtle);margin-top:4px}
 .antares-spotify-tab{flex:1;padding:3px 0;border-radius:var(--radius-sm);font-size:var(--font-size-2xs);color:var(--text-muted);text-align:center}
-.antares-spotify-tab:hover{background:var(--bg-elevated);color:var(--text-primary)}
+@media (hover: hover) {
+  .antares-spotify-tab:hover{background:var(--bg-elevated);color:var(--text-primary)}
+}
 .antares-spotify-tab[data-active=true]{background:var(--bg-elevated);color:var(--accent-text)}
 .antares-spotify-row-meta{display:block;font-size:var(--font-size-2xs);line-height:var(--leading-snug);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .antares-spotify-list{height:auto;max-height:200px;min-height:0}
@@ -34,7 +38,9 @@
 .antares-spotify-liked{color:var(--accent-text)}
 .antares-spotify-refresh{display:flex;justify-content:flex-end;padding:2px 4px}
 .antares-spotify-link{display:inline-flex;align-items:center;gap:4px;font-size:var(--font-size-2xs);color:var(--text-muted);padding:2px 4px;border-radius:var(--radius-sm)}
-.antares-spotify-link:hover{color:var(--text-primary);background:var(--bg-elevated)}
+@media (hover: hover) {
+  .antares-spotify-link:hover{color:var(--text-primary);background:var(--bg-elevated)}
+}
 .antares-spotify-footer{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 2px;border-top:1px solid var(--border-subtle);margin-top:4px}
 .antares-spotify-hint{font-size:var(--font-size-2xs);line-height:var(--leading-normal);color:var(--text-muted);padding:2px 6px}
 .antares-spotify-hint code{font-size:var(--font-size-2xs);color:var(--text-secondary)}
@@ -46,7 +52,9 @@
 .antares-spotify-input:focus{border-color:var(--border-medium)}
 .antares-spotify-input::placeholder{color:var(--text-muted)}
 .antares-spotify-primary{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;padding:6px 0;border-radius:var(--radius-md);border:1px solid var(--border-medium);background:var(--bg-base);font-size:var(--font-size-xs);color:var(--text-secondary);transition:color .15s,border-color .15s}
-.antares-spotify-primary:hover:not(:disabled){border-color:var(--border-active);color:var(--text-primary)}
+@media (hover: hover) {
+  .antares-spotify-primary:hover:not(:disabled){border-color:var(--border-active);color:var(--text-primary)}
+}
 .antares-spotify-primary:disabled{opacity:.5}
 .antares-spotify-awaiting{display:flex;flex-direction:column;gap:4px}
 .antares-spotify-awaiting-line{display:flex;align-items:center;gap:6px;font-size:var(--font-size-2xs);color:var(--text-muted)}

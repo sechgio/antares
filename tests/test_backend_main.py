@@ -89,6 +89,37 @@ def _run_main_until_eof(monkeypatch, *, warm_env: str | None) -> dict[str, int]:
     return counts
 
 
+def test_eof_waits_for_ot_export_to_release_files_without_cancelling_other_jobs(monkeypatch) -> None:
+    from backend.core import jobs
+
+    manager = jobs.JobManager()
+    monkeypatch.setattr(jobs, "get_job_manager", lambda: manager)
+    release = threading.Event()
+    other = threading.Event()
+    manager.create_job("informes_ot", {}, lambda job: release.wait(5), job_id="ot")
+    manager.create_job("other", {}, lambda job: other.wait(5), job_id="other")
+    ot = manager.get_job("ot")
+    unrelated = manager.get_job("other")
+    assert ot and ot.thread and unrelated and unrelated.thread
+    join = ot.thread.join
+
+    def finish(timeout=None):
+        assert ot.state.cancel_requested
+        release.set()
+        join(timeout)
+
+    monkeypatch.setattr(ot.thread, "join", finish)
+    try:
+        _run_main_until_eof(monkeypatch, warm_env=None)
+        assert release.is_set() and not ot.thread.is_alive()
+        assert not unrelated.state.cancel_requested and unrelated.thread.is_alive()
+    finally:
+        release.set()
+        other.set()
+        join(5)
+        unrelated.thread.join(5)
+
+
 def test_main_warms_deferred_for_true_yes_env(monkeypatch) -> None:
     for value in ("true", "YES"):
         counts = _run_main_until_eof(monkeypatch, warm_env=value)
@@ -769,6 +800,29 @@ def test_heavy_deps_trigger_warms_only_deps_of_the_method(monkeypatch) -> None:
 
     backend_main._trigger_heavy_deps_warm("db_export")
     assert warmed[-1] == ("openpyxl",)
+
+
+def test_excel_warms_only_when_an_ot_review_starts_on_windows(monkeypatch) -> None:
+    from backend.core.informes_ot import excel
+
+    handlers = MagicMock()
+    worker = MagicMock()
+    monkeypatch.setattr(backend_main, "HANDLERS", handlers)
+    monkeypatch.setattr(backend_main.threading, "Thread", _ImmediateThread)
+    monkeypatch.setattr(excel, "worker", worker)
+    monkeypatch.setattr(sys, "platform", "linux")
+    backend_main._trigger_heavy_deps_warm("informes_ot_review")
+    monkeypatch.setattr(sys, "platform", "win32")
+    backend_main._trigger_heavy_deps_warm("informes_ot_start")
+    backend_main._trigger_heavy_deps_warm("informes_ot_preview")
+    worker.warm_up.assert_not_called()
+    backend_main._trigger_heavy_deps_warm("informes_ot_review")
+    worker.warm_up.assert_called_once_with()
+    handlers.warm_heavy_deps.assert_called_with(("openpyxl",))
+    handlers.reset_mock()
+    worker.warm_up.side_effect = backend_main.AntaresBaseException("Excel no disponible")
+    backend_main._trigger_heavy_deps_warm("informes_ot_review")
+    handlers.warm_heavy_deps.assert_called_once_with(("openpyxl",))
 
 
 def test_heavy_deps_trigger_skips_methods_without_deps(monkeypatch) -> None:

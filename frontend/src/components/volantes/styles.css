@@ -74,8 +74,10 @@
     border: none;
 }
 
-.vgen-app .vgen-sidebar-content::-webkit-scrollbar-thumb:hover {
-    background: var(--scrollbar-thumb-hover);
+@media (hover: hover) {
+  .vgen-app .vgen-sidebar-content::-webkit-scrollbar-thumb:hover {
+      background: var(--scrollbar-thumb-hover);
+  }
 }
 
 .vgen-app button,
@@ -216,7 +218,7 @@
 }
 
 .v-btn:active {
-    transform: scale(0.97);
+    transform: scale(var(--press-scale, 0.97));
 }
 
 .v-btn svg {
@@ -230,8 +232,10 @@
     color: var(--vgen-ink);
 }
 
-.v-btn-outline:hover {
-    background: var(--vgen-bg-canvas);
+@media (hover: hover) {
+  .v-btn-outline:hover {
+      background: var(--vgen-bg-canvas);
+  }
 }
 
 .vgen-btn-clear {
@@ -239,9 +243,11 @@
     border-color: color-mix(in srgb, var(--vgen-danger) 45%, var(--vgen-line));
 }
 
-.vgen-btn-clear:hover {
-    background: color-mix(in srgb, var(--vgen-danger) 10%, transparent);
-    border-color: var(--vgen-danger);
+@media (hover: hover) {
+  .vgen-btn-clear:hover {
+      background: color-mix(in srgb, var(--vgen-danger) 10%, transparent);
+      border-color: var(--vgen-danger);
+  }
 }
 
 .v-btn-primary {
@@ -249,9 +255,11 @@
     color: var(--vgen-on-accent);
 }
 
-.v-btn-primary:hover {
-    background: var(--accent-primary-hover);
-    box-shadow: var(--vgen-shadow-md);
+@media (hover: hover) {
+  .v-btn-primary:hover {
+      background: var(--accent-primary-hover);
+      box-shadow: var(--vgen-shadow-md);
+  }
 }
 
 .vgen-workspace {
@@ -322,8 +330,10 @@
     font-family: inherit;
 }
 
-.vgen-input:hover {
-    background: color-mix(in srgb, var(--vgen-bg-input) 88%, var(--vgen-ink) 12%);
+@media (hover: hover) {
+  .vgen-input:hover {
+      background: color-mix(in srgb, var(--vgen-bg-input) 88%, var(--vgen-ink) 12%);
+  }
 }
 
 .vgen-input:focus {
@@ -378,9 +388,11 @@ textarea.vgen-input {
     transition-property: color, background-color, border-color, box-shadow, opacity, transform;
 }
 
-.vgen-record-item:hover {
-    border-color: var(--vgen-line-strong);
-    box-shadow: var(--vgen-shadow-sm);
+@media (hover: hover) {
+  .vgen-record-item:hover {
+      border-color: var(--vgen-line-strong);
+      box-shadow: var(--vgen-shadow-sm);
+  }
 }
 
 .vgen-record-item.active {
@@ -422,16 +434,17 @@ textarea.vgen-input {
     cursor: pointer;
 }
 
-.v-icon-btn:hover {
-    background: var(--vgen-bg-canvas);
-    color: var(--vgen-ink);
-    border-color: var(--vgen-line-strong);
-}
-
-.v-icon-btn.danger:hover {
-    background: var(--vgen-danger-fill);
-    color: var(--vgen-on-danger);
-    border-color: var(--vgen-danger);
+@media (hover: hover) {
+  .v-icon-btn:hover {
+      background: var(--vgen-bg-canvas);
+      color: var(--vgen-ink);
+      border-color: var(--vgen-line-strong);
+  }
+  .v-icon-btn.danger:hover {
+      background: var(--vgen-danger-fill);
+      color: var(--vgen-on-danger);
+      border-color: var(--vgen-danger);
+  }
 }
 
 .vgen-logos-grid {
@@ -460,7 +473,7 @@ textarea.vgen-input {
 }
 
 .v-upload-box:active {
-    transform: scale(0.985);
+    transform: scale(var(--press-scale, 0.985));
 }
 
 .vgen-logos-grid .v-upload-box,
@@ -477,10 +490,12 @@ textarea.vgen-input {
     height: 100%;
     max-height: 44px;
     object-fit: contain;
-}.v-upload-box:hover{
-    border-color: var(--vgen-accent);
-    background: var(--vgen-bg-panel);
-}
+}@media (hover: hover) {
+   .v-upload-box:hover{
+      border-color: var(--vgen-accent);
+      background: var(--vgen-bg-panel);
+  }
+ }
 
 .v-upload-box svg {
     color: var(--vgen-ink-faint);
@@ -512,9 +527,11 @@ textarea.vgen-input {
     position: relative;
 }
 
-.vgen-section:hover {
-    border-color: color-mix(in srgb, var(--vgen-line-strong) 65%, transparent);
-    box-shadow: none;
+@media (hover: hover) {
+  .vgen-section:hover {
+      border-color: color-mix(in srgb, var(--vgen-line-strong) 65%, transparent);
+      box-shadow: none;
+  }
 }
 
 .vgen-section-logos {
@@ -526,9 +543,11 @@ textarea.vgen-input {
     transition: border-color 180ms ease;
 }
 
-.vgen-section-logos:hover {
-    border-color: color-mix(in srgb, var(--vgen-line-strong) 65%, transparent);
-    box-shadow: none;
+@media (hover: hover) {
+  .vgen-section-logos:hover {
+      border-color: color-mix(in srgb, var(--vgen-line-strong) 65%, transparent);
+      box-shadow: none;
+  }
 }
 
 .vgen-group-title {
@@ -600,7 +619,6 @@ textarea.vgen-input {
 }
 
 .vgen-inset-input:focus {
-    outline: none;
     color: var(--vgen-ink);
 }
 
@@ -665,8 +683,10 @@ textarea.vgen-input {
     transition: background 0.2s;
 }
 
-.vgen-range:hover {
-    background: var(--vgen-line-strong);
+@media (hover: hover) {
+  .vgen-range:hover {
+      background: var(--vgen-line-strong);
+  }
 }
 
 .vgen-range::-webkit-slider-thumb {
@@ -682,8 +702,10 @@ textarea.vgen-input {
     transition: transform 0.15s;
 }
 
-.vgen-range::-webkit-slider-thumb:hover {
-    transform: scale(1.1);
+@media (hover: hover) {
+  .vgen-range::-webkit-slider-thumb:hover {
+      transform: scale(1.1);
+  }
 }
 
 .vgen-range::-moz-range-thumb {
@@ -717,7 +739,7 @@ textarea.vgen-input {
     align-items: center;
     justify-content: center;
     width: 26px;
-    height: 22px;
+    height: 24px;
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
     background: transparent;
@@ -728,10 +750,12 @@ textarea.vgen-input {
     padding: 0;
 }
 
-.vgen-bullet-btn:hover {
-    color: var(--vgen-ink);
-    background: var(--vgen-bg-panel);
-    border-color: var(--vgen-line);
+@media (hover: hover) {
+  .vgen-bullet-btn:hover {
+      color: var(--vgen-ink);
+      background: var(--vgen-bg-panel);
+      border-color: var(--vgen-line);
+  }
 }
 
 .vgen-bullet-btn.active {
@@ -769,13 +793,15 @@ textarea.vgen-input {
     overflow: hidden;
 }
 
-.vgen-color-swatch:hover {
-    transform: scale(1.12);
-    box-shadow: var(--shadow-sm);
+@media (hover: hover) {
+  .vgen-color-swatch:hover {
+      transform: scale(1.12);
+      box-shadow: var(--shadow-sm);
+  }
 }
 
 .vgen-color-swatch:active {
-    transform: scale(0.94);
+    transform: scale(var(--press-scale, 0.94));
 }
 
 .vgen-color-swatch.active {
@@ -789,8 +815,10 @@ textarea.vgen-input {
     border-color: var(--vgen-line-strong);
 }
 
-.vgen-color-custom:hover {
-    border-color: var(--vgen-ink-soft);
+@media (hover: hover) {
+  .vgen-color-custom:hover {
+      border-color: var(--vgen-ink-soft);
+  }
 }
 
 .vgen-range-block {
@@ -1771,21 +1799,27 @@ textarea.vgen-input {
     transition-property: color, background-color, border-color, box-shadow, opacity, transform;
 }
 
-.vgen-floating-panel-btn:hover {
-    background: var(--vgen-bg-canvas);
-    border-color: var(--vgen-line-strong);
+@media (hover: hover) {
+  .vgen-floating-panel-btn:hover {
+      background: var(--vgen-bg-canvas);
+      border-color: var(--vgen-line-strong);
+  }
 }
 
-.vgen-floating-panel-btn.pin:hover,
 .vgen-floating-panel-btn.pin.active {
     color: var(--vgen-accent);
     border-color: var(--vgen-accent);
 }
-
-.vgen-floating-panel-btn.close:hover {
-    background: var(--vgen-danger-fill);
-    border-color: var(--vgen-danger);
-    color: var(--vgen-on-danger);
+@media (hover: hover) {
+  .vgen-floating-panel-btn.pin:hover {
+      color: var(--vgen-accent);
+      border-color: var(--vgen-accent);
+  }
+  .vgen-floating-panel-btn.close:hover {
+      background: var(--vgen-danger-fill);
+      border-color: var(--vgen-danger);
+      color: var(--vgen-on-danger);
+  }
 }
 
 .vgen-floating-panel-tabs {
@@ -1811,8 +1845,10 @@ textarea.vgen-input {
     font-family: inherit;
 }
 
-.vgen-floating-panel-tabs button:hover {
-    color: var(--vgen-ink);
+@media (hover: hover) {
+  .vgen-floating-panel-tabs button:hover {
+      color: var(--vgen-ink);
+  }
 }
 
 .vgen-floating-panel-tabs button.active {
@@ -1864,10 +1900,12 @@ textarea.vgen-input {
     transition-property: color, background-color, border-color, box-shadow, opacity, transform;
 }
 
-.vgen-fab:hover {
-    background: color-mix(in srgb, var(--vgen-ink) 88%, var(--vgen-bg-main));
-    box-shadow: var(--shadow-md);
-    transform: translateY(-50%) scale(1.04);
+@media (hover: hover) {
+  .vgen-fab:hover {
+      background: color-mix(in srgb, var(--vgen-ink) 88%, var(--vgen-bg-main));
+      box-shadow: var(--shadow-md);
+      transform: translateY(-50%) scale(1.04);
+  }
 }
 
 .vgen-fab.active {
@@ -1876,7 +1914,7 @@ textarea.vgen-input {
 }
 
 .vgen-fab:active {
-    transform: translateY(-50%) scale(0.95);
+    transform: translateY(-50%) scale(var(--press-scale, 0.95));
 }
 
 .vgen-fab svg {
@@ -1884,8 +1922,10 @@ textarea.vgen-input {
     transition: transform 0.3s ease;
 }
 
-.vgen-fab:hover svg {
-    transform: rotate(45deg);
+@media (hover: hover) {
+  .vgen-fab:hover svg {
+      transform: rotate(45deg);
+  }
 }
 
 .vgen-fab-check {
@@ -1919,9 +1959,11 @@ textarea.vgen-input {
     color: var(--vgen-ink);
 }
 
-.vgen-date-picker .app-date-picker-trigger:hover:not(:disabled) {
-    border-color: transparent;
-    background: color-mix(in srgb, var(--vgen-bg-input) 88%, var(--vgen-ink) 12%);
+@media (hover: hover) {
+  .vgen-date-picker .app-date-picker-trigger:hover:not(:disabled) {
+      border-color: transparent;
+      background: color-mix(in srgb, var(--vgen-bg-input) 88%, var(--vgen-ink) 12%);
+  }
 }
 
 .vgen-date-picker .app-date-picker-trigger:focus-visible,
@@ -1935,9 +1977,13 @@ textarea.vgen-input {
     color: var(--vgen-ink-soft);
 }
 
-.vgen-date-picker .app-date-picker-trigger.is-open .app-date-picker-trigger-icon,
-.vgen-date-picker .app-date-picker-trigger:hover:not(:disabled) .app-date-picker-trigger-icon {
+.vgen-date-picker .app-date-picker-trigger.is-open .app-date-picker-trigger-icon {
     color: var(--vgen-accent);
+}
+@media (hover: hover) {
+  .vgen-date-picker .app-date-picker-trigger:hover:not(:disabled) .app-date-picker-trigger-icon {
+      color: var(--vgen-accent);
+  }
 }
 
 @keyframes vgen-popup-in {
@@ -1978,12 +2024,14 @@ textarea.vgen-input {
     text-align: left;
 }
 
-.vgen-time-picker-trigger:hover {
-    background: color-mix(in srgb, var(--vgen-bg-input) 88%, var(--vgen-ink) 12%);
+@media (hover: hover) {
+  .vgen-time-picker-trigger:hover {
+      background: color-mix(in srgb, var(--vgen-bg-input) 88%, var(--vgen-ink) 12%);
+  }
 }
 
 .vgen-time-picker-trigger:active {
-    transform: scale(0.985);
+    transform: scale(var(--press-scale, 0.985));
 }
 
 .vgen-time-picker-trigger.is-open {
@@ -2089,13 +2137,15 @@ textarea.vgen-input {
     padding: 0;
 }
 
-.vgen-time-list-item:hover {
-    background: color-mix(in srgb, var(--vgen-ink) 6%, transparent);
-    color: var(--vgen-ink);
+@media (hover: hover) {
+  .vgen-time-list-item:hover {
+      background: color-mix(in srgb, var(--vgen-ink) 6%, transparent);
+      color: var(--vgen-ink);
+  }
 }
 
 .vgen-time-list-item:active {
-    transform: scale(0.97);
+    transform: scale(var(--press-scale, 0.97));
 }
 
 .vgen-time-list-item.is-selected {
@@ -2120,12 +2170,14 @@ textarea.vgen-input {
     font-family: inherit;
 }
 
-.vgen-time-picker-now:hover {
-    background: color-mix(in srgb, var(--vgen-accent) 10%, transparent);
+@media (hover: hover) {
+  .vgen-time-picker-now:hover {
+      background: color-mix(in srgb, var(--vgen-accent) 10%, transparent);
+  }
 }
 
 .vgen-time-picker-now:active {
-    transform: scale(0.97);
+    transform: scale(var(--press-scale, 0.97));
 }
 
 @keyframes vgen-fab-check-in {

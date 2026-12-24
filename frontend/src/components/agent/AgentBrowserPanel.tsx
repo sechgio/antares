@@ -403,7 +403,7 @@ export default function AgentBrowserPanel({
                       aria-label={`Cerrar ${name}`}
                       title="Cerrar pestaña"
                       onClick={() => void run('close', { tab: tab.id })}
-                      className={`mr-1 flex size-4 shrink-0 items-center justify-center rounded-sm text-[var(--text-muted)] transition-opacity hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100 ${tab.active ? 'opacity-100' : 'opacity-0'}`}
+                      className={`flex size-6 shrink-0 items-center justify-center rounded-sm text-[var(--text-muted)] transition-opacity hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 ${tab.active ? 'opacity-100' : 'opacity-0'}`}
                     >
                       <X size={12} />
                     </button>
@@ -571,10 +571,14 @@ export default function AgentBrowserPanel({
             type="button"
             className={navButton}
             aria-label="Recargar"
+            aria-busy={state.loading}
             disabled={!state.open}
             onClick={() => void run('reload', selectedTab)}
           >
-            {state.loading ? <Loader2 size={14} className="animate-spin" /> : <RotateCw size={14} />}
+            <span className="relative inline-flex shrink-0" aria-hidden="true">
+              <RotateCw size={14} className={state.loading ? 'invisible' : undefined} />
+              {state.loading && <Loader2 size={14} className="absolute inset-0 animate-spin" />}
+            </span>
           </button>
           <form
             className="mx-1 min-w-0 flex-1"

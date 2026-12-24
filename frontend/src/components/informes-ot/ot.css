@@ -1,60 +1,27 @@
 .ot {
-  --ot-active: color-mix(in srgb, var(--accent-blue) 9%, var(--bg-base));
+  --ot-active: color-mix(in srgb, var(--accent-primary) 9%, var(--bg-base));
   --ot-line: 1px solid var(--border-subtle);
   container-type: inline-size;
   height: 100%;
   overflow: auto;
-  padding: 0 clamp(16px, 2vw, 36px);
+  display: flex;
+  flex-wrap: wrap;
   color: var(--text-primary);
   font-size: var(--font-size-base);
   font-variant-numeric: tabular-nums;
-  accent-color: var(--accent-blue);
+  background: var(--bg-base);
+  accent-color: var(--accent-primary);
 }
-.ot header,
-.ot ol,
-.ot li,
-.ot footer,
-.ot-fields,
-.ot-input,
-.ot-strip,
-.ot-review,
-.ot-bar,
-.ot-tools,
-.ot-info {
-  display: flex;
-  gap: 14px;
-  align-items: center;
-}
-.ot header,
-.ot-fields,
-.ot-bar,
-.ot-tools {
-  flex-wrap: wrap;
-  justify-content: space-between;
-}
-.ot header {
-  padding: 22px 0;
-  border-bottom: var(--ot-line);
-}
-.ot h1,
 .ot h2,
-.ot strong,
-.ot th,
-.ot [aria-current] {
+.ot strong {
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
-}
-.ot h1 {
-  font-size: var(--font-size-xl);
-  letter-spacing: -0.02em;
 }
 .ot h2 {
   font-size: var(--font-size-lg);
 }
 .ot p,
-.ot li,
 .ot summary,
-.ot-info,
 .ot-fields,
 .ot small {
   color: var(--text-secondary);
@@ -64,98 +31,123 @@
   margin: 6px 0;
   overflow-wrap: anywhere;
 }
-.ot header p {
-  margin: 0 0 4px;
-}
-.ot ol {
-  gap: 12px;
-}
-.ot li {
+.ot-setup footer {
+  display: flex;
   gap: 8px;
-}
-.ot li + li::before {
-  content: '';
-  width: 22px;
-  border-top: var(--ot-line);
-}
-.ot [aria-current] {
-  color: var(--accent-blue);
-}
-.ot section,
-.ot section + footer {
-  max-width: 820px;
-  margin: 0 auto;
-}
-.ot section {
-  padding: clamp(24px, 6vh, 66px) 0 8px;
-}
-.ot-input,
-.ot-review > aside,
-.ot-scroll,
-.ot-fields:is(fieldset) {
-  border: var(--ot-line);
-  border-radius: var(--radius-lg);
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 12px 16px;
   background: var(--bg-surface);
 }
-.ot-input {
-  margin-top: 14px;
-  padding: 18px 22px;
+.ot-fields,
+.ot-fields label,
+.ot-fields > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
 }
-.ot-input > div,
-.ot-scroll {
+.ot-fields {
+  gap: 12px;
+  margin: 16px 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+.ot-fields .ot-range {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr));
+  gap: 8px;
+}
+.ot-range .app-date-picker-trigger {
+  min-height: 30px;
+}
+.ot-export section {
+  padding: 16px;
+}
+.ot-export header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+.ot-export h2 {
+  font-size: var(--font-size-base);
+}
+.ot-export header small {
+  margin-left: auto;
+  font-size: var(--font-size-xs);
+}
+.ot-export header [role='img'] {
+  display: flex;
+  padding: 4px;
+  cursor: help;
+  border-radius: var(--radius-md);
+}
+.ot-progress {
+  align-items: center;
+  min-height: 62px;
+}
+.ot-progress-detail {
   flex: 1;
   min-width: 0;
 }
-.ot footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  justify-content: flex-end;
-  padding: 14px 0;
-  background: var(--bg-base);
-}
-.ot footer button:disabled {
+.ot-progress [role='status'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary);
-  opacity: 0.8;
 }
-.ot-fields {
-  margin: 16px 0;
-  align-items: end;
-  justify-content: flex-start;
+.ot-progress .truncate {
+  white-space: pre;
 }
-.ot-fields:is(fieldset) {
-  padding: 22px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+.ot-progress [role='progressbar'] {
+  height: 4px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
 }
-.ot-fields > div,
-.ot-fields label {
-  display: grid;
-  gap: 5px;
-  min-width: 148px;
+.ot-progress [role='progressbar'] span {
+  display: block;
+  height: 100%;
+  background: var(--accent-primary);
+  border-radius: inherit;
+}
+.ot-progress button {
+  width: 32px;
+  height: 32px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ot-progress [role='progressbar'] span {
+    transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
 }
 .ot input:not([type='checkbox']) {
   min-width: 0;
   border: 1px solid var(--border-medium);
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
-  padding: 7px 10px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  padding: 6px 8px;
   color: var(--text-primary);
 }
-.ot :is(input, button, summary):focus-visible {
-  outline: 2px solid var(--accent-blue);
+.ot :is(input, button, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
 }
-.ot progress {
-  width: 50%;
+.ot button:focus-visible,
+.ot button:focus-visible span {
+  transition: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  .ot tbody tr:hover {
+  .ot .ot-strip button:hover {
+    border-color: var(--border-control);
+  }
+  .ot .ot-pick:enabled:hover {
     background: var(--bg-elevated);
   }
-  .ot .ot-strip button:hover,
-  .ot .ot-input:hover {
-    border-color: var(--border-control);
+  .ot .ot-setup footer button[data-variant='primary']:enabled:hover {
+    background: var(--accent-primary-hover);
   }
 }
 @media (prefers-reduced-motion: no-preference) and (pointer: fine) {
@@ -166,84 +158,146 @@
     transform: scale(0.97);
   }
 }
-.ot li span,
-.ot-file-icon {
-  display: grid;
-  place-items: center;
-}
-.ot li span {
-  width: 25px;
-  height: 25px;
-  border-radius: 50%;
-  background: var(--bg-elevated);
-  border: var(--ot-line);
-}
-.ot li[aria-current] span {
-  background: var(--accent-primary);
-  color: var(--text-on-accent);
-  border-color: transparent;
-}
-.ot li[data-done='true'] span {
-  background: var(--ot-active);
-  color: var(--accent-blue);
-}
-.ot-file-icon {
-  height: 46px;
-  width: 46px;
-  border-radius: var(--radius-lg);
-  color: var(--accent-green);
-  background: color-mix(in srgb, currentColor 10%, transparent);
-}
-.ot-input[data-slot='photos'] .ot-file-icon {
-  color: var(--accent-blue);
-}
-.ot-input small {
-  margin-left: 10px;
-}
-.ot-input p {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  margin: 3px 0 0;
-}
-.ot-input[data-loaded='true'] p {
-  color: var(--text-primary);
-}
-.ot-input[data-over='true'],
-.ot-strip[data-over='true'] {
+.ot [data-over='true'] {
   background: var(--ot-active);
   outline: 2px dashed var(--accent-blue);
   outline-offset: -2px;
 }
-.ot .ot-ready {
-  color: var(--accent-green);
+.ot-files,
+.ot-export {
+  width: 340px;
+  max-width: 100%;
+  height: 100%;
 }
-.ot section > p + .ot-input {
-  margin-top: 26px;
+.ot :is(.ot-files, .ot-export)[data-enter='true'] {
+  transition: opacity 100ms var(--ease-out);
+  @starting-style {
+    opacity: 0.65;
+  }
 }
-
-.ot[data-step='1'],
-.ot-workspace:not([hidden]) {
+@media (prefers-reduced-motion: no-preference) {
+  .ot :is(.ot-files, .ot-export)[data-enter='true'] {
+    transition:
+      opacity 180ms var(--ease-out),
+      transform 180ms var(--ease-out);
+  }
+  @starting-style {
+    .ot-export[data-enter='true'] {
+      transform: translateX(8px);
+    }
+    .ot-files[data-enter='true'] {
+      transform: translateX(-8px);
+    }
+  }
+}
+.ot-setup {
   display: flex;
   flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border-right: var(--ot-line);
+  scroll-padding-bottom: 68px;
 }
-.ot-workspace:not([hidden]) {
+.ot-sources {
+  padding: 8px;
+}
+.ot-source,
+.ot-pick {
+  display: flex;
+  align-items: center;
+  color: var(--text-secondary);
+  border-radius: var(--radius-lg);
+}
+.ot-pick + button {
+  width: 32px;
+  height: 32px;
+}
+.ot-pick {
   flex: 1;
-  min-height: 0;
+  min-width: 0;
+  gap: 10px;
+  padding: 9px 8px;
+  text-align: left;
+  font-size: var(--font-size-sm);
 }
-.ot[data-step='1'] footer {
-  position: static;
+.ot-pick > svg:first-child {
+  color: var(--accent-green);
 }
-@container (max-width:840px) {
-  .ot-workspace:not([hidden]) {
-    flex: none;
+.ot-source[data-slot='photos'] .ot-pick > svg:first-child {
+  color: var(--accent-blue);
+}
+.ot-pick > span {
+  flex: 1;
+  min-width: 0;
+}
+.ot-pick small {
+  display: flex;
+  gap: 4px;
+  white-space: nowrap;
+  margin-top: 2px;
+  font-size: var(--font-size-xs);
+}
+.ot-pick small span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ot-setup footer button[data-variant='primary']:enabled {
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
+}
+.ot-setup footer button[data-variant='primary']:disabled {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+.ot-setup [role='alert'] {
+  padding: 0 12px;
+}
+.ot-setup footer > button {
+  flex: 1;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.ot-workspace,
+.ot-live {
+  flex: 1;
+  min-width: 0;
+}
+.ot-workspace,
+.ot-workspace aside,
+.ot-live {
+  height: 100%;
+}
+.ot-welcome {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+}
+.ot-welcome svg {
+  margin-bottom: 14px;
+  color: var(--text-muted);
+}
+@container (max-width:720px) {
+  .ot-files,
+  .ot-export {
+    width: 100%;
+    height: auto;
   }
-}
-@container (max-width:1100px) {
-  .ot header {
-    padding: 14px 0;
+  .ot-setup {
+    height: auto;
+    border-right: none;
+    border-bottom: var(--ot-line);
   }
-  .ot h1 {
-    font-size: var(--font-size-lg);
+  .ot-workspace,
+  .ot-live {
+    flex-basis: 100%;
+    height: 75vh;
+  }
+  .ot-workspace:has(.ot-welcome) {
+    height: auto;
   }
 }

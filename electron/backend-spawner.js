@@ -318,6 +318,33 @@ function _releaseStartCycleIfOwned(myAbort) {
     _readyReject?.(new Error('Backend start aborted'));
   }
 }
+function _acceptStartedProcess({ proc, params, startedAt }, owner) {
+  if (_isShuttingDown || owner?.signal.aborted) {
+    logInfo('[backend-spawner] Start cycle aborted after spawn.');
+    if (pythonProcess === proc) {
+      _forceKillProcess(proc);
+      pythonProcess = null;
+    }
+    _releaseStartCycleIfOwned(owner);
+    return false;
+  }
+  if (pythonProcess !== proc) throw new Error('Python backend exited during handshake');
+  if (params?.backend_version) setAppContext({ backendVersion: params.backend_version });
+  _readyDegraded = params?.status === 'degraded';
+  _readyFailedHandlerModules = Array.isArray(params?.failed_handler_modules) ? params.failed_handler_modules : [];
+  if (_readyDegraded) {
+    console.warn('[backend-spawner] backend ready with status=degraded; failed_handler_modules=', _readyFailedHandlerModules);
+  }
+  appendLogEvent(_readyDegraded ? 'WARN' : 'INFO', 'backend.ready', {
+    component: 'backend',
+    pid: _intOrUndef(proc.pid),
+    outcome: _readyDegraded ? 'degraded' : 'success',
+    reason: _readyDegraded ? 'failed_handler_modules' : undefined,
+    message: _readyDegraded ? JSON.stringify(_readyFailedHandlerModules) : undefined,
+    duration_ms: Date.now() - startedAt,
+  });
+  return true;
+}
 function _preemptStartCycle(reason) {
   _abortController(_currentStart?.abort, reason ? `Preempted in-flight start cycle: ${reason}` : null);
   _clearStartCycle();
@@ -390,16 +417,8 @@ async function startPythonBackend(isDev, attempt = 1) {
   const myAbort = _currentStart?.abort;
   const cycleSignal = myAbort?.signal;
   try {
-    const myPid = await _spawn(isDev);
-    if (_isShuttingDown || cycleSignal?.aborted) {
-      logInfo('[backend-spawner] Start cycle aborted after spawn.');
-      if (pythonProcess?.pid === myPid) {
-        _forceKillProcess(pythonProcess);
-        pythonProcess = null;
-      }
-      _releaseStartCycleIfOwned(myAbort);
-      return;
-    }
+    const started = await _spawn(isDev);
+    if (!_acceptStartedProcess(started, myAbort)) return;
     _lastError = null;
     _clearStartCycle();
     _state = STATE.READY;
@@ -732,6 +751,28 @@ function _buildChildEnv(isDev = false) {
   if (appContext.app_version) env.ANTARES_APP_VERSION = appContext.app_version;
   return env;
 }
+function _recoverBackend(proc, reason) {
+  if (_isShuttingDown || _state === STATE.FATAL) return;
+  if (/init_db failed|db_init_failed/i.test(getStderrTail())) {
+    _enterFatalFromRestartBudget(
+      'La base de datos local no pudo inicializarse. Revisa permisos o reinstala la app.'
+    );
+    return;
+  }
+  _autoRestart(reason, proc.pid, { replaceProcess: proc }).catch((err) =>
+    console.error('[backend-spawner] Auto-restart failed:', err)
+  );
+}
+function _watchBackendInput(proc) {
+  const onUnavailable = () => {
+    if (pythonProcess === proc && isReady()) _recoverBackend(proc, 'stdin_closed');
+  };
+  proc.stdin.on('error', (err) => {
+    console.error('[backend-spawner] stdin error:', err.message);
+    onUnavailable();
+  });
+  proc.stdin.once('close', onUnavailable);
+}
 function _spawn(isDev) {
   let { cmd, args } = getBackendCommand(isDev, process.platform, __dirname);
   if (isDev && _isFileBackedCommand(cmd) && !fs.existsSync(cmd)) {
@@ -747,12 +788,15 @@ function _spawn(isDev) {
     component: 'backend',
     pid: _intOrUndef(spawnedPid),
   });
-  spawnedProcess.stderr.on('data', (chunk) => _recordStderr(chunk, spawnedPid));
-  spawnedProcess.stdin.on('error', (err) => {
-    console.error('[backend-spawner] stdin error:', err.message);
+  _stderrLineBuffer = '';
+  spawnedProcess.stderr.on('data', function onStderr(chunk) {
+    if (pythonProcess === spawnedProcess) _recordStderr(chunk, spawnedPid);
   });
+  _watchBackendInput(spawnedProcess);
   const spawnStartedAtMs = Date.now();
-  spawnedProcess.on('close', (code, signal) => {
+  const onTermination = (code, signal) => {
+    if (pythonProcess !== spawnedProcess) return;
+    pythonProcess = null;
     _flushStderr(spawnedPid);
     logInfo(`[backend-spawner] Python backend exited (code=${code}, signal=${signal})`);
     const wasReady = _state === STATE.READY;
@@ -763,28 +807,13 @@ function _spawn(isDev) {
       outcome: isCleanShutdown ? 'cancelled' : wasReady ? 'failed' : 'cancelled',
       reason: isCleanShutdown ? 'shutdown' : signal ? 'signal' : 'exit',
     });
-    if (pythonProcess && pythonProcess.pid === spawnedPid) {
-      pythonProcess = null;
-    }
     if (_restartResetTimer && _restartResetTimerProc === spawnedProcess) {
-      clearTimeout(_restartResetTimer);
-      _restartResetTimer = null;
-      _restartResetTimerProc = null;
+      _clearRestartResetTimer();
     }
     _state = wasReady ? STATE.EXITED : _state;
-    if (wasReady && !_isShuttingDown && _state !== STATE.FATAL) {
-      const stderrTail = getStderrTail();
-      if (/init_db failed|db_init_failed/i.test(stderrTail)) {
-        _enterFatalFromRestartBudget(
-          'La base de datos local no pudo inicializarse. Revisa permisos o reinstala la app.'
-        );
-        return;
-      }
-      _autoRestart('unexpected_exit', spawnedPid).catch((err) =>
-        console.error('[backend-spawner] Auto-restart failed:', err)
-      );
-    }
-  });
+    if (wasReady) _recoverBackend(spawnedProcess, 'unexpected_exit');
+  };
+  spawnedProcess.once('close', onTermination);
   spawnedProcess.on('error', (err) => {
     console.error('[backend-spawner] Failed to start Python backend:', err);
   });
@@ -810,29 +839,7 @@ function _spawn(isDev) {
             handshakeDone = true;
             clearTimeout(handshakeTimer);
             spawnedProcess.stdout.off('data', onData);
-            if (msg.params?.backend_version) {
-              setAppContext({ backendVersion: msg.params.backend_version });
-            }
-            const degraded = msg.params?.status === 'degraded';
-            _readyDegraded = degraded;
-            _readyFailedHandlerModules = Array.isArray(msg.params?.failed_handler_modules)
-              ? msg.params.failed_handler_modules
-              : [];
-            if (degraded) {
-              console.warn(
-                '[backend-spawner] backend ready with status=degraded; failed_handler_modules=',
-                msg.params?.failed_handler_modules
-              );
-            }
-            appendLogEvent(degraded ? 'WARN' : 'INFO', 'backend.ready', {
-              component: 'backend',
-              pid: _intOrUndef(spawnedPid),
-              outcome: degraded ? 'degraded' : 'success',
-              reason: degraded ? 'failed_handler_modules' : undefined,
-              message: degraded ? JSON.stringify(msg.params?.failed_handler_modules ?? []) : undefined,
-              duration_ms: Date.now() - spawnStartedAtMs,
-            });
-            resolve(spawnedPid);
+            resolve({ proc: spawnedProcess, params: msg.params, startedAt: spawnStartedAtMs });
             return;
           }
         } catch {
@@ -842,10 +849,14 @@ function _spawn(isDev) {
       }
     };
     spawnedProcess.stdout.on('data', onData);
+    spawnedProcess.once('exit', function onExit(code, signal) {
+      if (handshakeDone) onTermination(code, signal);
+      else spawnedProcess.stdout.off('data', onData);
+    });
     const handshakeTimer = setTimeout(() => {
       spawnedProcess.stdout.off('data', onData);
-      if (pythonProcess && pythonProcess.pid === spawnedPid && !pythonProcess.killed) {
-        _forceKillProcess(pythonProcess);
+      if (pythonProcess === spawnedProcess) {
+        _forceKillProcess(spawnedProcess);
       }
       const tail = getStderrTail();
       const detail = tail ? `\nÚltima salida de Python:\n${tail}` : '';
@@ -878,14 +889,38 @@ function _forceKillProcess(proc) {
     } catch { console.warn('No se pudo terminar el árbol de procesos del backend.'); }
   }
 }
-function killPython() {
+async function _finishPython(proc, graceMs) {
+  if (!proc || proc.killed) return;
+  let onClose;
+  const closed = new Promise((resolve) => {
+    onClose = resolve;
+    proc.once('close', onClose);
+  });
+  try {
+    proc.stdin.end();
+    await raceTimeout(closed, graceMs, () => {
+      if (proc.exitCode == null && proc.signalCode == null) _forceKillProcess(proc);
+    });
+  } catch (err) {
+    console.warn('[backend-spawner] No se pudo cerrar la entrada del backend.', err);
+    _forceKillProcess(proc);
+  } finally {
+    proc.off('close', onClose);
+  }
+}
+function _clearRestartResetTimer() {
+  if (_restartResetTimer) clearTimeout(_restartResetTimer);
+  _restartResetTimer = null;
+  _restartResetTimerProc = null;
+}
+function killPython(graceMs) {
   _isShuttingDown = true;
   _preemptStartCycle();
   _abortAutoRestart();
   _state = STATE.EXITED;
   _stopHealthCheck();
-  if (_restartResetTimer) clearTimeout(_restartResetTimer);
-  _restartResetTimerProc = null;
+  _clearRestartResetTimer();
+  if (graceMs > 0) return _finishPython(pythonProcess, graceMs);
   _forceKillProcess(pythonProcess);
 }
 async function manualRestart(isDev, { force = false, reason = null } = {}) {
@@ -917,9 +952,7 @@ async function manualRestart(isDev, { force = false, reason = null } = {}) {
     }
     _state = STATE.IDLE;
     _restartCount = 0;
-    if (_restartResetTimer) clearTimeout(_restartResetTimer);
-    _restartResetTimer = null;
-    _restartResetTimerProc = null;
+    _clearRestartResetTimer();
     _lastError = null;
     _stderrBuffer = [];
     clearJobActivity();

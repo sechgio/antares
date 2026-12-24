@@ -262,6 +262,7 @@ export function useCampoPanels(config: ReportTypeConfig): CampoPanelsHookResult 
     const addPhotos = useCallback((files: FileList | null) => {
         if (!files || !selectedPanelId) return { added: 0, rejected: 0 };
 
+        const selectedFiles = Array.from(files);
         const maxPhotos = config.photosPerPage ?? CHUNK_SIZE;
         let added = 0;
         let rejected = 0;
@@ -272,12 +273,12 @@ export function useCampoPanels(config: ReportTypeConfig): CampoPanelsHookResult 
 
                 const remaining = maxPhotos - panel.photos.length;
                 if (remaining <= 0) {
-                    rejected = files.length;
+                    rejected = selectedFiles.length;
                     return panel;
                 }
 
-                const accepted = Array.from(files).slice(0, remaining);
-                rejected = files.length - accepted.length;
+                const accepted = selectedFiles.slice(0, remaining);
+                rejected = selectedFiles.length - accepted.length;
                 added = accepted.length;
 
                 const newPhotos: PhotoFile[] = accepted.map((file) => ({

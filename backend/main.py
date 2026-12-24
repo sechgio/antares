@@ -102,12 +102,24 @@ _method_heavy_lock = threading.Lock()
 _method_heavy_inflight: dict[str, int] = {}
 
 
+def _warm_ot_preview(method_name: str) -> None:
+    if method_name != "informes_ot_review" or sys.platform != "win32":
+        return
+    try:
+        from backend.core.informes_ot.excel import worker
+
+        worker.warm_up()
+    except Exception as exc:
+        logger.warning("No se pudo anticipar el inicio de Excel para Informes OT (%s)", type(exc).__name__)
+
+
 def _trigger_heavy_deps_warm(method_name: str) -> None:
     deps = HEAVY_METHOD_DEPS.get(method_name, ())
     if not deps:
         return
 
     def _warm() -> None:
+        _warm_ot_preview(method_name)
         try:
             HANDLERS.warm_heavy_deps(deps)
         except Exception:
@@ -332,11 +344,10 @@ def _submit_handler(handler, params, msg_id, method_name) -> Future | None:
                         details={"retryable": True, "reason": "method_busy", "limit": method_limit},
                     )
                     logger.warning(
-                        "Rejecting %s by method concurrency cap: inflight=%d limit=%d metrics=%s",
+                        "Rejecting %s by method concurrency cap: inflight=%d limit=%d",
                         method_name,
                         in_flight,
                         method_limit,
-                        scheduler.metrics(),
                     )
                     _reject_submit(msg_id, method_name, lane, busy_error, rejected="method_busy")
                     return None
@@ -358,11 +369,7 @@ def _submit_handler(handler, params, msg_id, method_name) -> Future | None:
                     "reason": reason,
                 },
             )
-            logger.warning(
-                "Scheduler memory_pressure while accepting %s: %s",
-                method_name,
-                scheduler.metrics(),
-            )
+            logger.warning("Scheduler memory_pressure while accepting %s", method_name)
             _reject_submit(msg_id, method_name, lane, memory_error, rejected=reason)
             return None
         message = (
@@ -370,7 +377,7 @@ def _submit_handler(handler, params, msg_id, method_name) -> Future | None:
             if reason == "light_queue_full"
             else "Backend ocupado: cola de trabajo pesada llena"
         )
-        logger.warning("Scheduler saturated while accepting %s (%s): %s", method_name, reason, scheduler.metrics())
+        logger.warning("Scheduler saturated while accepting %s (%s)", method_name, reason)
         _reject_submit(
             msg_id,
             method_name,
@@ -542,6 +549,9 @@ def main() -> None:
         if warm_thread is not None and warm_thread.is_alive():
             warm_thread.join(timeout=5.0)
         scheduler.shutdown(wait=True)
+        from backend.core.jobs import get_job_manager
+
+        get_job_manager().cancel_and_wait("informes_ot", timeout=2.0)
         try:
             from backend.core.agent import computer_jobs
             computer_jobs.kill_all()

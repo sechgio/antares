@@ -256,7 +256,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
               aria-expanded="true"
               aria-controls={listId}
               aria-activedescendant={items[highlighted] ? `${listId}-${highlighted}` : undefined}
-              className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]"
+              className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
             />
             {loading && <Loader2 size={14} className="shrink-0 animate-spin text-[var(--text-muted)]" />}
           </div>
@@ -297,7 +297,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
                       title={item.detail ? `${item.label} · ${item.detail}` : item.label}
                       onMouseMove={() => setHighlighted(itemIndex)}
                       onClick={() => choose(item.provider, item.model)}
-                      className={`relative flex w-full cursor-default select-none items-baseline gap-2 rounded-lg py-1.5 pl-2 pr-7 text-left text-sm font-normal text-[var(--text-primary)] outline-none ${
+                      className={`relative flex w-full cursor-default select-none items-baseline gap-2 rounded-lg py-1.5 pl-2 pr-7 text-left text-sm font-normal text-[var(--text-primary)] ${
                         itemIndex === highlighted ? 'bg-[var(--bg-input)]' : ''
                       }`}
                     >

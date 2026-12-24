@@ -1,5 +1,5 @@
 import { FolderKanban, Layers } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Button from '../../ui/Button';
 import Input from '../../ui/Input';
 import ModalShell from './ModalShell';
@@ -34,15 +34,18 @@ interface CreateNameModalProps {
 }
 
 export default function CreateNameModal({ open, variant, onClose, onSubmit }: CreateNameModalProps) {
+  const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const config = VARIANT_CONFIG[variant];
 
+  const trimmed = name.trim();
+  const canSubmit = !saving && trimmed.length > 0;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!canSubmit) return;
     setSaving(true);
     setError(null);
     try {
@@ -70,6 +73,8 @@ export default function CreateNameModal({ open, variant, onClose, onSubmit }: Cr
       description={config.description}
       icon={config.icon}
       iconColor={config.iconColor}
+      initialFocusRef={nameRef}
+      closeDisabled={saving}
       onClose={handleClose}
       footer={
         <>
@@ -80,27 +85,30 @@ export default function CreateNameModal({ open, variant, onClose, onSubmit }: Cr
             type="submit"
             form="create-name-form"
             size="sm"
-            disabled={saving || !name.trim()}
+            disabled={!trimmed}
+            pending={saving}
+            pendingLabel={config.savingLabel}
           >
-            {saving ? config.savingLabel : config.submitLabel}
+            {config.submitLabel}
           </Button>
         </>
       }
     >
-      <form id="create-name-form" onSubmit={handleSubmit} noValidate>
-        <label className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
+      <form id="create-name-form" aria-busy={saving} onSubmit={handleSubmit} noValidate>
+        <label htmlFor="create-name" className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
           {config.label}
         </label>
         <Input
+          id="create-name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={`Ej. ${variant === 'espacio' ? 'Marketing 2026' : 'Lanzamiento Q3'}`}
-          autoFocus
-          disabled={saving}
+          ref={nameRef}
+          readOnly={saving}
           className="w-full bg-[var(--bg-input)]"
         />
         {error && (
-          <p className="mt-2.5 text-sm text-[var(--accent-red)]">{error}</p>
+          <p role="alert" className="mt-2.5 text-sm text-[var(--accent-red)]">{error}</p>
         )}
       </form>
     </ModalShell>

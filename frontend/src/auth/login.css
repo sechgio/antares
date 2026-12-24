@@ -290,9 +290,11 @@ html[data-theme-mode="dark"] .at-login {
   transition: color 150ms ease, background-color 150ms ease;
 }
 
-.at-field__reveal:hover {
-  background: var(--at-border-soft);
-  color: var(--at-text);
+@media (hover: hover) {
+  .at-field__reveal:hover {
+    background: var(--at-border-soft);
+    color: var(--at-text);
+  }
 }
 
 .at-submit {
@@ -313,7 +315,7 @@ html[data-theme-mode="dark"] .at-login {
   font-weight: var(--font-weight-medium);
   line-height: var(--leading-normal);
   cursor: pointer;
-  transition: transform 180ms ease, opacity 180ms ease;
+  transition: transform 180ms ease, opacity 180ms ease, scale 220ms var(--ease-out);
 }
 
 .at-submit > span:first-child {
@@ -326,25 +328,26 @@ html[data-theme-mode="dark"] .at-login {
   transition: transform 180ms ease;
 }
 
-.at-submit:hover:not(:disabled) {
-  transform: translateY(-1px);
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .at-submit:hover:not([aria-busy="true"]) {
+    transform: translateY(-1px);
+  }
+  .at-submit:hover:not([aria-busy="true"]) .at-submit__icon {
+    transform: translateX(2px);
+  }
 }
 
-.at-submit:hover:not(:disabled) .at-submit__icon {
-  transform: translateX(2px);
+.at-submit:active:not([aria-busy="true"]) {
+  transform: translateY(0);
 }
 
-.at-submit:active:not(:disabled) {
-  transform: translateY(0) scale(0.99);
-}
-
-.at-submit:disabled {
+.at-submit[aria-busy="true"] {
   cursor: wait;
   opacity: 0.55;
 }
 
 .at-spinner {
-  animation: at-spin 800ms linear infinite;
+  animation: at-spin 900ms linear 100ms infinite backwards;
 }
 
 .at-login__footer {
@@ -384,8 +387,21 @@ html[data-theme-mode="dark"] .at-login {
   outline-offset: 2px;
 }
 
-.at-login input:focus-visible {
-  outline: 0;
+.at-field__control:has(input:focus-visible) {
+  outline: 2px solid var(--at-text);
+  outline-offset: 2px;
+}
+
+.at-field__control:has([aria-invalid="true"]) {
+  border-color: var(--at-error);
+}
+
+.at-field [role="alert"] {
+  margin-block: -6px -1lh;
+  line-height: 14px;
+  color: var(--at-error);
+  font-size: var(--font-size-sm);
+  animation: at-error-enter 200ms ease both;
 }
 
 @keyframes at-error-enter {
@@ -454,12 +470,15 @@ html[data-theme-mode="dark"] .at-login {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .at-form__error,
-  .at-spinner {
+  .at-field__control:focus-within {
+    transform: none;
+  }
+
+  .at-form__error {
     animation: none !important;
   }
 
-  .at-login *,
+  .at-login *:not(.at-spinner),
   .at-login *::before,
   .at-login *::after {
     transition-duration: 0s !important;

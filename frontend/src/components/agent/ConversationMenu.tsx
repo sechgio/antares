@@ -6,7 +6,7 @@ import type { TranscriptView } from './AgentTimeline';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
-import Input from '../ui/Input';
+import MenuNameForm from './MenuNameForm';
 import { writeClipboard } from './CopyButton';
 
 const VIEWS: { value: TranscriptView; label: string; hint: string }[] = [
@@ -89,20 +89,9 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
           style={{ top: menu.position?.top ?? -9999, left: menu.position?.left ?? -9999, visibility: menu.position ? 'visible' : 'hidden' }}
         >
           {renaming !== null ? (
-            <form
-              className="space-y-2 p-1"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (renaming.trim()) void onRename(renaming.trim()).then(close);
-              }}
-            >
-              <Input autoFocus value={renaming} onChange={(e) => setRenaming(e.target.value)} maxLength={120}
-                aria-label="Nuevo nombre de la conversación" className="w-full" />
-              <div className="flex justify-end gap-1.5">
-                <Button type="button" size="sm" variant="ghost" onClick={() => setRenaming(null)}>Cancelar</Button>
-                <Button type="submit" size="sm" disabled={!renaming.trim()}>Guardar</Button>
-              </div>
-            </form>
+            <MenuNameForm label="Nuevo nombre de la conversación" initial={renaming}
+              onSave={onRename} onCancel={() => setRenaming(null)}
+              onSaved={() => { close(); menu.triggerRef.current?.focus(); }} />
           ) : (
             <>
               <button type="button" role="menuitem" className={ITEM} onClick={() => setRenaming(session.title || '')}>

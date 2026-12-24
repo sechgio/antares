@@ -13,8 +13,11 @@ function FocusTrapFixture() {
       <button type="button" onClick={() => setOpen(true)}>Open</button>
       {open && (
         <div ref={containerRef} tabIndex={-1} role="dialog">
+          <button type="button" tabIndex={-1}>Skip</button>
           <button type="button">First</button>
           <button type="button" onClick={() => setOpen(false)}>Last</button>
+          <fieldset disabled><button type="button">Unavailable</button></fieldset>
+          <div hidden><button type="button">Hidden</button></div>
         </div>
       )}
     </>

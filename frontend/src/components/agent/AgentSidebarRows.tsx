@@ -82,7 +82,7 @@ export function SidebarSearch({
         />
         <button
           type="button"
-          className="agent-search-clear flex size-5 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          className="agent-search-clear flex size-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           aria-label="Cerrar búsqueda"
           onClick={() => {
             setSearch('');

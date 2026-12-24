@@ -162,7 +162,7 @@ async function run() {
     proc.stdin.write = (line) => { writes.push(line); return false; };
     const router = loadRouter({ currentProc: { ref: proc }, incrementPendingRequests: () => {}, decrementPendingRequests: () => {} });
     const first = router._sendRequest('version', {});
-    const blocked = await getRejection(router._sendRequest('formats', {}));
+    const blocked = await router._sendRequest('formats', {}).catch((error) => error);
     assert(blocked?.details?.reason === 'ipc_stdin_backpressure' && writes.length === 1, 'backpressure prevents concurrent writes until drain');
     proc.stdin.emit('drain');
     respond(proc, writes[0]);

@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '../ui/Button';
-import Input from '../ui/Input';
+import MenuNameForm from './MenuNameForm';
 
 export interface SidebarPrefs {
   pinned: string[];
@@ -253,38 +253,10 @@ export default function SidebarItemMenu({
             }}
           >
             {form ? (
-              <form
-                className="space-y-2 p-1"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const value = form.value.trim();
-                  if (!value) return;
-                  if (form.kind === 'section') {
-                    onSection(value);
-                    close();
-                  } else void onRename(value).then(close);
-                }}
-              >
-                <p className="px-0.5 text-sm text-[var(--text-muted)]">
-                  {form.kind === 'rename' ? renameLabel : 'Nombre de la sección'}
-                </p>
-                <Input
-                  autoFocus
-                  value={form.value}
-                  onChange={(e) => setForm({ ...form, value: e.target.value })}
-                  maxLength={form.kind === 'rename' ? 120 : 40}
-                  aria-label={form.kind === 'rename' ? renameLabel : 'Nombre de la sección'}
-                  className="w-full"
-                />
-                <div className="flex justify-end gap-1.5">
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setForm(null)}>
-                    Cancelar
-                  </Button>
-                  <Button type="submit" size="sm" disabled={!form.value.trim()}>
-                    Guardar
-                  </Button>
-                </div>
-              </form>
+              <MenuNameForm showLabel label={form.kind === 'rename' ? renameLabel : 'Nombre de la sección'}
+                initial={form.value} section={form.kind === 'section'}
+                onSave={form.kind === 'section' ? onSection : onRename} onCancel={() => setForm(null)}
+                onSaved={() => { close(); menu.triggerRef.current?.focus(); }} />
             ) : renderItems()}
           </div>,
           document.body,

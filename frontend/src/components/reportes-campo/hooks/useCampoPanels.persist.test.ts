@@ -61,6 +61,26 @@ describe('useCampoPanels persistence', () => {
         vi.unstubAllGlobals();
     });
 
+    it('conserva la foto seleccionada aunque el selector se vacíe antes del render', async () => {
+        const { result } = renderHook(() => useCampoPanels(config));
+        await act(async () => {
+            await vi.runAllTimersAsync();
+        });
+        const photo = new File(['foto'], 'campo.jpg', { type: 'image/jpeg' });
+        const selection = [photo];
+        const files = makeFileList(selection);
+
+        act(() => {
+            result.current.updateHeader('CENTRO', 'CS Norte');
+            result.current.addPhotos(files);
+            selection.length = 0;
+        });
+
+        expect(result.current.selectedPanel?.photos.map((item) => item.file)).toEqual([photo]);
+        act(() => result.current.clearPhotos());
+        expect(result.current.selectedPanel?.photos).toHaveLength(0);
+    });
+
     it('flushes pending header edits on unmount instead of dropping them', async () => {
         const { result, unmount } = renderHook(() => useCampoPanels(config));
 

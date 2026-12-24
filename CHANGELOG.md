@@ -9,11 +9,15 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Informes OT vincula las fotos de una sola carpeta con la columna ID del cuadro de detalle. Reconoce nombres como `001_1.jpg` y `001_2.jpg`, avisa si falta el ID o está repetido y usa SGIO en cuadros sin ID. Las fotos conservan su resolución en Excel, en el PDF y al ampliar la vista previa.
+- Informes OT vuelve a dibujar la zona visible desde el PDF de Excel al ampliar la vista previa, también durante la exportación. Los informes conservan los estilos de texto, las viñetas y el pie de página de la plantilla. Los campos vacíos que BUSCARV devuelve como cero siguen señalados en la revisión.
+- En Informes OT, usa la rueda para hacer zoom a pantalla completa y arrastra el documento para recorrerlo. En la vista normal, usa Ctrl + rueda. Pulsa el porcentaje para volver a encajar la hoja.
+- Informes OT permite ampliar el documento a pantalla completa, pasar de un informe a otro con ← y → y volver con Esc sin perder la página.
 - Informes OT – Máquina de balde cruza el cuadro con las fotos por SGIO, permite revisar cada OT y genera informes individuales o consolidados en XLSX y PDF con verificación por celda. El PDF y la vista previa requieren Excel para Windows.
-- En Informes OT puedes buscar por OT, SGIO, NIS o dirección, marcar las filas visibles y deshacer el último movimiento de fotos. La página 3 se actualiza al cambiar de OT o mover sus fotos.
+- Informes OT muestra la primera orden al cargar el cuadro de detalle. La vista empieza en la página 1 y permite recorrer las tres hojas con la rueda del ratón o los botones superiores. Puedes buscar por OT, SGIO, NIS o dirección, marcar las filas visibles y deshacer el último movimiento de fotos.
+- En Informes OT puedes exportar directamente desde el panel lateral. La vista previa en vivo muestra las tres páginas en formato A4. Sigue cada informe cuando Excel lo termina o avanza uno a uno sin detener el lote.
 
 - Ubicaciones revisa la primera hoja del Excel e indica las incidencias por fila. Permite abrir los PDF del lote completo, explica los fallos de vista previa y reintenta solo las filas pendientes en modo individual.
-- Ubicaciones y Generador de Reportes pueden guardar y volver a aplicar la última configuración elegida sin guardar los archivos de entrada ni ejecutar la exportación.
 - Historial busca por archivo, módulo y fecha en todas las páginas, e indica si no se completó la búsqueda.
 - Desde Tareas de los Bots puedes enviar una tarea a revisión en Espacios con su estado y los siguientes pasos. El acceso a la corrida original se conserva solo en el escritorio de la cuenta que la envió. Si el vínculo guardado es ilegible, Espacios avisa y lo conserva.
 
@@ -113,6 +117,20 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Ante una saturación del IPC, Antares reintenta las consultas idempotentes de dos en dos y respeta la espera indicada por el backend. Python consulta la memoria disponible solo cuando la medición puede afectar a la admisión de trabajo.
+- Informes OT inicia Excel en segundo plano mientras lee el cuadro y solicita de inmediato la primera vista previa. Si Excel no está disponible, puedes seguir revisando el cuadro y exportar en XLSX.
+- Informes OT conserva el orden del cuadro de 18 columnas y reutiliza el PDF de la vista previa al exportar si coinciden los datos, el formato y las fotos. Los PDF conservan las imágenes originales sin duplicarlas.
+- Informes OT usa transiciones breves al desplegar filtros y órdenes y al entrar o salir de «Exportar». Con el teclado los cambios son inmediatos y con movimiento reducido solo se atenúa el contenido.
+- En Informes OT, la sección «Sin asignar» solo aparece cuando hay fotos sin asignar.
+- En Informes OT puedes marcar órdenes sin cambiar la vista previa. La lista alinea OT, ID o SGIO y fila en columnas, resalta la orden abierta e indica si solo parte de las órdenes visibles están marcadas. Se quitó la línea sobre «Exportar».
+- Informes OT precarga las vistas de todo el lote en segundo plano. Da prioridad a la OT seleccionada y conserva las tres páginas y el PDF original para navegar y ampliar sin volver a generar cada informe.
+- Informes OT reconoce las 19 columnas del resumen por encabezado, incluso si cambian de posición. Conserva el DVD de las celdas combinadas, el ítem y el contratista, y evita crear un informe con el total de metrado. La carpeta de fotos indica si se usará ID o SGIO.
+- Informes OT muestra el archivo actual, el porcentaje y la opción de cancelar en el pie del panel durante la exportación.
+- Los filtros de lote y el rango de exportación de Informes OT usan el mismo calendario que Reportes de campo.
+- Informes OT usa los mismos controles de selección que el Generador de reportes para las páginas, el formato, el modo y el destino. Las acciones de exportación se mantienen al pie del panel.
+- Informes OT integra la navegación en la barra del visor durante la exportación. Al terminar oculta la ruta local y muestra las diferencias solo si las hay.
+- En Informes OT solo eliges el cuadro de detalle y la carpeta de fotos. La plantilla se pide únicamente si falta la copia local. La revisión muestra miniaturas más grandes y reúne la comprobación de NIS y la reasignación en «Organizar fotos y órdenes».
+- En Reportes de Campo, el formulario lateral muestra el avance de cada sección y reúne los controles del título. Los dos logos quedan alineados y cada uno se puede cambiar o quitar con el teclado.
 - En Windows el agente puede releer la ventana en cuanto recibe un aviso de accesibilidad. En páginas con muchos controles, la búsqueda evita recorrer las etiquetas de cada control cuando el documento no tiene ninguna.
 - Si pides `web_find`, el agente puede preparar la búsqueda desde la primera ronda. Cuando solo hay una coincidencia, recibe la etiqueta visible por separado y revisa la respuesta si coincide con una referencia interna.
 - En consultas puntuales de navegador y ventanas de Windows, el agente envía al modelo solo las herramientas de lectura necesarias y las de apoyo. El catálogo completo vuelve a estar disponible al pedir otras herramientas o cambiar de encargo.
@@ -259,6 +277,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las notas de cambios se agregan por PR y se reúnen al preparar la versión para evitar conflictos en el historial.
 
 ### Removed
+- Ubicaciones y el paso Plantilla del Generador de Reportes dejan de mostrar «Recordar configuración» y «Usar configuración anterior». Se conservan las configuraciones guardadas.
 - Antares ya no muestra notificaciones de Windows cuando un encargo de Agent necesita datos o aprobación, termina o requiere revisión con la ventana oculta; el icono de la bandeja se mantiene.
 - Se retiran los métodos IPC sin consumidor `agent_approvals_history`, `agent_grants_list` y `agent_grants_revoke`, con sus handlers nativos y sus entradas del catálogo compartido: eran puentes a datos internos de agente que la interfaz ya no consulta desde que desapareció el historial de aprobaciones.
 - Se retira la migración one-shot de sesiones de agente (`flows_retirement`) y su hilo de arranque: la flota instalada ya la ejecutó y no dejaba estado consumible por otros componentes.
@@ -267,6 +286,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- Se actualizó pypdf de 6.21.4 a 7.4.2 para corregir CVE-2026-150312 en el procesamiento de PDF.
 - Se actualizan `parse5` a 8.1.1 y `plist` a 5.2.2 para corregir dos vulnerabilidades de denegación de servicio en las herramientas de desarrollo y empaquetado.
 - Antares bloquea ImageMath en desarrollo y lo excluye del ejecutable por CVE-2026-137940. La auditoría comprueba el aislamiento y la excepción caduca al publicarse una nueva versión estable de Pillow.
 
@@ -332,6 +352,18 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El navegador de Agent resuelve el DNS de cada destino antes de salir: un dominio público que resuelva a una dirección privada o local (DNS del atacante o rebinding) se bloquea en `web_open`, `web_download` y en cada petición de la sesión del navegador (redirecciones y subrecursos incluidos); sin resolución verificable no navega.
 
 ### Fixed
+
+- Informes OT reconoce «Nº Orden», «N.° de orden» y «nro_ot», excluye los totales y acepta fechas como 2026-11-04. El consolidado conserva la secuencia del cuadro completo también cuando incluye la columna N° DVD.
+- Al salir de Antares, Informes OT cierra su instancia privada de Excel. Si el backend se interrumpe, Windows libera esa instancia y mantiene abiertas las sesiones de Excel del usuario.
+- En Reportes de campo se simplificó la selección de secciones. Los controles de logos siguen disponibles aunque no haya campos generales.
+- Al reiniciar el backend, Antares ignora los avisos tardíos del proceso anterior. Las consultas que coinciden con un envío grande esperan brevemente a que termine la escritura. Si Windows cierra el canal antes de notificar la salida de Python, las lecturas esperan al nuevo proceso y las escrituras interrumpidas no se repiten.
+- Informes OT reutiliza Excel y la plantilla entre vistas previas y exportaciones. Si Excel pierde la conexión, vuelve a intentar la misma orden una vez en otra sesión. Solo publica el PDF tras comprobar sus tres páginas y restaurar las fotos originales.
+- Informes OT excluye los totales del resumen de cargo y reconoce los campos técnicos de la hoja DVD. Si falta el número de informe, identifica la salida por SGIO o fila. Deja sin asignar las fotos con SGIO ambiguo o numeración repetida y detecta cambios en la asociación antes de exportar.
+- En Informes OT, la lista de órdenes aprovecha el espacio disponible hasta el botón Exportar y se adapta a la altura de la ventana.
+- En Reportes de Campo, las fotos elegidas se añaden al panel aunque el selector de archivos se vacíe antes de que se actualice la vista.
+- El teclado permite elegir logos y recorrer las sugerencias de modelos sin perder de vista la selección. Diseño y el navegador conservan el tamaño de los botones durante la carga. Espacios evita guardar dos veces al reabrir un formulario.
+
+- Los controles muestran el foco al navegar con teclado y responden a la pulsación. Las acciones que dependían del ratón también aparecen en pantallas táctiles. El inicio de sesión, el cambio de nombre en Bots y la creación en Espacios evitan envíos repetidos.
 
 - Generador de Reportes señala las cabeceras duplicadas y evita exportar cuando faltan campos de un mapeo restaurado sin revisar.
 - Cancelar «Guardar» en Panel Aviso de Corte ya no muestra un éxito ni registra una exportación inexistente.

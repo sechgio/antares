@@ -145,6 +145,7 @@ export default function CropEditor({ image, aspectRatio, cropOrigin, onClose, on
   return (
     <div
       ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="crop-editor-title"

@@ -9,15 +9,21 @@
 @keyframes antares-audius-eq{from{height:2px}to{height:9px}}
 @media (prefers-reduced-motion:reduce){.antares-audius-eq>i,.antares-audius-row{animation:none!important}}
 .antares-audius-browse{display:flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:var(--radius-full);min-width:0;color:var(--text-secondary);background:color-mix(in srgb,var(--audius-accent) 11%,transparent);border:1px solid color-mix(in srgb,var(--audius-accent) 26%,transparent);transition:background .15s ease,border-color .15s ease,color .15s ease}
-.antares-audius-browse:hover{background:color-mix(in srgb,var(--audius-accent) 20%,transparent);border-color:color-mix(in srgb,var(--audius-accent) 46%,transparent);color:var(--text-primary)}
+@media (hover: hover) {
+  .antares-audius-browse:hover{background:color-mix(in srgb,var(--audius-accent) 20%,transparent);border-color:color-mix(in srgb,var(--audius-accent) 46%,transparent);color:var(--text-primary)}
+}
 [data-audius-status=live] .antares-audius-browse,[data-audius-status=connecting] .antares-audius-browse{background:color-mix(in srgb,var(--audius-accent) 18%,transparent);border-color:color-mix(in srgb,var(--audius-accent) 42%,transparent);color:var(--text-primary)}
 .antares-audius-browse:focus-visible{outline:1px solid var(--audius-accent);outline-offset:1px}
 .antares-audius-bar .audius-name{max-width:104px;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font-size:var(--font-size-xs);line-height:var(--leading-normal);font-weight:var(--font-weight-medium)}
 .antares-audius-action{display:flex;align-items:center;justify-content:center;border-radius:var(--radius-sm);color:inherit;transition:background-color .15s ease,color .15s ease}
-.antares-audius-action:hover{background:var(--bg-elevated);color:var(--text-primary)}
-.antares-audius-bar .antares-audius-action{width:16px;height:16px;padding:0;flex-shrink:0}
+@media (hover: hover) {
+  .antares-audius-action:hover{background:var(--bg-elevated);color:var(--text-primary)}
+}
+.antares-audius-bar .antares-audius-action{width:24px;height:24px;padding:0;flex-shrink:0}
 .antares-audius-action.antares-audius-play{width:20px;height:20px;border-radius:50%;background:var(--audius-accent);color:#fff;transition:transform .12s ease,background-color .15s ease}
-.antares-audius-action.antares-audius-play:hover{background:color-mix(in srgb,var(--audius-accent) 82%,#fff);color:#fff}
+@media (hover: hover) {
+  .antares-audius-action.antares-audius-play:hover{background:color-mix(in srgb,var(--audius-accent) 82%,#fff);color:#fff}
+}
 .antares-audius-action.antares-audius-play:active{transform:scale(.96)}
 .antares-audius-play svg{fill:currentColor}
 .antares-audius-action-icon{display:flex;align-items:center;justify-content:center;width:12px;height:12px;flex-shrink:0;overflow:hidden}
@@ -39,14 +45,24 @@
 @keyframes antares-audius-row-in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 .antares-audius-row[data-current=true]{background:color-mix(in srgb,var(--audius-accent) 9%,var(--bg-elevated))}
 .antares-audius-row[data-current=true] .antares-audius-row-name{color:var(--audius-accent)}
-.antares-audius-row:hover{background:var(--bg-elevated)}
+@media (hover: hover) {
+  .antares-audius-row:hover{background:var(--bg-elevated)}
+}
 .antares-audius-row-main{display:flex;align-items:center;gap:8px;flex:1;min-width:0;text-align:left;height:32px;padding:2px 6px;cursor:pointer;border-radius:var(--radius-sm);color:inherit}
 .antares-audius-row-main:focus-visible{outline:1px solid var(--audius-accent);outline-offset:-1px}
 .antares-audius-row-mark{position:relative;width:14px;height:14px;flex-shrink:0}
 .antares-audius-row-rank{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:var(--font-size-2xs);line-height:var(--leading-none);font-variant-numeric:tabular-nums;letter-spacing:var(--tracking-wide);color:var(--text-muted);transition:opacity .12s ease}
 .antares-audius-row-icon{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-muted);opacity:0;transition:opacity .12s ease}
-.antares-audius-row:hover .antares-audius-row-rank,.antares-audius-row:focus-within .antares-audius-row-rank,.antares-audius-row[data-current=true] .antares-audius-row-rank{opacity:0}
-.antares-audius-row:hover .antares-audius-row-icon,.antares-audius-row:focus-within .antares-audius-row-icon,.antares-audius-row[data-current=true] .antares-audius-row-icon{opacity:1}
+.antares-audius-row:focus-within .antares-audius-row-rank,
+.antares-audius-row[data-current=true] .antares-audius-row-rank{opacity:0}
+@media (hover: hover) {
+  .antares-audius-row:hover .antares-audius-row-rank{opacity:0}
+}
+.antares-audius-row:focus-within .antares-audius-row-icon,
+.antares-audius-row[data-current=true] .antares-audius-row-icon{opacity:1}
+@media (hover: hover) {
+  .antares-audius-row:hover .antares-audius-row-icon{opacity:1}
+}
 .antares-audius-row[data-current=true] .antares-audius-row-icon{color:var(--audius-accent)}
 .antares-audius-row-copy{min-width:0;flex:1}
 .antares-audius-row-name{display:block;font-size:var(--font-size-sm);line-height:var(--leading-tight);color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -56,7 +72,9 @@
 .antares-audius-panel[data-audius-status=live] .antares-audius-now{background:color-mix(in srgb,var(--audius-accent) 9%,transparent);border-radius:var(--radius-sm);color:var(--text-primary)}
 .antares-audius-now-text{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
 .antares-audius-open{min-width:0;flex-shrink:0;display:inline-flex;align-items:center;color:inherit;text-decoration:none}
-.antares-audius-open:hover{text-decoration:underline;color:var(--text-primary)}
+@media (hover: hover) {
+  .antares-audius-open:hover{text-decoration:underline;color:var(--text-primary)}
+}
 .antares-audius-transport{display:flex;align-items:center;gap:4px;height:28px;padding:2px 2px 0}
 .antares-audius-transport-space{flex:1;min-width:6px}
 .antares-audius-transport input{width:76px;min-width:0;height:3px;accent-color:var(--audius-accent);cursor:pointer}

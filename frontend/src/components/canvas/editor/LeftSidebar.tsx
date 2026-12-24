@@ -26,7 +26,8 @@ import {
   nextLayerRowIndex,
   scrollTopToRevealIndex,
 } from '../ops/layerListWindow';
-import { clampLeftPanelWidth } from '../ops/panelChrome';
+import { sidebarWidthFromKey } from '../../ui/sidebarWidthFromKey';
+import { clampLeftPanelWidth, LEFT_PANEL_WIDTH_MIN, LEFT_PANEL_WIDTH_MAX } from '../ops/panelChrome';
 import { createGestureRaf } from '../ops/gestureRaf';
 import type { CanvasDocumentSummary, CanvasLayer } from '../types';
 import PageContextMenu, { type PageContextMenuState } from './PageContextMenu';
@@ -746,8 +747,15 @@ export default memo(function LeftSidebar({
           role="separator"
           aria-orientation="vertical"
           aria-label="Ancho del panel izquierdo"
-          aria-valuemin={200}
-          aria-valuemax={420}
+          tabIndex={0}
+          aria-disabled={hidePanelDisabled}
+          aria-valuemin={LEFT_PANEL_WIDTH_MIN}
+          aria-valuemax={LEFT_PANEL_WIDTH_MAX}
+          onKeyDown={(event) => {
+            if (hidePanelDisabled || resizing) return;
+            const next = sidebarWidthFromKey(event, width, LEFT_PANEL_WIDTH_MIN, LEFT_PANEL_WIDTH_MAX);
+            if (next !== undefined) onWidthChange(next);
+          }}
           aria-valuenow={width}
           onPointerDown={onResizePointerDown}
         />

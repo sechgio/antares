@@ -236,7 +236,7 @@ export default function MappingOverlay({
         role="button"
         tabIndex={0}
         aria-label="Mover mapping (flechas para ajustar)"
-        className={`absolute z-20 touch-none ${dragMode === 'move' ? 'cursor-grabbing' : 'cursor-grab'}`}
+        className={`group/mapping absolute z-20 touch-none ${dragMode === 'move' ? 'cursor-grabbing' : 'cursor-grab'}`}
         style={hitBoxStyle}
         onClick={(event) => event.stopPropagation()}
         onMouseDown={startMove}
@@ -253,14 +253,14 @@ export default function MappingOverlay({
           className={`pointer-events-none absolute inset-0 rounded-sm transition-opacity ${
             showEditChrome
               ? 'border-2 border-dashed border-[var(--accent-primary)] bg-[color:color-mix(in_srgb,var(--accent-primary)_10%,transparent)] opacity-100'
-              : 'border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] opacity-0 hover:opacity-100'
+              : 'border border-[color:color-mix(in_srgb,var(--accent-primary)_25%,transparent)] opacity-0 group-hover/mapping:opacity-100 group-focus-within/mapping:opacity-100 [@media(hover:none)]:opacity-100'
           }`}
         />
         <button
           type="button"
           aria-label="Redimensionar mapping (flechas para ajustar)"
-          className={`absolute -bottom-2 -right-2 z-30 h-4 w-4 cursor-nwse-resize rounded-full border-2 border-[var(--text-on-accent)] bg-[var(--accent-primary)] shadow transition-opacity ${
-            showEditChrome ? 'opacity-100' : 'opacity-0 hover:opacity-100'
+          className={`absolute -bottom-2 -right-2 z-30 h-4 w-4 before:absolute before:-inset-1.5 cursor-nwse-resize rounded-full border-2 border-[var(--text-on-accent)] bg-[var(--accent-primary)] shadow transition-opacity ${
+            showEditChrome ? 'opacity-100' : 'opacity-0 group-hover/mapping:opacity-100 group-focus-within/mapping:opacity-100 [@media(hover:none)]:opacity-100'
           }`}
           onMouseDown={startResize}
           onKeyDown={(event) => {

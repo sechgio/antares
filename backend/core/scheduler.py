@@ -7,7 +7,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import Any
+from typing import Any, Literal
 
 from backend.core.observability import bind_context, log_event
 from backend.utils.lazy import LazySingleton
@@ -127,6 +127,8 @@ class WorkScheduler:
         self._heavy_slots = threading.BoundedSemaphore(self.heavy_capacity)
         self.light_capacity = self.light_workers + self.light_queue_limit
         self._light_slots = threading.BoundedSemaphore(self.light_capacity)
+        self._light_pressure_limit = min(self.light_capacity, self.light_workers + max(4, self.light_workers))
+        self._heavy_pressure_limit = min(self.heavy_capacity, self.heavy_workers * 2)
         self._lock = threading.RLock()
         self._heavy_cond = threading.Condition(self._lock)
         self._reservation_sequence = 0
@@ -222,15 +224,15 @@ class WorkScheduler:
             error_code=type(error).__name__,
         )
 
-    def _record_rejection(self, lane: str, reason: str, *, memory_pressure: bool = False) -> None:
+    def _record_rejection(self, lane: str, reason: str) -> None:
         with self._lock:
             if lane == "light":
                 self._light_rejected += 1
-                if memory_pressure:
+                if reason == "memory_pressure":
                     self._light_memory_pressure_rejected += 1
             else:
                 self._heavy_rejected += 1
-                if memory_pressure:
+                if reason == "memory_pressure":
                     self._heavy_memory_pressure_rejected += 1
         log_event(
             logger,
@@ -241,20 +243,31 @@ class WorkScheduler:
             reason=reason,
         )
 
-    def submit_light(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future:
-        if is_memory_pressure():
-            effective_queue = min(self.light_queue_limit, max(4, self.light_workers))
-            effective_capacity = self.light_workers + effective_queue
+    def _reserve_nowait(self, lane: Literal["light", "heavy"]) -> int:
+        light = lane == "light"
+        limit = self._light_pressure_limit if light else self._heavy_pressure_limit
+        slots = self._light_slots if light else self._heavy_slots
+        pressure = None
+        while True:
             with self._lock:
-                if self._light_outstanding >= effective_capacity:
-                    self._record_rejection("light", "memory_pressure", memory_pressure=True)
-                    raise SchedulerBusy("light_queue_full", reason="memory_pressure")
-        if not self._light_slots.acquire(blocking=False):
-            self._record_rejection("light", "light_queue_full")
-            raise SchedulerBusy("light_queue_full")
-        with self._lock:
-            self._light_outstanding += 1
-            reservation = self._reserve_waiting(self._light_waiting)
+                outstanding = self._light_outstanding if light else self._heavy_outstanding
+                if outstanding < limit or pressure is False:
+                    if not slots.acquire(blocking=False):
+                        break
+                    if light:
+                        self._light_outstanding += 1
+                        return self._reserve_waiting(self._light_waiting)
+                    self._heavy_outstanding += 1
+                    return self._reserve_waiting(self._heavy_waiting)
+                if pressure:
+                    break
+            pressure = is_memory_pressure()
+        reason = "memory_pressure" if pressure else f"{lane}_queue_full"
+        self._record_rejection(lane, reason)
+        raise SchedulerBusy(f"{lane}_queue_full", reason=reason)
+
+    def submit_light(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future:
+        reservation = self._reserve_nowait("light")
 
         def _wrapped() -> Any:
             started_clock = time.perf_counter()
@@ -309,15 +322,8 @@ class WorkScheduler:
         cancel_check: Callable[[], bool] | None = None,
         **kwargs: Any,
     ) -> Future | None:
-        if not block and is_memory_pressure():
-            effective_queue = min(self.heavy_queue_limit, max(1, self.heavy_workers))
-            effective_capacity = self.heavy_workers + effective_queue
-            with self._lock:
-                if self._heavy_outstanding >= effective_capacity:
-                    self._record_rejection("heavy", "memory_pressure", memory_pressure=True)
-                    raise SchedulerBusy("heavy_queue_full", reason="memory_pressure")
-        acquired = self._acquire_heavy_slot(block=block, cancel_check=cancel_check)
-        if not acquired:
+        reservation = self._wait_for_heavy_slot(cancel_check) if block else self._reserve_nowait("heavy")
+        if reservation is None:
             log_event(
                 logger,
                 logging.INFO,
@@ -327,10 +333,6 @@ class WorkScheduler:
                 reason="cancelled_while_waiting",
             )
             return None
-
-        with self._lock:
-            self._heavy_outstanding += 1
-            reservation = self._reserve_waiting(self._heavy_waiting)
 
         def _wrapped() -> Any:
             started_clock = time.perf_counter()
@@ -383,26 +385,15 @@ class WorkScheduler:
         with self._heavy_cond:
             self._heavy_cond.notify_all()
 
-    def _acquire_heavy_slot(
-        self,
-        *,
-        block: bool,
-        cancel_check: Callable[[], bool] | None,
-    ) -> bool:
-        if not block:
-            if self._heavy_slots.acquire(blocking=False):
-                return True
-            self._record_rejection("heavy", "heavy_queue_full")
-            raise SchedulerBusy("heavy_queue_full")
-
+    def _wait_for_heavy_slot(self, cancel_check: Callable[[], bool] | None) -> int | None:
         with self._heavy_cond:
             while True:
                 if cancel_check and cancel_check():
-                    with self._lock:
-                        self._heavy_cancelled_waits += 1
-                    return False
+                    self._heavy_cancelled_waits += 1
+                    return None
                 if self._heavy_slots.acquire(blocking=False):
-                    return True
+                    self._heavy_outstanding += 1
+                    return self._reserve_waiting(self._heavy_waiting)
                 self._heavy_cond.wait(timeout=0.2)
 
     def metrics(self) -> dict[str, Any]:

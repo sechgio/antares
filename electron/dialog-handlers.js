@@ -5,8 +5,10 @@ const { createLocalThumbnail, createLocalImageDataUrl } = require('./local-thumb
 const {
   registerAllowedReadPath,
   assertPathNotSymlink,
+  hasSymlinkAncestor,
 } = require('./path-allowlist');
 const {
+  createFileCapabilityAsync,
   resolveCapability,
   revokeCapability,
   createStagedSession,
@@ -53,11 +55,56 @@ function registerFileInputPath(rawPath) {
   }
 }
 
+const otFullscreen = new WeakMap();
+
+function setOtFullscreen(win, enabled) {
+  if (!enabled) {
+    otFullscreen.get(win)?.();
+  } else if (!win.isFullScreen() && !otFullscreen.has(win)) {
+    const restore = () => {
+      if (!win.isDestroyed()) {
+        win.setFullScreen(false);
+        win.webContents.off('did-start-loading', restore);
+        win.webContents.off('render-process-gone', restore);
+      }
+      otFullscreen.delete(win);
+    };
+    win.setFullScreen(true);
+    otFullscreen.set(win, restore);
+    win.webContents.once('did-start-loading', restore);
+    win.webContents.once('render-process-gone', restore);
+  }
+  return { fullscreen: win.isFullScreen() };
+}
+
+async function defaultOtTemplate(webContentsId) {
+  const root = process.env.LOCALAPPDATA;
+  if (!root || !path.isAbsolute(root)) return { template: null };
+  const filePath = path.join(root, 'Antares', 'informes_ot', 'Informe_Ejecucion_Mq_Balde_template.xlsx');
+  try {
+    const stat = await fs.promises.lstat(filePath);
+    if (!webContentsId || !stat.isFile() || hasSymlinkAncestor(filePath)) {
+      throw new Error('La plantilla local no es un archivo permitido.');
+    }
+    const { token, name, expiresAt } = await createFileCapabilityAsync({ filePath, mode: 'read', webContentsId });
+    return { template: { token, name, expiresAt } };
+  } catch (error) {
+    if (error.code === 'ENOENT') return { template: null };
+    throw new Error('No se pudo abrir la plantilla predeterminada. Selecciona un Excel manualmente.', { cause: error });
+  }
+}
+
 async function handleDialogCall(method, params = {}, dialog, window, electronModules = {}) {
   const webContentsId = _webContentsIdFromWindow(window);
 
+  if (method === 'informes_ot_fullscreen') {
+    return setOtFullscreen(window, params.enabled);
+  }
+
+  if (method === 'informes_ot_default_template') return defaultOtTemplate(webContentsId);
+
   if (method === 'file_token_read_json') {
-    const token = params && params.token;
+    const token = params?.token;
     const { path: filePath, spreadsheetSpill, stagedSessionToken } = resolveCapability(token, 'read', webContentsId);
     revokeCapability(token);
     const MAX_JSON_READ = 64 * 1024 * 1024;
@@ -81,7 +128,7 @@ async function handleDialogCall(method, params = {}, dialog, window, electronMod
   }
 
   if (method === 'file_token_cleanup') {
-    const token = params && params.token;
+    const token = params?.token;
     if (!token || typeof token !== 'string') {
       return { cleaned: false };
     }

@@ -11,68 +11,22 @@ from ctypes import wintypes
 
 import psutil
 
+from backend.utils.windows_job import attach_kill_job
+
 _CREATE_SUSPENDED = 0x00000004
-_KILL_ON_JOB_CLOSE = 0x00002000
-_EXTENDED_LIMIT_INFORMATION = 9
-_PROCESS_SET_QUOTA_AND_TERMINATE = 0x0101
 _THREAD_SUSPEND_RESUME = 0x0002
-
-
-class _BasicLimits(ctypes.Structure):
-    _fields_ = [
-        ("PerProcessUserTimeLimit", ctypes.c_longlong),
-        ("PerJobUserTimeLimit", ctypes.c_longlong),
-        ("LimitFlags", wintypes.DWORD),
-        ("MinimumWorkingSetSize", ctypes.c_size_t),
-        ("MaximumWorkingSetSize", ctypes.c_size_t),
-        ("ActiveProcessLimit", wintypes.DWORD),
-        ("Affinity", ctypes.c_size_t),
-        ("PriorityClass", wintypes.DWORD),
-        ("SchedulingClass", wintypes.DWORD),
-    ]
-
-
-class _ExtendedLimits(ctypes.Structure):
-    _fields_ = [
-        ("BasicLimitInformation", _BasicLimits),
-        ("IoInfo", ctypes.c_ulonglong * 6),
-        ("ProcessMemoryLimit", ctypes.c_size_t),
-        ("JobMemoryLimit", ctypes.c_size_t),
-        ("PeakProcessMemoryUsed", ctypes.c_size_t),
-        ("PeakJobMemoryUsed", ctypes.c_size_t),
-    ]
 
 
 def _attach_job(proc: subprocess.Popen[bytes]) -> Callable[[], None]:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
-    kernel.CreateJobObjectW.restype = wintypes.HANDLE
-    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
-    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel.OpenProcess.restype = wintypes.HANDLE
     kernel.OpenThread.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     kernel.OpenThread.restype = wintypes.HANDLE
     kernel.ResumeThread.argtypes = [wintypes.HANDLE]
     kernel.ResumeThread.restype = wintypes.DWORD
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
 
-    job = kernel.CreateJobObjectW(None, None)
-    if not job:
-        raise ctypes.WinError()
+    terminate = attach_kill_job(proc.pid)
     try:
-        limits = _ExtendedLimits()
-        limits.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE
-        if not kernel.SetInformationJobObject(job, _EXTENDED_LIMIT_INFORMATION, ctypes.byref(limits), ctypes.sizeof(limits)):
-            raise ctypes.WinError()
-        process = kernel.OpenProcess(_PROCESS_SET_QUOTA_AND_TERMINATE, False, proc.pid)
-        if not process:
-            raise ctypes.WinError()
-        try:
-            if not kernel.AssignProcessToJobObject(job, process):
-                raise ctypes.WinError()
-        finally:
-            kernel.CloseHandle(process)
         # @external(Win32) CREATE_SUSPENDED deja un solo hilo hasta que lo reanudamos, ya dentro del job.
         (initial_thread,) = psutil.Process(proc.pid).threads()
         thread = kernel.OpenThread(_THREAD_SUSPEND_RESUME, False, initial_thread.id)
@@ -84,12 +38,8 @@ def _attach_job(proc: subprocess.Popen[bytes]) -> Callable[[], None]:
         finally:
             kernel.CloseHandle(thread)
     except BaseException:
-        kernel.CloseHandle(job)
+        terminate()
         raise
-
-    def terminate() -> None:
-        kernel.CloseHandle(job)
-
     return terminate
 
 

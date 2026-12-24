@@ -3,6 +3,7 @@ import { useKeyboardShortcut } from '@/hooks/useKeyboardShortcut';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DesignCanvas } from '@/api/designApi';
 import DesignApp from './DesignApp';
+import CommentPopover from './studio/CommentPopover';
 import { DESIGN_PROJECT_TOOLS } from './studio/designProject';
 
 const designApi = {
@@ -102,7 +103,13 @@ describe('DesignApp', () => {
     fireEvent.change(box, { target: { value: 'app de recetas con cuatro pantallas' } });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled());
     fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    const send = screen.getByRole('button', { name: 'Enviar' });
+    expect(send).toHaveAttribute('aria-busy', 'true');
+    expect(send).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(send);
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(agent.agentMessageSend).toHaveBeenCalledWith('s1', 'app de recetas con cuatro pantallas', expect.any(String)));
+    expect(designApi.designCanvasCreateEmpty).toHaveBeenCalledTimes(1);
     expect(agent.agentSessionCreate).toHaveBeenCalledWith(expect.objectContaining({ provider: 'openai', title: 'Design · app de recetas con cuatro pantallas' }));
     const tools = agent.agentToolsSet.mock.calls[0][1] as string[];
     expect(tools).toContain('fs_read');
@@ -201,6 +208,26 @@ describe('DesignApp', () => {
     const menu = await screen.findByRole('menu', { name: 'Versiones' });
     fireEvent.click(await within(menu).findByRole('menuitem', { name: /Antes de: Agente: artboard Home.html/ }));
     await waitFor(() => expect(designApi.designCanvasRestore).toHaveBeenCalledWith('c1', '000000000000001-000002'));
+  });
+
+  it('mantiene el foco y permite reintentar un comentario si falla el envío', async () => {
+    const send = vi.fn().mockRejectedValueOnce(new Error('Sin conexión')).mockResolvedValueOnce(undefined);
+    render(<CommentPopover label="Título" x={0} y={0} onCancel={vi.fn()} onSend={send} />);
+    const input = screen.getByLabelText('Comentario');
+    fireEvent.change(input, { target: { value: 'Más grande' } });
+    const button = screen.getByRole('button', { name: 'Enviar al chat' });
+    button.focus();
+    fireEvent.click(button);
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(button);
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión');
+    expect(button).toHaveAttribute('aria-busy', 'false');
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it('envía al chat un comentario sobre un elemento del artboard', async () => {

@@ -62,6 +62,7 @@ describe('image upload dropzones', () => {
 
     const dropzone = screen.getByRole('button', { name: 'Agregar imágenes' });
     expect(dropzone).toHaveAttribute('tabindex', '0');
+    expect(dropzone).toHaveAccessibleDescription('Arrastra o elige hasta 5 fotos');
     expectKeyboardOpensFilePicker(dropzone);
   });
 
@@ -71,9 +72,9 @@ describe('image upload dropzones', () => {
       file: new File(['photo'], `photo-${index}.jpg`, { type: 'image/jpeg' }),
       previewUrl: `blob:photo-${index}`,
     }));
-    render(
+    const manager = (count: number) => (
       <PhotoManager
-        photos={photos}
+        photos={photos.slice(0, count)}
         maxPhotos={5}
         onAdd={() => {}}
         onClear={() => {}}
@@ -83,8 +84,9 @@ describe('image upload dropzones', () => {
         onDragEnter={() => {}}
         onDragLeave={() => {}}
         onDrop={() => {}}
-      />,
+      />
     );
+    const { rerender } = render(manager(5));
 
     const dropzone = screen.getByRole('button', { name: 'Límite alcanzado (5 imágenes)' });
     expect(dropzone).toHaveAttribute('aria-disabled', 'true');
@@ -94,5 +96,14 @@ describe('image upload dropzones', () => {
     fireEvent.keyDown(dropzone, { key: 'Enter' });
     expect(click).not.toHaveBeenCalled();
     click.mockRestore();
+
+    rerender(manager(4));
+    expect(screen.getByRole('button', { name: 'Agregar imágenes' })).toHaveAccessibleDescription('Arrastra o elige una foto');
+    const section = screen.getByRole('button', { name: 'Imágenes, 4 de 5' });
+    fireEvent.click(section);
+    expect(section).toHaveAttribute('aria-expanded', 'false');
+    expect(section).toHaveTextContent('4/5');
+    fireEvent.click(section);
+    expectKeyboardOpensFilePicker(screen.getByRole('button', { name: 'Agregar imágenes' }));
   });
 });

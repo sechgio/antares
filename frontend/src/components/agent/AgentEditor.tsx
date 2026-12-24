@@ -3,6 +3,7 @@ import { Check, ChevronLeft, ChevronRight, LayoutTemplate, Pencil, X } from 'luc
 import { agentApi, type AgentMemoryScope, type AgentModelRef, type AgentProfile, type AgentRole, type AgentToolSpec } from '../../api/agentApi';
 import type { AiProviderSpec } from '../../api/aiProvidersApi';
 import { errorMessage } from '../../utils/errors';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useDialog } from '../../hooks/useDialog';
 import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
@@ -85,6 +86,14 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const [pickingLook, setPickingLook] = useState(false);
   const [tab, setTab] = useState<Tab>('general');
   const savingRef = useRef(false);
+  const dialogRef = useRef<HTMLFormElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  useFocusTrap(dialogRef, true, nameRef);
+  function returnToEditor() {
+    setBrowsingTemplates(false);
+    requestAnimationFrame(() => nameRef.current?.focus());
+  }
+
   const seed = profile?.id ?? (name || 'nuevo-agente');
   const shownMascot = botMascotFor(seed, mascot);
   const mascotIndex = BOT_MASCOT_IDS.indexOf(shownMascot);
@@ -211,7 +220,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           </span>
         </button>
         <div className="min-w-0 flex-1 space-y-2">
-          <Input autoFocus required value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label="Nombre del agente"
+          <Input ref={nameRef} required value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label="Nombre del agente"
             placeholder="Nombre" className="w-full" />
           {profile && (
             <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200}
@@ -225,11 +234,11 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
             <Button variant="ghost" size="none" className="p-1.5" aria-label="Mascota anterior" onClick={() => stepMascot(-1)}>
               <ChevronLeft size={16} aria-hidden="true" />
             </Button>
-            <button type="button" tabIndex={-1} aria-hidden="true" className="opacity-50 transition-opacity hover:opacity-80" onClick={() => stepMascot(-1)}>
+            <button type="button" tabIndex={-1} aria-label="Elegir mascota anterior" title="Elegir mascota anterior" className="opacity-50 transition-opacity hover:opacity-80" onClick={() => stepMascot(-1)}>
               <BotAvatar seed={seed} mascot={nearMascot(-1)} color={color} name="" size={40} />
             </button>
             <BotAvatar seed={seed} mascot={shownMascot} color={color} name={`Mascota ${shownMascot}`} size={80} />
-            <button type="button" tabIndex={-1} aria-hidden="true" className="opacity-50 transition-opacity hover:opacity-80" onClick={() => stepMascot(1)}>
+            <button type="button" tabIndex={-1} aria-label="Elegir mascota siguiente" title="Elegir mascota siguiente" className="opacity-50 transition-opacity hover:opacity-80" onClick={() => stepMascot(1)}>
               <BotAvatar seed={seed} mascot={nearMascot(1)} color={color} name="" size={40} />
             </button>
             <Button variant="ghost" size="none" className="p-1.5" aria-label="Mascota siguiente" onClick={() => stepMascot(1)}>
@@ -403,6 +412,8 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
     <div className="fixed inset-0 z-float flex animate-fade-in items-center justify-center p-4"
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 88%, transparent)', backdropFilter: 'blur(6px)' }}>
     <form
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={profile ? `Editar agente ${profile.name}` : browsingTemplates ? 'Plantillas de agentes' : 'Crear agente'}
@@ -438,7 +449,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         </button>
       </header>
       {browsingTemplates ? (
-        <BotTemplatePicker onBack={() => setBrowsingTemplates(false)} onImported={onSaved} onPick={(template) => {
+        <BotTemplatePicker onBack={returnToEditor} onImported={onSaved} onPick={(template) => {
           setName(template.name);
           setColor(template.color);
           setDescription(template.description);
@@ -446,7 +457,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           setGuidance((current) => ({ ...current, instructions: template.instructions }));
           setStarter(template.starter);
           setRoutineTemplate(template.routine_template);
-          setBrowsingTemplates(false);
+          returnToEditor();
         }} />
       ) : (
       <>
@@ -470,7 +481,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         )}
         <span className="flex-1" />
         <Button variant="ghost" size="sm" disabled={saving} onClick={onClose}>Cancelar</Button>
-        <Button type="submit" size="sm" className="rounded-lg px-4 max-sm:ml-auto" disabled={saving || !name.trim()} pending={saving} pendingLabel="Guardando…">
+        <Button type="submit" size="sm" className="rounded-lg px-4 max-sm:ml-auto" disabled={!name.trim()} pending={saving} pendingLabel="Guardando…">
           {profile ? 'Guardar' : canStartChat ? 'Crear y chatear' : 'Crear agente'}
         </Button>
       </footer>

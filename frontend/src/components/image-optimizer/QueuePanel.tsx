@@ -250,7 +250,7 @@ export default function QueuePanel({
           </div>
 
           <div className="flex shrink-0 items-center">
-            <div className="hidden items-center gap-0.5 group-hover:flex group-focus-within:flex">
+            <div className="hidden items-center gap-0.5 group-hover:flex group-focus-within:flex [@media(hover:none)]:flex">
               <WithHoverTooltip label={t('optimizer.queue.cropEditor')} placement="bottom">
                 <Button variant="none" size="none"
                   aria-label={t('optimizer.queue.cropEditor')}

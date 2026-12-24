@@ -299,7 +299,7 @@ export default function ConversionPresets({ currentConfig, onLoadConfig, classNa
                       <Button variant="none" size="none"
                         onClick={(e) => handleDelete(preset.id, e)}
                         aria-label="Eliminar"
-                        className="opacity-0 group-hover:opacity-100 p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--accent-red)] hover:bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] transition"
+                        className="opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-focus-within:opacity-100 p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--accent-red)] hover:bg-[color:color-mix(in_srgb,var(--accent-red)_10%,transparent)] transition"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>

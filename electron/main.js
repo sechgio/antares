@@ -199,7 +199,7 @@ let _shutdownStarted = false;
 let _isQuittingDeferred = false;
 let _allowQuit = false;
 let _canvasFlushResolver = null;
-function _shutdownOnce() {
+function _shutdownOnce(backendGraceMs) {
   if (_shutdownStarted) return;
   _shutdownStarted = true;
   if (!ownsRuntime) return;
@@ -228,14 +228,16 @@ function _shutdownOnce() {
   } catch (err) {
     console.warn('[main] agent runtime shutdown threw:', err && err.message);
   }
+  let stopping;
   try {
-    killPython();
+    stopping = killPython(backendGraceMs);
   } catch (err) {
     console.warn('[main] killPython threw during shutdown:', err && err.message);
   }
   try {
     flushLogQueueSync();
   } catch { process.emitWarning('Falló la escritura del registro de Electron.'); }
+  return stopping;
 }
 
 function _installWindowCloseGuard() {
@@ -381,15 +383,15 @@ async function _flushCanvasAndQuit(win) {
     _isQuittingDeferred = false;
     return;
   }
-  await _cleanupStagedFiles();
-  _shutdownOnce();
-  await raceTimeout(flushLogQueue(), 5_000, () => {});
-  _allowQuit = true;
   if (win && !win.isDestroyed()) {
     try {
       win.destroy();
     } catch { console.warn('No se pudo destruir la ventana al salir.'); }
   }
+  await _cleanupStagedFiles();
+  await _shutdownOnce(2500);
+  await raceTimeout(flushLogQueue(), 5_000, () => {});
+  _allowQuit = true;
   app.quit();
 }
 
@@ -416,8 +418,8 @@ app.on('before-quit', (event) => {
     _shutdownOnce();
   })();
 });
-app.on('will-quit', _shutdownOnce);
-process.on('exit', _shutdownOnce);
+app.on('will-quit', () => _shutdownOnce());
+process.on('exit', () => _shutdownOnce());
 process.on('SIGINT', () => {
   _shutdownOnce();
   process.exit(0);

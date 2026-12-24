@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import Button from '../Button';
 
 describe('Button pendingLabel', () => {
@@ -21,4 +21,24 @@ describe('Button pendingLabel', () => {
     render(<Button>Enviar</Button>);
     expect(screen.getByRole('button', { name: 'Enviar' }).firstChild?.textContent).toBe('Enviar');
   });
+});
+
+it('conserva el foco y bloquea clics y envíos mientras está ocupado', () => {
+  const submit = vi.fn((event) => event.preventDefault());
+  const click = vi.fn();
+  const form = (pending: boolean) => (
+    <form onSubmit={submit}><Button type="submit" pending={pending} onClick={click}>Guardar</Button></form>
+  );
+  const { rerender } = render(form(false));
+  const button = screen.getByRole('button');
+  button.focus();
+  rerender(form(true));
+  expect(button).toHaveFocus();
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(button);
+  expect(click).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+  rerender(form(false));
+  fireEvent.click(button);
+  expect(submit).toHaveBeenCalledOnce();
 });

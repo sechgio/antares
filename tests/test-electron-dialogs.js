@@ -12,6 +12,54 @@ const {
   registerFileInputPath,
 } = require('../electron/dialog-handlers.js');
 const { clearAllowedReadPaths, isAllowedReadPath } = require('../electron/path-allowlist.js');
+const { assertNativeInput } = require('../electron/ipc-native-input');
+const { METHODS } = require('../shared/ipc-method-catalog');
+const { resolveCapability } = require('../electron/file-capabilities');
+
+async function testOtPreview(root) {
+  const original = process.env.LOCALAPPDATA;
+  const webContents = Object.assign(new EventEmitter(), { id: 83 });
+  let full = false;
+  const win = {
+    webContents,
+    isDestroyed: () => false,
+    isFullScreen: () => full,
+    setFullScreen: (enabled) => { full = enabled; },
+  };
+  const read = () => handleDialogCall('informes_ot_default_template', {}, null, win);
+  const resize = (enabled) => handleDialogCall('informes_ot_fullscreen', { enabled }, null, win);
+  nodeAssert.throws(() => assertNativeInput(METHODS.informes_ot_default_template.inputSchema, { path: root }));
+  nodeAssert.throws(() => assertNativeInput(METHODS.informes_ot_fullscreen.inputSchema, { enabled: 'false' }));
+  try {
+    process.env.LOCALAPPDATA = root;
+    nodeAssert.deepStrictEqual(await read(), { template: null });
+    const file = path.join(root, 'Antares', 'informes_ot', 'Informe_Ejecucion_Mq_Balde_template.xlsx');
+    fs.mkdirSync(file, { recursive: true });
+    await nodeAssert.rejects(read(), /plantilla predeterminada/);
+    fs.rmdirSync(file);
+    fs.writeFileSync(file, 'template');
+    const { template } = await read();
+    nodeAssert.deepStrictEqual(Object.keys(template).sort(), ['expiresAt', 'name', 'token']);
+    nodeAssert.strictEqual(resolveCapability(template.token, 'read', 83).path, file);
+    nodeAssert.throws(() => resolveCapability(template.token, 'read', 84), /window/);
+    assert(!isAllowedReadPath(file), 'La plantilla local solo se lee con el permiso de su ventana');
+  } finally {
+    if (original === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = original;
+  }
+  await resize(true);
+  await resize(true);
+  assert(full, 'La vista previa ocupa la pantalla');
+  await resize(false);
+  assert(!full && !webContents.listenerCount('did-start-loading'), 'Salir restaura la ventana y retira los eventos');
+  await resize(true);
+  webContents.emit('did-start-loading');
+  assert(!full, 'Recargar restaura la ventana');
+  full = true;
+  await resize(true);
+  await resize(false);
+  assert(full, 'La vista previa conserva la pantalla completa si ya estaba activa');
+}
 
 async function run() {
   console.log('Testing dialog handlers...\n');
@@ -26,6 +74,7 @@ async function run() {
     try { fs.rmSync(selectedInputDir, { recursive: true, force: true }); } catch {}
   });
 
+  await testOtPreview(selectedInputDir);
   const calls = [];
   const dialog = {
     async showOpenDialog(win, options) {

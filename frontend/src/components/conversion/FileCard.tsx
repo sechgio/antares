@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import Thumbnail from '../Thumbnail';
 import Badge from '../ui/Badge';
 import Button from '@/components/ui/Button';
@@ -19,14 +19,9 @@ interface FileCardProps {
 export default React.memo(function FileCard({ path, selected, isPrimary, onClick, onDoubleClick, onRemove, fileToken, file, isVideo = false }: FileCardProps) {
   const filename = useMemo(() => path.split(/[\\/]/).pop() || path, [path]);
   const ext = useMemo(() => filename.slice(filename.lastIndexOf('.')).toUpperCase(), [filename]);
-  const [showRemove, setShowRemove] = useState(false);
 
   return (
     <div
-      onClick={onClick}
-      onDoubleClick={onDoubleClick}
-      onMouseEnter={() => setShowRemove(true)}
-      onMouseLeave={() => setShowRemove(false)}
       className={`group relative cursor-pointer rounded-xl overflow-hidden border transition duration-200 ${
         isPrimary
           ? 'border-[var(--accent-primary)] shadow-focus scale-[1.02] z-10'
@@ -35,6 +30,8 @@ export default React.memo(function FileCard({ path, selected, isPrimary, onClick
           : 'border-[var(--border-subtle)] hover:border-[var(--border-medium)] hover:shadow-lg hover:scale-[1.01]'
       }`}
     >
+      <button type="button" className="absolute inset-0 z-10 rounded-xl focus-visible:outline-offset-[-3px]"
+        onClick={onClick} onDoubleClick={onDoubleClick} aria-label={filename} aria-pressed={selected} />
       <div className="relative aspect-square bg-[var(--bg-elevated)] overflow-hidden">
         <Thumbnail path={path} fileToken={fileToken} file={file} variant="card" />
 
@@ -64,9 +61,11 @@ export default React.memo(function FileCard({ path, selected, isPrimary, onClick
         </div>
 
         <Button variant="none" size="none"
+          aria-label={`Quitar ${filename}`}
+          title={`Quitar ${filename}`}
           onClick={onRemove}
-          className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-primary)] backdrop-blur-sm transition duration-200 hover:bg-[var(--danger-fill)] hover:text-[var(--text-on-danger)] shadow-sm ${
-            showRemove || isPrimary ? 'opacity-100' : 'opacity-0'
+          className={`absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-primary)] backdrop-blur-sm transition duration-200 hover:bg-[var(--danger-fill)] hover:text-[var(--text-on-danger)] shadow-sm ${
+            isPrimary ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
           }`}
           style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 60%, transparent)' }}
         >

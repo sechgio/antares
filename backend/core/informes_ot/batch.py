@@ -3,7 +3,8 @@ from __future__ import annotations
 import csv
 import re
 import shutil
-from contextlib import nullcontext
+from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import ZipFile
@@ -11,12 +12,12 @@ from zipfile import ZipFile
 import pymupdf
 from openpyxl import load_workbook
 
-from backend.core.informes_ot.cuadro import Record, read
-from backend.core.informes_ot.pdf import excel
-from backend.core.informes_ot.workbook import Template, consolidate, report_number
+from backend.core.informes_ot.cuadro import Record, associations, read
+from backend.core.informes_ot.pdf import close_excel, excel, page_images, pdf_base64
+from backend.core.informes_ot.workbook import consolidate, prepared_template, report_title
 from backend.core.integrations.types import JsonObject
 from backend.core.jobs import Job
-from backend.utils.validators import sanitizar_nombre
+from backend.ipc_protocol import send_notification
 
 
 def archive(files: list[Path], destination: Path, limit: int) -> None:
@@ -42,20 +43,21 @@ def archive(files: list[Path], destination: Path, limit: int) -> None:
 
 
 def selected(params: JsonObject) -> list[tuple[Record, list[Path]]]:
-    source = {r.row: r for r in read(Path(params["cuadro"]))}
+    records = read(Path(params["cuadro"]))
+    source = {entry.record.row: entry for entry in associations(records, params["files"])}
     result = []
     for item in params["items"]:
-        row = source.get(item["row"])
-        if row is None or item["revision"] != row.revision():
-            raise ValueError("El cuadro cambió. Vuelve a cargarlo para revisar la asociación de fotos.")
-        result.append((row, [Path(params["files"][i]) for i in item["photos"][:3]]))
+        entry = source.get(item["row"])
+        if entry is None or item["revision"] != entry.revision:
+            raise ValueError("El cuadro cambió o las fotos ya no coinciden. Vuelve a revisar la asociación de fotos.")
+        result.append((entry.record, [Path(params["files"][i]) for i in item["photos"][:3]]))
     if not result:
         raise ValueError("No hay OT seleccionadas")
     return sorted(result, key=lambda pair: pair[0].order())
 
 
 def _name(record: Record, used: set[str]) -> str:
-    stem = f"INFORME {sanitizar_nombre(report_number(record))} - SGIO {sanitizar_nombre(record.text('SGIO'))}"
+    stem = report_title(record, filename=True)
     name = stem
     i = 1
     while name.casefold() in used:
@@ -80,13 +82,29 @@ def _safe(value: str) -> str:
     return "'" + value if re.match(r"^\s*[=+@-]", value) else value
 
 
+def _publish_preview(job: Job, row: int, path: Path, convert: Callable[[Path, Path], None] | None) -> None:
+    pdf = path.with_suffix(".pdf")
+    event: JsonObject = {"row": row}
+    try:
+        if convert:
+            convert(path, pdf)
+        pages = page_images(pdf, live=True)
+        if job.params.get("pdf_preview"):
+            event["pdf_base64"] = pdf_base64(pdf, pages)
+        event["pages"] = pages
+    except Exception as exc:
+        event["error"] = str(exc)
+    if not job.state.cancel_requested:
+        send_notification(f"job.{job.id}.preview", event)
+
+
 def run(job: Job) -> None:
     params = job.params
     output = Path(params["output_folder"])
     if not output.is_absolute() or not output.is_dir():
         raise ValueError("Elige una carpeta de destino")
     rows = selected(params)
-    template = Template(Path(params["template"]))
+    template = prepared_template(Path(params["template"]))
     formats = [f for f in ("xlsx", "pdf") if params["format"] in (f, "both")]
     with TemporaryDirectory() as temp:
         work = Path(temp)
@@ -95,7 +113,18 @@ def run(job: Job) -> None:
         errors: list[str] = []
         checks: list[list[str]] = []
         job.state.total = len(rows)
-        with excel() if "pdf" in formats else nullcontext() as convert:
+        live = params.get("live_preview", False)
+        with ExitStack() as stack:
+            convert = None
+            if "pdf" in formats or live:
+                stack.callback(close_excel)
+                try:
+                    convert = stack.enter_context(excel())
+                except Exception as exc:
+                    if "pdf" in formats:
+                        raise
+                    live = False
+                    send_notification(f"job.{job.id}.preview", {"error": str(exc)})
             for record, photos in rows:
                 if job.state.cancel_requested:
                     break
@@ -105,10 +134,12 @@ def run(job: Job) -> None:
                 try:
                     template.make(record, photos, path)
                     audit = template.verify(record, load_workbook(path).worksheets[0])
-                    if convert:
+                    if convert and "pdf" in formats:
                         convert(path, path.with_suffix(".pdf"))
                     checks.extend([name, *line] for line in audit)
                     done.append((path, record))
+                    if live and not job.state.cancel_requested:
+                        _publish_preview(job, record.row, path, None if "pdf" in formats else convert)
                 except Exception as exc:
                     errors.append(f"OT {record.text('OT')} (fila {record.row}): {exc}")
                 with job.state._lock:

@@ -350,3 +350,14 @@ describe('LeftSidebar Archivos picker during sync', () => {
     }
   });
 });
+
+it('ajusta el panel con el teclado dentro de los límites del arrastre', () => {
+  const onWidthChange = vi.fn();
+  render(<LeftSidebar {...baseProps} width={300} onWidthChange={onWidthChange} />);
+  const handle = screen.getByRole('separator', { name: 'Ancho del panel izquierdo' });
+  expect(handle.tabIndex).toBe(0);
+  for (const [key, width] of [['ArrowRight', 310], ['ArrowLeft', 290], ['Home', 200], ['End', 420]]) {
+    fireEvent.keyDown(handle, { key });
+    expect(onWidthChange).toHaveBeenLastCalledWith(width);
+  }
+});

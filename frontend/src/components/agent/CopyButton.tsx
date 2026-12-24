@@ -39,9 +39,10 @@ export default function CopyButton({ text, html, label = 'Copiar respuesta', cla
   const title = copied ? 'Copiado' : label;
   return <>
     <button type="button" aria-label={title} title={title} onClick={() => copy(text, html)}
-      className={`flex size-5 items-center justify-center rounded-md text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] focus-visible:opacity-100 ${className}`}>
+      className={`flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] focus-visible:opacity-100 [@media(hover:none)]:opacity-100 ${className}`}>
       <Icon size={14} className={copied ? 'text-[var(--accent-green)]' : undefined} />
     </button>
+    {copied && <span role="status" className="sr-only">Copiado</span>}
     {error}
   </>;
 }

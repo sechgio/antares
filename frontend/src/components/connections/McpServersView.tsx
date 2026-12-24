@@ -63,7 +63,7 @@ function ServerCard({ server, onDeleted }: { server: McpServer; onDeleted: () =>
           variant="ghost"
           onClick={() => void remove()}
           aria-label={`Eliminar ${server.name}`}
-          className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100"
+          className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100"
         >
           <Trash2 size={14} />
         </Button>

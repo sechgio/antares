@@ -30,9 +30,10 @@ function LogoSlot({
   url: string | null;
   onLogoChange: (file: File | null) => void;
 }) {
+  const action = url ? 'Cambiar logo' : 'Subir logo';
   return (
     <div className={`tr-logo-chip ft-logo-toolbar${url ? ' tr-logo-chip--filled' : ''}`}>
-      <WithHoverTooltip label={url ? 'Cambiar logo' : 'Subir logo'} placement="bottom">
+      <WithHoverTooltip label={action} placement="bottom">
         <label className="tr-logo-chip-hit">
           <span className={`tr-logo-chip-thumb${url ? '' : ' tr-logo-chip-thumb--empty'}`}>
             {url ? <img src={url} alt="" /> : <Upload size={12} />}
@@ -42,6 +43,8 @@ function LogoSlot({
             <span className="tr-logo-chip-hint">{url ? 'Cambiar' : 'PNG · JPG · WebP'}</span>
           </span>
           <FileImportInput
+            className="sr-only"
+            aria-label={action}
             accept="image/*"
             onFiles={(files) => onLogoChange(files?.[0] || null)}
           />

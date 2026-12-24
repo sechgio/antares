@@ -180,7 +180,7 @@ export default function AgentOnboarding({
     <h2
       ref={headingRef}
       tabIndex={-1}
-      className="text-center text-xl font-medium tracking-tight text-[var(--text-primary)] outline-none"
+      className="text-center text-xl font-medium tracking-tight text-[var(--text-primary)]"
     >
       {text}
     </h2>
@@ -417,7 +417,7 @@ export function AgentWelcome({ profile }: { profile: AgentProfile }) {
       <h2
         ref={headingRef}
         tabIndex={-1}
-        className="text-xl font-medium tracking-tight text-[var(--text-primary)] outline-none"
+        className="text-xl font-medium tracking-tight text-[var(--text-primary)]"
       >
         {profile.name} está listo
       </h2>

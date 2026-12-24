@@ -44,7 +44,7 @@ export default function Toggle({ checked, onChange, id, disabled, size = 'md', c
       id={id}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="inline-flex shrink-0 cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-base)] disabled:cursor-not-allowed disabled:opacity-40"
+      className="inline-flex min-h-6 shrink-0 items-center justify-center cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-base)] disabled:cursor-not-allowed disabled:opacity-40"
     >
       <SwitchVisual checked={checked} size={size} color={color} />
     </button>

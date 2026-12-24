@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowUp, FilePlus2, Loader2, RotateCcw, Trash2 } from 'lucide-react';
 import type { DesignCanvasListItem, DesignCanvasTrashItem } from '@/api/designApi';
 import type { AiProviderSpec } from '@/api/aiProvidersApi';
+import Button from '@/components/ui/Button';
 import ThemedSelect from '@/components/ui/ThemedSelect';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import BoardThumb from './BoardThumb';
@@ -45,8 +46,9 @@ export default function DesignHome(props: DesignHomeProps) {
   });
   const options = useMemo(() => providers.map((p) => ({ value: p.id, label: p.label })), [providers]);
   const current = providers.find((p) => p.id === model?.provider);
+  const canSubmit = Boolean(prompt.trim() && model?.provider);
   const submit = () => {
-    if (prompt.trim() && !busy) onStart(prompt, projectBrief(kind, sketch));
+    if (canSubmit && !busy) onStart(prompt, projectBrief(kind, sketch));
   };
 
   return (
@@ -92,14 +94,18 @@ export default function DesignHome(props: DesignHomeProps) {
                 onChange={(e) => model && onModelChange({ ...model, model: e.target.value })}
               />
             </div>
-            <button
+            <Button
               type="submit"
+              variant="none"
+              size="none"
               className="ds-send"
-              disabled={busy || !prompt.trim() || !model?.provider}
+              disabled={!canSubmit}
+              pending={busy}
+              pendingLabel={<Loader2 className="h-4 w-4 animate-spin" />}
               aria-label="Enviar"
             >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
-            </button>
+              <ArrowUp className="h-4 w-4" />
+            </Button>
           </div>
         </form>
         <p className="ds-hint">Ctrl + Enter para enviar · incluye objetivo, contenido, estilo y formato</p>

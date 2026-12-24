@@ -1,6 +1,7 @@
 import ipcMethodCatalog from '../../../shared/ipc-method-catalog.json?renderer';
 import { errorMessage } from '@/utils/errors';
 import { reportFrontendError } from '../utils/observability';
+import { retryIpcRead } from './ipcRetry';
 
 declare global {
   interface Window {
@@ -75,6 +76,7 @@ export class AntaresAPIError extends Error {
 
 const RETRYABLE_DEFAULT_DELAY_MS = 2_000;
 const RETRY_AFTER_CAP_MS = 60_000;
+const RETRYABLE_CATEGORIES = new Set<unknown>(['MEMORY_PRESSURE', 'CAPACITY_EXCEEDED']);
 
 export function apiRetryAfterMs(err: unknown): number | null {
   if (typeof err !== 'object' || err === null) return null;
@@ -83,13 +85,8 @@ export function apiRetryAfterMs(err: unknown): number | null {
     rec.details && typeof rec.details === 'object' && !Array.isArray(rec.details)
       ? (rec.details as Record<string, unknown>)
       : null;
-  if (
-    rec.category !== 'MEMORY_PRESSURE' &&
-    rec.category !== 'CAPACITY_EXCEEDED' &&
-    details?.retryable !== true
-  ) {
-    return null;
-  }
+  if (details?.retryable === false) return null;
+  if (details?.retryable !== true && !RETRYABLE_CATEGORIES.has(rec.category)) return null;
   const ms = details?.retry_after_ms;
   if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) {
     return Math.min(Math.ceil(ms), RETRY_AFTER_CAP_MS);
@@ -213,8 +210,6 @@ function parseIpcInvokeError(err: unknown): AntaresAPIError | null {
   return null;
 }
 
-const INVOKE_RETRY_MAX_DELAY_MS = 10_000;
-
 const _invokeOnce = async <T>(method: string, params?: Record<string, unknown> | object): Promise<T> => {
   if (!window.electronAPI) {
     throw new AntaresAPIError('Electron IPC no disponible', -32000, 'INTERNAL_ERROR');
@@ -257,10 +252,7 @@ export const _invoke = async <T>(method: string, params?: Record<string, unknown
     } catch (err: unknown) {
       const retryAfterMs = apiRetryAfterMs(err);
       if (retryAfterMs === null || IPC_METHOD_ENTRIES[method]?.idempotent !== true) throw err;
-      await new Promise<void>((resolve) =>
-        setTimeout(resolve, Math.min(retryAfterMs, INVOKE_RETRY_MAX_DELAY_MS)),
-      );
-      return await _invokeOnce<T>(method, params);
+      return await retryIpcRead(retryAfterMs, err, () => _invokeOnce<T>(method, params));
     }
   } catch (err: unknown) {
     const errorName =

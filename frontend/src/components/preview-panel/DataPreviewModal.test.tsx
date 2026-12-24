@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, it, expect, beforeAll, vi } from 'vitest';
 import * as recordMatching from '../../utils/recordMatching';
 import DataPreviewModal from './DataPreviewModal';
@@ -20,10 +20,11 @@ describe('DataPreviewModal', () => {
     ];
     const headers = ['ID', 'NAME', 'ESTADO'];
     const images = [new File([''], 'A001-1.jpg', { type: 'image/jpeg' })];
+    const onClose = vi.fn();
     render(
       <DataPreviewModal
         open
-        onClose={() => {}}
+        onClose={onClose}
         data={data}
         headers={headers}
         images={images}
@@ -33,8 +34,12 @@ describe('DataPreviewModal', () => {
         sheetName="Sheet1"
       />
     );
-    expect(screen.getByText('Vista previa de datos')).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Vista previa de datos' });
+    expect(dialog).toHaveAttribute('tabindex', '-1');
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
     expect(screen.getByText('Test 1')).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('builds rowPhotoMap in O(n) not O(n*m)', () => {

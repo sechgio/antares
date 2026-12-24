@@ -8,6 +8,68 @@ import time
 import pytest
 
 
+@pytest.mark.parametrize("lane,limit", [("light", 5), ("heavy", 2)])
+def test_pressure_probes_only_at_the_reduced_limit_and_rechecks_capacity(
+    monkeypatch: pytest.MonkeyPatch, lane: str, limit: int,
+) -> None:
+    from backend.core import scheduler as sched
+
+    pool = sched.WorkScheduler(light_workers=1, heavy_workers=1, heavy_queue_limit=4, light_queue_limit=8)
+    submit = pool.submit_light if lane == "light" else pool.submit_heavy
+    release = threading.Event()
+    probes: list[bool] = []
+    pressure = True
+
+    def probe() -> bool:
+        probes.append(pressure)
+        return pressure
+
+    monkeypatch.setattr(sched, "is_memory_pressure", probe)
+    try:
+        tasks = [submit(release.wait) for _ in range(limit)]
+        assert not probes
+        with pytest.raises(sched.SchedulerBusy) as busy:
+            submit(release.wait)
+        assert busy.value.reason == "memory_pressure"
+        assert pool.metrics()[f"{lane}_memory_pressure_rejected"] == 1
+        assert tasks[-1].cancel()
+        submit(release.wait)
+        assert probes == [True]
+        pressure = False
+        submit(release.wait)
+        assert probes == [True, False]
+        assert pool.metrics()[f"{lane}_outstanding"] == limit + 1
+    finally:
+        release.set()
+        pool.shutdown(wait=True)
+
+
+def test_slot_freed_during_memory_probe_is_available_immediately(monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.core import scheduler as sched
+
+    pool = sched.WorkScheduler(light_workers=1, heavy_workers=1, heavy_queue_limit=4)
+    release = threading.Event()
+    try:
+        pool.submit_heavy(release.wait)
+        queued = pool.submit_heavy(release.wait)
+        assert queued is not None
+
+        def probe() -> bool:
+            cancel = threading.Thread(target=queued.cancel)
+            cancel.start()
+            cancel.join(timeout=2)
+            assert not cancel.is_alive()
+            assert queued.cancelled()
+            return True
+
+        monkeypatch.setattr(sched, "is_memory_pressure", probe)
+        assert pool.submit_heavy(release.wait) is not None
+        assert pool.metrics()["heavy_outstanding"] == 2
+    finally:
+        release.set()
+        pool.shutdown(wait=True)
+
+
 def test_heavy_queue_is_bounded() -> None:
     from backend.core.scheduler import SchedulerBusy, WorkScheduler
 

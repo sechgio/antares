@@ -115,7 +115,7 @@ export default function ImageGallery({ artifact, sessionId, onRefresh }: { artif
           <ImagePreview sessionId={sessionId} artifactId={artifact.id} fileIndex={index} file={item} enabled={nearViewport} />
         </button>
         <Button size="none" variant="secondary" aria-label={`Descargar ${item.title}`} title={`Descargar ${item.title}`}
-          className="absolute right-1 top-1 size-7 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          className="absolute right-1 top-1 size-7 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:opacity-100"
           disabled={saving} onClick={() => void save(index)}><Download size={14} aria-hidden="true" /></Button>
       </figure>)}
     </div>

@@ -81,9 +81,11 @@
     transition-property: color, background-color, border-color, box-shadow, opacity, transform;
 }
 
-.tutorial-close:hover {
-    background: var(--bg-elevated);
-    color: var(--text-primary);
+@media (hover: hover) {
+  .tutorial-close:hover {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+  }
 }
 
 .tutorial-step-counter {
@@ -164,8 +166,10 @@
     color: var(--text-secondary);
 }
 
-.tutorial-btn-skip:hover {
-    color: var(--text-primary);
+@media (hover: hover) {
+  .tutorial-btn-skip:hover {
+      color: var(--text-primary);
+  }
 }
 
 .tutorial-btn-secondary {
@@ -174,9 +178,11 @@
     border: 1px solid var(--border-subtle);
 }
 
-.tutorial-btn-secondary:hover {
-    background: var(--bg-surface);
-    border-color: var(--accent-primary);
+@media (hover: hover) {
+  .tutorial-btn-secondary:hover {
+      background: var(--bg-surface);
+      border-color: var(--accent-primary);
+  }
 }
 
 .tutorial-btn-primary {
@@ -184,9 +190,11 @@
     color: var(--text-on-accent);
 }
 
-.tutorial-btn-primary:hover {
-    opacity: 0.9;
-    transform: translateY(-1px);
+@media (hover: hover) {
+  .tutorial-btn-primary:hover {
+      opacity: 0.9;
+      transform: translateY(-1px);
+  }
 }
 
 .tutorial-dots {
@@ -236,10 +244,12 @@
     font-family: inherit;
 }
 
-.tutorial-trigger-btn:hover {
-    background: var(--bg-elevated);
-    color: var(--accent-text);
-    border-color: var(--accent-primary);
+@media (hover: hover) {
+  .tutorial-trigger-btn:hover {
+      background: var(--bg-elevated);
+      color: var(--accent-text);
+      border-color: var(--accent-primary);
+  }
 }
 
 .tutorial-trigger-btn svg {

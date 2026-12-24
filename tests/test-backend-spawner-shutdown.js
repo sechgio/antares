@@ -18,7 +18,11 @@ async function run() {
 
   Object.defineProperty(process, 'platform', { value: 'win32' });
 
-  const spawn = patchSpawn(() => makeFakeProc({ pid: 54321 + spawn.count, closeOnKill: false }));
+  let proc;
+  const spawn = patchSpawn(() => {
+    proc = makeFakeProc({ pid: 54321 + spawn.count, closeOnKill: false });
+    return proc;
+  });
 
   childProcess.execFileSync = () => {
     syncTaskkillCalls++;
@@ -49,6 +53,23 @@ async function run() {
     assert(restarted === false, 'manualRestart aborts when shutdown is in progress');
     assert(!isReady(), 'backend stays not-ready after quit + aborted restart');
     assert(spawn.count === spawnBefore, 'manualRestart does not spawn after killPython');
+
+    evictModule('electron/backend-spawner.js');
+    const graceful = require('../electron/backend-spawner.js');
+    await graceful.startPythonBackend(true);
+    let ended = false;
+    proc.stdin.end = () => { ended = true; };
+    const closing = graceful.killPython(2500);
+    assert(ended && !proc.killed, 'Cierra stdin antes de esperar la limpieza del backend');
+    proc.emit('close', 0, null);
+    await closing;
+    assert(!proc.killed && asyncTaskkillCalls === 1, 'Un cierre limpio no ejecuta taskkill');
+
+    evictModule('electron/backend-spawner.js');
+    const stuck = require('../electron/backend-spawner.js');
+    await stuck.startPythonBackend(true);
+    await stuck.killPython(1);
+    assert(proc.killed && asyncTaskkillCalls === 2, 'Finaliza el backend si se agota el tiempo de cierre');
   } finally {
     spawn.restore();
     childProcess.execFileSync = originalExecFileSync;

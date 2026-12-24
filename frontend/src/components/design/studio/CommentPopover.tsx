@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Send } from 'lucide-react';
+import Button from '@/components/ui/Button';
 import { errorMessage } from '@/utils/errors';
 
 interface CommentPopoverProps {
@@ -32,6 +33,7 @@ export default function CommentPopover({ label, x, y, onCancel, onSend }: Commen
     <form
       className="ds-comment"
       role="dialog"
+      aria-busy={busy}
       aria-label="Comentario para el agente"
       style={{ left: x, top: y }}
       onSubmit={(e) => {
@@ -64,10 +66,18 @@ export default function CommentPopover({ label, x, y, onCancel, onSend }: Commen
         <button type="button" className="ds-tool" onClick={onCancel}>
           Cancelar
         </button>
-        <button type="submit" className="ds-tool ds-primary" disabled={!text.trim() || busy}>
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+        <Button
+          type="submit"
+          variant="none"
+          size="none"
+          className="ds-tool ds-primary"
+          disabled={!text.trim()}
+          pending={busy}
+          pendingLabel={<><Loader2 className="h-3.5 w-3.5 animate-spin" /> Enviar al chat</>}
+        >
+          <Send className="h-3.5 w-3.5" />
           Enviar al chat
-        </button>
+        </Button>
       </div>
     </form>
   );

@@ -112,6 +112,8 @@
   "auth.email": "Correo electrónico",
   "auth.password": "Contraseña",
   "auth.signIn": "Entrar",
+  "auth.errorEmail": "Escribe un correo como nombre@ejemplo.com",
+  "auth.errorSignIn": "No se pudo iniciar sesión. Comprueba tu conexión e inténtalo de nuevo.",
   "auth.errorEmpty": "Completa todos los campos",
   "auth.errorShortPassword": "La contraseña debe tener al menos 6 caracteres",
   "auth.signOut": "Cerrar sesión",

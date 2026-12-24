@@ -83,7 +83,7 @@
   background: var(--accent-primary);
   color: var(--text-on-accent, #fff);
 }
-.ds-send:disabled {
+.ds-send:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.4;
 }
 .ds-hint {
@@ -114,10 +114,12 @@
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
 }
-.ds-ghost:hover {
-  border-color: var(--border-medium);
-  color: var(--text-primary);
-  background: var(--bg-elevated);
+@media (hover: hover) {
+  .ds-ghost:hover {
+    border-color: var(--border-medium);
+    color: var(--text-primary);
+    background: var(--bg-elevated);
+  }
 }
 .ds-section {
   max-width: 1120px;
@@ -182,9 +184,11 @@
   background: var(--bg-elevated);
   overflow: hidden;
 }
-.ds-card:hover {
-  border-color: var(--border-medium);
-  box-shadow: var(--shadow-sm);
+@media (hover: hover) {
+  .ds-card:hover {
+    border-color: var(--border-medium);
+    box-shadow: var(--shadow-sm);
+  }
 }
 .ds-card-open {
   display: flex;
@@ -221,12 +225,16 @@
   color: var(--text-muted);
   opacity: 0;
 }
-.ds-card:hover .ds-card-delete,
 .ds-card-delete:focus-visible {
   opacity: 1;
 }
-.ds-card-delete:hover {
-  color: var(--accent-red);
+@media (hover: hover) {
+  .ds-card:hover .ds-card-delete {
+    opacity: 1;
+  }
+  .ds-card-delete:hover {
+    color: var(--accent-red);
+  }
 }
 .ds-thumb {
   position: relative;
@@ -302,12 +310,14 @@
 .ds-icon {
   padding: 0;
 }
-.ds-icon:hover:not(:disabled),
-.ds-tool:hover:not(:disabled),
-.ds-zoom:hover {
-  border-color: var(--border-subtle);
-  background: var(--bg-input);
-  color: var(--text-primary);
+@media (hover: hover) {
+  .ds-icon:hover:not(:disabled),
+  .ds-tool:hover:not(:disabled, [aria-disabled="true"]),
+  .ds-zoom:hover {
+    border-color: var(--border-subtle);
+    background: var(--bg-input);
+    color: var(--text-primary);
+  }
 }
 .ds-icon:disabled {
   opacity: 0.4;
@@ -355,11 +365,14 @@
   background: var(--border-subtle);
   touch-action: none;
 }
-.ds-handle:hover,
 .ds-handle:focus-visible,
 .ds-split.is-resizing .ds-handle {
   background: var(--accent-primary);
-  outline: none;
+}
+@media (hover: hover) {
+  .ds-handle:hover {
+    background: var(--accent-primary);
+  }
 }
 .ds-workspace {
   display: grid;
@@ -394,8 +407,10 @@
   background: var(--bg-input);
   color: var(--text-primary);
 }
-.ds-tab:hover {
-  color: var(--text-primary);
+@media (hover: hover) {
+  .ds-tab:hover {
+    color: var(--text-primary);
+  }
 }
 .ds-tab-file {
   padding: 0 4px 0 10px;
@@ -414,9 +429,11 @@
   background: transparent;
   color: var(--text-muted);
 }
-.ds-tab-close:hover {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
+@media (hover: hover) {
+  .ds-tab-close:hover {
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+  }
 }
 .ds-panes {
   position: relative;
@@ -500,15 +517,21 @@
   padding: 2px 4px;
   border-radius: var(--radius-lg);
 }
-.ds-file:hover {
-  background: var(--bg-elevated);
+@media (hover: hover) {
+  .ds-file:hover {
+    background: var(--bg-elevated);
+  }
 }
 .ds-file .ds-ghost {
   opacity: 0;
 }
-.ds-file:hover .ds-ghost,
 .ds-file .ds-ghost:focus-visible {
   opacity: 1;
+}
+@media (hover: hover) {
+  .ds-file:hover .ds-ghost {
+    opacity: 1;
+  }
 }
 .ds-file-open {
   display: grid;
@@ -670,8 +693,10 @@
   font-size: var(--font-size-sm);
   text-align: left;
 }
-.ds-menu button:hover {
-  background: var(--bg-input);
+@media (hover: hover) {
+  .ds-menu button:hover {
+    background: var(--bg-input);
+  }
 }
 .ds-menu-meta,
 .ds-menu-note {
@@ -709,13 +734,15 @@
   background: var(--accent-primary);
   color: var(--text-on-accent, #fff);
 }
-.ds-tool.ds-primary:hover:not(:disabled) {
-  border-color: var(--accent-primary);
-  background: var(--accent-primary);
-  color: var(--text-on-accent, #fff);
-  filter: brightness(1.08);
+@media (hover: hover) {
+  .ds-tool.ds-primary:hover:not(:disabled, [aria-disabled="true"]) {
+    border-color: var(--accent-primary);
+    background: var(--accent-primary);
+    color: var(--text-on-accent, #fff);
+    filter: brightness(1.08);
+  }
 }
-.ds-tool.ds-primary:disabled {
+.ds-tool.ds-primary:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.5;
 }
 .ds-comment {
@@ -818,8 +845,10 @@
   color: var(--text-primary);
   font-size: var(--font-size-xs);
 }
-.ds-modehint button:hover {
-  background: var(--border-subtle);
+@media (hover: hover) {
+  .ds-modehint button:hover {
+    background: var(--border-subtle);
+  }
 }
 
 .ds-compact-switch {

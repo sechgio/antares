@@ -4,12 +4,14 @@ import LoginScreen from './LoginScreen';
 
 vi.mock('./AntaresScene', () => ({ default: () => null }));
 
+const signIn = vi.hoisted(() => vi.fn());
+
 vi.mock('./AuthContext', () => ({
   useAuth: () => ({
     user: null,
     loading: false,
     error: null,
-    signIn: vi.fn(),
+    signIn,
     signUp: vi.fn(),
     signOut: vi.fn(),
   }),
@@ -41,6 +43,44 @@ describe('LoginScreen', () => {
     window.localStorage.removeItem('hc_theme_mode');
     document.documentElement.dataset.themeMode = '';
     document.documentElement.classList.remove('theme-light', 'theme-dark');
+  });
+
+  it('links each error to the first invalid control and clears it on correction', () => {
+    render(<LoginScreen />);
+    const submit = screen.getByRole('button', { name: 'Entrar' });
+    const email = screen.getByLabelText(/correo/i);
+    const password = screen.getByPlaceholderText(/ingresa tu contraseña/i);
+    fireEvent.click(submit);
+    expect(email).toHaveFocus();
+    expect(email).toHaveAccessibleDescription(screen.getByRole('alert').textContent!);
+    fireEvent.change(email, { target: { value: 'correo' } });
+    expect(email).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(email, { target: { value: 'a@example.com' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(submit);
+    expect(password).toHaveFocus();
+    fireEvent.change(password, { target: { value: 'abcdef' } });
+    expect(password).not.toHaveAttribute('aria-invalid');
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it('keeps focus and submits once while waiting, then permits a retry', async () => {
+    const request = Promise.withResolvers<{ error: string }>();
+    signIn.mockReturnValueOnce(request.promise);
+    render(<LoginScreen />);
+    const submit = screen.getByRole('button', { name: 'Entrar' });
+    fireEvent.change(screen.getByLabelText(/correo/i), { target: { value: 'a@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText(/ingresa tu contraseña/i), { target: { value: 'abcdef' } });
+    submit.focus();
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    fireEvent.submit(submit.closest('form')!);
+    expect(submit).toHaveFocus();
+    expect(submit).toHaveAttribute('aria-busy', 'true');
+    expect(signIn).toHaveBeenCalledOnce();
+    request.resolve({ error: 'Inténtalo de nuevo' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Inténtalo de nuevo');
+    expect(submit).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   it('offers email and password sign-in without alternate account options or legal links', () => {
