@@ -42,6 +42,7 @@ async function main() {
   let target = { x: 10, y: 20, secret: false };
   let focusedSecret = false;
   let fillKinds = ['text'];
+  let failTypeSubmit = false;
   let pageText = 'Contenido';
   let onPress = () => {};
   let onWaitCheck = () => {};
@@ -68,6 +69,7 @@ async function main() {
       if (script.includes('scrollIntoView')) return target;
       if (script.includes('const mode = "preflight"') && script.includes('return ["9","10"].map')) return fillKinds;
       if (script.includes('const mode = "verify"')) return fillKinds.map(() => 'different');
+      if (script.includes('const mode = "submit"') && failTypeSubmit) return ['readonly'];
       if (script.includes('const mode = ')) return ['text'];
       if (script.includes('document.activeElement')) return focusedSecret;
       if (script.includes('const wanted')) return { selected: ['Perú'] };
@@ -290,6 +292,12 @@ async function main() {
     const typed = await browser.run('web_type', { ref: '9', text: 'Lima' });
     assert(typed.typed === 4 && commands.some(([method, params]) => method === 'Input.insertText' && params.text === 'Lima'),
       'web_type sigue escribiendo en campos ordinarios');
+    failTypeSubmit = true;
+    const submitFailed = await failure('web_type', { ref: '9', text: 'Lima', submit: true });
+    assert(submitFailed?.uncertain === true && submitFailed.page_time_origin === 3
+      && submitFailed.message.includes('se escribió'),
+    'web_type marca como incierto el envío que falla después de escribir');
+    failTypeSubmit = false;
 
     focusedSecret = true;
     before = sentInput();

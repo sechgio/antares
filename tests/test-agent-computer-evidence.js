@@ -133,6 +133,17 @@ recordComputerResult(desktop, 'desktop_observe', {}, { ...observation, active_wi
 assert.ok(computerBlock(desktop, 'desktop_click'));
 recordComputerResult(desktop, 'desktop_observe', {}, observation);
 assert.equal(computerBlock(desktop, 'desktop_click'), '');
+recordComputerResult(desktop, 'desktop_type', {}, { uncertain: true, active_window_id: '13' });
+recordComputerResult(desktop, 'desktop_observe', {}, { active_window_id: '13', controls_summary: '', truncated: true });
+assert.equal(computerBlock(desktop, 'desktop_click'), '');
+
+const restoredAfterCheck = {};
+const { CHECK_MARKER } = require('../electron/agent-shared').shared;
+restoreComputerChecks(restoredAfterCheck, [
+  ...history,
+  { role: 'user', content: [{ type: 'text', text: `${CHECK_MARKER} Revisa el resultado` }] },
+]);
+assert.ok(computerBlock(restoredAfterCheck, 'cua_click'), 'la verificación pendiente sobrevive a un mensaje de comprobación');
 
 const page = { url: 'https://example.org', text: 'Contenido', page_time_origin: 42 };
 recordComputerResult(web, 'web_fill', {}, { unconfirmed: ['1'], page_time_origin: 42 });
@@ -170,7 +181,27 @@ const compact = JSON.parse(short.content[0].text);
 assert.equal(compact.projection_truncated, true);
 assert.equal(compact.cached, true);
 assert.deepEqual(compact.elements[0], field);
+assert.equal(compact.elements_complete, false);
+assert.equal(compact.total_element_count, undefined);
 assert.equal(completeObservation(read, short), false);
+const { trimWindowResult } = require('../electron/agent-computer-evidence');
+const completePage = { ...tree, elements_complete: false, total_element_count: 1, returned_element_count: 1,
+  next_cursor: 'a'.repeat(32), elements: [field] };
+const completeShort = JSON.parse(trimWindowResult(
+  { toolName: 'cua_window_state' },
+  JSON.stringify(completePage),
+  1000,
+));
+assert.equal(completeShort.next_cursor, completePage.next_cursor);
+assert.equal(completeShort.total_element_count, 1);
+const partialShort = JSON.parse(trimWindowResult(
+  { toolName: 'cua_window_state' },
+  JSON.stringify({ ...completePage, elements: Array(40).fill(field), returned_element_count: 40 }),
+  500,
+));
+assert.equal(partialShort.next_cursor, undefined);
+assert.match(partialShort.note, /query/);
+assert.equal(partialShort.returned_element_count, 40);
 
 const lookup = {};
 recordComputerResult(lookup, 'web_find', {}, { matches: ['876543210 button «Factura 082»'] });

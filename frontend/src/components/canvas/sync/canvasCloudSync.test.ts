@@ -821,6 +821,24 @@ describe('opChain push serialization', () => {
     await expect(queueCanvasCloudPush(legacy)).rejects.toThrow(/cuenta/);
   });
 
+  it('recovers pending operations created while signed out when the account signs in', () => {
+    setCanvasQueueUser(null);
+    recordPendingCanvasPush({ id: 'offline-push' });
+    recordPendingCanvasDelete('offline-delete');
+    expect(localStorage.getItem('antares:canvas:pending-owner:offline-push')).toBe('__local__');
+    setCanvasQueueUser('user-1');
+    expect(localStorage.getItem('antares:canvas:pending-owner:offline-push')).toBe('user-1');
+    expect(localStorage.getItem('antares:canvas:pending-owner:offline-delete')).toBe('user-1');
+  });
+
+  it('keeps an ownerless legacy entry local while accepting later explicit updates', () => {
+    localStorage.setItem('antares:canvas:pending-pushes', JSON.stringify([{ id: 'legacy' }]));
+    setCanvasQueueUser('user-1');
+    expect(() => recordPendingCanvasPush({ id: 'legacy', options: { forceResurrect: true } })).not.toThrow();
+    expect(localStorage.getItem('antares:canvas:pending-owner:legacy')).toBeNull();
+    expect(pendingCanvasPushes()).toEqual([{ id: 'legacy', options: { forceResurrect: true } }]);
+  });
+
   it('holds offline uploads for their author while letting another account sync its own document', async () => {
     const original = makeDoc();
     const other = makeDoc({ id: 'doc-2' });

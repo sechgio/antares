@@ -336,3 +336,13 @@ def test_human_takeover_while_registering_or_waiting(display, tmp_path, monkeypa
         desktop.run("desktop_click", {"x": 10, "y": 20}, tmp_path)
     user.SendInput.assert_called_once()
     assert guard.end.call_count == 2
+
+
+def test_window_identity_is_stable_across_rect_and_screen(tmp_path):
+    from backend.core.computer_use.desktop_target import Observation, Window
+
+    first = Window(tmp_path, 7, 42, (1920, 1080), (0, 0, 800, 600))
+    moved = Window(tmp_path, 7, 42, (2560, 1440), (100, 50, 900, 700))
+    other = Window(tmp_path / "other", 7, 42, (1920, 1080), (0, 0, 800, 600))
+    assert Observation(first, (1280, 720)).window_id == Observation(moved, (1280, 720)).window_id
+    assert Observation(first, (1280, 720)).window_id != Observation(other, (1280, 720)).window_id

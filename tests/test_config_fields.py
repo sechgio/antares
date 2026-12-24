@@ -59,6 +59,15 @@ class TestConfigFields:
             load_fields()
         assert config_path.read_text() == payload
 
+    def test_legacy_empty_fields_config_recovers_defaults(self, monkeypatch, tmp_path) -> None:
+        config_path = tmp_path / "fields_config.json"
+        config_path.write_text('{"fields": []}', encoding="utf-8")
+        monkeypatch.setattr(
+            "backend.core.config_fields._config_file",
+            lambda: config_path,
+        )
+        assert load_fields() == DEFAULT_FIELDS
+
     def test_normaliza_nombres_minusculas(self, monkeypatch, tmp_path) -> None:
         config_path = tmp_path / "fields_config.json"
         monkeypatch.setattr(

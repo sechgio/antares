@@ -243,21 +243,31 @@ async function pressCombo(input, combo) {
     keyWriteGuard(input, key, mask));
   await send(input, 'Input.dispatchKeyEvent', { type: 'keyUp', ...event });
 }
-
 async function typeField(input, ref, text, clear, submit = false) {
   const target = await locate(input.contents, ref);
   if (target.secret) throw browserError(SECRET_FIELD_ERROR, 'SECRET_FIELD');
   const check = (mode) => inspectFields(input.contents, [target.ref], mode);
-  await check('preflight');
-  await clickAt(input, target);
-  if (clear) {
-    await assertInteraction(input);
-    await check('clear');
-  }
-  await send(input, 'Input.insertText', { text }, () => check('insert'));
-  if (submit) {
-    await check('submit');
-    await pressCombo(input, 'enter');
+  let wrote = false;
+  try {
+    await check('preflight');
+    await clickAt(input, target);
+    if (clear) {
+      await assertInteraction(input);
+      await check('clear');
+    }
+    await send(input, 'Input.insertText', { text }, () => check('insert'));
+    wrote = true;
+    if (submit) {
+      await check('submit');
+      await pressCombo(input, 'enter');
+    }
+  } catch (error) {
+    if (wrote && error && typeof error === 'object') {
+      error.uncertain = true;
+      if (Number.isFinite(input.expected?.page_time_origin)) error.page_time_origin ??= input.expected.page_time_origin;
+      error.message += ' (el texto se escribió; vuelve a leer la página antes de seguir)';
+    }
+    throw error;
   }
 }
 

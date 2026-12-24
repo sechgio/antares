@@ -48,4 +48,5 @@ class Observation:
 
     @property
     def window_id(self) -> str:
-        return hashlib.blake2b(repr(self.window).encode(), key=_WINDOW_KEY, digest_size=12).hexdigest()
+        identity = (self.window.session, self.window.hwnd, self.window.pid)
+        return hashlib.blake2b(repr(identity).encode(), key=_WINDOW_KEY, digest_size=12).hexdigest()

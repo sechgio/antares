@@ -111,17 +111,23 @@ function matchesWebField(row, check) {
   );
 }
 
+function resolvesDesktopObservation(result) {
+  return !!result && result.error === undefined && result.isError !== true && result.uncertain !== true &&
+    !!result.active_window_id;
+}
+
 function resolveObservation(turn, name, args, result) {
-  if (!usableObservation(name, result)) return;
   const checks = turn.computerChecks;
-  if (name === 'cua_window_state') return verifyFields(checks, args, result);
   if (name === 'desktop_observe') {
     const check = checks.get('desktop');
-    if (check && result.active_window_id && (!check.window || check.window === result.active_window_id))
+    if (check && resolvesDesktopObservation(result) &&
+        (!check.window || check.window === result.active_window_id))
       checks.delete('desktop');
-  } else {
-    verifyWeb(checks, name === 'web_read' ? result : result.page);
+    return;
   }
+  if (!usableObservation(name, result)) return;
+  if (name === 'cua_window_state') return verifyFields(checks, args, result);
+  verifyWeb(checks, name === 'web_read' ? result : result.page);
 }
 
 function trackWindow(checks, name, args, result) {
@@ -167,11 +173,19 @@ function recordComputerResult(turn, name, args, result) {
   }
 }
 
+function messagePlainText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.filter((part) => part && part.type === 'text').map((part) => part.text || '').join(' ');
+}
+
 function restoreComputerChecks(turn, messages) {
   if (turn.computerChecks) return;
   turn.computerChecks = new Map();
   const calls = new Map();
-  const start = messages.findLastIndex((item) => item.role === 'user');
+  const { CHECK_MARKER } = require('./agent-shared').shared;
+  const start = messages.findLastIndex((item) => item.role === 'user' &&
+    !messagePlainText(item.content).trimStart().startsWith(CHECK_MARKER));
   for (const message of messages.slice(Math.max(0, start))) {
     if (!Array.isArray(message.content)) continue;
     if (message.role === 'assistant') {
@@ -255,13 +269,22 @@ function trimWindowResult(message, text, max) {
   const state = parseComputerResult(text);
   if (!Array.isArray(state?.elements) || state.error !== undefined) return null;
   const short = { projection_truncated: true, elements: [], note: 'Resumen parcial. Afina la consulta con query.' };
-  for (const key of ['pid', 'window_id', 'snapshot_id', 'cached', 'degraded', 'truncated', 'truncation_reason']) {
+  for (const key of [
+    'pid', 'window_id', 'window_title', 'app_name', 'window_bounds', 'snapshot_id', 'cached', 'degraded',
+    'truncated', 'truncation_reason', 'elements_complete', 'total_element_count', 'returned_element_count',
+  ]) {
     if (state[key] !== undefined) short[key] = state[key];
   }
   if (JSON.stringify(short).length > max) return JSON.stringify({ projection_truncated: true, note: short.note });
+  let kept = 0;
   for (const element of state.elements) {
     short.elements.push(element);
     if (JSON.stringify(short).length > max) short.elements.pop();
+    else kept += 1;
+  }
+  if (state.next_cursor !== undefined) {
+    if (kept === state.elements.length) short.next_cursor = state.next_cursor;
+    else short.note = 'Resumen parcial recortado. Vuelve a leer con query; la página no cabe completa.';
   }
   return JSON.stringify(short);
 }

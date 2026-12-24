@@ -98,10 +98,14 @@ def validate_field_defs(fields: list[Any]) -> list[dict[str, Any]]:
     return validated
 
 
+def _parse_fields_list(fields: list[Any]) -> list[dict[str, Any]]:  # allowlist: dict[str, Any]
+    return [dict(f) for f in DEFAULT_FIELDS] if not fields else validate_field_defs(fields)
+
+
 def _parse_fields_payload(data: Any) -> list[dict[str, Any]] | None:
     if not isinstance(data, dict) or set(data) != {"fields"} or not isinstance(data["fields"], list):
         return None
-    return validate_field_defs(data["fields"])
+    return _parse_fields_list(data["fields"])
 
 
 _store: JsonConfigStore[list[dict[str, Any]]] = JsonConfigStore(

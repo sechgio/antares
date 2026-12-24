@@ -128,6 +128,24 @@ _MIGRATION_NO_OVERLAP_MSG = (
 )
 
 
+def _migration_default(field: dict[str, Any], index: int, total_old: int) -> Any:  # allowlist: dict[str, Any]
+    default = {"INTEGER": 0, "REAL": 0.0, "TEXT": "", "BLOB": b""}.get(field["type"], "")
+    if field.get("unique") and total_old > 1:
+        if isinstance(default, str):
+            return f"{default}{index}" if default else str(index)
+        if isinstance(default, (int, float)):
+            return default + index
+        return str(index)
+    return default
+
+
+def _migrated_value(row_dict: dict[str, Any], field: dict[str, Any], index: int, total_old: int) -> Any:  # allowlist: dict[str, Any]
+    col = field["name"]
+    if col in row_dict and row_dict[col] is not None:
+        return row_dict[col]
+    return _migration_default(field, index, total_old) if field.get("required") else None
+
+
 def _schema_diff(
     fields: list[dict[str, Any]],
     existing_cols: dict[str, str],
@@ -245,7 +263,6 @@ def _init_db(*, allow_catalog_wipe: bool = False) -> None:
                         new_col_names = ["id", *(_validate_identifier(f["name"]) for f in data_fields)]
                         placeholders = ", ".join(["?"] * len(new_col_names))
                         col_names = ", ".join(_qi(c) for c in new_col_names)
-                        defaults = {"INTEGER": 0, "REAL": 0.0, "TEXT": "", "BLOB": b""}
                         try:
                             insert_sql = f"INSERT INTO imagenes ({col_names}) VALUES ({placeholders})"
                             chunk: list[list[Any]] = []
@@ -253,22 +270,7 @@ def _init_db(*, allow_catalog_wipe: bool = False) -> None:
                             for i, row in enumerate(read_cursor):
                                 row_dict = dict(zip(old_cols, row, strict=False))
                                 values: list[Any] = [row_dict.get("id")]
-                                for f in data_fields:
-                                    col = f["name"]
-                                    if col in row_dict:
-                                        values.append(row_dict[col])
-                                    elif f.get("required"):
-                                        default = defaults.get(f["type"], "")
-                                        if f.get("unique") and total_old > 1:
-                                            if isinstance(default, str):
-                                                default = f"{default}{i}" if default else str(i)
-                                            elif isinstance(default, (int, float)):
-                                                default = default + i
-                                            else:
-                                                default = str(i)
-                                        values.append(default)
-                                    else:
-                                        values.append(None)
+                                values.extend(_migrated_value(row_dict, f, i, total_old) for f in data_fields)
                                 chunk.append(values)
                                 if len(chunk) >= chunk_size:
                                     cursor.executemany(insert_sql, chunk)

@@ -416,6 +416,15 @@ def test_handle_generar_ubicaciones_rejects_all_invalid_rows(
         })
 
 
+def test_handle_generar_ubicaciones_rejects_manual_invalid_coords(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="coordenadas validas"):
+        ub.handle_generar_ubicaciones({
+            "outputDir": str(tmp_path / "out"),
+            "formato": "vertical",
+            "manualData": {"lat": "abc", "lon": "def", "cod_componente": "X"},
+        })
+
+
 def test_handle_generar_ubicaciones_unique_pdf_for_duplicate_cod(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:

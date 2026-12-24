@@ -57,6 +57,66 @@ def _make_job(tmp_path, files, **extra):
     return Job(id="audit", job_type="conversion", params=params), src, dst, real_files
 
 
+def test_preview_works_with_correct_keycolumn(monkeypatch, tmp_path):
+    _setup_fields(monkeypatch, tmp_path, [
+        {"name": "nis", "type": "TEXT", "required": False, "unique": False},
+        {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
+    ])
+
+    f = tmp_path / "69841274_001.jpg"
+    f.write_text("x")
+
+    _patch_catalog_lookup(
+        monkeypatch,
+        lambda codes, col: {"69841274": {"nis": "ABC", "sgio": "454654001"}} if col == "sgio" else {},
+    )
+
+    result = conversion.preview({
+        "files": [str(f)],
+        "patron": "{sgio}{sep}{seq}{ext}",
+        "word_separator": "_",
+        "key_column": "sgio",
+        "use_filename_seq": True,
+        "secuencia": 1,
+    })
+
+    assert result["preview"][0]["en_bd"] is True
+    assert result["preview"][0]["nuevo"] == "454654001_001.jpg"
+
+
+def test_fix_preview_auto_detects_correct_keycolumn(monkeypatch, tmp_path):
+    _setup_fields(monkeypatch, tmp_path, [
+        {"name": "nis", "type": "TEXT", "required": False, "unique": False},
+        {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
+    ])
+
+    f = tmp_path / "69841274_001.jpg"
+    f.write_text("x")
+
+    def mock_buscar(codes, col):
+        if col == "nis":
+            return {}
+        if col == "sgio":
+            return {"69841274": {"nis": "ABC", "sgio": "454654001"}}
+        return {}
+
+    _patch_catalog_lookup(monkeypatch, mock_buscar)
+
+    result = conversion.preview({
+        "files": [str(f)],
+        "patron": "{sgio}{sep}{seq}{ext}",
+        "word_separator": "_",
+        "key_column": "nis",
+        "use_filename_seq": True,
+        "secuencia": 1,
+    })
+
+    assert result["preview"][0]["en_bd"] is True
+    assert result["preview"][0]["nuevo"] == "454654001_001.jpg", (
+        f"Auto-detection should find sgio, got: {result['preview'][0]['nuevo']}"
+    )
+
+
 @pytest.mark.parametrize("key_column", ["sgio", "nis", ""], ids=["explicit", "auto-detected", "legacy"])
 def test_rename_process_uses_catalog_code(monkeypatch, tmp_path, key_column):
     _setup_fields(monkeypatch, tmp_path, [
