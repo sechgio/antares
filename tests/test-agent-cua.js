@@ -108,6 +108,8 @@ async function testReads() {
   const partial = await read();
   assert(partial.truncated && /tiempo/i.test(partial.note) && calls.at(-1).arguments.include_screenshot === false,
     'señala lectura incompleta por plazo sin captura por defecto');
+  assert(partial.window_title === 'Documento 2' && partial.app_name === 'Editor.exe',
+    'la página proyectada conserva la identidad de la ventana');
   const elements = Array.from({ length: 300 }, (_, i) =>
     ({ element_index: i, role: 'Button', label: 'Boton ' + i, element_token: 's00000006:' + i }));
   elements[299].focused = true;

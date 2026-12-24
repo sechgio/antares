@@ -353,6 +353,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Las operaciones pendientes de Canvas creadas sin sesión se asocian a la cuenta que inicia sesión, y las entradas heredadas sin dueño se conservan locales sin bloquear nuevas actualizaciones. La migración de campos rellena valores nulos al activar obligatoriedad y la configuración vacía de campos recupera los valores por defecto. La importación de informes lee cada hoja en una sola pasada.
+- El escritorio identifica la ventana con independencia de su posición y tamaño, las lecturas truncadas o vacías permiten confirmar el estado de la ventana, las comprobaciones pendientes sobreviven a los mensajes de verificación y las escrituras del navegador marcan el resultado incierto si fallan después de escribir. Los recortes de ventanas conservan título, aplicación y metadatos de paginación.
+- Se restauran las pruebas de regresión de Vista previa de renombrado, coordenadas manuales inválidas de Ubicaciones, ciclo de vida del consolidador y límites de imágenes del Panel Aviso de Corte.
 - Informes OT reconoce «Nº Orden», «N.° de orden» y «nro_ot», excluye los totales y acepta fechas como 2026-11-04. El consolidado conserva la secuencia del cuadro completo también cuando incluye la columna N° DVD.
 - Al salir de Antares, Informes OT cierra su instancia privada de Excel. Si el backend se interrumpe, Windows libera esa instancia y mantiene abiertas las sesiones de Excel del usuario.
 - En Reportes de campo se simplificó la selección de secciones. Los controles de logos siguen disponibles aunque no haya campos generales.

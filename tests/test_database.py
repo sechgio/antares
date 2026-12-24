@@ -722,6 +722,20 @@ def test_toggle_required_and_unique_preserves_rows(catalog):
     assert len(db.obtener_todos()) == 3
 
 
+def test_required_migration_fills_null_values(catalog):
+    from backend.core.repository import get_connection
+
+    conn = get_connection(catalog)
+    conn.execute("INSERT INTO imagenes(codigo,nombre) VALUES ('A', NULL)")
+    original = load_fields()
+    save_fields([original[0], dict(original[1], required=True)])
+    db.init_db()
+    assert db.obtener_todos() == [{"codigo": "A", "nombre": ""}]
+    save_fields(original)
+    db.init_db()
+    assert db.obtener_todos() == [{"codigo": "A", "nombre": ""}]
+
+
 def test_column_suffix_collision_preserves_all_values(tmp_path, db_path, config_path):
     path = tmp_path / "headers.xlsx"
     write_table(path, ["dato", "dato", "dato_2"], [["a", "b", "c"]])

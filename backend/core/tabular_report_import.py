@@ -167,12 +167,8 @@ def parse_xlsx_rows(
         raise ValueError(msg) from err
 
     try:
-        selected_sheet = None
-        selected_header_index = -1
-        selected_columns: list[tuple[int, str]] = []
-        best_sheet_score = -1
-
-        for worksheet in workbook.worksheets:
+        candidates: list[tuple[int, int, Any, int, list[tuple[int, str]]]] = []
+        for order, worksheet in enumerate(workbook.worksheets):
             worksheet.reset_dimensions()
             worksheet_headers = list(worksheet.iter_rows(min_row=1, max_row=10, values_only=True))
             if not worksheet_headers:
@@ -203,37 +199,23 @@ def parse_xlsx_rows(
                 for index, header in enumerate(worksheet_headers[header_index])
                 if (key := normalize_key(str(header or "")))
             ]
-            if not columns:
-                continue
-            first_data_row = header_index + 2
-            has_rows = any(
-                _has_xlsx_data(_xlsx_row_dict(columns, values))
-                for values in worksheet.iter_rows(
-                    min_row=first_data_row,
-                    max_col=columns[-1][0] + 1,
-                    values_only=True,
-                )
-            )
+            if columns:
+                candidates.append((best_score, order, worksheet, header_index, columns))
 
-            if has_rows and best_score > best_sheet_score:
-                selected_sheet = worksheet
-                selected_header_index = header_index
-                selected_columns = columns
-                best_sheet_score = best_score
-
-        if selected_sheet is None:
-            return []
-
-        rows: list[ReportRow] = []
-        for values in selected_sheet.iter_rows(
-            min_row=selected_header_index + 2,
-            max_col=selected_columns[-1][0] + 1,
-            values_only=True,
+        for _score, _order, worksheet, header_index, columns in sorted(
+            candidates, key=lambda item: (-item[0], item[1])
         ):
-            row = _xlsx_row_dict(selected_columns, values)
-            if _has_xlsx_data(row):
-                rows.append(row)
-
-        return rows
+            rows: list[ReportRow] = []
+            for values in worksheet.iter_rows(
+                min_row=header_index + 2,
+                max_col=columns[-1][0] + 1,
+                values_only=True,
+            ):
+                row = _xlsx_row_dict(columns, values)
+                if _has_xlsx_data(row):
+                    rows.append(row)
+            if rows:
+                return rows
+        return []
     finally:
         workbook.close()

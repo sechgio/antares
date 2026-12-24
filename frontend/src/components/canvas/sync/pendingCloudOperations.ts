@@ -1,4 +1,4 @@
-import { bindCanvasOperation, releaseCanvasOperation } from '../../../lib/canvasQueueOwner';
+import { bindCanvasOperation, isCanvasOwnershipError, releaseCanvasOperation } from '../../../lib/canvasQueueOwner';
 import { reportFrontendError } from '../../../utils/observability';
 import { notifyPushHealth } from './pushHealth';
 
@@ -41,8 +41,11 @@ function bindPendingOperation(id: string, pushes: PendingCanvasPush[]): void {
 
 export function recordPendingCanvasDelete(id: string, localPending = false): void {
   const ids = pendingCanvasDeletes();
-  bindPendingOperation(id, pendingCanvasPushes());
-  localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify([...new Set([...ids, id])]));
+  const pushes = pendingCanvasPushes();
+  savePendingWrite(() => {
+    bindPendingOperation(id, pushes);
+    localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify([...new Set([...ids, id])]));
+  });
   if (localPending) localDeletesInFlight.add(id);
   else localDeletesInFlight.delete(id);
 }
@@ -60,6 +63,16 @@ export function pendingCanvasPushes(): PendingCanvasPush[] {
 function reportQueueFailure() {
   notifyPushHealth(true);
   reportFrontendError({ kind: 'storage_error', view: 'canvas.push', name: 'PendingQueueUnavailable' });
+}
+
+function savePendingWrite(action: () => void): void {
+  try {
+    action();
+  } catch (error) {
+    if (isCanvasOwnershipError(error)) throw error;
+    reportQueueFailure();
+    throw new Error('No se pudo guardar la cola de sincronización de Canvas.');
+  }
 }
 
 export function readCanvasPushQueue(): PendingCanvasPush[] | null {
@@ -95,16 +108,13 @@ function parsePendingPush(item: unknown): PendingCanvasPush {
 
 function updatePendingCanvasPushes(id: string, push?: PendingCanvasPush): void {
   const queue = pendingCanvasPushes();
-  if (push) bindPendingOperation(id, queue);
   const pending = queue.filter((item) => item.id !== id);
   if (push) pending.push(push);
-  try {
+  savePendingWrite(() => {
+    if (push) bindPendingOperation(id, queue);
     if (pending.length) localStorage.setItem(PENDING_PUSHES_KEY, JSON.stringify(pending));
     else localStorage.removeItem(PENDING_PUSHES_KEY);
-  } catch {
-    reportQueueFailure();
-    throw new Error('No se pudo guardar la cola de sincronización de Canvas.');
-  }
+  });
 }
 
 export function recordPendingCanvasPush(push: PendingCanvasPush): void {

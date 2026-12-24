@@ -147,6 +147,28 @@ def test_parse_xlsx_rows_permite_filas_vacias_iniciales(blank_rows: int) -> None
     assert rows == [{"fecha": "01/01/2026"}]
 
 
+def test_parse_xlsx_rows_skips_higher_scored_sheet_without_rows() -> None:
+    workbook = Workbook()
+    empty = workbook.active
+    empty.title = "prioridad"
+    empty.append(["suministro"])
+    data = workbook.create_sheet("datos")
+    data.append(["fecha"])
+    data.append(["01/01/2026"])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+
+    rows = tabular_report_import.parse_xlsx_rows(
+        buffer.getvalue(),
+        column_mapping={"suministro": "suministro", "fecha": "fecha"},
+        normalize_header=str.lower,
+        normalize_key=str.lower,
+    )
+
+    assert rows == [{"fecha": "01/01/2026"}]
+
+
 @pytest.mark.parametrize("module", ["technical_reports", "informes_v2"])
 def test_report_import_preserves_duplicate_numbers_and_rejects_unrelated_data(module):
     from importlib import import_module

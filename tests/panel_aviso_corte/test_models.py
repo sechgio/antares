@@ -11,6 +11,7 @@ from backend.core.panel_aviso_corte.errors import (
 from backend.core.panel_aviso_corte.models import (
     MAX_EXCEL_ROWS,
     MAX_IMAGE_BYTES,
+    MAX_IMAGES_PER_PANEL,
     MAX_LOGO_BYTES,
     MatchRule,
     Panel,
@@ -27,6 +28,9 @@ def _ref(position: int, *, filename: str | None = None, direccion: str = "Calle 
 
 
 class TestModuleConstants:
+    def test_max_images_per_panel_is_four(self) -> None:
+        assert MAX_IMAGES_PER_PANEL == 4
+
     def test_max_excel_rows_is_10_000(self) -> None:
         assert MAX_EXCEL_ROWS == 10_000
 
@@ -63,7 +67,7 @@ class TestPanelImageRefCaption:
                 position=1,
             )
 
-    @pytest.mark.parametrize("bad_pos", [0, 5])
+    @pytest.mark.parametrize("bad_pos", [0, 5, -1, 42])
     def test_position_out_of_1_to_4_raises(self, bad_pos: int) -> None:
         with pytest.raises(InvalidPanelError, match="position"):
             PanelImageRef(
