@@ -9,7 +9,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- La verificación de releases carga el historial de Git que necesitan los controles de CI al construir desde un tag.
+- La verificación de releases ejecuta toda la suite de CI en Windows, con el historial de Git y las dependencias de PDF.
 
 ## [0.12.0] — 2026-12-26
 
