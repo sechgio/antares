@@ -1,4 +1,5 @@
 const http = require('http');
+const { rejects } = require('node:assert/strict');
 const { assertOrExit: assert } = require('./helpers/harness');
 const { beginBrowserOAuthFlow, createPendingFlow, wireBrowserCallbackServer } = require('../electron/oauth-session');
 const { findAvailablePort } = require('../electron/autoimg-oauth-flow');
@@ -31,6 +32,21 @@ async function main() {
       pending.slots.redirectUri === null && pending.slots.codeVerifier === null && pending.slots.state === null,
       'cancel limpia redirect_uri, verifier y state pendientes',
     );
+  }
+
+  {
+    const pending = createPendingFlow();
+    const port = await findAvailablePort();
+    const redirectUri = `http://127.0.0.1:${port}`;
+    await rejects(
+      beginBrowserOAuthFlow(pending, {
+        resolveTarget: async () => ({ port, redirectUri }),
+        buildAuthUrl: () => 'http://auth.example/authorize',
+      }),
+      /debe usar HTTPS/,
+    );
+    assert(Object.values(pending.slots).every((value) => value === null), 'una URL sin HTTPS no registra el intento');
+    await rejects(probe(port), { code: 'ECONNREFUSED' });
   }
 
   {

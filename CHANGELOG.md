@@ -286,6 +286,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- Spotify, AutoIMG y Complementos validan que la URL de autorización OAuth use HTTPS antes de iniciar el servidor de retorno local.
 - Se actualizó pypdf de 6.21.4 a 7.4.2 para corregir CVE-2026-150312 en el procesamiento de PDF.
 - Se actualizan `parse5` a 8.1.1 y `plist` a 5.2.2 para corregir dos vulnerabilidades de denegación de servicio en las herramientas de desarrollo y empaquetado.
 - Antares bloquea ImageMath en desarrollo y lo excluye del ejecutable por CVE-2026-137940. La auditoría comprueba el aislamiento y la excepción caduca al publicarse una nueva versión estable de Pillow.

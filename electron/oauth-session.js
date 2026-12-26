@@ -56,6 +56,12 @@ function wireBrowserCallbackServer({
   );
 }
 
+function httpsAuthorizationUrl(value) {
+  const url = URL.parse(value);
+  if (url?.protocol !== 'https:') throw new Error('La URL de autorización OAuth debe usar HTTPS');
+  return url.href;
+}
+
 async function beginBrowserOAuthFlow(pending, { resolveTarget, buildAuthUrl, connect, label, onComplete, onError }) {
   pending.cancel();
 
@@ -63,10 +69,10 @@ async function beginBrowserOAuthFlow(pending, { resolveTarget, buildAuthUrl, con
   const codeVerifier = generateCodeVerifier();
   const codeChallenge = generateCodeChallenge(codeVerifier);
   const oauthState = crypto.randomBytes(24).toString('base64url');
+  const url = httpsAuthorizationUrl(buildAuthUrl(target.redirectUri, codeChallenge, oauthState));
   pending.slots.redirectUri = target.redirectUri;
   pending.slots.codeVerifier = codeVerifier;
   pending.slots.state = oauthState;
-  const url = buildAuthUrl(target.redirectUri, codeChallenge, oauthState);
 
   const guard = pending.start();
   wireBrowserCallbackServer({
@@ -94,7 +100,7 @@ function authorizationUrl(endpoint, { clientId, redirectUri, state, scopes = [],
     params.set('code_challenge_method', 'S256');
   }
   if (resource) params.set('resource', resource);
-  return `${endpoint}?${params.toString()}`;
+  return httpsAuthorizationUrl(`${endpoint}?${params.toString()}`);
 }
 
 module.exports = {
