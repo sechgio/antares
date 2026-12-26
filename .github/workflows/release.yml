@@ -46,6 +46,7 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.sha }}
           persist-credentials: false
+          fetch-depth: 0
           filter: blob:none
 
       - name: Setup CI toolchain

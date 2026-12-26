@@ -7,6 +7,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- La verificación de releases carga el historial de Git que necesitan los controles de CI al construir desde un tag.
+
 ## [0.12.0] — 2026-12-26
 
 ### Added
