@@ -991,6 +991,11 @@ function run() {
     'The dev audit checks high-severity findings in both lockfiles including dev dependencies',
   );
 
+  const releaseVerifyCheckout = parseYaml(release).jobs.verify.steps.find((step) => step.name === 'Checkout repository');
+  assert(
+    releaseVerifyCheckout?.with?.['fetch-depth'] === 0,
+    'Release verification fetches the history used by the CI gate',
+  );
   assert(release.includes('uses: ./.github/actions/setup-ci'), 'Release verify reuses the shared setup-ci action');
   assert(
     release.includes("node-version-file: '.node-version'") || release.includes('uses: ./.github/actions/setup-ci'),
