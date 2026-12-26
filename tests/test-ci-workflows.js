@@ -991,10 +991,19 @@ function run() {
     'The dev audit checks high-severity findings in both lockfiles including dev dependencies',
   );
 
-  const releaseVerifyCheckout = parseYaml(release).jobs.verify.steps.find((step) => step.name === 'Checkout repository');
+  const releaseVerify = parseYaml(release).jobs.verify;
+  const releaseVerifyCheckout = releaseVerify.steps.find((step) => step.name === 'Checkout repository');
   assert(
     releaseVerifyCheckout?.with?.['fetch-depth'] === 0,
     'Release verification fetches the history used by the CI gate',
+  );
+  const releasePangoStep = releaseVerify.steps.findIndex((step) => step.run === './scripts/install-ci-pango.ps1');
+  const releaseCiStep = releaseVerify.steps.findIndex((step) => step.run === 'bun run ci');
+  assert(
+    releaseVerify['runs-on'] === workflow.jobs.backend['runs-on'] &&
+      releasePangoStep >= 0 &&
+      releasePangoStep < releaseCiStep,
+    'Release runs the full CI gate with the Windows backend runtime',
   );
   assert(release.includes('uses: ./.github/actions/setup-ci'), 'Release verify reuses the shared setup-ci action');
   assert(

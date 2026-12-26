@@ -27,7 +27,7 @@ jobs:
     name: Lint, audit, and test
     permissions:
       contents: read
-    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-windows-2025' || 'windows-latest' }}
     timeout-minutes: 30
     steps:
       - name: Validate release tag format
@@ -41,6 +41,9 @@ jobs:
             exit 1
           fi
 
+      - name: Preserve LF line endings on checkout
+        run: git config --global core.autocrlf false
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -51,6 +54,10 @@ jobs:
 
       - name: Setup CI toolchain
         uses: ./.github/actions/setup-ci
+
+      - name: Install and validate Pango
+        shell: pwsh
+        run: ./scripts/install-ci-pango.ps1
 
       - name: Verify tag matches package version
         shell: bash
