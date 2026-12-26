@@ -10,7 +10,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - La verificación de releases ejecuta toda la suite de CI en Windows, con el historial de Git y las dependencias de PDF.
-- Se restablece la publicación del instalador y la versión portátil de Windows sin firma de código, con sus sumas SHA-256 y los archivos del actualizador.
+- El workflow de releases vuelve a empaquetar el instalador y la versión portátil de Windows sin credenciales de firma. Publica las sumas SHA-256 y los archivos del actualizador.
 
 ## [0.12.0] — 2026-12-26
 
