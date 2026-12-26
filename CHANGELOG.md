@@ -7,6 +7,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-26
+
 ### Added
 
 - Informes OT vincula las fotos de una sola carpeta con la columna ID del cuadro de detalle. Reconoce nombres como `001_1.jpg` y `001_2.jpg`, avisa si falta el ID o está repetido y usa SGIO en cuadros sin ID. Las fotos conservan su resolución en Excel, en el PDF y al ampliar la vista previa.
