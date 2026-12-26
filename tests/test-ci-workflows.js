@@ -991,7 +991,8 @@ function run() {
     'The dev audit checks high-severity findings in both lockfiles including dev dependencies',
   );
 
-  const releaseVerify = parseYaml(release).jobs.verify;
+  const releaseJobs = parseYaml(release).jobs;
+  const releaseVerify = releaseJobs.verify;
   const releaseVerifyCheckout = releaseVerify.steps.find((step) => step.name === 'Checkout repository');
   assert(
     releaseVerifyCheckout?.with?.['fetch-depth'] === 0,
@@ -1021,8 +1022,14 @@ function run() {
   assert(release.includes('latest.yml'), 'Release includes updater metadata');
   assert(release.includes('SHA256SUMS.txt'), 'Release includes generated checksums');
   assert(release.includes('SOURCE_DATE_EPOCH'), 'Release pins SOURCE_DATE_EPOCH from the last commit');
-  assert(release.includes('WINDOWS_CODESIGN_PFX'), 'Release wires Authenticode signing from WINDOWS_CODESIGN_PFX');
-  assert(release.includes('CSC_LINK'), 'Release feeds electron-builder through CSC_LINK');
+  const electronBuild = releaseJobs.build.steps.find((step) => step.name === 'Build Electron App');
+  assert(
+    electronBuild?.run === 'bun x electron-builder --win --publish never -c.win.signExecutable=false' &&
+      !release.includes('WINDOWS_CODESIGN_') &&
+      !release.includes('CSC_LINK') &&
+      !release.includes('Get-AuthenticodeSignature'),
+    'Release builds unsigned Windows executables without signing credentials',
+  );
   assert(
     release.includes('Sign release checksums (GPG, optional)'),
     'Release includes the optional GPG checksum signature step',
@@ -1031,10 +1038,6 @@ function run() {
   assert(
     release.includes('expected_count=5') && release.includes('expected_count=6'),
     'Release accepts the asset count with and without GPG signature',
-  );
-  assert(
-    !release.includes('forceCodeSigning: true'),
-    'Release never hard-fails builds when signing secrets are absent',
   );
   const uploadBlock = release.slice(
     release.indexOf('uses: actions/upload-artifact'),
