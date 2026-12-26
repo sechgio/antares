@@ -306,6 +306,15 @@ async function beginConnect(provider, onComplete, onError, mailEnabled = false) 
     await _prepareAuthorization(provider, spec, entry, mailEnabled, isCurrent);
     const oauthState = crypto.randomBytes(24).toString('base64url');
     const { wireBrowserCallbackServer, authorizationUrl } = require('./oauth-session');
+    const url = authorizationUrl(entry.endpoint, {
+      clientId: entry.cfg.clientId,
+      redirectUri,
+      state: oauthState,
+      scopes: entry.scopes,
+      extra: spec.auth.extra_authorize,
+      challenge: entry.codeVerifier ? _generateCodeChallenge(entry.codeVerifier) : undefined,
+      resource: entry.resource,
+    });
     wireBrowserCallbackServer({
       port,
       expectedState: oauthState,
@@ -319,15 +328,6 @@ async function beginConnect(provider, onComplete, onError, mailEnabled = false) 
       setStop: (stop) => {
         entry.stop = stop;
       },
-    });
-    const url = authorizationUrl(entry.endpoint, {
-      clientId: entry.cfg.clientId,
-      redirectUri,
-      state: oauthState,
-      scopes: entry.scopes,
-      extra: spec.auth.extra_authorize,
-      challenge: entry.codeVerifier ? _generateCodeChallenge(entry.codeVerifier) : undefined,
-      resource: entry.resource,
     });
     return { url, redirect_uri: redirectUri };
   } catch (err) {

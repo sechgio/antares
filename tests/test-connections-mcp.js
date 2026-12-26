@@ -1,5 +1,6 @@
 'use strict';
 
+const { rejects } = require('node:assert/strict');
 const { assert, finish } = require('./helpers/harness');
 const auth = require('../electron/connections-mcp-auth');
 const cloud = require('../electron/cloud-connector-common');
@@ -187,7 +188,7 @@ function json(body, status = 200, headers = {}) {
       'MCP siempre usa PKCE',
     );
     assert(mcpUrl.searchParams.get('scope') === 'read', 'MCP pide los scopes publicados');
-    const classic = await connectUrl({
+    const classicSpec = {
       label: 'Demo',
       auth: {
         type: 'oauth_pkce',
@@ -196,7 +197,8 @@ function json(body, status = 200, headers = {}) {
         extra_authorize: { prompt: 'consent' },
         ...callback,
       },
-    });
+    };
+    const classic = await connectUrl(classicSpec);
     assert(
       classic.origin + classic.pathname === 'https://example.com/oauth',
       'OAuth clásico autoriza en su URL del catálogo',
@@ -210,6 +212,16 @@ function json(body, status = 200, headers = {}) {
       'OAuth clásico conserva extra_authorize y PKCE',
     );
     assert(!classic.searchParams.has('resource'), 'OAuth clásico no envía resource');
+
+    const wired = [];
+    const insecure = loadSession(
+      { ...classicSpec, auth: { ...classicSpec.auth, authorize_url: 'http://example.com/oauth' } },
+      new Map(),
+      wired,
+    );
+    insecure.saveOAuthConfig('demo', 'client-pkce', '');
+    await rejects(insecure.beginConnect('demo', () => {}, () => {}), /debe usar HTTPS/);
+    assert(wired.length === 0, 'Complementos rechaza la URL sin HTTPS antes de abrir el callback');
 
     const legacyToken = { access_token: 'rest', refresh_token: 'R', expiry_date: Date.now() + 3600000, account: 'yo' };
     const legacyStore = new Map([['connections/demo-tokens.json', legacyToken]]);
