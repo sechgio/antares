@@ -161,7 +161,7 @@ jobs:
         run: echo "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)" >> "$GITHUB_ENV"
 
       - name: Build Electron App
-        run: bun x electron-builder --win --publish never -c.win.signExecutable=false
+        run: bun x electron-builder --win --publish never '--config.win.signExecutable=false'
 
       - name: Generate release checksums
         shell: pwsh

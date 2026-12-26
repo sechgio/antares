@@ -1024,7 +1024,7 @@ function run() {
   assert(release.includes('SOURCE_DATE_EPOCH'), 'Release pins SOURCE_DATE_EPOCH from the last commit');
   const electronBuild = releaseJobs.build.steps.find((step) => step.name === 'Build Electron App');
   assert(
-    electronBuild?.run === 'bun x electron-builder --win --publish never -c.win.signExecutable=false' &&
+    electronBuild?.run === "bun x electron-builder --win --publish never '--config.win.signExecutable=false'" &&
       !release.includes('WINDOWS_CODESIGN_') &&
       !release.includes('CSC_LINK') &&
       !release.includes('Get-AuthenticodeSignature'),
