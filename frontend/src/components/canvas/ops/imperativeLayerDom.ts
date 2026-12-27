@@ -64,24 +64,21 @@ export function applyPlaneDomTransforms(
   layers: CanvasLayer[],
   options?: { scale?: number; willChange?: boolean },
 ): void {
-  const scale = options?.scale ?? 1;
-  const willChange = options?.willChange ?? true;
-  const lookup = layerLookup(plane.root, plane.ids.length);
-  for (let slot = 0; slot < plane.ids.length; slot++) {
-    const layer = planeLayerAt(plane, layers, slot);
-    if (!layer) continue;
-    const el = resolvePlaneEl(plane, slot, lookup);
-    if (!el) continue;
-    const g = layerGeometry(layer, scale);
-    el.style.transform = g.transform;
-    if (g.transformOrigin) el.style.transformOrigin = g.transformOrigin;
-    if (willChange) el.style.willChange = 'transform';
-  }
+  applyPlaneDom(plane, layers, false, options);
 }
 
 export function applyPlaneDomGeometry(
   plane: GestureDomPlane,
   layers: CanvasLayer[],
+  options?: { scale?: number; willChange?: boolean },
+): void {
+  applyPlaneDom(plane, layers, true, options);
+}
+
+function applyPlaneDom(
+  plane: GestureDomPlane,
+  layers: CanvasLayer[],
+  updateSize: boolean,
   options?: { scale?: number; willChange?: boolean },
 ): void {
   const scale = options?.scale ?? 1;
@@ -95,10 +92,12 @@ export function applyPlaneDomGeometry(
     const g = layerGeometry(layer, scale);
     el.style.transform = g.transform;
     if (g.transformOrigin) el.style.transformOrigin = g.transformOrigin;
-    const nextW = `${g.widthPx}px`;
-    if (el.style.width !== nextW) el.style.width = nextW;
-    const nextH = `${g.heightPx}px`;
-    if (el.style.height !== nextH) el.style.height = nextH;
+    if (updateSize) {
+      const nextW = `${g.widthPx}px`;
+      if (el.style.width !== nextW) el.style.width = nextW;
+      const nextH = `${g.heightPx}px`;
+      if (el.style.height !== nextH) el.style.height = nextH;
+    }
     if (willChange) el.style.willChange = 'transform';
   }
 }

@@ -32,8 +32,11 @@ describe('SyncActions refresh notifications', () => {
     expect(onSynced).not.toHaveBeenCalled();
   });
 
-  it('reports a successful sync with unpersisted metadata as partial', async () => {
-    mockApi.autoimgSyncToSheet.mockResolvedValue({
+  it.each([
+    { action: 'write', button: /Escribir/, request: mockApi.autoimgSyncToSheet },
+    { action: 'scan and write', button: /Escanear/, request: mockApi.autoimgScanAndSync },
+  ])('reports a partial $action when metadata was not persisted', async ({ button, request }) => {
+    request.mockResolvedValueOnce({
       success: true,
       updated: 3,
       new_rows: 0,
@@ -43,10 +46,14 @@ describe('SyncActions refresh notifications', () => {
       warning: 'configuración de solo lectura',
     });
     const onStatus = vi.fn();
-    render(<SyncActions onStatus={onStatus} />);
+    const onSynced = vi.fn();
+    render(<SyncActions onStatus={onStatus} onSynced={onSynced} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Escribir' }));
+    fireEvent.click(screen.getByRole('button', { name: button }));
 
+    expect(request).toHaveBeenCalledOnce();
     await waitFor(() => expect(onStatus).toHaveBeenCalledWith({ error: 'configuración de solo lectura' }));
+    expect(onSynced).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: button })).toBeEnabled();
   });
 });

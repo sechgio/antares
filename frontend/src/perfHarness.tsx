@@ -232,12 +232,11 @@ async function runPinch(frames: number): Promise<{ deltas: number[]; zoomed: boo
   return { deltas, zoomed: actualZoom() !== zoomBefore };
 }
 
-async function runPan(frames: number): Promise<{ deltas: number[] }> {
-  const viewport = document.querySelector<HTMLElement>('[data-testid="canvas-viewport"]')!;
-  const r = viewport.getBoundingClientRect();
+async function dragFromCenter(target: HTMLElement, frames: number): Promise<number[]> {
+  const r = target.getBoundingClientRect();
   const cx = r.x + r.width / 2;
   const cy = r.y + r.height / 2;
-  viewport.dispatchEvent(pe('pointerdown', { button: 0, clientX: cx, clientY: cy }));
+  target.dispatchEvent(pe('pointerdown', { button: 0, clientX: cx, clientY: cy }));
   await settle();
   const deltas: number[] = [];
   let prev = performance.now();
@@ -249,27 +248,18 @@ async function runPan(frames: number): Promise<{ deltas: number[] }> {
     prev = now;
   }
   window.dispatchEvent(pe('pointerup', { clientX: cx + frames * MM_PX, clientY: cy + frames * 0.4 * MM_PX }));
-  return { deltas };
+  return deltas;
+}
+
+async function runPan(frames: number): Promise<{ deltas: number[] }> {
+  const viewport = document.querySelector<HTMLElement>('[data-testid="canvas-viewport"]')!;
+  return { deltas: await dragFromCenter(viewport, frames) };
 }
 
 async function runResize(frames: number): Promise<{ deltas: number[]; applied: boolean }> {
   const handle = document.querySelector<HTMLElement>('[data-testid="canvas-resize-handle-se"]');
   if (!handle) return { deltas: [], applied: false };
-  const r = handle.getBoundingClientRect();
-  const cx = r.x + r.width / 2;
-  const cy = r.y + r.height / 2;
-  handle.dispatchEvent(pe('pointerdown', { button: 0, clientX: cx, clientY: cy }));
-  await settle();
-  const deltas: number[] = [];
-  let prev = performance.now();
-  for (let i = 1; i <= frames; i++) {
-    window.dispatchEvent(pe('pointermove', { clientX: cx + i * MM_PX, clientY: cy + i * 0.4 * MM_PX }));
-    await nextFrame();
-    const now = performance.now();
-    deltas.push(now - prev);
-    prev = now;
-  }
-  window.dispatchEvent(pe('pointerup', { clientX: cx + frames * MM_PX, clientY: cy + frames * 0.4 * MM_PX }));
+  const deltas = await dragFromCenter(handle, frames);
   return { deltas, applied: true };
 }
 

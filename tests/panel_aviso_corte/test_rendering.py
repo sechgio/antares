@@ -258,7 +258,7 @@ def test_render_pdf_fixture_with_square_logo_keeps_one_panel_per_page(
     assert len(PdfReader(str(output)).pages) == 2
 
 
-def test_render_docx_limits_photo_height_to_image_row() -> None:
+def test_render_docx_limits_photo_height_and_crops_to_image_row() -> None:
     panel = Panel(
         cuadrante="C001",
         fecha_corte="2025-06-15",
@@ -285,29 +285,6 @@ def test_render_docx_limits_photo_height_to_image_row() -> None:
 
     assert photo_heights_emu
     assert max(photo_heights_emu) <= max_photo_height_emu
-
-
-def test_render_docx_applies_cover_crop_to_off_aspect_photo() -> None:
-    panel = Panel(
-        cuadrante="C001",
-        fecha_corte="2025-06-15",
-        motivo="Mantenimiento",
-        imagenes=(
-            PanelImageRef(filename="tall.png", caption="IMAGEN N°1: Calle 1", position=1),
-        ),
-        source_row_index=0,
-    )
-
-    docx_bytes, _ = render_docx(
-        panels=(panel,),
-        logos={},
-        images={"tall.png": _png_b64(600, 2000)},
-        export_mode="include_empty",
-    )
-
-    with ZipFile(BytesIO(docx_bytes)) as archive:
-        document_xml = archive.read("word/document.xml")
-    root = ET.fromstring(document_xml)
 
     src_rects = root.findall(".//a:srcRect", _A_NS)
     assert src_rects, "esperaba al menos un <a:srcRect> de cover-crop sobre la foto"

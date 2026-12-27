@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setupAnimationFrames } from './animationFrames';
 import { useSmoothViewport } from '../hooks/useSmoothViewport';
 import {
   inertiaStep,
@@ -41,33 +42,19 @@ describe('lerpViewport / inertiaStep', () => {
 });
 
 describe('useSmoothViewport', () => {
-  let frames: Map<number, FrameRequestCallback>;
-  let nextId: number;
+  const frames = setupAnimationFrames();
 
   beforeEach(() => {
-    frames = new Map();
-    nextId = 1;
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      const id = nextId++;
-      frames.set(id, cb);
-      return id;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
-      frames.delete(id);
-    });
     vi.spyOn(performance, 'now').mockReturnValue(0);
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
   const tick = (now: number) => {
     (performance.now as ReturnType<typeof vi.fn>).mockReturnValue(now);
-    const queued = [...frames.entries()];
-    frames.clear();
-    queued.forEach(([, cb]) => cb(now));
+    frames.tick(now);
   };
 
   it('defaults to zoom 1 (100%) and centered pan', () => {

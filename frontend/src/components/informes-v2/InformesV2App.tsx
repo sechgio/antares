@@ -34,6 +34,28 @@ const PLANTILLA_OPTIONS: Array<{ value: PlantillaId; label: string }> = [
   { value: 'reservorios2', label: 'Nueva' },
 ];
 
+async function saveRenderedPdf(
+  rendered: { html: string; filename: string },
+  outputPath: string,
+  localImagePaths: Record<string, string>,
+) {
+  const pdf = await informesV2Api.htmlToPdf({
+    html: rendered.html,
+    filename: rendered.filename,
+    outputPath,
+    return_base64: false,
+    localImagePaths: Object.keys(localImagePaths).length > 0 ? localImagePaths : undefined,
+  });
+  const savedPath = 'saved_path' in pdf ? pdf.saved_path : undefined;
+  if (!savedPath && pdf.pdf_base64) {
+    downloadBase64Pdf(pdf.pdf_base64, pdf.filename);
+  }
+  if (!savedPath && !pdf.pdf_base64) {
+    throw new Error('No se recibió el contenido del PDF generado.');
+  }
+  return { filename: pdf.filename, savedPath };
+}
+
 export default function InformesV2App() {
   const { addToast } = useToast();
   const dialog = useDialog();
@@ -156,21 +178,8 @@ export default function InformesV2App() {
           logo_right: pdfLogoRight,
           images,
         });
-        const pdf = await informesV2Api.htmlToPdf({
-          html: rendered.html,
-          filename: rendered.filename,
-          outputPath,
-          return_base64: !outputPath,
-          localImagePaths: Object.keys(localImagePaths).length > 0 ? localImagePaths : undefined,
-        });
-        const savedPath = 'saved_path' in pdf ? pdf.saved_path : undefined;
-        if (!savedPath && pdf.pdf_base64) {
-          downloadBase64Pdf(pdf.pdf_base64, pdf.filename);
-        }
-        if (!savedPath && !pdf.pdf_base64) {
-          throw new Error('No se recibió el contenido del PDF generado.');
-        }
-        await saveFeatureHistory('informe_v2', pdf.filename, { type: 'individual', reportId: reportForRender.id });
+        const { filename, savedPath } = await saveRenderedPdf(rendered, outputPath, localImagePaths);
+        await saveFeatureHistory('informe_v2', filename, { type: 'individual', reportId: reportForRender.id });
         addToast({
           message: hasChanges
             ? `Informe guardado y PDF generado${savedPath ? `: ${savedPath}` : ''}`
@@ -240,21 +249,8 @@ export default function InformesV2App() {
           logo_right: pdfLogoRight,
           images_by_id: imagesById,
         });
-        const pdf = await informesV2Api.htmlToPdf({
-          html: rendered.html,
-          filename: rendered.filename,
-          outputPath,
-          return_base64: !outputPath,
-          localImagePaths: Object.keys(localImagePaths).length > 0 ? localImagePaths : undefined,
-        });
-        const savedPath = 'saved_path' in pdf ? pdf.saved_path : undefined;
-        if (!savedPath && pdf.pdf_base64) {
-          downloadBase64Pdf(pdf.pdf_base64, pdf.filename);
-        }
-        if (!savedPath && !pdf.pdf_base64) {
-          throw new Error('No se recibió el contenido del PDF generado.');
-        }
-        await saveFeatureHistory('informe_v2', pdf.filename, { type: 'consolidado', count: rendered.count }, rendered.count);
+        const { filename, savedPath } = await saveRenderedPdf(rendered, outputPath, localImagePaths);
+        await saveFeatureHistory('informe_v2', filename, { type: 'consolidado', count: rendered.count }, rendered.count);
         addToast({
           message: `PDF consolidado generado (${rendered.count})${savedPath ? `: ${savedPath}` : ''}`,
           type: 'success',

@@ -1,14 +1,7 @@
-export interface PdfPageSize {
-  width: number;
-  height: number;
-}
+import { clientPointToPdfPoint, type PdfPageSize, type PdfRect as MappingRect } from '../../utils/pdfCoordinates';
 
-export interface MappingRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+export type { MappingRect, PdfPageSize };
+export { rectToOverlayPercent as mappingRectToOverlayStyle } from '../../utils/pdfCoordinates';
 
 const MIN_WIDTH = 20;
 const MIN_HEIGHT = 12;
@@ -27,26 +20,7 @@ export function screenToMappingPoint(
   imgEl: Pick<HTMLElement, 'getBoundingClientRect'>,
   pageSize: PdfPageSize,
 ): { x: number; y: number } {
-  const bounds = imgEl.getBoundingClientRect();
-  if (bounds.width <= 0 || bounds.height <= 0) return { x: 0, y: 0 };
-  return {
-    x: ((clientX - bounds.left) / bounds.width) * pageSize.width,
-    y: ((clientY - bounds.top) / bounds.height) * pageSize.height,
-  };
-}
-
-export function mappingRectToOverlayStyle(rect: MappingRect, pageSize: PdfPageSize): {
-  left: string;
-  top: string;
-  width: string;
-  height: string;
-} {
-  return {
-    left: `${(rect.x / pageSize.width) * 100}%`,
-    top: `${(rect.y / pageSize.height) * 100}%`,
-    width: `${(rect.width / pageSize.width) * 100}%`,
-    height: `${(rect.height / pageSize.height) * 100}%`,
-  };
+  return clientPointToPdfPoint(clientX, clientY, imgEl.getBoundingClientRect(), pageSize);
 }
 
 export function computePageDisplayScale(displayHeight: number, pageHeight: number): number {

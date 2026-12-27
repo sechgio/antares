@@ -50,10 +50,8 @@ const adjustments = dictionary(dictionary(z.union([z.number(), z.string().max(20
 
 export type ChoicePanelProps = z.infer<typeof choice>;
 export type FormPanelProps = z.infer<typeof form>;
-export type FormFieldType = z.infer<typeof field>['type'];
 export type TablePanelProps = z.infer<typeof table>;
 export type PagePanelProps = z.infer<typeof page>;
-export type QuestionItem = z.infer<typeof question>;
 export type PageAdjustments = z.infer<typeof adjustments>;
 
 export const parseChoicePanel = parser(choice);

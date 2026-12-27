@@ -8,15 +8,7 @@ const runtime = require('../electron/agent-runtime');
 const tasks = require('../electron/agent-tasks');
 const { conversation, deleteSessionAndPlan, readPlan, savePlan, sessions } = require('../electron/agent-shared');
 const projection = require('../electron/agent-projection');
-
-async function until(check, timeout = 20000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('La espera no terminó a tiempo');
-}
+const { until } = require('./helpers/agent-test-timing');
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');

@@ -14,8 +14,9 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- La selección de pruebas de CI descarga solo el clasificador y conserva la detección de archivos eliminados y renombrados.
+- Formatos y Sellador comparten el cálculo de coordenadas y porcentajes sobre las páginas PDF. Se retiraron utilidades sin uso y se consolidaron pruebas de arranque, reportes, renombrado, autenticación, agente y Canvas. Las dos vías de escritura de AutoIMG comparten el manejo del resultado y los informes V2 usan el mismo flujo de guardado de PDF.
 - Las vistas, los editores y los procesos de exportación reutilizan los tipos de sus modelos para mantener sincronizados los campos de entrada y salida.
+- La selección de pruebas de CI descarga solo el clasificador y conserva la detección de archivos eliminados y renombrados.
 - Las solicitudes para escribir o editar archivos se pueden aprobar con un clic en el chat desde una tarjeta que Electron vincula a la acción pendiente.
 - La confirmación para escribir o editar archivos se alinea con la columna del chat y toma su ancho.
 

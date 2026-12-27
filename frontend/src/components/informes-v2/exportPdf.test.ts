@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stubElectronStaging } from '@/__tests__/electronStaging';
 import { photoToPdfPath } from './exportPdf';
 
 describe('informes-v2 exportPdf', () => {
@@ -8,14 +9,7 @@ describe('informes-v2 exportPdf', () => {
 
   it('uses local image tokens after staging the File for Electron', async () => {
     const file = new File(['x'], 'R-900-1.jpg', { type: 'image/jpeg' });
-    let sequence = 0;
-    vi.stubGlobal('window', {
-      electronAPI: {
-        fileStagedCreate: vi.fn(async () => ({ token: 'antares-staged_test' })),
-        fileStagedAppend: vi.fn(async () => ({ bytesWritten: 1 })),
-        fileStagedComplete: vi.fn(async () => ({ file_token: `antares-read_${++sequence}` })),
-      },
-    });
+    stubElectronStaging();
     const localImagePaths: Record<string, string> = {};
     const path = await photoToPdfPath(
       { name: 'R-900-1.jpg', src: 'data:image/jpeg;base64,xx', file },

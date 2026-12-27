@@ -12,10 +12,11 @@ describe("computeAutoMappings", () => {
     const { mappings, idColumn } = computeAutoMappings([
       "Codigo Cliente",
       "Dirección",
+      "TIPO-RED",
       "X",
     ]);
     expect(idColumn).toBe("Codigo Cliente");
-    expect(Object.keys(mappings).length).toBeGreaterThanOrEqual(0);
+    expect(mappings).toEqual({ direccion: "Dirección", "tipo-red": "TIPO-RED" });
   });
 
   it("sin headers devuelve mappings vacío e idColumn vacío", () => {
