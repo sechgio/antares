@@ -7,4 +7,13 @@ function useFastAgentTiming() {
   process.env.ANTARES_AGENT_TICK_MS = '25';
 }
 
-module.exports = { useFastDispatchPolling, useFastAgentTiming };
+async function until(check, timeout = 20000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('La espera no terminó a tiempo');
+}
+
+module.exports = { until, useFastDispatchPolling, useFastAgentTiming };

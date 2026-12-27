@@ -1,51 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ToastProvider } from '../../hooks/useToast';
+import { renderView, setupPreviewPanel } from './__tests__/previewPanelView';
 import { api } from '../../api';
-import PreviewPanelView from './PreviewPanelView';
-import Toast from '../ui/Toast';
-
-const mockedApi = vi.hoisted(() => ({ current: null as unknown }));
-
-vi.mock('../../api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../api')>();
-  return {
-    ...actual,
-    api: (mockedApi.current ??= {
-      ...actual.api,
-      spreadsheetParse: vi.fn(async () => ({
-        workbookName: 'datos.csv',
-        sheets: [
-          {
-            name: 'Sheet1',
-            rows: [
-              ['SGIO', 'OTRA'],
-              ['1', '2'],
-            ],
-          },
-        ],
-        warnings: [],
-      })),
-      spreadsheetGetRows: vi.fn(),
-      fileTokenCleanup: vi.fn(async () => ({ cleaned: true })),
-    }) as typeof actual.api,
-  };
-});
-
-vi.mock('../../utils/stageFile', () => ({
-  stageFileForIpc: vi.fn(async () => 'ft_test'),
-}));
 
 const CUSTOM_COLS_KEY = 'antares_preview_custom_columns';
-
-function renderView() {
-  return render(
-    <ToastProvider>
-      <PreviewPanelView />
-      <Toast />
-    </ToastProvider>,
-  );
-}
 
 function getMappingScrollContainer() {
   const customColumnLabel = screen.getByText('PERSONALIZADA 2');
@@ -94,7 +52,7 @@ describe('PreviewPanelView column mapping', () => {
     }
   });
   beforeEach(() => {
-    localStorage.clear();
+    setupPreviewPanel();
     localStorage.setItem(
       CUSTOM_COLS_KEY,
       JSON.stringify([
@@ -102,14 +60,6 @@ describe('PreviewPanelView column mapping', () => {
         { id: 'custom_2', name: 'PERSONALIZADA 2', mappedTo: 'FECHA' },
       ]),
     );
-    const win = window as unknown as { electronAPI?: Record<string, unknown> };
-    win.electronAPI = {
-      ...(win.electronAPI || {}),
-      fileStagedCreate: vi.fn(),
-      fileStagedAppend: vi.fn(),
-      fileStagedComplete: vi.fn(),
-      onNotify: vi.fn(() => () => undefined),
-    };
   });
 
   afterEach(async () => {

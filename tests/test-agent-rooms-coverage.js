@@ -1,5 +1,6 @@
 'use strict';
-require('./helpers/agent-test-timing').useFastAgentTiming();
+const { useFastAgentTiming: enableFastTiming, until: waitForAgent } = require('./helpers/agent-test-timing');
+enableFastTiming();
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -7,29 +8,9 @@ const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
 const { ctx, commitSessions } = require('../electron/agent-shared');
+const { allText, turnCalls } = require('./helpers/agent-context');
 
-async function until(check, timeout = 25000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('La espera no terminó a tiempo');
-}
-
-function allText(context) {
-  return JSON.stringify((context.messages || []).map((message) => message.content));
-}
-
-function roomCalls(context) {
-  const list = context.messages || [];
-  let start = -1;
-  list.forEach((message, index) => {
-    if (message.role === 'user' && JSON.stringify(message.content).includes('Te toca hablar')) start = index;
-  });
-  return list.slice(start + 1).flatMap((message) => message.role === 'assistant'
-    ? (message.content || []).filter((block) => block.type === 'toolCall' && block.name === 'agent_room') : []).length;
-}
+const until = (check) => waitForAgent(check, 25000);
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
@@ -79,7 +60,7 @@ async function main() {
           : seen.includes('IMPOSIBLE_C') ? 'Habló C'
             : seen.includes('ERROR_A') || seen.includes('GRACE_A') ? 'Habló A' : '';
       if (!label) return fauxAssistantMessage('Sin turno');
-      return roomCalls(context) < 1
+      return turnCalls(context) < 1
         ? fauxAssistantMessage([fauxToolCall('agent_room', { action: 'post', message: label })], { stopReason: 'toolUse' })
         : fauxAssistantMessage(`Aporté ${label}`);
     }

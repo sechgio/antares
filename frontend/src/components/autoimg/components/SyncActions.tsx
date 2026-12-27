@@ -33,11 +33,11 @@ export default function SyncActions({ onSynced, onStatus }: SyncActionsProps) {
     });
   }, [onStatus]);
 
-  const handleScanAndSync = useCallback(async () => {
-    setSyncing('scan-sync');
+  async function writeToSheet(action: 'scan-sync' | 'to') {
+    setSyncing(action);
     onStatus?.({});
     try {
-      const res = await api.autoimgScanAndSync();
+      const res = action === 'scan-sync' ? await api.autoimgScanAndSync() : await api.autoimgSyncToSheet();
       const detail = res.logs?.length
         ? res.logs[res.logs.length - 1]
         : [
@@ -47,31 +47,12 @@ export default function SyncActions({ onSynced, onStatus }: SyncActionsProps) {
       onStatus?.(res.partial && res.warning ? { error: res.warning } : { result: detail });
       onSynced?.();
     } catch (e) {
-      onStatus?.({ error: errorMessage(e, 'Error al escanear y sincronizar' )});
+      const fallback = action === 'scan-sync' ? 'Error al escanear y sincronizar' : 'Error al sincronizar al Sheet';
+      onStatus?.({ error: errorMessage(e, fallback) });
     } finally {
       setSyncing(null);
     }
-  }, [onSynced, onStatus]);
-
-  const handleSyncTo = useCallback(async () => {
-    setSyncing('to');
-    onStatus?.({});
-    try {
-      const res = await api.autoimgSyncToSheet();
-      const detail = res.logs?.length
-        ? res.logs[res.logs.length - 1]
-        : [
-            `${res.updated} filas cambiadas`,
-            res.unmatched_scan ? `${res.unmatched_scan} fuera del padrón` : null,
-          ].filter(Boolean).join(' · ');
-      onStatus?.(res.partial && res.warning ? { error: res.warning } : { result: detail });
-      onSynced?.();
-    } catch (e) {
-      onStatus?.({ error: errorMessage(e, 'Error al sincronizar al Sheet' )});
-    } finally {
-      setSyncing(null);
-    }
-  }, [onSynced, onStatus]);
+  }
 
   const handleSyncFrom = useCallback(async () => {
     setSyncing('from');
@@ -96,7 +77,6 @@ export default function SyncActions({ onSynced, onStatus }: SyncActionsProps) {
   }, [onStatus]);
 
   const busy = syncing !== null;
-  const canCancel = syncing === 'scan-sync' || syncing === 'to' || syncing === 'from';
 
   const btn =
     'inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]';
@@ -105,7 +85,7 @@ export default function SyncActions({ onSynced, onStatus }: SyncActionsProps) {
     <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1 px-3 md:flex-nowrap" role="toolbar" aria-label="Operaciones de sincronización">
       <WithHoverTooltip label="Escanear Drive y escribir al Sheet" placement="bottom">
         <Button variant="none" size="none"
-          onClick={handleScanAndSync}
+          onClick={() => writeToSheet('scan-sync')}
           disabled={busy}
           className={`${btn} bg-[var(--accent-primary)] font-medium text-[var(--text-on-accent)] hover:bg-[var(--accent-primary-hover)]`}
         >
@@ -123,7 +103,7 @@ export default function SyncActions({ onSynced, onStatus }: SyncActionsProps) {
 
       <WithHoverTooltip label="Escribir al Sheet" placement="bottom">
         <Button variant="none" size="none"
-          onClick={handleSyncTo}
+          onClick={() => writeToSheet('to')}
           disabled={busy}
           className={`${btn} text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-secondary)]`}
         >
@@ -143,7 +123,7 @@ export default function SyncActions({ onSynced, onStatus }: SyncActionsProps) {
         </Button>
       </WithHoverTooltip>
 
-      {canCancel && (
+      {busy && (
         <WithHoverTooltip label="Cancelar operación" placement="bottom">
           <Button variant="none" size="none"
             onClick={handleCancel}

@@ -57,13 +57,6 @@ function* walkAncestors(
   }
 }
 
-export function ancestorIds(
-  layers: CanvasLayer[] | Map<string, CanvasLayer>,
-  id: string,
-): string[] {
-  return [...walkAncestors(layers, [id])];
-}
-
 export function siblingLayerId(layers: CanvasLayer[], id: string, step: 1 | -1): string | null {
   const layer = layers.find((l) => l.id === id);
   if (!layer) return null;

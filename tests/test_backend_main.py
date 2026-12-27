@@ -373,10 +373,14 @@ def test_heartbeat_loop_emits_backend_heartbeat(monkeypatch) -> None:
     assert compact["heavy_queued"] == 2
 
 
-def test_main_emits_ready_immediately_before_reading_stdin(monkeypatch) -> None:
+@pytest.mark.parametrize("warm_deferred", [False, True], ids=["default", "opt-in"])
+def test_main_emits_ready_immediately_before_reading_stdin(monkeypatch, warm_deferred) -> None:
     events: list[str] = []
 
-    monkeypatch.delenv("ANTARES_WARM_DEFERRED", raising=False)
+    if warm_deferred:
+        monkeypatch.setenv("ANTARES_WARM_DEFERRED", "1")
+    else:
+        monkeypatch.delenv("ANTARES_WARM_DEFERRED", raising=False)
     monkeypatch.setattr(backend_main, "_shutdown_requested", False)
     monkeypatch.setattr(backend_main, "init_db", lambda: events.append("init_db"))
     monkeypatch.setattr(backend_main.HANDLERS, "warm_core", lambda: events.append("warm_core"))
@@ -409,53 +413,7 @@ def test_main_emits_ready_immediately_before_reading_stdin(monkeypatch) -> None:
     assert events == [
         "init_db",
         "warm_core",
-        "get_scheduler",
-        "ready",
-        "warm_post_ready",
-        "read_message",
-        "scheduler_shutdown",
-        "close_connection",
-    ]
-    assert "warm_deferred" not in events
-
-
-def test_main_emits_ready_after_opt_in_warm_deferred(monkeypatch) -> None:
-    events: list[str] = []
-
-    monkeypatch.setenv("ANTARES_WARM_DEFERRED", "1")
-    monkeypatch.setattr(backend_main, "_shutdown_requested", False)
-    monkeypatch.setattr(backend_main, "init_db", lambda: events.append("init_db"))
-    monkeypatch.setattr(backend_main.HANDLERS, "warm_core", lambda: events.append("warm_core"))
-    monkeypatch.setattr(backend_main.HANDLERS, "warm_deferred", lambda: events.append("warm_deferred"))
-    monkeypatch.setattr(backend_main.HANDLERS, "warm_post_ready", lambda: events.append("warm_post_ready"))
-    monkeypatch.setattr(backend_main.threading, "Thread", _ImmediateThread)
-    monkeypatch.setattr(
-        backend_main,
-        "get_scheduler",
-        lambda: events.append("get_scheduler") or _ShutdownRecorderScheduler(events),
-    )
-    monkeypatch.setattr(
-        backend_main,
-        "send_notification",
-        lambda method, _params: events.append(method),
-    )
-    monkeypatch.setattr(
-        backend_main,
-        "read_message",
-        lambda: events.append("read_message") or None,
-    )
-    monkeypatch.setattr(
-        backend_main,
-        "close_connection",
-        lambda: events.append("close_connection"),
-    )
-
-    backend_main.main()
-
-    assert events == [
-        "init_db",
-        "warm_core",
-        "warm_deferred",
+        *(["warm_deferred"] if warm_deferred else []),
         "get_scheduler",
         "ready",
         "warm_post_ready",

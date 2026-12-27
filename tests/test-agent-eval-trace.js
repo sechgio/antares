@@ -414,21 +414,7 @@ const cases = {
   },
 };
 
-async function main() {
-  let failed = false;
-  for (const [name, run] of Object.entries(cases)) {
-    try {
-      await run();
-      console.log(`[PASS] ${name}`);
-    } catch (error) {
-      failed = true;
-      console.error(`[FAIL] ${name}`, error);
-    }
-  }
-  if (failed) process.exitCode = 1;
-}
-
-main().catch((error) => {
+require('./helpers/harness').runCases(cases).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

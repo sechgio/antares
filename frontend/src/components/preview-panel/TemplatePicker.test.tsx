@@ -41,13 +41,13 @@ describe('TemplatePicker', () => {
     expect(screen.getByText('Plantilla B')).not.toHaveClass('text-[var(--text-muted)]');
   });
 
-  it('positions a capped menu next to the trigger, not pinned to the window top', () => {
-    const onChange = vi.fn();
-    const manyOptions = Array.from({ length: 74 }, (_, i) => ({
-      value: `id-${i}`,
-      label: `${i + 1}. id-${i}`,
-    }));
-
+  it.each([
+    {
+      direction: undefined, top: '316px', maxHeight: '280px',
+      options: Array.from({ length: 74 }, (_, i) => ({ value: `id-${i}`, label: `${i + 1}. id-${i}` })),
+    },
+    { direction: 'down' as const, top: '628px', maxHeight: '132px', options: OPTIONS },
+  ])('positions the menu at $top when space is tight', ({ direction, top, maxHeight, options }) => {
     const origGetRect = Element.prototype.getBoundingClientRect;
     const offsetHeightDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
     Element.prototype.getBoundingClientRect = function () {
@@ -59,51 +59,18 @@ describe('TemplatePicker', () => {
       render(
         <TemplatePicker
           value=""
-          options={manyOptions}
-          onChange={onChange}
-          placeholder="-- Seleccionar Fila --"
-          aria-label="Elegir fila"
-          maxMenuHeight={280}
-        />,
-      );
-      fireEvent.click(screen.getByRole('button', { name: /elegir fila/i }));
-      const listbox = screen.getByRole('listbox');
-      expect(listbox.style.top).toBe('316px');
-      expect(listbox.style.maxHeight).toBe('280px');
-    } finally {
-      Element.prototype.getBoundingClientRect = origGetRect;
-      if (offsetHeightDesc) {
-        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeightDesc);
-      } else {
-        delete (HTMLElement.prototype as unknown as { offsetHeight?: unknown }).offsetHeight;
-      }
-    }
-  });
-
-  it('keeps a downward picker below the trigger when space is tight', () => {
-    const origGetRect = Element.prototype.getBoundingClientRect;
-    const offsetHeightDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
-    Element.prototype.getBoundingClientRect = function () {
-      return { top: 600, bottom: 624, left: 20, right: 220, width: 200, height: 24, x: 20, y: 600, toJSON: () => ({}) };
-    };
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 1500 });
-
-    try {
-      render(
-        <TemplatePicker
-          value=""
-          options={OPTIONS}
+          options={options}
           onChange={vi.fn()}
           placeholder="-- Seleccionar Fila --"
           aria-label="Elegir fila"
           maxMenuHeight={280}
-          direction="down"
+          direction={direction}
         />,
       );
       fireEvent.click(screen.getByRole('button', { name: /elegir fila/i }));
       const listbox = screen.getByRole('listbox');
-      expect(listbox.style.top).toBe('628px');
-      expect(listbox.style.maxHeight).toBe('132px');
+      expect(listbox.style.top).toBe(top);
+      expect(listbox.style.maxHeight).toBe(maxHeight);
     } finally {
       Element.prototype.getBoundingClientRect = origGetRect;
       if (offsetHeightDesc) {

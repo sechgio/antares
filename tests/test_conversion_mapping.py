@@ -165,12 +165,12 @@ def test_preview_sep_defaults_to_underscore(monkeypatch, tmp_path) -> None:
     assert result["preview"][0]["nuevo"] == "1_foto.jpg"
 
 
-def test_run_conversion_job_resolves_sep_placeholder(monkeypatch, tmp_path) -> None:
+def _assert_rename_job(monkeypatch, tmp_path, filename, job_id, expected, **options) -> None:
     src = tmp_path / "in"
     dst = tmp_path / "out"
     src.mkdir()
     dst.mkdir()
-    source_file = src / "1.jpg"
+    source_file = src / filename
     source_file.write_text("data")
 
     scheduler = _RecordingScheduler()
@@ -182,13 +182,9 @@ def test_run_conversion_job_resolves_sep_placeholder(monkeypatch, tmp_path) -> N
     monkeypatch.setattr(conversion_job, "copiar_archivo", lambda src_path, out_path, **_kwargs: copied.append((str(src_path), str(out_path))))
     monkeypatch.setattr(conversion_job, "_notify_complete", lambda *_args, **_kwargs: None)
     monkeypatch.setattr("backend.core.history.save_run", lambda **_kwargs: None)
-    monkeypatch.setattr(
-        "backend.core.database.buscar_por_columna",
-        lambda *_args, **_kwargs: {"1": {"sgio": "454654001", "nombre": "producto"}},
-    )
 
     job = Job(
-        id="sep-rename",
+        id=job_id,
         job_type="conversion",
         params={
             "files": [str(source_file)],
@@ -196,20 +192,29 @@ def test_run_conversion_job_resolves_sep_placeholder(monkeypatch, tmp_path) -> N
             "formato": "JPEG",
             "conversion_enabled": False,
             "usar_rename": True,
-            "patron": "{sgio}{sep}{nombre}{ext}",
-            "word_separator": "_",
-            "key_column": "sgio",
-            "use_filename_seq": False,
-            "secuencia": 1,
+            **options,
         },
     )
     conversion._run_conversion_job(job)
 
     assert len(scheduler.submitted) == 1
     _src, out_path, _is_video = scheduler.submitted[0]
-    assert out_path.name == "454654001_producto.jpg"
+    assert out_path.name == expected
     assert len(copied) == 1
-    assert Path(copied[0][1]).name == "454654001_producto.jpg"
+    assert Path(copied[0][1]).name == expected
+
+
+def test_run_conversion_job_resolves_sep_placeholder(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(
+        "backend.core.database.buscar_por_columna",
+        lambda *_args, **_kwargs: {"1": {"sgio": "454654001", "nombre": "producto"}},
+    )
+
+    _assert_rename_job(
+        monkeypatch, tmp_path, "1.jpg", "sep-rename", "454654001_producto.jpg",
+        patron="{sgio}{sep}{nombre}{ext}", word_separator="_", key_column="sgio",
+        use_filename_seq=False, secuencia=1,
+    )
 
 
 def test_prepare_chunk_renames_windows_parenthesized_sequence(monkeypatch, tmp_path) -> None:
@@ -261,85 +266,19 @@ def test_prepare_chunk_unmapped_sanitizes_invalid_chars(monkeypatch, tmp_path) -
 
 
 def test_run_conversion_job_with_mapping_rename_only(monkeypatch, tmp_path) -> None:
-    src = tmp_path / "in"
-    dst = tmp_path / "out"
-    src.mkdir()
-    dst.mkdir()
-    source_file = src / "IMG_0001.jpg"
-    source_file.write_text("data")
-
-    scheduler = _RecordingScheduler()
-    copied: list[tuple[str, str]] = []
-
-    monkeypatch.setattr(conversion_job, "get_scheduler", lambda: scheduler)
-    monkeypatch.setattr(conversion_job, "es_video", lambda _path: False)
-    monkeypatch.setattr(conversion_job, "_calculate_chunk_size", lambda: 10)
-    monkeypatch.setattr(conversion_job, "copiar_archivo", lambda src_path, out_path, **_kwargs: copied.append((str(src_path), str(out_path))))
-    monkeypatch.setattr(conversion_job, "_notify_complete", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr("backend.core.history.save_run", lambda **_kwargs: None)
-
-    job = Job(
-        id="mapping-rename",
-        job_type="conversion",
-        params={
-            "files": [str(source_file)],
-            "destino": str(dst),
-            "formato": "JPEG",
-            "conversion_enabled": False,
-            "usar_rename": True,
-            "patron": "",
-            "mapping": {"IMG_0001.jpg": "fachada_norte"},
-        },
+    _assert_rename_job(
+        monkeypatch, tmp_path, "IMG_0001.jpg", "mapping-rename", "fachada_norte.jpg",
+        patron="", mapping={"IMG_0001.jpg": "fachada_norte"},
     )
-    conversion._run_conversion_job(job)
-
-    assert len(scheduler.submitted) == 1
-    _src, out_path, _is_video = scheduler.submitted[0]
-    assert out_path.name == "fachada_norte.jpg"
-    assert len(copied) == 1
-    assert Path(copied[0][1]).name == "fachada_norte.jpg"
 
 
 def test_run_conversion_job_with_mapping_path_and_columns(monkeypatch, tmp_path) -> None:
-    src = tmp_path / "in"
-    dst = tmp_path / "out"
-    src.mkdir()
-    dst.mkdir()
-    source_file = src / "IMG_0001.jpg"
-    source_file.write_text("data")
-
     excel = tmp_path / "map.xlsx"
     write_table(excel, ["Archivo", "Codigo", "NuevoNombre"], [("IMG_0001.jpg", "codigo_001", "fachada_norte")])
-
-    scheduler = _RecordingScheduler()
-
-    monkeypatch.setattr(conversion_job, "get_scheduler", lambda: scheduler)
-    monkeypatch.setattr(conversion_job, "es_video", lambda _path: False)
-    monkeypatch.setattr(conversion_job, "_calculate_chunk_size", lambda: 10)
-    monkeypatch.setattr(conversion_job, "copiar_archivo", lambda _src_path, _out_path, **_kwargs: None)
-    monkeypatch.setattr(conversion_job, "_notify_complete", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr("backend.core.history.save_run", lambda **_kwargs: None)
-
-    job = Job(
-        id="mapping-path-columns",
-        job_type="conversion",
-        params={
-            "files": [str(source_file)],
-            "destino": str(dst),
-            "formato": "JPEG",
-            "conversion_enabled": False,
-            "usar_rename": True,
-            "patron": "",
-            "mapping_path": str(excel),
-            "id_column": "archivo",
-            "rename_column": "nuevonombre",
-        },
+    _assert_rename_job(
+        monkeypatch, tmp_path, "IMG_0001.jpg", "mapping-path-columns", "fachada_norte.jpg",
+        patron="", mapping_path=str(excel), id_column="archivo", rename_column="nuevonombre",
     )
-    conversion._run_conversion_job(job)
-
-    assert len(scheduler.submitted) == 1
-    _src, out_path, _is_video = scheduler.submitted[0]
-    assert out_path.name == "fachada_norte.jpg"
 
 
 def test_preview_with_mapping_path_and_columns(tmp_path) -> None:

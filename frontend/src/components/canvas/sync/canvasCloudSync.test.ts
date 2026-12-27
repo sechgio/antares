@@ -327,7 +327,7 @@ describe('syncCanvasDocuments', () => {
     expect(vi.mocked(api.canvasGet)).not.toHaveBeenCalled();
   });
 
-  it('reports remoteDeleted conflict when open doc is dirty and remote is deleted', async () => {
+  it.each([true, false])('reports remote deletion of an open document with openDirty=%s', async (openDirty) => {
     const localDoc = { id: 'doc-1', name: 'Old', updatedAt: '2026-07-01T00:00:00Z' };
     const localFull = makeDoc({ id: 'doc-1', name: 'Old', updatedAt: '2026-07-01T00:00:00Z' });
     const remoteMeta = {
@@ -344,38 +344,7 @@ describe('syncCanvasDocuments', () => {
 
     const result = await syncCanvasDocuments({
       openDocumentId: 'doc-1',
-      openDirty: true,
-    });
-
-    expect(result.deletedLocal).toBe(0);
-    expect(result.reloadOpenId).toBeUndefined();
-    expect(vi.mocked(api.canvasDelete)).not.toHaveBeenCalled();
-    expect(result.conflict).toMatchObject({
-      remoteDeleted: true,
-      remoteDoc: null,
-      remoteUpdatedAt: '2026-07-22T12:00:00Z',
-    });
-    expect(result.conflict!.localDoc.name).toBe('Old');
-  });
-
-  it('surfaces conflict for open doc soft-delete even when openDirty is false', async () => {
-    const localDoc = { id: 'doc-1', name: 'Old', updatedAt: '2026-07-01T00:00:00Z' };
-    const localFull = makeDoc({ id: 'doc-1', name: 'Old', updatedAt: '2026-07-01T00:00:00Z' });
-    const remoteMeta = {
-      id: 'doc-1',
-      name: 'Old',
-      updated_at: '2026-07-22T12:00:00Z',
-      deleted_at: '2026-07-22T12:00:00Z',
-    };
-
-    vi.mocked(api.canvasList).mockResolvedValue({ documents: [localDoc] });
-    vi.mocked(api.canvasGet).mockResolvedValue({ document: localFull });
-
-    enqueue([remoteMeta]);
-
-    const result = await syncCanvasDocuments({
-      openDocumentId: 'doc-1',
-      openDirty: false,
+      openDirty,
     });
 
     expect(result.deletedLocal).toBe(0);

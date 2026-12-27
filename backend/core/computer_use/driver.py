@@ -507,14 +507,6 @@ def _ensure_element_focus(ctx: _ActionContext, target: JsonObject) -> None:
     _set_focus(raw)
 
 
-def focused_is_password() -> bool:
-    """Si el control con el foco del teclado es un campo de contraseña; desktop_type escribe ahí sin elemento."""
-    def run() -> bool:
-        return _password_flag(lambda: _iuia().GetFocusedElement().GetCurrentPropertyValue(UIA_ISPASSWORD))
-
-    return bool(_run_on_worker(run, 5.0))
-
-
 def focused_target() -> str:
     def check() -> str:
         control = _iuia().GetFocusedElement()

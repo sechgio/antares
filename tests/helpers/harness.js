@@ -108,6 +108,24 @@ function stubPublicDns() {
   };
 }
 
+function stubAutoimgUserData(userData) {
+  const Module = require('node:module');
+  const originalLoad = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (request === 'electron') {
+      return {
+        app: { getName: () => 'antares', getPath: () => userData },
+        safeStorage: {
+          isEncryptionAvailable: () => true,
+          encryptString: (text) => Buffer.from(text, 'utf8'),
+          decryptString: (buf) => buf.toString('utf8'),
+        },
+      };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+}
+
 function clearAutoimgModules() {
   for (const key of Object.keys(require.cache)) {
     if (key.includes(`${path.sep}electron${path.sep}autoimg-`)) {
@@ -220,7 +238,22 @@ function installInertTimers({
   return state;
 }
 
+async function runCases(cases) {
+  let failed = false;
+  for (const [name, run] of Object.entries(cases)) {
+    try {
+      await run();
+      console.log(`[PASS] ${name}`);
+    } catch (error) {
+      failed = true;
+      console.error(`[FAIL] ${name}`, error);
+    }
+  }
+  if (failed) process.exitCode = 1;
+}
+
 module.exports = {
+  runCases,
   makeTempDir,
   redirectUserData,
   assert,
@@ -234,6 +267,7 @@ module.exports = {
   stubModule,
   stubPublicDns,
   evictModule,
+  stubAutoimgUserData,
   clearAutoimgModules,
   stubBackendCommand,
   emitBackendReady,

@@ -49,41 +49,12 @@ export interface DesignDocument {
   slides: DesignSlide[];
 }
 
-export interface DesignListItem extends Pick<DesignDocument, 'id' | 'name' | 'updatedAt'> {
-  slideCount: number;
-  page: Partial<DesignPage>;
-}
-
-export interface DesignMemoryResponse {
-  memory: DesignMemory;
-  noteCount?: number;
-}
-
 export interface DesignFinding {
   kind: 'overflow' | 'collision' | 'tiny-text' | 'empty-slide' | 'contrast' | 'layout-monotony';
   severity: 'error' | 'warning';
   slide: number;
   message: string;
   detail: Record<string, unknown>;
-}
-
-export interface DesignPreflight {
-  ok: boolean;
-  slideCount: number;
-  findings: DesignFinding[];
-  errorCount: number;
-  warningCount: number;
-}
-
-export interface DesignNote {
-  id: string;
-  text: string;
-  createdAt: string;
-}
-
-export interface DesignMemory {
-  version: number;
-  notes: DesignNote[];
 }
 
 export type CanvasNoteFill = 'yellow' | 'gray' | 'blue' | 'green' | 'pink';

@@ -35,8 +35,6 @@ export type { PreviewBody, ProcessBody, SequenceMode } from './api/conversionApi
 export type {
   DesignDocument,
   DesignFinding,
-  DesignListItem,
-  DesignMemoryResponse,
   DesignPagePreset,
 } from './api/designApi';
 export type { GenerarUbicacionesData } from './api/ubicacionesApi';

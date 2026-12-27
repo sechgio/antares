@@ -102,7 +102,7 @@ def test_focus_requires_a_verified_password_flag(monkeypatch, value):
     monkeypatch.setattr(driver, "_iuia", lambda: SimpleNamespace(GetFocusedElement=lambda: control))
     monkeypatch.setattr(driver, "_run_on_worker", lambda fn, timeout: fn())
     with pytest.raises(DriverError, match="contraseña"):
-        driver.focused_is_password()
+        driver.focused_target()
 
 
 def test_cache_does_not_read_values_from_password_or_unverified_controls(monkeypatch):

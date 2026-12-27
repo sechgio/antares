@@ -31,10 +31,6 @@ export function savePersistedLogo(
   }
 }
 
-export function clearPersistedLogo(key: string): void {
-  localStorage.removeItem(key);
-}
-
 function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();

@@ -80,8 +80,18 @@ export const RealPreviewPanel: React.FC<{
 }) => {
   const preview = activePreview?.row_index === rowIndex ? activePreview : null;
   const meta = inputMode === 'manual' && manualData ? manualData : preview;
-  const showMeta = meta && (
+  const metadata = meta && (
     meta.cod_componente || meta.direccion || meta.localidad || meta.distrito
+  ) && (
+    <div className="flex items-center gap-3 shrink-0 px-4 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] max-w-full overflow-hidden">
+      <span className="text-md font-semibold text-[var(--text-primary)] shrink-0">{meta.cod_componente || '—'}</span>
+      <span className="text-sm text-[var(--text-muted)] shrink-0">|</span>
+      <span className="text-sm text-[var(--text-secondary)] truncate">{meta.direccion || '—'}</span>
+      <span className="text-sm text-[var(--text-muted)] shrink-0">|</span>
+      <span className="text-xs text-[var(--text-muted)] shrink-0">
+        {meta.localidad || '—'} - {meta.distrito || '—'}
+      </span>
+    </div>
   );
 
   return (
@@ -163,17 +173,7 @@ export const RealPreviewPanel: React.FC<{
               style={{ opacity: loading ? 0.85 : 1 }}
             />
           </div>
-          {showMeta && (
-          <div className="flex items-center gap-3 shrink-0 px-4 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] max-w-full overflow-hidden">
-            <span className="text-md font-semibold text-[var(--text-primary)] shrink-0">{meta!.cod_componente || '—'}</span>
-            <span className="text-sm text-[var(--text-muted)] shrink-0">|</span>
-            <span className="text-sm text-[var(--text-secondary)] truncate">{meta!.direccion || '—'}</span>
-            <span className="text-sm text-[var(--text-muted)] shrink-0">|</span>
-            <span className="text-xs text-[var(--text-muted)] shrink-0">
-              {meta!.localidad || '—'} - {meta!.distrito || '—'}
-            </span>
-          </div>
-          )}
+          {metadata}
           {isProcessing && (
             <div className="flex items-center gap-2 text-[var(--text-secondary)] shrink-0">
               <Loader2 size={14} className="animate-spin text-[var(--accent-text)]" />
@@ -187,17 +187,7 @@ export const RealPreviewPanel: React.FC<{
             <Loader2 size={32} className="animate-spin text-[var(--accent-text)]" />
             <p className="text-sm text-[var(--text-muted)]">Cargando mapa...</p>
           </div>
-          {showMeta && (
-            <div className="flex items-center gap-3 shrink-0 px-4 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] max-w-full overflow-hidden">
-              <span className="text-md font-semibold text-[var(--text-primary)] shrink-0">{meta!.cod_componente || '—'}</span>
-              <span className="text-sm text-[var(--text-muted)] shrink-0">|</span>
-              <span className="text-sm text-[var(--text-secondary)] truncate">{meta!.direccion || '—'}</span>
-              <span className="text-sm text-[var(--text-muted)] shrink-0">|</span>
-              <span className="text-xs text-[var(--text-muted)] shrink-0">
-                {meta!.localidad || '—'} - {meta!.distrito || '—'}
-              </span>
-            </div>
-          )}
+          {metadata}
         </div>
       ) : (
         <div className="flex flex-col items-center gap-3 max-w-xs text-center">

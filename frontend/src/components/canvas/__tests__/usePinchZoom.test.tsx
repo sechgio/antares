@@ -1,5 +1,6 @@
 import { act, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { setupAnimationFrames } from './animationFrames';
 import { useRef, type MutableRefObject } from 'react';
 import { usePinchZoom } from '../hooks/usePinchZoom';
 
@@ -29,31 +30,7 @@ function PinchHost({
 }
 
 describe('usePinchZoom', () => {
-  let frames: Map<number, FrameRequestCallback>;
-  let nextId: number;
-
-  beforeEach(() => {
-    frames = new Map();
-    nextId = 1;
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      const id = nextId++;
-      frames.set(id, cb);
-      return id;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
-      frames.delete(id);
-    });
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  const tick = (now = 16.7) => {
-    const queued = [...frames.values()];
-    frames.clear();
-    queued.forEach((cb) => cb(now));
-  };
+  const { tick } = setupAnimationFrames();
 
   const touch = (type: string, pointerId: number, clientX: number, clientY: number, target: Element) => {
     target.dispatchEvent(
