@@ -248,7 +248,7 @@ describe('LeftSidebar Archivos picker during sync', () => {
     expect(screen.queryByText('No se encontraron capas')).not.toBeInTheDocument();
   });
 
-  it('scrolls a virtualized selection into the rendered window by index', async () => {
+  async function withVirtualList(check: (layers: ReturnType<typeof createLayer>[]) => Promise<void>) {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
       if (this.getAttribute?.('data-testid') === 'canvas-layer-list') {
@@ -279,6 +279,16 @@ describe('LeftSidebar Archivos picker during sync', () => {
       const layers = Array.from({ length: 180 }, (_, i) =>
         createLayer('text', { id: `l${i}`, name: `Fila-${i}` }),
       );
+      await check(layers);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalRect;
+      if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+    }
+  }
+
+  it('scrolls a virtualized selection into the rendered window by index', async () => {
+    await withVirtualList(async (layers) => {
       const { rerender } = render(<LeftSidebar {...baseProps} layers={layers} selectedIds={['l0']} />);
       const list = screen.getByTestId('canvas-layer-list');
       expect(list.querySelector('[data-layer-id="l170"]')).toBeNull();
@@ -291,43 +301,11 @@ describe('LeftSidebar Archivos picker during sync', () => {
       expect(list.querySelector('[data-layer-id="l170"]')).toBeTruthy();
       expect(Number(list.getAttribute('data-window-start'))).toBeGreaterThan(0);
       expect(list.scrollTop).toBeGreaterThan(0);
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = originalRect;
-      if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
-    }
+    });
   });
 
   it('re-reveals a selected layer when its row moves without changing selection', async () => {
-    const originalRect = HTMLElement.prototype.getBoundingClientRect;
-    HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
-      if (this.getAttribute?.('data-testid') === 'canvas-layer-list') {
-        return {
-          width: 240,
-          height: 224,
-          top: 0,
-          left: 0,
-          bottom: 224,
-          right: 240,
-          x: 0,
-          y: 0,
-          toJSON: () => ({}),
-        } as DOMRect;
-      }
-      return originalRect.call(this);
-    };
-    const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
-    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
-      configurable: true,
-      get() {
-        if ((this as HTMLElement).getAttribute?.('data-testid') === 'canvas-layer-list') return 224;
-        return clientHeight?.get?.call(this) ?? 0;
-      },
-    });
-
-    try {
-      const layers = Array.from({ length: 180 }, (_, i) =>
-        createLayer('text', { id: `l${i}`, name: `Fila-${i}` }),
-      );
+    await withVirtualList(async (layers) => {
       const { rerender } = render(<LeftSidebar {...baseProps} layers={layers} selectedIds={['l170']} />);
       const list = screen.getByTestId('canvas-layer-list');
       await act(async () => {
@@ -344,10 +322,7 @@ describe('LeftSidebar Archivos picker during sync', () => {
       expect(list.scrollTop).toBe(0);
       expect(Number(list.getAttribute('data-window-start'))).toBe(0);
       expect(list.querySelector('[data-layer-id="l170"]')).toBeTruthy();
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = originalRect;
-      if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
-    }
+    });
   });
 });
 

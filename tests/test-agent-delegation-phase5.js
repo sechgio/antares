@@ -1,43 +1,14 @@
 'use strict';
 
-require('./helpers/agent-test-timing').useFastAgentTiming();
+const { useFastAgentTiming: enableFastTiming, until } = require('./helpers/agent-test-timing');
+enableFastTiming();
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
-
-async function until(check, timeout = 20000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('La espera no terminó a tiempo');
-}
-
-function textOf(content) {
-  return typeof content === 'string'
-    ? content
-    : (content || [])
-        .filter((block) => block.type === 'text')
-        .map((block) => block.text)
-        .join('\n');
-}
-
-function lastUser(context) {
-  const users = (context.messages || []).filter((message) => message.role === 'user');
-  return users.length ? textOf(users.at(-1).content) : '';
-}
-
-function callCount(context, name) {
-  return (context.messages || []).flatMap((message) =>
-    message.role === 'assistant'
-      ? (message.content || []).filter((block) => block.type === 'toolCall' && block.name === name)
-      : [],
-  ).length;
-}
+const { textOf, lastUser, callCount } = require('./helpers/agent-context');
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');

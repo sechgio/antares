@@ -4,7 +4,8 @@ import App from '../App';
 import { findSidebarTab } from './sidebarNav';
 import { acknowledgeCanvasFlush, registerCanvasFlushOwner } from '../utils/ackCanvasFlush';
 
-const { mockSupabase } = vi.hoisted(() => {
+vi.mock('../lib/supabase', async () => {
+  const { signedOutAuth } = await import('./appSupabase');
   const empty = { data: [] as unknown[], error: null };
   const queryResult = vi.fn(async () => empty);
   const returnThis = function (this: unknown) {
@@ -21,20 +22,15 @@ const { mockSupabase } = vi.hoisted(() => {
   };
   const channel = { on: vi.fn(returnThis), subscribe: vi.fn(() => ({})) };
   return {
-    mockSupabase: {
+    supabase: {
       from: vi.fn(() => chain),
       rpc: vi.fn(async () => ({ data: [], error: null })),
       channel: vi.fn(() => channel),
       removeChannel: vi.fn(),
-      auth: {
-        getSession: vi.fn(async () => ({ data: { session: null }, error: null })),
-        onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
-      },
+      auth: signedOutAuth(),
     },
   };
 });
-
-vi.mock('../lib/supabase', () => ({ supabase: mockSupabase }));
 
 vi.mock('../components/design', () => ({ default: () => <p>Design abierto</p> }));
 

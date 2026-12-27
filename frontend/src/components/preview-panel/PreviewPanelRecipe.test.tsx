@@ -1,63 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ToastProvider } from '../../hooks/useToast';
+import { renderView, setupPreviewPanel } from './__tests__/previewPanelView';
 import { api } from '../../api';
-import PreviewPanelView from './PreviewPanelView';
-import Toast from '../ui/Toast';
 
 const REPORT_RECIPE_KEY = 'antares:report-generator:recipe:v1';
-const mockedApi = vi.hoisted(() => ({ current: null as unknown }));
-
-vi.mock('../../api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../api')>();
-  return {
-    ...actual,
-    api: (mockedApi.current ??= {
-      ...actual.api,
-      spreadsheetParse: vi.fn(async () => ({
-        workbookName: 'datos.csv',
-        sheets: [
-          {
-            name: 'Sheet1',
-            rows: [
-              ['SGIO', 'OTRA'],
-              ['1', '2'],
-            ],
-          },
-        ],
-        warnings: [],
-      })),
-      spreadsheetGetRows: vi.fn(),
-      fileTokenCleanup: vi.fn(async () => ({ cleaned: true })),
-    }) as typeof actual.api,
-  };
-});
-
-vi.mock('../../utils/stageFile', () => ({
-  stageFileForIpc: vi.fn(async () => 'ft_test'),
-}));
-
-function renderView() {
-  return render(
-    <ToastProvider>
-      <PreviewPanelView />
-      <Toast />
-    </ToastProvider>,
-  );
-}
 
 describe('configuraciones del Generador de Reportes', () => {
-  beforeEach(() => {
-    localStorage.clear();
-    const win = window as unknown as { electronAPI?: Record<string, unknown> };
-    win.electronAPI = {
-      ...win.electronAPI,
-      fileStagedCreate: vi.fn(),
-      fileStagedAppend: vi.fn(),
-      fileStagedComplete: vi.fn(),
-      onNotify: vi.fn(() => () => undefined),
-    };
-  });
+  beforeEach(setupPreviewPanel);
 
   it('mantiene la carga y el selector de plantilla sin mostrar ni aplicar la configuración guardada', async () => {
     localStorage.setItem(

@@ -9,21 +9,8 @@ const tasks = require('../electron/agent-tasks');
 const { conversation } = require('../electron/agent-shared');
 const projection = require('../electron/agent-projection');
 const work = require('../electron/agent-work');
-
-async function until(check, timeout = 20000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('La espera no terminó a tiempo');
-}
-
-function lastUser(context) {
-  const users = (context.messages || []).filter((message) => message.role === 'user');
-  return users.length ? (typeof users.at(-1).content === 'string' ? users.at(-1).content
-    : (users.at(-1).content || []).filter((block) => block.type === 'text').map((block) => block.text).join('\n')) : '';
-}
+const { until } = require('./helpers/agent-test-timing');
+const { lastUser } = require('./helpers/agent-context');
 
 async function verifyAdmissionRecovery(file, reopen) {
   await tasks.stop();

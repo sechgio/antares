@@ -1,22 +1,6 @@
+const { assertOrExit: assert, makeTempDir, stubAutoimgUserData } = require('./helpers/harness');
 
-const Module = require('module');
-const { assertOrExit: assert, makeTempDir } = require('./helpers/harness');
-
-const userData = makeTempDir('antares-autoimg-user-store-');
-const originalLoad = Module._load;
-Module._load = function patchedLoad(request, parent, isMain) {
-  if (request === 'electron') {
-    return {
-      app: { getName: () => 'antares', getPath: () => userData },
-      safeStorage: {
-        isEncryptionAvailable: () => true,
-        encryptString: (text) => Buffer.from(text, 'utf8'),
-        decryptString: (buf) => buf.toString('utf8'),
-      },
-    };
-  }
-  return originalLoad.call(this, request, parent, isMain);
-};
+stubAutoimgUserData(makeTempDir('antares-autoimg-user-store-'));
 
 const scope = require('../electron/autoimg-user-scope');
 const store = require('../electron/autoimg-user-store');

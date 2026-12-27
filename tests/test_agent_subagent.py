@@ -8,34 +8,9 @@ import pytest
 from backend.core.agent import agent, agent_chat, memory, subagent
 from backend.core.agent.cancel import RunCancelled, _CancelEvent
 from backend.handlers import agent_internal
-from tests.agent_store_seed import seed_session
-
-
-def _session(tmp_path):
-    store = agent.AgentStore(tmp_path)
-    session = seed_session(store, title="Prueba")
-    return store, session
-
-
-def _profile(**overrides):
-    return {
-        "id": "perfil-1",
-        "name": "Investigador",
-        "instructions": "Consulta el catálogo y resume.",
-        "tools": ["canvas_list"],
-        **overrides,
-    }
-
-
-def _call(session, **overrides):
-    return {
-        "id": "c1",
-        "name": subagent.TOOL_NAME,
-        "params": {"agent": "Investigador", "task": "¿Qué plantillas hay?"},
-        "session_id": session["id"],
-        "subagent": _profile(),
-        **overrides,
-    }
+from tests.subagent_fixtures import subagent_call as _call
+from tests.subagent_fixtures import subagent_profile as _profile
+from tests.subagent_fixtures import subagent_session as _session
 
 
 def test_subagent_prompt_exige_comprobar_el_efecto_real():

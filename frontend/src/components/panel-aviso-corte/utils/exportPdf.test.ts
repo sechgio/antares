@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stubElectronStaging } from '@/__tests__/electronStaging';
 import { buildImagePayload } from './exportPdf';
 import type { LocalImage } from '../types';
 
@@ -6,17 +7,6 @@ const image = (name: string): LocalImage => ({
   file: new File(['content'], name, { type: 'image/jpeg' }),
   objectUrl: `blob:${name}`,
 });
-
-function stubElectronStaging() {
-  let sequence = 0;
-  const api = {
-    fileStagedCreate: vi.fn(async () => ({ token: 'antares-staged_test' })),
-    fileStagedAppend: vi.fn(async () => ({ bytesWritten: 1 })),
-    fileStagedComplete: vi.fn(async () => ({ file_token: `antares-read_${++sequence}` })),
-  };
-  vi.stubGlobal('window', { electronAPI: api });
-  return api;
-}
 
 afterEach(() => {
   vi.unstubAllGlobals();

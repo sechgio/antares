@@ -3240,17 +3240,8 @@ async function main() {
     await runtime.shutdown();
   }
 
-  {
-    const { bridge, state } = makeBridge();
-    let waiting = false;
-    let executed = 0;
-    const busyBridge = async (method, params) => {
-      if (method === 'agent_internal_dispatch' && params.native && !waiting) {
-        waiting = true;
-        return { busy: true };
-      }
-      return bridge(method, params);
-    };
+  async function requestNativeStatus(bridge) {
+    const calls = { executed: 0 };
     runtime._internal.shared.nativeTools = {
       nativeToolContext: async () => ({ tool_version: 'fake-v1' }),
       nativeToolSpecs: () => [
@@ -3263,7 +3254,7 @@ async function main() {
         },
       ],
       runNativeTool: async () => {
-        executed += 1;
+        calls.executed += 1;
         return { ok: true };
       },
     };
@@ -3272,15 +3263,29 @@ async function main() {
         fauxAssistantMessage([fauxToolCall('autoimg_status', {})], { stopReason: 'toolUse' }),
         fauxAssistantMessage('bloqueada'),
       ],
-      busyBridge,
+      bridge,
     );
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'consulta' });
+    return { session, calls };
+  }
+
+  {
+    const { bridge, state } = makeBridge();
+    let waiting = false;
+    const busyBridge = async (method, params) => {
+      if (method === 'agent_internal_dispatch' && params.native && !waiting) {
+        waiting = true;
+        return { busy: true };
+      }
+      return bridge(method, params);
+    };
+    const { session, calls } = await requestNativeStatus(busyBridge);
     assert(await waitFor(() => waiting), 'el recurso nativo ocupado aplaza la ejecución');
     await runtime.handlers.agent_tools_set({ session_id: session.id, names: [] });
     assert(await waitIdle(session.id), 'la revocación resuelve la espera por el recurso');
     assert(
-      executed === 0 && state.dispatchLog.length === 0,
+      calls.executed === 0 && state.dispatchLog.length === 0,
       'una herramienta revocada durante la espera no reserva ni ejecuta el efecto',
     );
     runtime._internal.shared.nativeTools = null;
@@ -3294,7 +3299,6 @@ async function main() {
     const response = new Promise((resolve) => {
       release = resolve;
     });
-    let executed = 0;
     const delayedBridge = async (method, params) => {
       const result = await bridge(method, params);
       if (method === 'agent_internal_dispatch' && params.native) {
@@ -3303,37 +3307,13 @@ async function main() {
       }
       return result;
     };
-    runtime._internal.shared.nativeTools = {
-      nativeToolContext: async () => ({ tool_version: 'fake-v1' }),
-      nativeToolSpecs: () => [
-        {
-          name: 'autoimg_status',
-          description: 'Estado',
-          gated: false,
-          kind: 'native',
-          inputSchema: { type: 'object', properties: {} },
-        },
-      ],
-      runNativeTool: async () => {
-        executed += 1;
-        return { ok: true };
-      },
-    };
-    await openFaux(
-      [
-        fauxAssistantMessage([fauxToolCall('autoimg_status', {})], { stopReason: 'toolUse' }),
-        fauxAssistantMessage('bloqueada'),
-      ],
-      delayedBridge,
-    );
-    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
-    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'consulta' });
+    const { session, calls } = await requestNativeStatus(delayedBridge);
     assert(await waitFor(() => reserved), 'la reserva precede a la respuesta tardía del puente');
     await runtime.handlers.agent_tools_set({ session_id: session.id, names: [] });
     release();
     assert(await waitIdle(session.id), 'la reserva revocada termina con comprobante');
     assert(
-      executed === 0 && JSON.parse(state.dispatches[0].result).error.includes('deshabilitada'),
+      calls.executed === 0 && JSON.parse(state.dispatches[0].result).error.includes('deshabilitada'),
       'se registra el bloqueo sin ejecutar el efecto reservado',
     );
     runtime._internal.shared.nativeTools = null;

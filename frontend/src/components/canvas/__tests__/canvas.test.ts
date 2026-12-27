@@ -428,8 +428,7 @@ describe('gridLayout', () => {
     expect(parseMm(slots[2].cssVars['--translate-x'])).toBeGreaterThan(parseMm(slots[1].cssVars['--translate-x']));
   });
 
-  it('matchGridSlotsToSourceSize equalizes all cells to the source slot size', () => {
-    const gridId = newId();
+  function gridWithResizedSlot(gridId: string, width: string, height: string) {
     let layers = [
       createLayer('grid', {
         id: gridId,
@@ -441,34 +440,33 @@ describe('gridLayout', () => {
       ),
     ];
     layers = applyGridToImageSlots(layers, gridId);
-    layers = layers.map((l) =>
+    return layers.map((l) =>
       l.id === 'slot-0'
         ? {
             ...l,
             cssVars: {
               ...l.cssVars,
-              '--width': '70mm',
-              '--height': '50mm',
+              '--width': width,
+              '--height': height,
             },
           }
         : l,
     );
-    const sourceBefore = layers.find((l) => l.id === 'slot-0')!;
-    const sourceW = parseMm(sourceBefore.cssVars['--width']);
-    const sourceH = parseMm(sourceBefore.cssVars['--height']);
-    expect(sourceW).toBeCloseTo(70, 5);
-    expect(sourceH).toBeCloseTo(50, 5);
+  }
 
+  it('matchGridSlotsToSourceSize equalizes all cells to the source slot size', () => {
+    const gridId = newId();
+    const layers = gridWithResizedSlot(gridId, '70mm', '50mm');
     const next = matchGridSlotsToSourceSize(layers, 'slot-0');
     const grid = next.find((l) => l.id === gridId)!;
     const slots = next.filter((l) => l.parentId === gridId && l.type === 'imageSlot');
     expect(slots).toHaveLength(4);
     for (const s of slots) {
-      expect(parseMm(s.cssVars['--width'])).toBeCloseTo(sourceW, 5);
-      expect(parseMm(s.cssVars['--height'])).toBeCloseTo(sourceH, 5);
+      expect(parseMm(s.cssVars['--width'])).toBeCloseTo(70, 5);
+      expect(parseMm(s.cssVars['--height'])).toBeCloseTo(50, 5);
     }
-    expect(parseMm(grid.cssVars['--width'])).toBeCloseTo(sourceW * 2 + 2, 5);
-    expect(parseMm(grid.cssVars['--height'])).toBeCloseTo(sourceH * 2 + 2, 5);
+    expect(parseMm(grid.cssVars['--width'])).toBeCloseTo(142, 5);
+    expect(parseMm(grid.cssVars['--height'])).toBeCloseTo(102, 5);
     expect(parseMm(grid.cssVars['--translate-x'])).toBeCloseTo(10, 5);
     expect(parseMm(grid.cssVars['--translate-y'])).toBeCloseTo(5, 5);
     expect(grid.meta?.gapMm).toBe(2);
@@ -478,30 +476,7 @@ describe('gridLayout', () => {
 
   it('matchGridSlotsToSourceSize does not shrink the grid frame for smaller cells', () => {
     const gridId = newId();
-    let layers = [
-      createLayer('grid', {
-        id: gridId,
-        meta: { cols: 2, rows: 2, gapMm: 2 },
-        cssVars: boxCss('10mm', '5mm', '100mm', '80mm'),
-      }),
-      ...[0, 1, 2, 3].map((i) =>
-        createLayer('imageSlot', { id: `slot-${i}`, parentId: gridId, meta: { index: i } }),
-      ),
-    ];
-    layers = applyGridToImageSlots(layers, gridId);
-    layers = layers.map((l) =>
-      l.id === 'slot-0'
-        ? {
-            ...l,
-            cssVars: {
-              ...l.cssVars,
-              '--width': '30mm',
-              '--height': '20mm',
-            },
-          }
-        : l,
-    );
-
+    const layers = gridWithResizedSlot(gridId, '30mm', '20mm');
     const next = matchGridSlotsToSourceSize(layers, 'slot-0');
     const grid = next.find((l) => l.id === gridId)!;
     const slots = next.filter((l) => l.parentId === gridId && l.type === 'imageSlot');

@@ -8,12 +8,12 @@ const pdfjsMock = vi.hoisted(() => ({
 
 vi.mock('../../../../lib/pdfjs', () => pdfjsMock);
 
-function makePage(pageNumber: number, overLimit = false) {
+function makePage(pageNumber: number) {
   return {
     getViewport: () => ({ width: 612, height: 792 }),
     getOperatorList: vi.fn(async () => ({
-      fnArray: overLimit ? [1, 2] : pageNumber === 1 ? [1, 2] : [],
-      argsArray: overLimit ? [[72, 600, 100, 40], []] : pageNumber === 1 ? [[72, 600, 100, 40], []] : [],
+      fnArray: pageNumber === 1 ? [1, 2] : [],
+      argsArray: pageNumber === 1 ? [[72, 600, 100, 40], []] : [],
     })),
     getTextContent: vi.fn(async () =>
       pageNumber === 1
@@ -40,8 +40,10 @@ function makePage(pageNumber: number, overLimit = false) {
   };
 }
 
-function configurePdf(overLimit = false) {
-  const pages = [makePage(1, overLimit), makePage(2)];
+function configurePdf(
+  pages: readonly unknown[] = [makePage(1), makePage(2)],
+  operators: Record<string, number> = { rectangle: 1, fill: 2 },
+) {
   const pdf = {
     numPages: pages.length,
     getPage: vi.fn(async (pageNumber: number) => pages[pageNumber - 1]),
@@ -50,7 +52,7 @@ function configurePdf(overLimit = false) {
     destroy: vi.fn(async () => undefined),
   };
   pdfjsMock.ensurePdfJs.mockResolvedValue({
-    OPS: { rectangle: 1, fill: 2 },
+    OPS: operators,
     getDocument: vi.fn(() => ({ promise: Promise.resolve(pdf) })),
   });
   return pdf;
@@ -99,7 +101,7 @@ describe('extractPdfDocument', () => {
   });
 
   it('does not vectorize a page that exceeds the operator budget', async () => {
-    configurePdf(true);
+    configurePdf();
     const result = await extractPdfDocument(new Uint8Array([1]), {
       pageStart: 1,
       pageEnd: 1,
@@ -127,18 +129,7 @@ describe('extractPdfDocument', () => {
       ...makePage(2),
       getOperatorList: vi.fn(async () => ({ fnArray: [1, 2], argsArray: [[], []] })),
     };
-    const pages = [page1, page2];
-    const pdf = {
-      numPages: pages.length,
-      getPage: vi.fn(async (pageNumber: number) => pages[pageNumber - 1]),
-      getAttachments: vi.fn(async () => null),
-      cleanup: vi.fn(async () => undefined),
-      destroy: vi.fn(async () => undefined),
-    };
-    pdfjsMock.ensurePdfJs.mockResolvedValue({
-      OPS: { rectangle: 1, fill: 2 },
-      getDocument: vi.fn(() => ({ promise: Promise.resolve(pdf) })),
-    });
+    const pdf = configurePdf([page1, page2]);
 
     await expect(
       extractPdfDocument(new Uint8Array([1]), {
@@ -170,17 +161,7 @@ describe('extractPdfDocument', () => {
         },
       },
     };
-    const pdf = {
-      numPages: 1,
-      getPage: vi.fn(async () => page),
-      getAttachments: vi.fn(async () => null),
-      cleanup: vi.fn(async () => undefined),
-      destroy: vi.fn(async () => undefined),
-    };
-    pdfjsMock.ensurePdfJs.mockResolvedValue({
-      OPS: { paintImageXObject: 3 },
-      getDocument: vi.fn(() => ({ promise: Promise.resolve(pdf) })),
-    });
+    configurePdf([page], { paintImageXObject: 3 });
 
     const result = await extractPdfDocument(new Uint8Array([1]));
 
@@ -206,17 +187,7 @@ describe('extractPdfDocument', () => {
         get: vi.fn(() => image),
       },
     };
-    const pdf = {
-      numPages: 1,
-      getPage: vi.fn(async () => page),
-      getAttachments: vi.fn(async () => null),
-      cleanup: vi.fn(async () => undefined),
-      destroy: vi.fn(async () => undefined),
-    };
-    pdfjsMock.ensurePdfJs.mockResolvedValue({
-      OPS: { paintImageXObject: 3 },
-      getDocument: vi.fn(() => ({ promise: Promise.resolve(pdf) })),
-    });
+    configurePdf([page], { paintImageXObject: 3 });
 
     const result = await extractPdfDocument(new Uint8Array([1]), {
       limits: { maxImagesPerPage: 1 },
@@ -254,17 +225,7 @@ describe('extractPdfDocument', () => {
       makeImagePage([new Uint8Array(4)]),
       makeImagePage([new Uint8Array(4), new Uint8Array(1)]),
     ];
-    const pdf = {
-      numPages: pages.length,
-      getPage: vi.fn(async (pageNumber: number) => pages[pageNumber - 1]),
-      getAttachments: vi.fn(async () => null),
-      cleanup: vi.fn(async () => undefined),
-      destroy: vi.fn(async () => undefined),
-    };
-    pdfjsMock.ensurePdfJs.mockResolvedValue({
-      OPS: { paintImageXObject: 3 },
-      getDocument: vi.fn(() => ({ promise: Promise.resolve(pdf) })),
-    });
+    configurePdf(pages, { paintImageXObject: 3 });
 
     const result = await extractPdfDocument(new Uint8Array([1]), {
       limits: { maxImageBytesTotal: 5 },

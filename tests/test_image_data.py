@@ -16,8 +16,7 @@ def test_build_image_uris_prefers_valid_disk_image_over_inline_payload(tmp_path)
         {"photo.png": str(image_path)},
     )
 
-    assert result["photo.png"].startswith("data:image/png;base64,")
-    assert result["inline.png"].startswith("data:image/png;base64,")
-    assert "missing.png" not in result
+    uri = f"data:image/png;base64,{_TINY_PNG}"
+    assert result == {"photo.png": uri, "inline.png": uri}
     with pytest.raises(FileNotFoundError):
         build_image_uris({"photo.png": _TINY_PNG}, {"photo.png": str(tmp_path / "missing.png")})

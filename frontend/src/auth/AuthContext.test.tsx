@@ -209,41 +209,20 @@ describe('AuthProvider', () => {
     );
   });
 
-  it('signs out and clears user when session profile is disabled', async () => {
+  it.each([
+    { state: 'disabled', profile: { display_name: 'Disabled', is_admin: false, is_disabled: true } },
+    { state: 'deleted', profile: null },
+  ])('signs out and clears user when session profile is $state', async ({ state, profile }) => {
     (supabase.auth.getSession as any).mockResolvedValue({
       data: {
         session: {
           access_token: 'tok',
-          user: { id: 'u-disabled', email: 'disabled@b.com', created_at: '2026-01-01' },
+          user: { id: `u-${state}`, email: `${state}@b.com`, created_at: '2026-01-01' },
         },
       },
       error: null,
     });
-    mockProfile({ display_name: 'Disabled', is_admin: false, is_disabled: true });
-    (supabase.auth.signOut as any).mockResolvedValue({ error: null });
-
-    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
-
-    await waitFor(() => {
-      expect(result.current.loading).toBe(false);
-    });
-
-    expect(supabase.auth.signOut).toHaveBeenCalled();
-    expect(result.current.user).toBeNull();
-    expect(result.current.error).toMatch(/desactivad/i);
-  });
-
-  it('signs out and clears user when session profile does not exist', async () => {
-    (supabase.auth.getSession as any).mockResolvedValue({
-      data: {
-        session: {
-          access_token: 'tok',
-          user: { id: 'u-deleted', email: 'deleted@b.com', created_at: '2026-01-01' },
-        },
-      },
-      error: null,
-    });
-    mockProfile(null);
+    mockProfile(profile);
     (supabase.auth.signOut as any).mockResolvedValue({ error: null });
 
     const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
@@ -338,10 +317,10 @@ describe('AuthProvider', () => {
     expect(result.current.user).toBeNull();
   });
 
-  it('signs out when realtime marks the current profile as disabled', async () => {
-    const handlers: Record<string, (payload: { new: Record<string, unknown> }) => void> = {};
+  function mockRealtimeProfile() {
+    const handlers: Record<string, (payload?: unknown) => void> = {};
     const channel = {
-      on: vi.fn((_event: string, filter: { event: string }, cb: (payload: { new: Record<string, unknown> }) => void) => {
+      on: vi.fn((_event: string, filter: { event: string }, cb: (payload?: unknown) => void) => {
         handlers[filter.event] = cb;
         return channel;
       }),
@@ -359,6 +338,11 @@ describe('AuthProvider', () => {
       error: null,
     });
     mockProfile({ display_name: 'A', is_admin: false, is_disabled: false });
+    return { channel, handlers };
+  }
+
+  it('signs out when realtime marks the current profile as disabled', async () => {
+    const { channel, handlers } = mockRealtimeProfile();
     (supabase.auth.signOut as any).mockResolvedValue({ error: null });
 
     const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
@@ -383,26 +367,7 @@ describe('AuthProvider', () => {
   });
 
   it('signs out when realtime deletes the current profile', async () => {
-    const handlers: Record<string, (payload?: unknown) => void> = {};
-    const channel = {
-      on: vi.fn((_event: string, filter: { event: string }, cb: (payload?: unknown) => void) => {
-        handlers[filter.event] = cb;
-        return channel;
-      }),
-      subscribe: vi.fn().mockReturnThis(),
-    };
-    (supabase.channel as any).mockReturnValue(channel);
-
-    (supabase.auth.getSession as any).mockResolvedValue({
-      data: {
-        session: {
-          access_token: 'tok',
-          user: { id: 'u1', email: 'a@b.com', created_at: '2026-01-01' },
-        },
-      },
-      error: null,
-    });
-    mockProfile({ display_name: 'A', is_admin: false, is_disabled: false });
+    const { handlers } = mockRealtimeProfile();
     (supabase.auth.signOut as any).mockImplementation(() => new Promise(() => {}));
 
     const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });

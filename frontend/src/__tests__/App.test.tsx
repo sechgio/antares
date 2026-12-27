@@ -20,52 +20,10 @@ vi.mock('../components/agent', async (importOriginal) => {
   return importOriginal();
 });
 
-const { mockSupabase } = vi.hoisted(() => {
-  const empty = { data: [] as unknown[], error: null };
-
-  function createThenableChain(): Record<string, unknown> {
-    const chain: Record<string, unknown> = {};
-    const api = {
-      select: vi.fn(() => chain),
-      insert: vi.fn(() => chain),
-      update: vi.fn(() => chain),
-      delete: vi.fn(() => chain),
-      eq: vi.fn(() => chain),
-      in: vi.fn(() => chain),
-      is: vi.fn(() => chain),
-      neq: vi.fn(() => chain),
-      gte: vi.fn(() => chain),
-      lte: vi.fn(() => chain),
-      limit: vi.fn(() => chain),
-      order: vi.fn(() => chain),
-      single: vi.fn(async () => ({ data: null, error: null })),
-      then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
-        Promise.resolve(empty).then(resolve, reject),
-    };
-    Object.assign(chain, api);
-    return chain;
-  }
-
-  const channel = {
-    on: vi.fn(function (this: unknown) {
-      return this;
-    }),
-    subscribe: vi.fn((cb?: (status: string) => void) => {
-      if (typeof cb === 'function') cb('SUBSCRIBED');
-      return { unsubscribe: vi.fn() };
-    }),
-  };
-  return {
-    mockSupabase: {
-      from: vi.fn(() => createThenableChain()),
-      rpc: vi.fn(async () => ({ data: [], error: null })),
-      channel: vi.fn(() => channel),
-      removeChannel: vi.fn(),
-    },
-  };
+vi.mock('../lib/supabase', async () => {
+  const { createAppSupabase } = await import('./appSupabase');
+  return { supabase: createAppSupabase() };
 });
-
-vi.mock('../lib/supabase', () => ({ supabase: mockSupabase }));
 
 const authUser = vi.hoisted(() => ({ id: 'test' }));
 

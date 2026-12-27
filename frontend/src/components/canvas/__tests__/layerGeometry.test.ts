@@ -87,10 +87,13 @@ describe('drag/rest parity (imperativeLayerDom)', () => {
     const later = mount('l499');
     applyPlaneDomTransforms(plane, layers);
     expect(later.style.transform).toContain('translate(');
+    expect(later.style.width).toBe('');
+    expect(later.style.height).toBe('');
     expect(duplicate.style.transform).toBe('');
     original.remove();
     applyPlaneDomGeometry(plane, layers);
     expect(duplicate.style.width).toContain('px');
+    expect(duplicate.style.height).toContain('px');
     expect(all).toHaveBeenCalledTimes(3);
     expect(one).not.toHaveBeenCalled();
   });
