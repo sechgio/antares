@@ -23,12 +23,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
-    name: Lint, audit, and test
+  prepare:
+    name: Resolve release commit
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+      suites: ${{ steps.plan.outputs.suites }}
     permissions:
       contents: read
     runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-windows-2025' || 'windows-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
       - name: Validate release tag format
         shell: bash
@@ -41,23 +44,13 @@ jobs:
             exit 1
           fi
 
-      - name: Preserve LF line endings on checkout
-        run: git config --global core.autocrlf false
-
-      - name: Checkout repository
+      - name: Checkout release version
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.sha }}
           persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
-
-      - name: Setup CI toolchain
-        uses: ./.github/actions/setup-ci
-
-      - name: Install and validate Pango
-        shell: pwsh
-        run: ./scripts/install-ci-pango.ps1
+          sparse-checkout: /package.json
+          sparse-checkout-cone-mode: false
 
       - name: Verify tag matches package version
         shell: bash
@@ -71,21 +64,82 @@ jobs:
             exit 1
           fi
 
+      - name: Plan verification for this version
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          ci="$(node -p "require('./package.json').scripts.ci")"
+          if [[ "$ci" == 'bun run ci:quality && bun run test' ]]; then
+            echo 'suites=["quality","backend","electron","1/4","2/4","3/4","4/4"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'suites=["legacy"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    name: Verify release (${{ matrix.suite }})
+    needs: prepare
+    permissions:
+      contents: read
+    runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-windows-2025' || 'windows-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.prepare.outputs.suites) }}
+    steps:
+      - name: Preserve LF line endings on checkout
+        run: git config --global core.autocrlf false
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Setup CI toolchain
+        uses: ./.github/actions/setup-ci
+        with:
+          python: ${{ contains(matrix.suite, '/') && 'false' || 'true' }}
+          root: ${{ (matrix.suite == 'backend' || contains(matrix.suite, '/')) && 'false' || 'true' }}
+          frontend: ${{ matrix.suite == 'backend' && 'false' || 'true' }}
+
+      - name: Install and validate Pango
+        if: matrix.suite == 'backend' || matrix.suite == 'legacy'
+        shell: pwsh
+        run: ./scripts/install-ci-pango.ps1
+
       - name: Run CI checks
-        run: bun run ci
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          case "$SUITE" in
+            legacy) bun run ci ;;
+            quality) bun run ci:quality && node scripts/run-test-suites.js contracts ;;
+            backend) node scripts/run-test-suites.js backend ;;
+            electron) node scripts/run-test-suites.js electron && node scripts/run-test-suites.js turns ;;
+            [1-4]/4) node scripts/run-test-suites.js frontend "$SUITE" ;;
+            *) exit 1 ;;
+          esac
 
   build:
     name: Build release artifacts
     permissions:
       contents: read
-    needs: [verify]
+    needs: [prepare, verify]
     runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-windows-2025' || 'windows-latest' }}
     timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.sha }}
+          ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
           filter: blob:none
 
