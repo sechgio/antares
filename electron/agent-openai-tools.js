@@ -64,4 +64,38 @@ function catalogForWindow(messages, compat) {
   }));
 }
 
-module.exports = { MAX_OPENAI_TOOLS, catalogForWindow, fitDeepSeekToolSchemas, limitOpenAITools };
+function preserveToolBreakpoint(tools, retained) {
+  const breakpoint = tools.at(-1)?.cache_control;
+  const last = retained.at(-1);
+  if (breakpoint && !last?.cache_control) {
+    retained[retained.length - 1] = { ...last, cache_control: breakpoint };
+  }
+  return retained;
+}
+
+function calledOpenAITools(payload) {
+  const calls = (payload.messages || []).flatMap((message) => message.tool_calls || []);
+  const input = Array.isArray(payload.input) ? payload.input : [];
+  return [...calls, ...input.filter((item) => item?.type === 'function_call')];
+}
+
+function capOpenAITools(payload) {
+  const tools = payload && payload.tools;
+  if (!Array.isArray(tools) || tools.length <= MAX_OPENAI_TOOLS) return payload;
+  const nameOf = (tool) => (tool?.function || tool?.custom || tool)?.name;
+  const called = new Set(calledOpenAITools(payload).map(nameOf));
+  const retained = limitOpenAITools(tools, called, nameOf);
+  const kept = new Set(retained);
+  const dropped = tools.filter((tool) => !kept.has(tool)).map(nameOf);
+  try {
+    require('./app-log').appendLogEvent('WARN', 'agent_tools_capped', {
+      limit: MAX_OPENAI_TOOLS,
+      offered: tools.length,
+      dropped: dropped.length,
+      dropped_tools: dropped.slice(0, 40).join(','),
+    });
+  } catch { console.warn('No se pudo informar de las herramientas omitidas.'); }
+  return { ...payload, tools: preserveToolBreakpoint(tools, retained) };
+}
+
+module.exports = { MAX_OPENAI_TOOLS, capOpenAITools, catalogForWindow, fitDeepSeekToolSchemas, limitOpenAITools };

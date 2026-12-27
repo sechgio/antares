@@ -7,17 +7,7 @@ import { BOT_TEMPLATES, type BotTemplate } from './botTemplates';
 import type { AgentProfile } from '../../api/agentApi';
 import { PortableWorkflowImport } from './PortableWorkflowTemplate';
 
-export default function BotTemplatePicker({
-  onPick,
-  onBack,
-  onImported,
-}: {
-  onPick: (template: BotTemplate) => void;
-  onBack: () => void;
-  onImported: (profile: AgentProfile) => void;
-}) {
-  const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState('');
+function templateResults(query: string, selected: string) {
   const normalizedQuery = query.trim().toLowerCase();
   const results = BOT_TEMPLATES.filter((item) =>
     `${item.name} ${item.category} ${item.description}`.toLowerCase().includes(normalizedQuery),
@@ -29,6 +19,21 @@ export default function BotTemplatePicker({
     groups.set(item.category, group);
   }
   const current = results.find((item) => item.name === selected) ?? results[0];
+  return { groups, current };
+}
+
+export default function BotTemplatePicker({
+  onPick,
+  onBack,
+  onImported,
+}: {
+  onPick: (template: BotTemplate) => void;
+  onBack: () => void;
+  onImported: (profile: AgentProfile) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState('');
+  const { groups, current } = templateResults(query, selected);
 
   return (
     <>

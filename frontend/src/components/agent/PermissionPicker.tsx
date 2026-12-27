@@ -12,6 +12,19 @@ const MODES = [
   { value: 'full', label: 'Acceso completo', description: 'Puede ejecutar comandos sin confirmación', Icon: ShieldAlert },
 ] satisfies { value: AgentPermissionMode; label: string; description: string; Icon: typeof Hand }[];
 
+function permissionSummaries(rules: AgentApprovalRules, globalRules: AgentApprovalRules) {
+  const ruleCount = Object.keys(rules).length;
+  const ruleSummary = ruleCount ? `${ruleCount} regla${ruleCount === 1 ? '' : 's'} por canal` : '';
+  const globalRuleCount = Object.keys(globalRules).length;
+  const globalRuleSummary = globalRuleCount ? `${globalRuleCount} regla${globalRuleCount === 1 ? '' : 's'} global${globalRuleCount === 1 ? '' : 'es'}` : '';
+  return { ruleSummary, globalRuleSummary };
+}
+
+function nextFilePermission(value: AgentPermissionMode, fileRule: AgentApprovalRules['files']) {
+  const fileAuto = fileRule === 'allow' || (value === 'full' && fileRule === undefined);
+  return fileAuto || fileRule === 'deny' ? 'ask' : 'allow';
+}
+
 export default function PermissionPicker({ value, onChange, onFileRuleChange, disabled, pending, rules, globalRules }: {
   value: AgentPermissionMode;
   onChange: (mode: AgentPermissionMode) => void;
@@ -31,13 +44,8 @@ export default function PermissionPicker({ value, onChange, onFileRuleChange, di
   });
   const selected = MODES.find((mode) => mode.value === value) ?? MODES[1];
   const { isOpen, close, popupRef } = menu;
-  const ruleCount = Object.keys(rules).length;
-  const ruleSummary = ruleCount ? `${ruleCount} regla${ruleCount === 1 ? '' : 's'} por canal` : '';
-  const globalRuleCount = Object.keys(globalRules).length;
-  const globalRuleSummary = globalRuleCount ? `${globalRuleCount} regla${globalRuleCount === 1 ? '' : 's'} global${globalRuleCount === 1 ? '' : 'es'}` : '';
-  const fileRule = rules.files ?? globalRules.files;
-  const fileAuto = fileRule === 'allow' || (value === 'full' && fileRule === undefined);
-  const nextFileRule = fileAuto || fileRule === 'deny' ? 'ask' : 'allow';
+  const { ruleSummary, globalRuleSummary } = permissionSummaries(rules, globalRules);
+  const nextFileRule = nextFilePermission(value, rules.files ?? globalRules.files);
 
   useEffect(() => {
     if (disabled) close();

@@ -23,6 +23,42 @@ function httpApprovalDetail(approval) {
   return [`${method} ${url}`, json_body];
 }
 
+function approvalDialogOptions(approval, params, mail, fileWrite) {
+  const { remember, grant_app, rule } = params;
+  const { params: effect, context } = approval;
+  const filePath = fileWrite ? approval.resources?.[0]?.path || effect?.path : effect?.path;
+  const detail = [effect?.command, filePath, context?.page_url, context?.computer?.app, ...httpApprovalDetail(approval)]
+    .filter((value) => typeof value === 'string' && value)
+    .map((value) => JSON.stringify(value))
+    .join('\n');
+  if (detail.length > 1800) throw new Error('La acción supera el tamaño del diálogo de aprobación');
+  const scope = fileWrite && rule
+    ? 'Se permitirá esta acción y las siguientes del canal Archivos en esta conversación, dentro de las ubicaciones autorizadas.'
+    : remember || grant_app || rule
+    ? `La decisión también puede guardar un permiso para futuras acciones del canal ${approval.channel}.`
+    : 'La decisión solo se aplica a esta solicitud.';
+  return {
+    type: 'warning',
+    buttons: [fileWrite ? (rule ? 'Permitir archivos en este chat' : 'Permitir una vez') : 'Aprobar', 'Cancelar'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    title: 'Aprobar acción del agente',
+    message: mail ? '¿Enviar este correo?' : fileWrite
+      ? (approval.method === 'fs_edit' ? '¿Permitir que el agente edite este archivo?' : '¿Permitir que el agente escriba este archivo?')
+      : `¿Permitir que el agente ejecute ${approval.method}?`,
+    detail: mail
+      ? [
+          'Cuenta: ' + mail.account, 'Para: ' + mail.to.join(', '), 'Cc: ' + mail.cc.join(', '),
+          'Cco: ' + mail.bcc.join(', '), 'Asunto: ' + mail.subject, '', mail.body, '',
+          'Adjuntos: ' + (mail.attachments.map(({ name }) => name).join(', ') || 'Ninguno'),
+          'SHA-256: ' + mail.sha256,
+        ].join('\n')
+      : detail ? `${detail}\n\n${scope}` : scope,
+    ...credentialApprovalDialog(approval, params),
+  };
+}
+
 async function _approveAgentAction(params, handler) {
   const { approval_id, remember, grant_app, channel, rule } = params;
   if (typeof approval_id !== 'string' || !approval_id ||
@@ -43,41 +79,10 @@ async function _approveAgentAction(params, handler) {
     if (approval.method === 'mail_send' && (!mail || remember || grant_app || rule !== undefined || channel !== undefined)) {
       throw new Error('El envío de correo requiere una aprobación individual del borrador');
     }
-    const { params: effect, context } = approval;
     const fileWrite = approval.channel === 'files' && ['fs_write', 'fs_edit'].includes(approval.method);
-    const filePath = fileWrite ? approval.resources?.[0]?.path || effect?.path : effect?.path;
-    const detail = [effect?.command, filePath, context?.page_url, context?.computer?.app, ...httpApprovalDetail(approval)]
-      .filter((value) => typeof value === 'string' && value)
-      .map((value) => JSON.stringify(value))
-      .join('\n');
-    if (detail.length > 1800) throw new Error('La acción supera el tamaño del diálogo de aprobación');
-    const scope = fileWrite && rule
-      ? 'Se permitirá esta acción y las siguientes del canal Archivos en esta conversación, dentro de las ubicaciones autorizadas.'
-      : remember || grant_app || rule
-      ? `La decisión también puede guardar un permiso para futuras acciones del canal ${approval.channel}.`
-      : 'La decisión solo se aplica a esta solicitud.';
+    const options = approvalDialogOptions(approval, params, mail, fileWrite);
     const { dialog } = require('electron');
     const win = require('./window-manager').getMainWindow();
-    const options = {
-      type: 'warning',
-      buttons: [fileWrite ? (rule ? 'Permitir archivos en este chat' : 'Permitir una vez') : 'Aprobar', 'Cancelar'],
-      defaultId: 1,
-      cancelId: 1,
-      noLink: true,
-      title: 'Aprobar acción del agente',
-      message: mail ? '¿Enviar este correo?' : fileWrite
-        ? (approval.method === 'fs_edit' ? '¿Permitir que el agente edite este archivo?' : '¿Permitir que el agente escriba este archivo?')
-        : `¿Permitir que el agente ejecute ${approval.method}?`,
-      detail: mail
-        ? [
-            'Cuenta: ' + mail.account, 'Para: ' + mail.to.join(', '), 'Cc: ' + mail.cc.join(', '),
-            'Cco: ' + mail.bcc.join(', '), 'Asunto: ' + mail.subject, '', mail.body, '',
-            'Adjuntos: ' + (mail.attachments.map(({ name }) => name).join(', ') || 'Ninguno'),
-            'SHA-256: ' + mail.sha256,
-          ].join('\n')
-        : detail ? `${detail}\n\n${scope}` : scope,
-      ...credentialApprovalDialog(approval, params),
-    };
     const { response } = fileWrite && process.platform === 'win32'
       ? await require('./agent-file-confirmation').confirmAgentFile(win, approval_id, options)
       : await dialog.showMessageBox(win, options);

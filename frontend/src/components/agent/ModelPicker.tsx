@@ -4,7 +4,7 @@ import { Check, ChevronDown, Cpu, Loader2, RefreshCw, Search, X } from 'lucide-r
 import { aiProvidersApi, type AiProviderSpec } from '../../api/aiProvidersApi';
 import type { AgentModelRef } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
-import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
+import { type PopoverPosition, useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '../ui/Button';
 
 interface ModelPickerProps {
@@ -53,6 +53,35 @@ function ModelSkeletons({ provider }: { provider: string }) {
 function selectedModelLabel(provider: AiProviderSpec | undefined, model: string) {
   if (provider?.custom && (!model || model === provider.default_model)) return provider.label || model;
   return model;
+}
+
+function modelTriggerText(
+  selectedProvider: AiProviderSpec | undefined,
+  currentProvider: AiProviderSpec | undefined,
+  model: string,
+  compact: boolean,
+  placeholder?: string,
+) {
+  const modelLabel = selectedModelLabel(selectedProvider, model) || placeholder || currentProvider?.default_model || 'Elegir modelo';
+  const usesCustomLabel = selectedProvider?.custom && modelLabel === selectedProvider.label && modelLabel !== selectedProvider.default_model;
+  const triggerLabel = compact && !usesCustomLabel
+    ? modelLabel.slice(modelLabel.lastIndexOf('/') + 1) || modelLabel
+    : modelLabel;
+  const title = [...new Set([selectedProvider?.label ?? currentProvider?.label, model || modelLabel])].filter(Boolean).join(' · ');
+  return { triggerLabel, title };
+}
+
+function modelMenuStyle(position: PopoverPosition | null, trigger: HTMLButtonElement | null, menuWidth: number, compact: boolean): React.CSSProperties {
+  return {
+    top: position?.top ?? -9999,
+    left: position?.left ?? -9999,
+    width: position?.width ?? menuWidth,
+    maxHeight: position?.maxHeight ?? MENU_HEIGHT,
+    visibility: position ? 'visible' : 'hidden',
+    background: 'var(--bg-elevated)',
+    borderColor: 'var(--border-medium)',
+    transformOrigin: `${position && trigger && position.top < trigger.getBoundingClientRect().top ? 'bottom' : 'top'} ${compact ? 'right' : 'left'}`,
+  };
 }
 
 export default function ModelPicker({ providers, value, onChange, disabled = false, compact = false, className, label, placeholder }: ModelPickerProps) {
@@ -191,12 +220,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
     );
   }
 
-  const modelLabel = selectedModelLabel(selectedProvider, value.model) || placeholder || currentProvider?.default_model || 'Elegir modelo';
-  const usesCustomLabel = selectedProvider?.custom && modelLabel === selectedProvider.label && modelLabel !== selectedProvider.default_model;
-  const triggerLabel = compact && !usesCustomLabel
-    ? modelLabel.slice(modelLabel.lastIndexOf('/') + 1) || modelLabel
-    : modelLabel;
-  const title = [...new Set([selectedProvider?.label ?? currentProvider?.label, value.model || modelLabel])].filter(Boolean).join(' · ');
+  const { triggerLabel, title } = modelTriggerText(selectedProvider, currentProvider, value.model, compact, placeholder);
   let index = -1;
 
   return (
@@ -232,16 +256,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
           aria-label="Modelos disponibles"
           data-compact={compact || undefined}
           className="agent-popover-in agent-model-menu fixed z-menu-raised flex flex-col overflow-hidden rounded-xl border p-1 shadow-md"
-          style={{
-            top: position?.top ?? -9999,
-            left: position?.left ?? -9999,
-            width: position?.width ?? menuWidth,
-            maxHeight: position?.maxHeight ?? MENU_HEIGHT,
-            visibility: position ? 'visible' : 'hidden',
-            background: 'var(--bg-elevated)',
-            borderColor: 'var(--border-medium)',
-            transformOrigin: `${position && triggerRef.current && position.top < triggerRef.current.getBoundingClientRect().top ? 'bottom' : 'top'} ${compact ? 'right' : 'left'}`,
-          }}
+          style={modelMenuStyle(position, triggerRef.current, menuWidth, compact)}
           onMouseDown={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {

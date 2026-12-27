@@ -1309,13 +1309,17 @@ async function latestPlan(sessionId) {
   return _latestPlan(messages, saved);
 }
 
-async function contextRemoveFile(params) {
-  const sessionId = String((params && params.session_id) || '');
-  await requireSession(sessionId);
-  const requestedPath = params?.path;
+function removalPath(requestedPath) {
   if (typeof requestedPath !== 'string' || !requestedPath.trim() || requestedPath.includes('\0')) {
     throw validation('Indica el archivo que quieres retirar');
   }
+  return requestedPath;
+}
+
+async function contextRemoveFile(params) {
+  const sessionId = String((params && params.session_id) || '');
+  await requireSession(sessionId);
+  const requestedPath = removalPath(params?.path);
   const { context } = await bridge('agent_internal_artifacts', { session_id: sessionId });
   const grant = context?.files?.find((file) => file.path === requestedPath);
   if (!grant) return { removed: 0 };

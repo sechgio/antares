@@ -499,19 +499,26 @@ function ToolCallStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
   );
 }
 
-function UserBubble({ msg }: { msg: AgentMessage }) {
+function UserAttachments({ attachments }: { attachments: AgentMessage['attachments'] }) {
   const onPreview = useContext(FilePreviewContext);
+  if (!attachments?.length) return null;
+  return (
+    <div aria-label="Archivos del mensaje" className="agent-user-attachments flex w-[320px] max-w-[88%] flex-col gap-1.5">
+      {attachments.map((file, index) => <Button key={`${index}:${file.path}`} variant="none" size="none"
+        disabled={file.folder || !onPreview} aria-label={`Previsualizar ${file.path.split(/[\\/]/).pop() || file.path}`}
+        onClick={() => onPreview?.(file.path)}
+        className="flex min-w-0 items-center gap-3 rounded-2xl bg-[var(--bg-elevated)] p-3 text-left">
+        <FileCard path={file.path} folder={file.folder} />
+      </Button>)}
+    </div>
+  );
+}
+
+function UserBubble({ msg }: { msg: AgentMessage }) {
   const { text, reply } = splitMessageReply(msg.content);
   return (
     <div className="agent-trace-in group flex min-w-0 flex-col items-end gap-1.5" role="group" aria-label="Tú">
-      {!!msg.attachments?.length && <div aria-label="Archivos del mensaje" className="agent-user-attachments flex w-[320px] max-w-[88%] flex-col gap-1.5">
-        {msg.attachments.map((file, index) => <Button key={`${index}:${file.path}`} variant="none" size="none"
-          disabled={file.folder || !onPreview} aria-label={`Previsualizar ${file.path.split(/[\\/]/).pop() || file.path}`}
-          onClick={() => onPreview?.(file.path)}
-          className="flex min-w-0 items-center gap-3 rounded-2xl bg-[var(--bg-elevated)] p-3 text-left">
-          <FileCard path={file.path} folder={file.folder} />
-        </Button>)}
-      </div>}
+      <UserAttachments attachments={msg.attachments} />
       {msg.content && <MessageActions text={msg.content} side="user">
         <div className="agent-message-user min-w-0 max-w-[min(36rem,88%)] rounded-2xl px-3.5 py-2.5 text-base leading-relaxed">
           {reply && <blockquote aria-label={`En respuesta a ${reply.author}`} className="agent-message-quote mb-1.5 min-w-0 rounded-lg border-s-2 border-[var(--border-control)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm leading-normal">
@@ -1129,6 +1136,17 @@ function approvalHint(approval: AgentApproval, appGrant: string | null) {
   return appGrant ? 'Solo esta acción · o siempre en esta app' : 'Solo esta acción';
 }
 
+function approvalActionLabel(approval: AgentApproval) {
+  const { params, context } = approval;
+  const label = Object.prototype.hasOwnProperty.call(METHOD_LABELS, approval.method) ? METHOD_LABELS[approval.method] : undefined;
+  const filename = typeof params.filename === 'string' && params.filename ? params.filename : params.name;
+  const mcpServer = typeof context?.account === 'string' && context.account.startsWith('MCP: ') ? context.account.slice(5) : null;
+  return approval.method === 'drafts_save' && typeof filename === 'string'
+    ? `Guardar ${filename}`
+    : label ?? (mcpServer && typeof context?.tool === 'string' ? `Usar ${context.tool} en ${mcpServer}`
+      : methodLabel(approval.method) !== approval.method ? methodLabel(approval.method) : undefined);
+}
+
 export function ApprovalCard({
   approval,
   busy,
@@ -1148,14 +1166,8 @@ export function ApprovalCard({
   const [remember, setRemember] = useState(false);
   const alwaysDomain = approval.method.startsWith('web_') && context?.policy_blocked === false
     && typeof context?.domain === 'string' && context.domain ? context.domain : null;
-  const label = Object.prototype.hasOwnProperty.call(METHOD_LABELS, approval.method) ? METHOD_LABELS[approval.method] : undefined;
-  const filename = typeof params.filename === 'string' && params.filename ? params.filename : params.name;
   const appGrant = typeof context?.computer?.app === 'string' ? context.computer.app : null;
-  const mcpServer = typeof context?.account === 'string' && context.account.startsWith('MCP: ') ? context.account.slice(5) : null;
-  const action = approval.method === 'drafts_save' && typeof filename === 'string'
-    ? `Guardar ${filename}`
-    : label ?? (mcpServer && typeof context?.tool === 'string' ? `Usar ${context.tool} en ${mcpServer}`
-      : methodLabel(approval.method) !== approval.method ? methodLabel(approval.method) : undefined);
+  const action = approvalActionLabel(approval);
   const ruleChannel = approvalChannelForRules(approval);
   const channel = channelLabel(approval.channel);
   const fileWrite = ruleChannel === 'files' && (approval.method === 'fs_write' || approval.method === 'fs_edit');

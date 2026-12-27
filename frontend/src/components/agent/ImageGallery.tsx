@@ -60,6 +60,29 @@ function ImagePreview({ sessionId, artifactId, fileIndex, file, fullSize = false
     onError={preview.onError} className={imageFit(fullSize, zoom)} />;
 }
 
+function ImageStage({ stageRef, selected, zoom, multiple, hasPrevious, hasNext, move }: {
+  stageRef: React.RefObject<HTMLDivElement | null>;
+  selected: PreviewRequest;
+  zoom: boolean;
+  multiple: boolean;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  move: (step: number) => void;
+}) {
+  const { sessionId, artifactId, fileIndex, file } = selected;
+  return (
+    <div className="agent-image-viewer-body" data-multiple={multiple || undefined}>
+      {multiple && <Button size="none" variant="secondary" className="agent-image-viewer-arrow" aria-label="Imagen anterior"
+        title="Imagen anterior (←)" aria-disabled={!hasPrevious} onClick={() => move(-1)}><ChevronLeft size={19} aria-hidden="true" /></Button>}
+      <div ref={stageRef} className={`flex min-h-0 min-w-0 overflow-auto ${zoom ? 'items-start' : 'items-center justify-center'}`}>
+        <ImagePreview sessionId={sessionId} artifactId={artifactId} fileIndex={fileIndex} file={file} fullSize zoom={zoom} />
+      </div>
+      {multiple && <Button size="none" variant="secondary" className="agent-image-viewer-arrow" aria-label="Imagen siguiente"
+        title="Imagen siguiente (→)" aria-disabled={!hasNext} onClick={() => move(1)}><ChevronRight size={19} aria-hidden="true" /></Button>}
+    </div>
+  );
+}
+
 export default function ImageGallery({ artifacts, sessionId, onRefresh }: { artifacts: AgentImageArtifact[]; sessionId: string; onRefresh: () => void }) {
   const { addToast } = useToast();
   const titleId = useId();
@@ -82,6 +105,7 @@ export default function ImageGallery({ artifacts, sessionId, onRefresh }: { arti
   const index = images.findIndex(({ key }) => key === selectedKey);
   const selected = images[index];
   const multiple = images.length > 1;
+  const zoomLabel = zoom ? 'Ajustar imagen' : 'Ampliar imagen';
   const close = () => setSelectedKey(null);
   const open = (key: string) => { setSelectedKey(key); setZoom(false); };
   const move = (step: number) => {
@@ -161,8 +185,8 @@ export default function ImageGallery({ artifacts, sessionId, onRefresh }: { arti
       }}>
         <div className="flex min-w-0 items-center gap-1 px-2 py-2 sm:px-4">
           <h2 id={titleId} title={selected.file.title} className="min-w-0 flex-1 truncate px-1 text-base font-medium">{selected.file.title}</h2>
-          <Button size="none" variant="ghost" className="size-8 shrink-0" aria-label={zoom ? 'Ajustar imagen' : 'Ampliar imagen'}
-            title={zoom ? 'Ajustar imagen' : 'Ampliar imagen'} aria-pressed={zoom} onClick={() => setZoom((value) => !value)}>
+          <Button size="none" variant="ghost" className="size-8 shrink-0" aria-label={zoomLabel}
+            title={zoomLabel} aria-pressed={zoom} onClick={() => setZoom((value) => !value)}>
             {zoom ? <ZoomOut size={16} aria-hidden="true" /> : <ZoomIn size={16} aria-hidden="true" />}
           </Button>
           <Button size="none" variant="ghost" className="size-8 shrink-0" aria-label="Descargar imagen" title="Descargar imagen"
@@ -170,15 +194,15 @@ export default function ImageGallery({ artifacts, sessionId, onRefresh }: { arti
           <Button size="none" variant="ghost" className="size-8 shrink-0" aria-label="Cerrar imagen" title="Cerrar imagen"
             onClick={close}><X size={16} aria-hidden="true" /></Button>
         </div>
-        <div className="agent-image-viewer-body" data-multiple={multiple || undefined}>
-          {multiple && <Button size="none" variant="secondary" className="agent-image-viewer-arrow" aria-label="Imagen anterior"
-            title="Imagen anterior (←)" aria-disabled={!previous} onClick={() => move(-1)}><ChevronLeft size={19} aria-hidden="true" /></Button>}
-          <div ref={stageRef} className={`flex min-h-0 min-w-0 overflow-auto ${zoom ? 'items-start' : 'items-center justify-center'}`}>
-            <ImagePreview sessionId={sessionId} artifactId={selected.artifactId} fileIndex={selected.fileIndex} file={selected.file} fullSize zoom={zoom} />
-          </div>
-          {multiple && <Button size="none" variant="secondary" className="agent-image-viewer-arrow" aria-label="Imagen siguiente"
-            title="Imagen siguiente (→)" aria-disabled={!next} onClick={() => move(1)}><ChevronRight size={19} aria-hidden="true" /></Button>}
-        </div>
+        <ImageStage
+          stageRef={stageRef}
+          selected={selected}
+          zoom={zoom}
+          multiple={multiple}
+          hasPrevious={!!previous}
+          hasNext={!!next}
+          move={move}
+        />
         {multiple && (
           <div className="min-w-0 px-2 pb-2 pt-2">
             <p aria-live="polite" aria-atomic="true" className="text-center text-sm tabular-nums text-[var(--text-secondary)]">{index + 1} / {images.length}</p>

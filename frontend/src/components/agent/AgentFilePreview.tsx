@@ -176,6 +176,10 @@ function ArtifactReviewButton({ sessionId, target }: { sessionId: string; target
   </Button>;
 }
 
+function previewName(source: AgentFilePreviewTarget | ArtifactPreviewTarget) {
+  return source.kind === 'resource' ? source.resource.split(/[\\/]/).pop() || source.resource : source.name;
+}
+
 export default function AgentFilePreview({ sessionId, target, initialPage = 0, onClose }: {
   sessionId: string; target: AgentFilePreviewTarget | ArtifactPreviewTarget; initialPage?: number; onClose: () => void;
 }) {
@@ -191,7 +195,7 @@ export default function AgentFilePreview({ sessionId, target, initialPage = 0, o
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const source = selectedFile ?? target;
-  const name = source.kind === 'resource' ? source.resource.split(/[\\/]/).pop() || source.resource : source.name;
+  const name = previewName(source);
   const selectFile = async () => {
     setSelecting(true);
     setSelectionError('');

@@ -19,6 +19,12 @@ function effective(levels: AgentReasoningEffort[], value: AgentReasoningEffort) 
   return below[below.length - 1] ?? levels[0];
 }
 
+function focusReasoningControl(panel: HTMLDivElement | null) {
+  if (!panel) return;
+  const target = panel.querySelector<HTMLInputElement>('input:enabled') ?? panel;
+  target.focus();
+}
+
 export default function ReasoningPicker({ levels, value, model, onChange, disabled }: {
   levels: AgentReasoningEffort[];
   value: AgentReasoningEffort;
@@ -42,10 +48,7 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
   }, [disabled, close]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const panel = popupRef.current;
-    const target = panel?.querySelector<HTMLInputElement>('input:enabled') ?? panel;
-    target?.focus();
+    if (isOpen) focusReasoningControl(popupRef.current);
   }, [isOpen, popupRef]);
 
   const commit = () => {
