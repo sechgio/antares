@@ -1,3 +1,4 @@
+import type { ElectronApi } from '../api/core';
 import { notifyFailure } from './notifyFailure';
 import { reportFrontendError } from './observability';
 import { errorMessage } from '@/utils/errors';
@@ -8,16 +9,13 @@ const SHARED_TOKEN_MAX_AGE_MS = 20 * 60 * 1000;
 
 const SHARED_TOKEN_IDLE_MS = 2 * 60 * 1000;
 
-type StagedElectronApi = {
-  fileStagedCreate: (name: string, size: number) => Promise<{ token: string }>;
-  fileStagedAppend: (token: string, chunk: ArrayBuffer | Uint8Array | string) => Promise<unknown>;
-  fileStagedComplete: (token: string) => Promise<{ file_token: string }>;
-  fileStagedAbort?: (token: string) => Promise<unknown>;
-};
+type StagedElectronApi = Required<Pick<ElectronApi,
+  'fileStagedCreate' | 'fileStagedAppend' | 'fileStagedComplete'
+>> & Pick<ElectronApi, 'fileStagedAbort'>;
 
 function getStagedApi(): StagedElectronApi | null {
   if (typeof window === 'undefined') return null;
-  const api = (window as unknown as { electronAPI?: Partial<StagedElectronApi> }).electronAPI;
+  const api = window.electronAPI;
   if (!api?.fileStagedCreate || !api.fileStagedAppend || !api.fileStagedComplete) return null;
   return api as StagedElectronApi;
 }
@@ -58,7 +56,7 @@ export async function stageFileForIpc(file: File): Promise<string | null> {
 
 export function cleanupStagedToken(token: string): void {
   if (typeof window === 'undefined') return;
-  const api = (window as unknown as { electronAPI?: { cleanupFileToken?: (value: string) => Promise<unknown> } }).electronAPI;
+  const api = window.electronAPI;
   if (typeof api?.cleanupFileToken === 'function') {
     void api.cleanupFileToken(token);
   }

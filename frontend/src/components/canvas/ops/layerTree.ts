@@ -6,7 +6,7 @@ interface LayerTreeNode {
   children: LayerTreeNode[];
 }
 
-interface FlatLayerRow {
+export interface FlatLayerRow {
   layer: CanvasLayer;
   depth: number;
   hasChildren: boolean;

@@ -1,3 +1,4 @@
+import type { Coverage } from '../types';
 import type { LucideIcon } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import Button from '@/components/ui/Button';
@@ -248,13 +249,7 @@ export function CoverageRail({
   faltantes,
   sobrantes,
   sinSgio = 0,
-}: {
-  total: number;
-  completos: number;
-  faltantes: number;
-  sobrantes: number;
-  sinSgio?: number;
-}) {
+}: Coverage & Required<Pick<Coverage, 'completos' | 'faltantes' | 'sobrantes'>> & { total: number }) {
   if (total <= 0) {
     return <div className="h-px w-full bg-[var(--border-medium)]" aria-hidden />;
   }

@@ -49,11 +49,7 @@ class InspeccionRow(TypedDict):
     sugerencias: str
 
 
-class Reservorios2Row(TypedDict):
-    diametros: dict[str, int]
-    oper: int
-    no_op: int
-    observaciones: str
+class Reservorios2Row(InformeDiameterRow):
     sugerencias: str
 
 

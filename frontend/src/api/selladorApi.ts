@@ -1,3 +1,4 @@
+import type { BackendStampPlacement, StampRect } from '../components/sellador/utils';
 import { _invoke } from './core';
 
 export const selladorApi = {
@@ -15,26 +16,16 @@ export const selladorApi = {
       page_height: number;
       mime_type: string;
     }>('sellador_render_page', body),
-  selladorApply: (body: {
+  selladorApply: (body: StampRect & {
     pdf_b64?: string;
     pdf_path?: string;
     stamp_b64?: string;
     stamp_path?: string;
     stamp_count: number;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
     seed?: number;
     filename?: string;
     output_path?: string;
-    stamp_placements?: Array<{
-      page_index: number;
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-    }>;
+    stamp_placements?: Array<BackendStampPlacement>;
   }) => _invoke<{
     pdf_base64?: string;
     saved_path?: string;

@@ -1,22 +1,16 @@
+import type { PreviewUbicacionResponse } from '../../api/ubicacionesApi';
 import { getLocalImageDataUrl } from '../../utils/localThumb';
 import type { GenerarUbicacionesData } from '../../api';
+export type InputMode = 'excel' | 'manual';
+export type MapOrientation = 'vertical' | 'horizontal';
 
 export type Result =
   | { success: true; data: GenerarUbicacionesData }
   | { success: false; error: string }
   | null;
 
-export type PreviewData = {
-  image: string;
-  image_path?: string;
-  cod_componente: string;
-  direccion: string;
-  localidad: string;
-  distrito: string;
-  total_filas: number;
-  row_index: number;
-  formato?: string;
-} | null;
+export type PreviewData = (Omit<PreviewUbicacionResponse, 'datos' | 'formato'> &
+  Partial<Pick<PreviewUbicacionResponse, 'formato'>>) | null;
 
 function isCspSafeImageSrc(src: string | undefined | null): boolean {
   if (!src || typeof src !== 'string') return false;

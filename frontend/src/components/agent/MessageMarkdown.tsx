@@ -1,3 +1,4 @@
+import type { RenderInline } from './MarkdownList';
 import { lazy, memo, Suspense, useContext, useMemo, useState, type ReactNode } from 'react';
 import { Check, Copy, Maximize2 } from 'lucide-react';
 import { useCopy } from './CopyButton';
@@ -20,7 +21,6 @@ const INLINE =
   /(`[^`\n]+`|~~[^~\n]+~~|\*\*(?:\*[^*\n]+\*|[^*\n])+\*\*|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_])|\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_])|\[[^\]\n]+\](?:\((?:<[^>\n]+>|[^)\s]+)\)|\[[^\]\n]*\])|https:\/\/[^\s<>`]*[^\s<>`.,;:!?'")\]*_~]|(?<![\p{L}\p{N}_@./:-])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?:com|net|org|tv|io|app|dev|ai|gg|vip|info|edu|gov|es|mx|ar|cl|pe|co|uk|de|fr)(?![\p{L}\p{N}_@-])(?:\/[^\s<>`]*[^\s<>`.,;:!?'")\]*_~])?)/gu;
 
 type MarkdownData = { references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> };
-type RenderInline = (value: string, key: string) => ReactNode[];
 
 function useInline(references: MarkdownData['references']): RenderInline {
   const preview = useContext(FilePreviewContext);

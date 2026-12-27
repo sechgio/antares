@@ -1,11 +1,13 @@
+import type { RectMm } from './layerBounds';
 
-import type { CanvasLayer, LayerCssVars } from '../types';
+import type { CanvasLayer, LayerCssVars, LayerMeta } from '../types';
 import { mm, parseMm } from '../types';
 import { clipPathForOperandLayer } from './shapePaths';
 
-export type BooleanOpKind = 'union' | 'subtract' | 'intersect' | 'exclude';
+export type BooleanOpKind = BooleanOperandRef['op'];
 
-type BooleanOperandRef = { op: BooleanOpKind; layerId: string };
+type BooleanOperandRef = NonNullable<LayerMeta['ops']>[number];
+type BooleanOperand = { layer: CanvasLayer; op?: BooleanOpKind };
 
 type BooleanRenderItem = {
   layerId: string;
@@ -25,7 +27,7 @@ type BooleanRenderResult = {
   order: BooleanRenderItem[];
 };
 
-function layerBox(layer: CanvasLayer): { x: number; y: number; w: number; h: number } {
+function layerBox(layer: CanvasLayer): RectMm {
   return {
     x: parseMm(layer.cssVars['--translate-x']),
     y: parseMm(layer.cssVars['--translate-y']),
@@ -63,13 +65,13 @@ function unifyBBox(layers: CanvasLayer[]): Pick<LayerCssVars, '--width' | '--hei
 }
 
 function normalizeBooleanOperands(
-  operands: Array<CanvasLayer | { layer: CanvasLayer; op?: BooleanOpKind }>,
-): Array<{ layer: CanvasLayer; op: BooleanOpKind }> {
+  operands: Array<CanvasLayer | BooleanOperand>,
+): Array<Required<BooleanOperand>> {
   return operands.map((entry) =>
-    typeof entry === 'object' && entry !== null && 'layer' in entry && (entry as { layer: CanvasLayer }).layer
+    typeof entry === 'object' && entry !== null && 'layer' in entry && (entry as BooleanOperand).layer
       ? {
-          layer: (entry as { layer: CanvasLayer; op?: BooleanOpKind }).layer,
-          op: (entry as { layer: CanvasLayer; op?: BooleanOpKind }).op ?? ('union' as BooleanOpKind),
+          layer: (entry as BooleanOperand).layer,
+          op: (entry as BooleanOperand).op ?? ('union' as BooleanOpKind),
         }
       : { layer: entry as CanvasLayer, op: 'union' as BooleanOpKind },
   );
@@ -77,7 +79,7 @@ function normalizeBooleanOperands(
 
 export function composeBoolean(
   base: CanvasLayer,
-  operands: Array<CanvasLayer | { layer: CanvasLayer; op?: BooleanOpKind }>,
+  operands: Array<CanvasLayer | BooleanOperand>,
 ): CanvasLayer {
   if (!operands.length) return base;
 
@@ -106,7 +108,7 @@ export function composeBoolean(
 export function applyBooleanCompose(
   layers: CanvasLayer[],
   base: CanvasLayer,
-  operands: Array<CanvasLayer | { layer: CanvasLayer; op?: BooleanOpKind }>,
+  operands: Array<CanvasLayer | BooleanOperand>,
 ): CanvasLayer[] {
   if (!operands.length) return layers;
   const normalized = normalizeBooleanOperands(operands);

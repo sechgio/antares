@@ -1,7 +1,7 @@
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { List } from 'react-window';
+import { List, type RowComponentProps } from 'react-window';
 import { Plus } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { errorMessage } from '@/utils/errors';
@@ -98,22 +98,10 @@ export function Column({
     return () => observer.disconnect();
   }, [useVirtual, taskIds.length]);
 
-  type BoardRowProps = {
-    ariaAttributes: { 'aria-posinset': number; 'aria-setsize': number; role: 'listitem' };
-    index: number;
-    style: React.CSSProperties;
-    taskIds: string[];
-    tareaById: Map<string, Tarea>;
-    members: TeamMember[];
-    allColumns: BoardColumn[];
-    projectName?: string | null;
-    onStatusPick: (id: string, status: TareaStatus) => void;
-    onEditTask?: (tarea: Tarea) => void;
-    onCompleteTask?: (tarea: Tarea) => void;
-    onDeleteTask?: (tarea: Tarea) => void;
-    onAddTask?: (status?: TareaStatus) => void;
-    columnKey: TareaStatus;
-  };
+  type BoardRowProps = RowComponentProps<Pick<Parameters<typeof Column>[0],
+    | 'taskIds' | 'tareaById' | 'members' | 'allColumns' | 'projectName' | 'onStatusPick'
+    | 'onEditTask' | 'onCompleteTask' | 'onDeleteTask' | 'onAddTask'
+  > & { columnKey: TareaStatus }>;
 
   const boardRowProps = useMemo(
     () => ({

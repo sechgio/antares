@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Gauge } from 'lucide-react';
-import type { AgentUsage } from '../../api/agentApi';
+import type { AgentUsage, CompactionThresholds } from '../../api/agentApi';
 
 export function formatTokens(value: number): string {
   const compact = (n: number) => n.toFixed(1).replace(/\.0$/, '').replace('.', ',');
@@ -50,7 +50,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 export default function ContextUsage({ usage, contextWindow, thresholds, compacting }: {
   usage: AgentUsage | null;
   contextWindow?: number | null;
-  thresholds?: { warn: number; compact: number } | null;
+  thresholds?: CompactionThresholds | null;
   compacting?: boolean;
 }) {
   const [open, setOpen] = useState(false);

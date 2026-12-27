@@ -148,7 +148,7 @@ function CanvasRulers({
   const pageLeftCss = `calc(50% + ${Math.round(pan.x)}px - ${frameW / 2}px)`;
   const pageTopCss = `calc(50% + ${Math.round(pan.y)}px - ${frameH / 2}px)`;
 
-  const startCreate = (axis: 'x' | 'y', e: ReactPointerEvent<HTMLDivElement>) => {
+  const startCreate = (axis: CanvasGuide['axis'], e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     const startClient = axis === 'x' ? e.clientX : e.clientY;

@@ -1,17 +1,13 @@
+import type { ArtboardInteraction, ArtboardEditing } from './Artboard';
 import { useCallback, useImperativeHandle, useMemo, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { PanelLeft, PanelRight } from 'lucide-react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
-import type { CanvasDocument, CanvasGuide, CanvasLayer, CanvasTool } from '../types';
+import type { CanvasLayer } from '../types';
 import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../types';
-import { MM_TO_PX, type DrawRect } from '../ops/drawHelpers';
+import { MM_TO_PX } from '../ops/drawHelpers';
 import { selectionBounds } from '../ops/selectionTransform';
-import { fitZoomForViewport, zoomToFitRectMm } from '../ops/viewportNav';
-import type {
-  InlineEditStartOpts,
-  InlineSelectionRange,
-  InlineTextStyle,
-} from '../ops/inlineEdit';
+import { fitZoomForViewport, zoomToFitRectMm, type ViewportState } from '../ops/viewportNav';
 import { useSmoothViewport } from '../hooks/useSmoothViewport';
 import Artboard from './Artboard';
 import ZoomMenu from './ZoomMenu';
@@ -24,49 +20,15 @@ export type ViewportNavApi = {
   setPan: (pan: { x: number; y: number }) => void;
   zoomToFit: () => void;
   zoomToSelection: (ids?: string[]) => void;
-  animateTo: (target: { zoom: number; pan: { x: number; y: number } }) => void;
+  animateTo: (target: ViewportState) => void;
 };
 
-interface DesignStageProps {
+interface DesignStageProps extends ArtboardInteraction, ArtboardEditing {
   navRef: Ref<ViewportNavApi | null>;
-  document: CanvasDocument;
   pageLayers: CanvasLayer[];
-  pageIndex?: number;
-  selectedIds: string[];
-  tool: CanvasTool;
-  editingLayerId: string | null;
-  editingSelectAll: boolean;
-  editingRange?: InlineSelectionRange | null;
-  pathEditingLayerId?: string | null;
-  onSelect: (id: string | null, additive?: boolean) => void;
-  onSelectIds: (ids: string[]) => void;
-  onChangeLayers: (layers: CanvasLayer[]) => void;
-  onPreviewLayers: (layers: CanvasLayer[]) => void;
-  onCommitGesture: () => void;
-  onCancelGesture?: () => void;
-  onDrawLayer: (tool: CanvasTool, rect: DrawRect) => void;
-  onStartEdit: (id: string, opts?: InlineEditStartOpts) => void;
-  onStartPathEdit?: (id: string) => void;
   onEditValue: (id: string, value: string, contentHeightPx?: number, zoom?: number) => void;
   onFitTextHeight: (id: string, contentHeightPx: number, zoom: number) => void;
-  onEditStyle?: (id: string, style: InlineTextStyle) => void;
-  onCommitEdit: () => void;
-  onContextMenu: (
-    layerId: string | null,
-    clientX: number,
-    clientY: number,
-    pointMm?: { x: number; y: number },
-  ) => void;
-  onUpsertGuide?: (guide: CanvasGuide) => void;
-  onCommitGuideCreate?: (guide: CanvasGuide) => void;
-  onMoveGuide?: (id: string, posMm: number) => void;
-  onNudgeGuide?: (id: string, deltaMm: number) => void;
-  onRemoveGuide?: (id: string) => void;
-  onCancelGuideCreate?: (id: string) => void;
-  showRulers?: boolean;
   onToggleRulers?: () => void;
-  snapToGrid?: boolean;
-  gridSizeMm?: number;
   onToggleSnapToGrid?: () => void;
   zoomPortalTarget?: HTMLElement | null;
   zoomFallbackSlotRef?: (el: HTMLDivElement | null) => void;
@@ -76,11 +38,6 @@ interface DesignStageProps {
   onShowLeftPanel?: () => void;
   onShowRightPanel?: () => void;
   reopenDisabled?: boolean;
-  gestureAbortToken?: number;
-  enteredGroupId?: string | null;
-  onExitGroupEdit?: () => void;
-  eyedropperActive?: boolean;
-  onEyedropperPick?: (color: string) => void;
   children?: React.ReactNode;
 }
 

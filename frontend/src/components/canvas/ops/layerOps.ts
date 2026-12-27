@@ -1,5 +1,4 @@
-import type { CanvasLayer } from '../types';
-import { mm, newId, parseMm } from '../types';
+import { mm, newId, parseMm, type CanvasLayer } from '../types';
 import { isAutoLayoutContainerType } from '../layerKinds';
 import { relayoutAutoFrame } from './autoLayout';
 import { layerBounds } from './layerBounds';
@@ -202,7 +201,7 @@ export function reorderAmongSiblings(
   return without;
 }
 
-type LayerTreeDropPosition = 'before' | 'after' | 'inside';
+export type LayerTreeDropPosition = 'before' | 'after' | 'inside';
 
 export function moveLayerInTree(
   layers: CanvasLayer[],
@@ -321,7 +320,8 @@ export function deleteLayers(layers: CanvasLayer[], ids: string[]): CanvasLayer[
   return layers.filter((l) => !remove.has(l.id));
 }
 
-type AlignMode = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
+export type DistributionAxis = 'horizontal' | 'vertical';
+export type AlignMode = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
 
 export function alignLayers(
   layers: CanvasLayer[],
@@ -401,7 +401,7 @@ export function alignLayers(
 export function distributeLayers(
   layers: CanvasLayer[],
   ids: string[],
-  axis: 'horizontal' | 'vertical',
+  axis: DistributionAxis,
   options?: { mode?: 'centers' | 'gaps'; sortBy?: 'center' | 'edge' },
 ): CanvasLayer[] {
   const idSet = new Set(ids);

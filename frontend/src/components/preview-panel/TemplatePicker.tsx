@@ -1,7 +1,7 @@
 import { Check, ChevronDown } from 'lucide-react';
 import { useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { useAnchoredPopover } from '@/hooks/useAnchoredPopover';
+import { useAnchoredPopover, type UseAnchoredPopoverOptions } from '@/hooks/useAnchoredPopover';
 import { useRovingListbox } from '@/hooks/useRovingListbox';
 import Button from '@/components/ui/Button';
 
@@ -18,7 +18,7 @@ interface TemplatePickerProps {
   'aria-label'?: string;
   disabled?: boolean;
   maxMenuHeight?: number;
-  direction?: 'auto' | 'up' | 'down';
+  direction?: NonNullable<UseAnchoredPopoverOptions['direction']>;
   triggerClassName?: string;
 }
 

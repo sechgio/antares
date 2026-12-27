@@ -36,6 +36,8 @@ export interface StampRect {
   height: number;
 }
 
+export type BackendStampPlacement = StampRect & { page_index: number };
+
 export interface PdfPageSize {
   width: number;
   height: number;
@@ -186,7 +188,7 @@ export function buildResolvedPlacements(
 
 export function toBackendStampPlacements(
   resolved: ResolvedStampPlacement[],
-): Array<{ page_index: number; x: number; y: number; width: number; height: number }> {
+): Array<BackendStampPlacement> {
   return resolved.map((item) => ({
     page_index: item.pageNum - 1,
     x: item.rect.x,

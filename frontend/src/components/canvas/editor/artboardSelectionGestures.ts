@@ -1,6 +1,7 @@
-import type { MutableRefObject, RefObject } from 'react';
+import type { SnappingGesture } from './artboardGestureTypes';
+import type { MutableRefObject } from 'react';
 import { flushSync } from 'react-dom';
-import type { CanvasGuide, CanvasLayer } from '../types';
+import type { CanvasLayer } from '../types';
 import { MM_TO_PX } from '../ops/drawHelpers';
 import {
   constrainMoveToAxis,
@@ -31,37 +32,18 @@ import {
   setCanvasGestureActive,
   type GestureDomPlane,
 } from '../ops/imperativeLayerDom';
-import type {
-  PointerGestureOwner,
-  PointerGestureSession,
-} from '../ops/pointerGestureSession';
+import type { PointerGestureSession } from '../ops/pointerGestureSession';
 import { escapeToAbort, modifierReplay } from './artboardViewportGestures';
 import { cloneLayers } from './artboardTransformGestures';
 
-interface SelectionMoveDeps {
-  frameRef: RefObject<HTMLDivElement | null>;
-  zoomRef: MutableRefObject<number>;
-  layersRef: MutableRefObject<CanvasLayer[]>;
-  pinchGestureRef: MutableRefObject<boolean>;
-  gestureDirtyRef: MutableRefObject<boolean>;
+interface SelectionMoveDeps extends SnappingGesture {
   gestureLayersRef: MutableRefObject<CanvasLayer[] | null>;
   imperativeMoveIdsRef: MutableRefObject<string[] | null>;
-  pageSizeRef: MutableRefObject<{ widthMm: number; heightMm: number }>;
-  manualGuidesRef: MutableRefObject<CanvasGuide[]>;
-  pageMarginRef: MutableRefObject<number>;
-  snapToGridRef: MutableRefObject<boolean>;
-  gridSizeMmRef: MutableRefObject<number>;
   selectedIdsRef: MutableRefObject<string[]>;
   onSelectIdsRef: MutableRefObject<(ids: string[]) => void>;
   onPreviewLayersRef: MutableRefObject<((layers: CanvasLayer[]) => void) | undefined>;
-  pointerGestures: PointerGestureOwner;
-  applyGestureLayers: (layers: CanvasLayer[]) => void;
-  endGesture: () => void;
-  abortGesturePreview: (restore?: { layers: CanvasLayer[]; ids: string[] }) => void;
-  setGuidesIfChanged: (next: SmartGuide[]) => void;
   setDistanceLabelsIfChanged: (next: DistanceLabel[]) => void;
   setGestureActive: (active: 'move') => void;
-  setGestureBbox: (box: RectMm | null) => void;
 }
 
 export function createSelectionMoveStarter(deps: SelectionMoveDeps) {

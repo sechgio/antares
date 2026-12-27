@@ -1,6 +1,16 @@
 import { useContext, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, FileText, Globe, LayoutTemplate, Printer, Save, ShieldCheck } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  Globe,
+  LayoutTemplate,
+  Printer,
+  Save,
+  ShieldCheck,
+  type LucideIcon,
+} from 'lucide-react';
 import { agentApi, type AgentArtifact, type AgentDocumentArtifact } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
@@ -38,9 +48,13 @@ function groupImageRuns(artifacts: AgentArtifact[]): AgentArtifact[][] {
   return runs;
 }
 
-export function ArtifactList({ artifacts, sessionId, onRefresh, onOpenModule }: {
-  artifacts: AgentArtifact[]; sessionId: string; onRefresh: () => void; onOpenModule?: (module: string, id?: string) => void;
-}) {
+interface ArtifactActions {
+  sessionId: string;
+  onRefresh: () => void;
+  onOpenModule?: (module: string, id?: string) => void;
+}
+
+export function ArtifactList({ artifacts, sessionId, onRefresh, onOpenModule }: ArtifactActions & { artifacts: AgentArtifact[] }) {
   const [showAll, setShowAll] = useState(false);
   const hidden = showAll ? 0 : Math.max(0, artifacts.length - VISIBLE_RESULTS);
   return (
@@ -65,9 +79,7 @@ export function ArtifactList({ artifacts, sessionId, onRefresh, onOpenModule }: 
   );
 }
 
-export default function ArtifactCard(props: {
-  artifact: AgentArtifact; sessionId: string; onRefresh: () => void; onOpenModule?: (module: string, id?: string) => void;
-}) {
+export default function ArtifactCard(props: ArtifactActions & { artifact: AgentArtifact }) {
   if (props.artifact.kind === 'image') return <ImageGallery artifacts={[props.artifact]} sessionId={props.sessionId} onRefresh={props.onRefresh} />;
   if (props.artifact.kind === 'page') return <PageArtifactCard artifact={props.artifact} sessionId={props.sessionId} />;
   return <DocumentArtifactCard {...props} artifact={props.artifact} />;
@@ -84,9 +96,7 @@ function receiptStatus(receipt: NonNullable<AgentDocumentArtifact['receipt']>): 
                 : receipt.approval_source === 'cancel' ? 'Cancelado' : 'Ejecutado';
 }
 
-function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: {
-  artifact: AgentDocumentArtifact; sessionId: string; onRefresh: () => void; onOpenModule?: (module: string, id?: string) => void;
-}) {
+function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: ArtifactActions & { artifact: AgentDocumentArtifact }) {
   const { addToast } = useToast();
   const openPreview = useContext(ArtifactPreviewContext);
   const [fileIndex, setFileIndex] = useState(0);

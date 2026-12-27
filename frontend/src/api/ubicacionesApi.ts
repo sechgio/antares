@@ -9,11 +9,9 @@ interface UbicacionManualData {
   distrito?: string;
 }
 
-export interface PreviewUbicacionParams {
+interface UbicacionesParams {
   excelPath: string | null;
   formato: string;
-  rowIndex: number;
-  recomposeOnly?: boolean;
   provider?: string;
   api_key?: string;
   zoom?: number;
@@ -23,21 +21,22 @@ export interface PreviewUbicacionParams {
   geocodeCountry?: string;
 }
 
-interface PreviewUbicacionData {
+export interface PreviewUbicacionParams extends UbicacionesParams {
+  rowIndex: number;
+  recomposeOnly?: boolean;
+}
+
+interface UbicacionDetails extends Required<Pick<UbicacionManualData,
+  'cod_componente' | 'direccion' | 'localidad' | 'distrito'
+>> {
+  lat: number;
+  lon: number;
+}
+
+interface PreviewUbicacionData extends Omit<UbicacionDetails, 'lat' | 'lon'> {
   image: string;
   image_path?: string;
-  cod_componente: string;
-  direccion: string;
-  localidad: string;
-  distrito: string;
-  datos: {
-    cod_componente: string;
-    lat: number;
-    lon: number;
-    direccion: string;
-    localidad: string;
-    distrito: string;
-  };
+  datos: UbicacionDetails;
   row_index: number;
   total_filas: number;
   formato: string;
@@ -45,18 +44,15 @@ interface PreviewUbicacionData {
 
 export type PreviewUbicacionResponse = PreviewUbicacionData;
 
-export interface GenerarUbicacionesParams {
-  excelPath: string | null;
+export interface GenerarUbicacionesParams extends UbicacionesParams {
   outputDir: string;
-  formato: string;
   consolidado: boolean;
-  provider?: string;
-  api_key?: string;
-  zoom?: number;
-  customStyles?: Record<string, unknown>;
-  manualData?: UbicacionManualData;
-  geocode?: boolean;
-  geocodeCountry?: string;
+}
+
+interface UbicacionesKeys {
+  keys: Record<string, string>;
+  configured?: Record<string, boolean>;
+  storage_confidential?: boolean;
 }
 
 export interface GenerarUbicacionesData {
@@ -79,9 +75,9 @@ export const ubicacionesApi = {
   previewUbicacion: (body: PreviewUbicacionParams) => _invoke<PreviewUbicacionResponse>('preview_ubicacion', body),
   generarUbicaciones: (body: GenerarUbicacionesParams) => _invoke<GenerarUbicacionesResponse>('generar_ubicaciones', body),
   ubicacionesKeysGet: () =>
-    _invoke<{ keys: Record<string, string>; configured?: Record<string, boolean>; storage_confidential?: boolean }>('ubicaciones_keys_get'),
+    _invoke<UbicacionesKeys>('ubicaciones_keys_get'),
   ubicacionesKeysSet: (keys: Record<string, string>) =>
-    _invoke<{ keys: Record<string, string>; configured?: Record<string, boolean>; storage_confidential?: boolean }>('ubicaciones_keys_set', { keys }),
+    _invoke<UbicacionesKeys>('ubicaciones_keys_set', { keys }),
 };
 
 export interface UbicacionesBatchRow {

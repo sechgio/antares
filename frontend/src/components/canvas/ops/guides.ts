@@ -1,5 +1,4 @@
-import type { CanvasDocument, CanvasGuide } from '../types';
-import { newId } from '../types';
+import { newId, type CanvasPageSize, type CanvasDocument, type CanvasGuide } from '../types';
 import type { RectMm } from './selectionTransform';
 import {
   boxesOverlapOnAxis,
@@ -11,7 +10,7 @@ import {
 export { measureGuideDistances, measureHoverGap, measureSelectionGaps } from './guideMeasurements';
 export type { DistanceLabel } from './guideMeasurements';
 
-export function createGuide(axis: 'x' | 'y', posMm: number, pageIndex = 0): CanvasGuide {
+export function createGuide(axis: CanvasGuide['axis'], posMm: number, pageIndex = 0): CanvasGuide {
   return { id: newId(), axis, posMm, pageIndex };
 }
 
@@ -45,7 +44,7 @@ const GAP_MATCH_TOLERANCE_MM = 0.1;
 
 type ReferenceGaps = { x: number[]; y: number[] };
 type OrderedReferenceGaps = { x: Uint32Array; y: Uint32Array };
-type GapAxis = 'x' | 'y';
+type GapAxis = CanvasGuide['axis'];
 
 const orderedReferenceGapsCache = new WeakMap<ReferenceGaps, OrderedReferenceGaps>();
 
@@ -95,7 +94,7 @@ export function clampGuidePos(posMm: number, maxMm: number): number {
 }
 
 export function isGuideRemovalPoint(
-  axis: 'x' | 'y',
+  axis: CanvasGuide['axis'],
   clientX: number,
   clientY: number,
   viewportRect: { left: number; top: number },
@@ -181,7 +180,7 @@ function collectOverlappingPairGaps(
 
 export function collectReferenceGaps(
   others: RectMm[],
-  page: { widthMm: number; heightMm: number },
+  page: CanvasPageSize,
 ): ReferenceGaps {
   const xs = new Set<number>();
   const ys = new Set<number>();
@@ -215,7 +214,7 @@ export function snapEqualGaps(
   dxMm: number,
   dyMm: number,
   others: RectMm[],
-  page: { widthMm: number; heightMm: number },
+  page: CanvasPageSize,
   thresholdMm: number,
   referenceGaps?: ReferenceGaps,
 ): { dx: number; dy: number; labels: DistanceLabel[] } {

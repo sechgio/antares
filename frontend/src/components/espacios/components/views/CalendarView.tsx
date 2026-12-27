@@ -1,3 +1,4 @@
+import type { ScheduleProps, TaskStatusProps } from './TaskRowPrimitives';
 import type {
   DayCellContentArg,
   DayHeaderContentArg,
@@ -24,14 +25,8 @@ import { isOverdue } from '../../utils/filters';
 import { useOpenCreateForDate } from '../../hooks/useOpenCreateForDate';
 import Button from '@/components/ui/Button';
 
-interface CalendarViewProps {
-  tareas: Tarea[];
-  columns?: BoardColumn[];
+interface CalendarViewProps extends ScheduleProps {
   onDateChange: (id: string, dueDate: string | null) => void;
-  onDatesChange?: (id: string, startDate: string | null, dueDate: string | null) => void;
-  onAddTask?: () => void;
-  onAddTaskOnDate?: (dueDate: string) => void;
-  onEditTask?: (tarea: Tarea) => void;
 }
 
 const WEEKDAY_LONG = new Intl.DateTimeFormat('es', { weekday: 'long' });
@@ -73,7 +68,7 @@ function toEvent(tarea: Tarea, columns: BoardColumn[]): EventInput | null {
   };
 }
 
-function StatusGlyph({ status, color, isDone }: { status: TareaStatus; color: string; isDone?: boolean }) {
+function StatusGlyph({ status, color, isDone }: TaskStatusProps) {
   if (isDone || status === 'done' || status === 'closed') {
     return (
       <span className="fc-chip-glyph" style={{ background: color }}>

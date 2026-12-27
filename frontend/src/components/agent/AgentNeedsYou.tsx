@@ -4,7 +4,7 @@ import { onNotify } from '../../api/core';
 import { notifyFailure } from '../../utils/notifyFailure';
 import Button from '../ui/Button';
 
-type Inbox = { needs_you: AgentInboxItem[]; suggestions: AgentInboxSuggestion[] };
+type Inbox = Awaited<ReturnType<typeof agentApi.agentInboxList>>;
 
 const EMPTY: Inbox = { needs_you: [], suggestions: [] };
 

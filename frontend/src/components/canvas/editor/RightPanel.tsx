@@ -1,3 +1,4 @@
+import type { AlignMode, DistributionAxis } from '@/components/canvas/ops/layerOps';
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlignHorizontalDistributeCenter,
@@ -42,7 +43,7 @@ import Button from '@/components/ui/Button';
 
 const PAGE_MARGIN_PRESETS_MM = [0, 5, 10, 15, 20];
 
-interface RightPanelProps {
+interface RightPanelProps extends ZOrderCallbacks {
   documentId?: string;
   onVersionRestored?: (doc: CanvasDocument) => void;
   layer: CanvasLayer | null;
@@ -54,18 +55,14 @@ interface RightPanelProps {
   onChangeLive?: (layer: CanvasLayer) => void;
   onCommitLive?: () => void;
   onDelete: (id: string) => void;
-  onAlign: (align: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
-  onDistribute: (axis: 'horizontal' | 'vertical') => void;
+  onAlign: (align: AlignMode) => void;
+  onDistribute: (axis: DistributionAxis) => void;
   onNudgeSelection?: (dxMm: number, dyMm: number) => void;
   selectionOrigin?: { x: number; y: number } | null;
   onBulkVisible: (visible: boolean) => void;
   onBulkLocked: (locked: boolean) => void;
   onBulkOpacity: (opacity: number) => void;
   bulkOpacityValue?: number | null;
-  onBringFront: () => void;
-  onBringForward: () => void;
-  onSendBack: () => void;
-  onSendBackward: () => void;
   documentStyles?: CanvasSharedStyle[];
   pageMarginMm?: number;
   onPageMarginChange?: (mm: number) => void;

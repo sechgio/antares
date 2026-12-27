@@ -1,6 +1,7 @@
 import type { MutableRefObject } from 'react';
 import { expandWithDescendants, isLayerContainer, siblingLayerId } from '../ops/layerTree';
 import {
+  type AlignMode,
   alignLayers,
   bringForward,
   bringToFront,
@@ -80,7 +81,7 @@ const SHIFTED_TOOLS: Record<string, CanvasTool> = {
   n: 'pentagon',
 };
 
-const ALIGN: Record<string, 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'> = {
+const ALIGN: Record<string, AlignMode> = {
   a: 'left',
   d: 'right',
   w: 'top',

@@ -1,3 +1,4 @@
+import type { FolderMutationResult } from '../../../api/autoimgApi';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, FolderOpen, Loader2, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../../api';
@@ -14,8 +15,6 @@ interface FolderMgmtProps {
   folders?: AutoImgFolder[];
   onFoldersChange?: (folders?: AutoImgFolder[]) => void | Promise<void>;
 }
-
-type FolderMutationResult = { success: boolean; folders?: AutoImgFolder[] };
 
 function Switch({
   checked,

@@ -1,7 +1,7 @@
 import { _invoke } from './core';
 import { createAssetBridge } from './designAssets';
 
-export type DesignPagePreset = 'a4' | 'a4-landscape' | '16x9' | '16x10' | '4x3';
+export type DesignPagePreset = keyof typeof import('../../../shared/design-schema.json').pagePresets;
 
 export type DesignLayout = 'title' | 'section' | 'bullets' | 'twoColumn' | 'stat' | 'quote' | 'blank';
 
@@ -49,10 +49,7 @@ export interface DesignDocument {
   slides: DesignSlide[];
 }
 
-export interface DesignListItem {
-  id: string;
-  name: string;
-  updatedAt: string;
+export interface DesignListItem extends Pick<DesignDocument, 'id' | 'name' | 'updatedAt'> {
   slideCount: number;
   page: Partial<DesignPage>;
 }
@@ -132,11 +129,8 @@ export interface DesignCanvasVersion {
   reason: string;
 }
 
-export interface DesignCanvasTrashItem {
-  id: string;
-  name: string;
+export interface DesignCanvasTrashItem extends Pick<DesignCanvasListItem, 'id' | 'name' | 'boardCount'> {
   deletedAt: string;
-  boardCount: number;
 }
 
 export interface DesignCanvasListItem {
@@ -144,7 +138,7 @@ export interface DesignCanvasListItem {
   name: string;
   updatedAt: string;
   boardCount: number;
-  cover?: { html: string; w: number; h: number };
+  cover?: Pick<CanvasBoard, 'html' | 'w' | 'h'>;
   agentSessionId?: string;
 }
 

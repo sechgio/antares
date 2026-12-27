@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 from typing import get_args
@@ -9,11 +10,9 @@ from tests.conftest import BACKEND_ROOT as REPO_ROOT
 
 def _read_frontend_interface(path: pathlib.Path, interface: str) -> dict[str, str]:
     text = path.read_text(encoding="utf-8")
-    m = re.search(rf"(?:export\s+)?interface {interface}\s*\{{", text)
-    if not m:
-        return {}
-
-    fields: dict[str, str] = {}
+    m = re.search(rf"\binterface {interface}(?:\s+extends\s+(\w+))?\s*\{{", text)
+    assert m, f"Cannot resolve interface {interface} in {path}"
+    fields = _read_frontend_interface(path, m.group(1)) if m.group(1) else {}
     depth = 0
     for line in text[m.end():].splitlines():
         if depth == 0:
@@ -30,7 +29,13 @@ def _read_frontend_literals(path: pathlib.Path, alias: str) -> set[str]:
     text = path.read_text(encoding="utf-8")
     match = re.search(rf"export type {alias}\s*=\s*([^;]+);", text, re.DOTALL)
     if match:
-        return set(re.findall(r"'([^']+)'", match.group(1)))
+        source = match.group(1).strip()
+        indexed = re.fullmatch(r"typeof (\w+)\[number\]", source)
+        if indexed:
+            values = re.search(rf"export const {indexed.group(1)}\s*=\s*(\[.*?\]) as const;", text, re.DOTALL)
+            assert values, f"Cannot resolve values for {alias} in {path}"
+            source = values.group(1)
+        return set(re.findall(r"'([^']+)'", source))
     for m in re.finditer(rf"(?:import|export)\s+type\s*\{{[^}}]*\b{alias}\b[^}}]*\}}\s*from\s*['\"]([^'\"]+)['\"]", text):
         rel = m.group(1)
         target = (path.parent / f"{rel}.ts").resolve()
@@ -54,6 +59,27 @@ def _read_frontend_const(path: pathlib.Path, name: str) -> str:
     return m.group(1)
 
 
+def test_resolve_inherited_fields_and_literal_values(tmp_path: pathlib.Path) -> None:
+    source = tmp_path / "types.ts"
+    source.write_text(
+        "interface Base {\n  inherited: string;\n}\n"
+        "export interface Child extends Base {\n  own: number;\n}\n"
+        "export const VALUES = ['a', 'b'] as const;\n"
+        "export type Value = typeof VALUES[number];\n"
+        "export type Other = 'unrelated';\n",
+        encoding="utf-8",
+    )
+    assert _read_frontend_interface(source, "Child") == {"inherited": "string;", "own": "number;"}
+    assert _read_frontend_interface(source, "Base") == {"inherited": "string;"}
+    assert _read_frontend_literals(source, "Value") == {"a", "b"}
+
+
+def test_design_layouts_match_catalog() -> None:
+    frontend = REPO_ROOT / "frontend" / "src" / "api" / "designApi.ts"
+    catalog = json.loads((REPO_ROOT / "shared" / "design-schema.json").read_text(encoding="utf-8"))
+    assert _read_frontend_literals(frontend, "DesignLayout") == set(catalog["layouts"])
+
+
 def test_report_validation_sets_match_type_definitions() -> None:
     from backend.core.report_types import REPORT_STATUS_VALUES, RESERVOIR_TYPES, ReportStatus, ReservoirType
 
@@ -69,7 +95,8 @@ def test_ficha_schema_parity() -> None:
 
     fe_fields = _read_frontend_interface(frontend, "FichaTecnica")
     assert set(fe_fields) == _read_backend_keys(FichaDocument)
-    assert set(get_args(FichaStatus)) == set(re.findall(r"'([^']+)'", fe_fields["status"]))
+    assert fe_fields["status"] == "ReportStatus;"
+    assert set(get_args(FichaStatus)) == _read_frontend_literals(frontend, "ReportStatus")
 
 
 def test_informe_schema_parity() -> None:

@@ -1,4 +1,4 @@
-type IpcInvoke = <T>(method: string, params?: Record<string, unknown> | object) => Promise<T>;
+import type { IpcInvoke } from './core';
 
 export interface SpotifyOAuthConfigStatus {
   configured: boolean;

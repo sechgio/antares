@@ -1,7 +1,8 @@
+import type { TemplateActions } from './TemplateCard';
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { A4_HEIGHT_PX, A4_WIDTH_PX, type CanvasDocument } from '../types';
-import { PRESET_CATEGORY_LABELS, type PresetMeta } from '../presets/presetCategories';
+import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../types';
+import { PRESET_CATEGORY_LABELS } from '../presets/presetCategories';
 import PageLayerPreview from './PageLayerPreview';
 import Button from '@/components/ui/Button';
 
@@ -9,13 +10,8 @@ const STAGE_PADDING = 48;
 const MIN_SCALE = 0.2;
 const FALLBACK_SCALE = 0.34;
 
-interface TemplateLightboxProps {
-  label: string;
-  meta: PresetMeta;
-  document: CanvasDocument;
+interface TemplateLightboxProps extends TemplateActions {
   onClose: () => void;
-  onCreate: () => void;
-  onApply: () => void;
 }
 
 export default function TemplateLightbox({

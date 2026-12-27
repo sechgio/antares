@@ -1,16 +1,17 @@
+import type { ItemOverrideActions } from './ItemOverridesPanel';
 import type { DragEvent, KeyboardEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../../i18n';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import { CheckCircle2, Crop, Download, Eye, Loader2, Sparkles, Trash2 } from 'lucide-react';
-import { BatchSettings, CropRectangle, ImageItem, PreviewTab, PresetId } from './types';
+import { BatchSettings, CropRectangle, ImageItem, PreviewTab, type ViewMode } from './types';
 import { BeforeAfterSlider, ItemSummary, ProgressBar, previewStageShellClass } from './ui';
 import ItemOverridesPanel from './ItemOverridesPanel';
 import { formatBytes } from '../../utils/format';
 import Button from '@/components/ui/Button';
 import MiddleTruncate from '@/components/ui/MiddleTruncate';
 
-interface PreviewWorkspaceProps {
+interface PreviewWorkspaceProps extends ItemOverrideActions {
   items: ImageItem[];
   downloadNameMap: Map<string, string>;
   activeItem: ImageItem | null;
@@ -23,19 +24,13 @@ interface PreviewWorkspaceProps {
   processing: boolean;
   processingProgress: { current: number; total: number };
   processingMessage: string;
-  primaryActionLabel: string;
-  viewMode: 'grid' | 'single';
+  viewMode: ViewMode;
   onChangePreviewTab: (tab: PreviewTab) => void;
-  onViewModeChange: (mode: 'grid' | 'single') => void;
+  onViewModeChange: (mode: ViewMode) => void;
   onSetActiveItem: (id: string) => void;
   onDownloadSingle: (item: ImageItem) => void;
   onRemoveItem: (id: string) => void;
   onOpenCropEditor: (id?: string) => void;
-  onUpdateCustomFilename: (id: string, value: string) => void;
-  onUpdatePresetOverride: (id: string, value: PresetId | null) => void;
-  onToggleSkipCompression: (id: string, value: boolean) => void;
-  onToggleExcluded: (id: string, value: boolean) => void;
-  onClearPresetOverride: (id: string) => void;
   onAddClick: () => void;
   isDragActive: boolean;
   onDragEnter: (e: DragEvent) => void;

@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { List } from 'react-window';
+import { List, type RowComponentProps } from 'react-window';
 import { Database, Search } from 'lucide-react';
 import {
   filterBdImgRows,
@@ -26,13 +26,7 @@ interface RowData {
   filtered: string[][];
 }
 
-type RowComponentProps = {
-  ariaAttributes: { 'aria-posinset': number; 'aria-setsize': number; role: 'listitem' };
-  index: number;
-  style: React.CSSProperties;
-} & RowData;
-
-const BdImgRow = React.memo(function BdImgRow({ index, style, filtered }: RowComponentProps) {
+const BdImgRow = React.memo(function BdImgRow({ index, style, filtered }: RowComponentProps<RowData>) {
   const row = filtered[index];
   if (!row) return <div style={style} />;
 
@@ -187,7 +181,7 @@ export default function BdImgTable({ rows, showTitle = true }: BdImgTableProps) 
                   rowHeight={ROW_HEIGHT}
                   defaultHeight={listHeight}
                   overscanCount={10}
-                  rowComponent={BdImgRow as (props: RowComponentProps) => React.ReactElement | null}
+                  rowComponent={BdImgRow as (props: RowComponentProps<RowData>) => React.ReactElement | null}
                   rowProps={rowProps}
                   style={{ height: listHeight, width: '100%' }}
                 />

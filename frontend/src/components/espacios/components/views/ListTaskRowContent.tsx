@@ -1,23 +1,9 @@
 import StatusPicker from '../StatusPicker';
-import type { BoardColumn, Tarea, TeamMember } from '../../types';
 import { formatDisplayDate } from '../../utils/dates';
 import { isOverdue } from '../../utils/filters';
 import { memberLabel } from '../../utils/members';
-import { TaskRowActions, TaskSelectCheckbox } from './TaskRowPrimitives';
+import { TaskRowActions, TaskSelectCheckbox, type TaskRowProps } from './TaskRowPrimitives';
 import Button from '@/components/ui/Button';
-
-interface ListTaskRowContentProps {
-  variant: 'grid' | 'table';
-  tarea: Tarea;
-  members: TeamMember[];
-  columns: BoardColumn[];
-  selectedIds?: Set<string>;
-  selectable: boolean;
-  onToggleSelect?: (id: string) => void;
-  onStatusChange: (id: string, status: Tarea['status']) => void;
-  onEdit?: (tarea: Tarea) => void;
-  onDelete: (id: string) => void;
-}
 
 export default function ListTaskRowContent({
   variant,
@@ -30,7 +16,7 @@ export default function ListTaskRowContent({
   onStatusChange,
   onEdit,
   onDelete,
-}: ListTaskRowContentProps) {
+}: TaskRowProps) {
   const isTable = variant === 'table';
   const Cell = isTable ? 'td' : 'div';
   const overdue = isOverdue(tarea, columns);

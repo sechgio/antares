@@ -1,3 +1,4 @@
+import type { AutoImgStatus, Coverage, SyncMessage } from '../types';
 import { useCallback, useEffect, useState } from 'react';
 import { api, onNotify } from '../../../api';
 import { CoverageRail } from './shared';
@@ -6,17 +7,10 @@ import Button from '@/components/ui/Button';
 import { SwitchVisual } from '@/components/ui/Toggle';
 import { errorMessage } from '@/utils/errors';
 
-interface SyncPanelProps {
-  autoSync: boolean;
+interface SyncPanelProps extends Pick<AutoImgStatus, 'autoSync' | 'lastSync' | 'sheetName'>, Coverage {
   onAutoSyncChange: (enabled: boolean) => void;
-  lastSync?: string;
-  sheetName?: string;
   total?: number;
-  completos?: number;
-  faltantes?: number;
-  sobrantes?: number;
-  sinSgio?: number;
-  statusMessage?: { error?: string; result?: string };
+  statusMessage?: SyncMessage;
 }
 
 const fmt = (n: number) => n.toLocaleString('es-MX');

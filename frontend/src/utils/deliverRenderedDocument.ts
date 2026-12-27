@@ -1,7 +1,13 @@
 import { api } from '../api';
 import { downloadBase64Blob } from './pdfAssets';
 
-interface RenderedDocumentResponse {
+export type DocumentLogos = { left_b64?: string; right_b64?: string };
+export type DocumentFormat = 'pdf' | 'docx';
+
+export interface RenderedDocumentResponse {
+  saved_path?: string;
+  format?: string;
+  mime_type?: string;
   content_base64: string;
   filename: string;
 }
@@ -21,7 +27,7 @@ export async function askPdfSavePath(defaultFilename: string, title: string): Pr
 export async function renderAndDeliverDocument<TPayload, TResp extends RenderedDocumentResponse>(
   payload: TPayload,
   render: (body: TPayload, outputPath?: string) => Promise<TResp>,
-  { defaultName, format }: { defaultName: string; format: 'pdf' | 'docx' },
+  { defaultName, format }: { defaultName: string; format: DocumentFormat },
 ): Promise<{ filename: string }> {
   const ext = format === 'docx' ? 'docx' : 'pdf';
 

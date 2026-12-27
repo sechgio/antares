@@ -1,19 +1,23 @@
 import { supabase } from '../../../lib/supabase';
-import type {
-  BoardColumn,
-  BoardColumnInput,
-  Espacio,
-  MyTask,
-  MyTaskOrigin,
-  MyTasksFilters,
-  Proyecto,
-  Tarea,
-  TaskActivity,
-  TaskComment,
-  TareaInput,
-  TeamMember,
+import {
+  DEFAULT_MY_TASKS_FILTERS,
+  type EspacioPatch,
+  type ProyectoPatch,
+  type BoardColumnPatch,
+  type DueSoonTareaRow,
+  type BoardColumn,
+  type BoardColumnInput,
+  type Espacio,
+  type MyTask,
+  type MyTaskOrigin,
+  type MyTasksFilters,
+  type Proyecto,
+  type Tarea,
+  type TaskActivity,
+  type TaskComment,
+  type TareaInput,
+  type TeamMember,
 } from '../types';
-import { DEFAULT_MY_TASKS_FILTERS } from '../types';
 import { isTareaPriority, tareaPriority } from '../utils/priority';
 import {
   nextColumnColor,
@@ -71,7 +75,7 @@ export async function createEspacio(name: string, userId: string, color?: string
 
 export async function updateEspacio(
   id: string,
-  patch: Partial<Pick<Espacio, 'name' | 'color'>>,
+  patch: EspacioPatch,
 ): Promise<Espacio> {
   const client = requireClient();
   const { data, error } = await client.from('espacios').update(patch).eq('id', id).select('*').single();
@@ -107,7 +111,7 @@ export async function deleteProyecto(id: string): Promise<void> {
 
 export async function updateProyecto(
   id: string,
-  patch: Partial<Pick<Proyecto, 'name' | 'color' | 'is_favorite'>>,
+  patch: ProyectoPatch,
 ): Promise<Proyecto> {
   const client = requireClient();
   const { data, error } = await client.from('proyectos').update(patch).eq('id', id).select('*').single();
@@ -134,18 +138,6 @@ export async function fetchTareas(proyectoId: string): Promise<Tarea[]> {
     rows.push(...(data ?? []));
     if (!data || data.length < pageSize) return rows;
   }
-}
-
-interface DueSoonTareaRow {
-  id: string;
-  title: string;
-  due_date: string;
-  status: string;
-  proyecto_id: string;
-  proyecto_name: string;
-  espacio_id: string | null;
-  espacio_name: string | null;
-  status_is_done: boolean;
 }
 
 export async function fetchDueSoonTareas(horizonIso: string, assigneeId?: string): Promise<DueSoonTareaRow[]> {
@@ -376,7 +368,7 @@ export async function createBoardColumn(
 
 export async function updateBoardColumn(
   id: string,
-  patch: Partial<Pick<BoardColumn, 'name' | 'color' | 'sort_order' | 'is_done'>>,
+  patch: BoardColumnPatch,
 ): Promise<BoardColumn> {
   const client = requireClient();
   const { data, error } = await client

@@ -42,7 +42,7 @@ async function exportPadron(params: Data) {
   const logoA = await import('../../assets/padron-assets/logo_acciona.webp');
   const logoS = await import('../../assets/padron-assets/logo_sedapal.webp');
   const [accionaLogo, sedapalLogo] = await Promise.all([loadImageAsBase64(logoA.default), loadImageAsBase64(logoS.default)]);
-  const typedOrientation = orientation as 'portrait' | 'landscape';
+  const typedOrientation = orientation as import('../padron/data').Orientation;
   const typedFormat = format as import('../padron/data').OutputFormat;
   const pages = format.startsWith('volante') ? paginateLuriganchoItems(items as unknown as import('../padron/data').PadronItem[], typedOrientation)
     : chunkArray(items, resolveRowsPerPage(typedFormat, typedOrientation));
@@ -100,7 +100,7 @@ async function exportVolantes(params: Data) {
     for (let i = 0; i < batches.length; i++) {
       flushSync(() => root.render(<SheetPreview brand={configuration?.brand ?? DEFAULT_BRAND} footer={configuration?.footer ?? DEFAULT_FOOTER}
         heading={configuration?.heading ?? DEFAULT_HEADING} encabezados={configuration?.encabezados ?? DEFAULT_ENCABEZADOS}
-        layoutMode={layout as '2-up' | '3-up'} records={batches[i]} exportMode />));
+        layoutMode={layout as import('../volantes/types').LayoutMode} records={batches[i]} exportMode />));
       await appendPagesToPdf(host, pdf);
     }
     return { pdf_base64: await pdf.toBase64(), count: records.length, module: 'volantes', template_revision: 'volantes-v1' };

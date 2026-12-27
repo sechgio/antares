@@ -1,5 +1,5 @@
 import React, { useRef, useMemo } from 'react';
-import { Grid } from 'react-window';
+import { Grid, type CellComponentProps } from 'react-window';
 import FileCard from './FileCard';
 
 interface FileGridProps {
@@ -14,32 +14,15 @@ interface FileGridProps {
   videoFiles?: Set<string>;
 }
 
-interface CellData {
-  files: string[];
-  columnCount: number;
-  selectedFiles: Set<string>;
-  selectedFile: string | null;
-  onFileClick: (e: React.MouseEvent, path: string) => void;
-  onFileDoubleClick: (e: React.MouseEvent, path: string) => void;
-  onRemoveFile: (path: string) => void;
-  fileTokens: Record<string, string>;
-  fileObjects: Record<string, File>;
-  videoFiles: Set<string>;
-}
+type CellData = Required<FileGridProps> & { columnCount: number };
 
 const COL_WIDTH = 152;
 const SCROLLBAR = 6;
 const CARD_CHROME = 28;
 
-type CellComponentProps = {
-  ariaAttributes: { "aria-colindex": number; role: "gridcell" };
-  rowIndex: number;
-  columnIndex: number;
-  style: React.CSSProperties;
-} & CellData;
 
 const MemoizedFileGridCell = React.memo(function FileGridCell(
-  { rowIndex, columnIndex, style, files, columnCount, selectedFiles, selectedFile, onFileClick, onFileDoubleClick, onRemoveFile, fileTokens, fileObjects, videoFiles }: CellComponentProps
+  { rowIndex, columnIndex, style, files, columnCount, selectedFiles, selectedFile, onFileClick, onFileDoubleClick, onRemoveFile, fileTokens, fileObjects, videoFiles }: CellComponentProps<CellData>
 ): React.ReactElement | null {
   const idx = rowIndex * columnCount + columnIndex;
   if (idx >= files.length) return <div style={style} />;
@@ -100,7 +83,7 @@ export default function FileGrid({ files, selectedFiles, selectedFile, onFileCli
           rowCount={rowCount}
           rowHeight={columnWidth + CARD_CHROME}
           overscanCount={3}
-          cellComponent={MemoizedFileGridCell as (props: CellComponentProps) => React.ReactElement | null}
+          cellComponent={MemoizedFileGridCell as (props: CellComponentProps<CellData>) => React.ReactElement | null}
           cellProps={cellProps}
         />
       )}

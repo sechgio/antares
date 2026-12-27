@@ -1,3 +1,4 @@
+import type { User } from '@supabase/supabase-js';
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import type { AppUser } from './types';
 import { reportFrontendError } from '../utils/observability';
@@ -67,8 +68,10 @@ async function _fetchProfile(
   }
 }
 
+type UserIdentity = Pick<User, 'id'> & Partial<Pick<User, 'email' | 'created_at'>>;
+
 function _mapUser(
-  supabaseUser: { id: string; email?: string; created_at?: string },
+  supabaseUser: UserIdentity,
   profile: ProfileSnapshot | null,
 ): AppUser {
   return {
@@ -113,7 +116,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const applyAuthenticatedUser = useCallback(async (
-    supabaseUser: { id: string; email?: string; created_at?: string },
+    supabaseUser: UserIdentity,
     gen: number,
   ): Promise<boolean> => {
     const profile = await _fetchProfile(clientRef.current, supabaseUser.id);
@@ -172,7 +175,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const deferredProfileFetches = new Set<ReturnType<typeof setTimeout>>();
 
     const deferProfileFetch = (
-      supabaseUser: { id: string; email?: string; created_at?: string },
+      supabaseUser: UserIdentity,
       gen: number,
     ) => {
       const timer = setTimeout(() => {

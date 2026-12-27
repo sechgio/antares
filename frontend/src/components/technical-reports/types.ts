@@ -1,6 +1,6 @@
-import type { ReportStatus, ReservoirType } from '../../types/reports';
+import type { ReportStatus, ReservoirType, CheckState } from '../../types/reports';
 
-export type CheckState = 'normal' | 'critico' | 'unchecked';
+export type { CheckState };
 
 interface ReportMetadata {
   informe_id: number;
@@ -72,41 +72,34 @@ interface DiameterMap {
   [diameter: string]: number;
 }
 
-export interface ValvulasData {
+interface EquipmentData {
   [key: string]: DiameterMap | number | string;
   diametros: DiameterMap;
-  impulsion: DiameterMap;
   aduccion: DiameterMap;
-  bypass: DiameterMap;
   desague: DiameterMap;
   operativas: number;
   no_operativas: number;
-  observaciones_conduccion: string;
-  sugerencias_conduccion: string;
-  observaciones_impulsion: string;
-  sugerencias_impulsion: string;
   observaciones_aduccion: string;
   sugerencias_aduccion: string;
-  observaciones_bypass: string;
-  sugerencias_bypass: string;
   observaciones_desague: string;
   sugerencias_desague: string;
 }
 
-export interface CanastillasData {
-  [key: string]: DiameterMap | number | string;
-  diametros: DiameterMap;
-  aduccion: DiameterMap;
+export interface ValvulasData extends EquipmentData {
+  impulsion: DiameterMap;
+  bypass: DiameterMap;
+  observaciones_conduccion: string;
+  sugerencias_conduccion: string;
+  observaciones_impulsion: string;
+  sugerencias_impulsion: string;
+  observaciones_bypass: string;
+  sugerencias_bypass: string;
+}
+
+export interface CanastillasData extends EquipmentData {
   succion: DiameterMap;
-  desague: DiameterMap;
-  operativas: number;
-  no_operativas: number;
-  observaciones_aduccion: string;
-  sugerencias_aduccion: string;
   observaciones_succion: string;
   sugerencias_succion: string;
-  observaciones_desague: string;
-  sugerencias_desague: string;
 }
 
 export const DEFAULT_MEDIDA_LABEL_DIAMETRO = 'DIAMETRO';
@@ -136,9 +129,7 @@ export interface TechnicalReport {
   last_modified: string;
 }
 
-export interface TechnicalReportListItem {
-  id: string;
+export interface TechnicalReportListItem extends Pick<TechnicalReport, 'id' | 'status'> {
   metadata: Pick<ReportMetadata, 'informe_id'>;
   header: Pick<ReportHeader, 'cs' | 'codigo_infraestructura'>;
-  status: ReportStatus;
 }

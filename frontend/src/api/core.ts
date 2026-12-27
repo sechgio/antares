@@ -3,22 +3,29 @@ import { errorMessage } from '@/utils/errors';
 import { reportFrontendError } from '../utils/observability';
 import { retryIpcRead } from './ipcRetry';
 
+type BackendRestartResult = { success: boolean; state: string };
+type UpdateResult = { success: boolean; reason?: string };
+export type UpdateEvent = { status: string; version: string | null; progress: number; message?: string };
+type CanvasAssetInfo = { asset_id: string; ref: string; bytes: number };
+export type ElectronApi = NonNullable<Window['electronAPI']>;
+export type IpcInvoke = typeof _invoke;
+
 declare global {
   interface Window {
     electronAPI?: {
       agentPolicyPreviewAvailable?: boolean;
       agentFileApprovalCardAvailable?: boolean;
       invoke: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
-      backendStatus: () => Promise<{ state: string; ready: boolean; lastError: { kind: string; message: string; stderrTail: string } | null; stderrTail: string }>;
-      backendRestart: () => Promise<{ success: boolean; state: string }>;
+      backendStatus: () => Promise<BackendStatus>;
+      backendRestart: () => Promise<BackendRestartResult>;
       onNotify: (callback: (method: string, params: unknown) => void) => () => void;
       minimizeWindow: () => Promise<unknown>;
       maximizeWindow: () => Promise<unknown>;
       closeWindow: () => Promise<unknown>;
       setWindowBackground?: (color: string) => Promise<unknown>;
-      autoUpdateCheck: () => Promise<{ success: boolean; reason?: string }>;
-      autoUpdateInstall: () => Promise<{ success: boolean; reason?: string }>;
-      onAutoUpdateStatus: (callback: (data: { status: string; version: string | null; progress: number; message?: string }) => void) => () => void;
+      autoUpdateCheck: () => Promise<UpdateResult>;
+      autoUpdateInstall: () => Promise<UpdateResult>;
+      onAutoUpdateStatus: (callback: (data: UpdateEvent) => void) => () => void;
       getPathForFile: (file: File) => string;
       canvasFlushAck?: (saved?: boolean) => Promise<unknown>;
       fileStagedCreate?: (name: string, size: number) => Promise<{ token: string }>;
@@ -26,9 +33,9 @@ declare global {
       fileStagedComplete?: (token: string) => Promise<{ file_token: string }>;
       fileStagedAbort?: (token: string) => Promise<unknown>;
       cleanupFileToken?: (token: string) => Promise<{ cleaned: boolean }>;
-      canvasAssetPut?: (chunk: ArrayBuffer | Uint8Array) => Promise<{ asset_id: string; ref: string; bytes: number }>;
+      canvasAssetPut?: (chunk: ArrayBuffer | Uint8Array) => Promise<CanvasAssetInfo>;
       canvasAssetGet?: (ref: string) => Promise<{ ref: string; chunk: ArrayBuffer; bytes: number }>;
-      canvasAssetInfo?: (ref: string) => Promise<{ ref: string; asset_id: string; bytes: number }>;
+      canvasAssetInfo?: (ref: string) => Promise<CanvasAssetInfo>;
       reportRendererError?: (report: Record<string, unknown>) => void;
       reportRendererEvent?: (event: string, fields?: Record<string, unknown>, level?: string) => void;
     };
@@ -162,13 +169,15 @@ function stripElectronInvokePrefix(message: string): string {
   return message.replace(ELECTRON_INVOKE_PREFIX, '');
 }
 
-function antaresErrorFromPayload(raw: {
+interface IpcErrorPayload {
   message?: unknown;
   code?: unknown;
   category?: unknown;
   details?: unknown;
   request_id?: unknown;
-}, fallbackMessage: string): AntaresAPIError {
+}
+
+function antaresErrorFromPayload(raw: IpcErrorPayload, fallbackMessage: string): AntaresAPIError {
   return new AntaresAPIError(
     typeof raw.message === 'string' ? raw.message : fallbackMessage,
     typeof raw.code === 'number' ? raw.code : -32000,
@@ -187,13 +196,7 @@ function parseIpcInvokeError(err: unknown): AntaresAPIError | null {
     const body = stripElectronInvokePrefix(err.message);
     if (body.startsWith(ANTARES_IPC_ERROR_PREFIX)) {
       try {
-        const payload = JSON.parse(body.slice(ANTARES_IPC_ERROR_PREFIX.length)) as {
-          message?: unknown;
-          code?: unknown;
-          category?: unknown;
-          details?: unknown;
-          request_id?: unknown;
-        };
+        const payload = JSON.parse(body.slice(ANTARES_IPC_ERROR_PREFIX.length)) as IpcErrorPayload;
         return antaresErrorFromPayload(payload, body);
       } catch {
         return new AntaresAPIError(body);
@@ -204,7 +207,7 @@ function parseIpcInvokeError(err: unknown): AntaresAPIError | null {
 
   if (err && typeof err === 'object' && 'message' in err) {
     return antaresErrorFromPayload(
-      err as { message?: unknown; code?: unknown; category?: unknown; details?: unknown },
+      err as IpcErrorPayload,
       String(err),
     );
   }
@@ -305,18 +308,18 @@ export async function getBackendStatus(): Promise<BackendStatus> {
   if (!window.electronAPI) {
     return { state: 'unavailable', ready: false, lastError: null, stderrTail: '' };
   }
-  const status = await window.electronAPI.backendStatus() as BackendStatus;
+  const status = await window.electronAPI.backendStatus();
   if (!status.ready) _backendSeenReady = false;
   return status;
 }
 
-export async function restartBackend(): Promise<{ success: boolean; state: string }> {
+export async function restartBackend(): Promise<BackendRestartResult> {
   if (!window.electronAPI) {
     throw new Error('Electron IPC no disponible');
   }
   try {
     _backendSeenReady = false;
-    return await (window.electronAPI.backendRestart() as Promise<{ success: boolean; state: string }>);
+    return await window.electronAPI.backendRestart();
   } catch (err: unknown) {
     reportFrontendError({
       kind: 'api_error',

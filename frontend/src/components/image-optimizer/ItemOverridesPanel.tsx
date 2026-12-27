@@ -5,15 +5,18 @@ import { IMAGE_OPTIMIZER_PRESETS } from './presets';
 import { FormField, SettingSwitchRow, ThemeSelect, formControlClassName } from './ui';
 import Button from '@/components/ui/Button';
 
-interface ItemOverridesPanelProps {
-  item: ImageItem;
+export interface ItemOverrideActions {
   primaryActionLabel: string;
-  isDirect: boolean;
   onUpdateCustomFilename: (id: string, value: string) => void;
   onUpdatePresetOverride: (id: string, value: PresetId | null) => void;
   onToggleSkipCompression: (id: string, value: boolean) => void;
   onToggleExcluded: (id: string, value: boolean) => void;
   onClearPresetOverride: (id: string) => void;
+}
+
+interface ItemOverridesPanelProps extends ItemOverrideActions {
+  item: ImageItem;
+  isDirect: boolean;
 }
 
 export default function ItemOverridesPanel({

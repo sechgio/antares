@@ -1,3 +1,4 @@
+import schema from '../../../../../shared/canvas-schema.json';
 import {
   normalizeDocument,
   newId,
@@ -12,11 +13,7 @@ import { bytesToBase64 } from '../../../utils/bytesToBase64';
 
 const MANIFEST_SCHEMA = 'antares.canvas.pdf';
 const MANIFEST_VERSION = 1;
-const KNOWN_LAYER_TYPES = new Set([
-  'text', 'image', 'frame', 'component', 'field', 'logo', 'imageSlot', 'rect',
-  'grid', 'group', 'table', 'checkbox', 'signature', 'line', 'ellipse', 'arrow',
-  'polygon', 'star', 'diamond', 'hexagon', 'pentagon', 'boolean',
-]);
+const KNOWN_LAYER_TYPES = new Set(schema.layerTypes);
 
 interface CanvasPdfManifest {
   schema: typeof MANIFEST_SCHEMA;

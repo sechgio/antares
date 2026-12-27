@@ -24,6 +24,8 @@ import type {
   PdfUnsupportedReason,
 } from './pdfImportTypes';
 
+type ExtractedContent = Required<Pick<PdfPageExtraction, 'primitives' | 'warnings' | 'issues'>>;
+
 type PdfRecord = Record<string, unknown>;
 type PdfOperatorList = { fnArray?: unknown[]; argsArray?: unknown[][] };
 interface PdfImageBudget {
@@ -295,7 +297,7 @@ async function extractOperators(
   pdfjs: typeof import('pdfjs-dist'),
   limits: PdfImportLimits,
   imageBudget: PdfImageBudget,
-): Promise<{ primitives: PdfPrimitive[]; warnings: string[]; issues: PdfImportIssue[] }> {
+): Promise<ExtractedContent> {
   const functions = Array.isArray(operatorList.fnArray) ? operatorList.fnArray : [];
   const argsArray = Array.isArray(operatorList.argsArray) ? operatorList.argsArray : [];
   const names = operatorNames(pdfjs.OPS);
@@ -430,7 +432,7 @@ function extractText(
   pageNumber: number,
   textContent: unknown,
   limits: PdfImportLimits,
-): { primitives: PdfPrimitive[]; warnings: string[]; issues: PdfImportIssue[] } {
+): ExtractedContent {
   const content = asRecord(textContent);
   const items = Array.isArray(content.items) ? content.items : [];
   const styles = asRecord(content.styles);
@@ -476,7 +478,7 @@ function extractText(
 function extractAnnotations(
   pageNumber: number,
   annotations: unknown,
-): { primitives: PdfPrimitive[]; warnings: string[]; issues: PdfImportIssue[] } {
+): ExtractedContent {
   const list = Array.isArray(annotations) ? annotations : [];
   const primitives: PdfPrimitive[] = [];
   const warnings: string[] = [];

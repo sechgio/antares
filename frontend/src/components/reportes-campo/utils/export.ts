@@ -10,6 +10,13 @@ import type { CampoPanel, LogoData, PhotoFile, ReportTypeConfig } from '../types
 import { safeFilenamePart } from '../../../utils/filename';
 import { askPdfSavePath } from '../../../utils/deliverRenderedDocument';
 
+type PanelContent = Pick<CampoPanel, 'header' | 'photos'>;
+interface ReportBranding {
+  config: ReportTypeConfig;
+  logoLeft: string | null;
+  logoRight: string | null;
+}
+
 interface ExportReportPdfResult {
     cancelled?: boolean;
     filename?: string;
@@ -76,13 +83,7 @@ function buildPanelPagesHtml({
     photos,
     logoLeft,
     logoRight,
-}: {
-    config: ReportTypeConfig;
-    header: Record<string, string>;
-    photos: PhotoFile[];
-    logoLeft: string | null;
-    logoRight: string | null;
-}): string {
+}: ReportBranding & PanelContent): string {
     const pages = chunkArray(photos, config.photosPerPage || CHUNK_SIZE);
     return pages
         .map((images, index) =>
@@ -124,13 +125,7 @@ export function buildReportPdfHtml({
     photos,
     logoLeft,
     logoRight,
-}: {
-    config: ReportTypeConfig;
-    header: Record<string, string>;
-    photos: PhotoFile[];
-    logoLeft: string | null;
-    logoRight: string | null;
-}): string {
+}: ReportBranding & PanelContent): string {
     const body = buildPanelPagesHtml({ config, header, photos, logoLeft, logoRight });
     return wrapReportHtml(body);
 }
@@ -140,15 +135,7 @@ export function buildConsolidatedReportPdfHtml({
     panels,
     logoLeft,
     logoRight,
-}: {
-    config: ReportTypeConfig;
-    panels: Array<{
-        header: Record<string, string>;
-        photos: PhotoFile[];
-    }>;
-    logoLeft: string | null;
-    logoRight: string | null;
-}): string {
+}: ReportBranding & { panels: PanelContent[] }): string {
     const body = panels
         .filter((panel) => panel.photos.length > 0)
         .map((panel) => buildPanelPagesHtml({

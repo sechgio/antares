@@ -31,11 +31,22 @@ export interface ImageOptimizerSaveFilesResponse {
   skipped: ImageOptimizerSaveSkippedEntry[];
 }
 
+export interface OptimizerSaveFilesBody {
+  files: Array<{ filename: string; file_token?: string; content_b64?: string }>;
+  output_folder: string;
+}
+
+export interface TelemetryMetric {
+  name: string;
+  value: number;
+  rating?: string;
+  delta?: number;
+  id?: string;
+  navigationType?: string;
+}
+
 export const toolsApi = {
-  imageOptimizerSaveFiles: (body: {
-    files: Array<{ filename: string; file_token?: string; content_b64?: string }>;
-    output_folder: string;
-  }) =>
+  imageOptimizerSaveFiles: (body: OptimizerSaveFilesBody) =>
     _invoke<ImageOptimizerSaveFilesResponse>('image_optimizer_save_files', body),
 
   templatesList: (params?: { recursive?: boolean }) =>
@@ -48,13 +59,7 @@ export const toolsApi = {
   htmlToPdf: (body: HtmlToPdfBody) =>
     _invoke<HtmlToPdfResponse>('html_to_pdf', body),
 
-  telemetry: (body: {
-    name: string;
-    value: number;
-    rating?: string;
-    delta?: number;
-    id?: string;
-    navigationType?: string;
+  telemetry: (body: TelemetryMetric & {
     url?: string;
     timestamp?: number;
   }) => _invoke<{ ok: boolean }>('telemetry', body),

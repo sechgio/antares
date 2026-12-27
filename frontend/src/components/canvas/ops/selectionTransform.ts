@@ -1,5 +1,4 @@
-import type { CanvasGuide, CanvasLayer } from '../types';
-import { mm, parseMm } from '../types';
+import { mm, parseMm, type CanvasPageSize, type CanvasGuide, type CanvasLayer } from '../types';
 import { MM_TO_PX } from './drawHelpers';
 import { applyLineStrokeWeight, mmToPxLength } from './layerStyle';
 import { layerBounds, layerLocalBounds, parseRotateDeg, rectsOverlap, type RectMm } from './layerBounds';
@@ -15,7 +14,7 @@ export type { RectMm };
 
 export type HandlePos = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
-export type SmartGuide = { axis: 'x' | 'y'; pos: number; from?: number; to?: number };
+export type SmartGuide = { axis: CanvasGuide['axis']; pos: number; from?: number; to?: number };
 
 const SNAP_THRESHOLD_MM = 0.5;
 export const SNAP_THRESHOLD_MAX_MM = 10;
@@ -416,7 +415,7 @@ export function computeResizeBox(
 export type SnapRails = { xs: number[]; ys: number[] };
 
 export function snapGuidePosition(
-  axis: 'x' | 'y',
+  axis: CanvasGuide['axis'],
   posMm: number,
   rails: SnapRails,
   thresholdMm: number,
@@ -428,7 +427,7 @@ export function snapGuidePosition(
 function collectGuidePositions(
   layers: CanvasLayer[],
   excludeIds: Set<string>,
-  page: { widthMm: number; heightMm: number },
+  page: CanvasPageSize,
   manualGuides: CanvasGuide[] = [],
   pageMarginMm = 0,
 ): SnapRails {
@@ -503,7 +502,7 @@ const guideCacheByLayers = new WeakMap<
 function guidePositionsCached(
   layers: CanvasLayer[],
   excludeIds: Set<string>,
-  page: { widthMm: number; heightMm: number },
+  page: CanvasPageSize,
   manualGuides: CanvasGuide[] = [],
   pageMarginMm = 0,
 ): SnapRails {
@@ -536,7 +535,7 @@ function guidePositionsCached(
 export function prepareSnapRails(
   layers: CanvasLayer[],
   ids: string[],
-  page: { widthMm: number; heightMm: number },
+  page: CanvasPageSize,
   manualGuides: CanvasGuide[] = [],
   pageMarginMm = 0,
 ): SnapRails {
@@ -560,7 +559,7 @@ export interface SnapPlan {
 export function prepareSnapPlan(
   layers: CanvasLayer[],
   ids: string[],
-  page: { widthMm: number; heightMm: number },
+  page: CanvasPageSize,
   manualGuides: CanvasGuide[] = [],
   pageMarginMm = 0,
 ): SnapPlan {
@@ -642,7 +641,7 @@ export function snapMoveWithGuides(
   ids: string[],
   dxMm: number,
   dyMm: number,
-  page: { widthMm: number; heightMm: number },
+  page: CanvasPageSize,
   thresholdMm = SNAP_THRESHOLD_MM,
   manualGuides: CanvasGuide[] = [],
   rails?: SnapRails,
@@ -716,7 +715,7 @@ export function snapResizeBox(
   layers: CanvasLayer[],
   ids: string[],
   box: RectMm,
-  page: { widthMm: number; heightMm: number },
+  page: CanvasPageSize,
   thresholdMm = SNAP_THRESHOLD_MM,
   manualGuides: CanvasGuide[] = [],
   rails?: SnapRails,

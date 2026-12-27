@@ -237,8 +237,8 @@ export default function AgentBrowserPanel({
   };
 
   const run = async (
-    action: 'open' | 'back' | 'forward' | 'reload' | 'tab' | 'new' | 'close' | 'control' | 'allow',
-    extra: { url?: string; user?: boolean; tab?: string } = {},
+    action: Exclude<Parameters<typeof agentApi.agentBrowser>[0], 'state' | 'bounds'>,
+    extra: Pick<NonNullable<Parameters<typeof agentApi.agentBrowser>[1]>, 'url' | 'user' | 'tab'> = {},
   ) => {
     try {
       setState(await agentApi.agentBrowser(action, extra));

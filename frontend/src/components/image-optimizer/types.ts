@@ -13,6 +13,8 @@ type ExportMode = 'zip' | 'individual';
 
 type ProcessingStatus = 'pending' | 'processing' | 'completed' | 'error';
 
+export type ViewMode = 'grid' | 'single';
+export type ProcessScope = 'all' | 'selected';
 export type PreviewTab = 'original' | 'crop' | 'result' | 'compare';
 
 export type PresetId = 'web' | 'social' | 'rename-only' | 'webp' | 'crop-export';

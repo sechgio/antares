@@ -1,4 +1,4 @@
-import type { CanvasDocument } from '../components/canvas/types';
+import type { CanvasDocument, CanvasDocumentSummary } from '../components/canvas/types';
 import type { HistoryStep as CanvasHistoryStep } from '../components/canvas/utils/canvasDiff';
 import { forgetCanvasHistoryTransport, saveCanvasHistoryIncrementally } from './canvasHistoryTransport';
 import { _invoke } from './core';
@@ -20,10 +20,10 @@ export interface CanvasExportCmykPdfBody {
 
 export const canvasApi = {
   canvasList: () =>
-    _invoke<{ documents: Array<{ id: string; name: string; updatedAt?: string }> }>('canvas_list'),
+    _invoke<{ documents: Array<CanvasDocumentSummary> }>('canvas_list'),
   canvasBootstrap: () =>
     _invoke<{
-      documents: Array<{ id: string; name: string; updatedAt?: string }>;
+      documents: Array<CanvasDocumentSummary>;
       document: CanvasDocument | null;
     }>('canvas_bootstrap'),
   canvasGet: (id: string) => _invoke<{ document: CanvasDocument }>('canvas_get', { id }),

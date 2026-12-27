@@ -1,10 +1,8 @@
 import { useEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 import { createGestureRaf } from '../ops/gestureRaf';
-import { pinchViewport } from '../ops/viewportNav';
+import { pinchViewport, type ViewportState } from '../ops/viewportNav';
 
-interface PinchNav {
-  zoom: number;
-  pan: { x: number; y: number };
+export interface PinchNav extends ViewportState {
   onZoom?: (zoom: number) => void;
   onPan?: (pan: { x: number; y: number }) => void;
 }

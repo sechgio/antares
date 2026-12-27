@@ -1,14 +1,10 @@
+import type { McpServer } from '../../api/mcpApi';
 export interface KeyValue {
   key: string;
   value: string;
 }
 
-export interface McpServerDraft {
-  name: string;
-  transport: 'http' | 'stdio';
-  url: string;
-  command: string;
-  args: string[];
+export interface McpServerDraft extends Pick<McpServer, 'name' | 'transport' | 'url' | 'command' | 'args'> {
   secrets: KeyValue[];
 }
 

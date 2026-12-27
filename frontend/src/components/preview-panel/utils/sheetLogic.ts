@@ -1,3 +1,4 @@
+import type { SpreadsheetSheet } from '../../../api/spreadsheetApi';
 import { REPORT_FIELDS } from "../constants";
 import { formatExcelSerialDMY } from "../../../utils/excel";
 import { isDateColumn } from "../utils";
@@ -6,9 +7,7 @@ import {
   naturalSortFilesByName,
 } from "../../../utils/recordMatching";
 
-interface SheetRows {
-  name: string;
-  rows: unknown[][];
+export interface SheetRows extends SpreadsheetSheet {
   rowCount?: number;
 }
 

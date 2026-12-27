@@ -1,7 +1,7 @@
 import { assertCanvasOperationOwner } from '../../../lib/canvasQueueOwner';
 import { api } from '../../../api';
 import { getSupabaseClient } from '../../../lib/supabaseLazy';
-import type { CanvasDocument } from '../types';
+import type { CanvasDocument, CanvasDocumentSummary } from '../types';
 import { normalizeDocument } from '../types';
 import {
   isNewer,
@@ -16,6 +16,7 @@ import { reportFrontendError, reportFrontendEvent } from '../../../utils/observa
 import { errorMessage } from '@/utils/errors';
 import { withTimeout } from '@/utils/async';
 import {
+  type CanvasPushOptions,
   pendingCanvasDeleteIds,
   pendingCanvasDeletes,
   recordPendingCanvasDelete,
@@ -26,7 +27,9 @@ import {
   clearPendingCanvasPush,
 } from './pendingCloudOperations';
 
-type LocalSummary = { id: string; name: string; updatedAt?: string };
+type LocalSummary = CanvasDocumentSummary;
+type RemoteDocument = { document: CanvasDocument; updatedAt: string };
+type AppendResult = { data: unknown; error: { message: string; code?: string; details?: string } | null };
 
 const CLOUD_SYNC_TIMEOUT_MS = 30_000;
 const CLOUD_META_PAGE_SIZE = 200;
@@ -131,7 +134,7 @@ type CanvasRpcResponse<T> = {
 
 export async function pushCanvasDocumentResult(
   doc: CanvasDocument,
-  options?: { forceResurrect?: boolean },
+  options?: CanvasPushOptions,
 ): Promise<CanvasPushResult> {
   const supabase = await getSupabaseClient();
   if (!supabase) return pushResult(doc, false, doc.updatedAt || '');
@@ -246,13 +249,13 @@ export async function pushCanvasDocumentResult(
   if (!upserted || upserted.length === 0) {
     try {
       const appendRes = (await withTimeout(
-        (supabase.rpc as unknown as (n: string, p: unknown) => PromiseLike<{ data: unknown; error: { message: string; code?: string; details?: string } | null }>)(
+        (supabase.rpc as unknown as (n: string, p: unknown) => PromiseLike<AppendResult>)(
           'canvas_append_document_version',
           { p_document_id: doc.id, p_document: doc },
         ),
         CLOUD_SYNC_TIMEOUT_MS,
         'canvas-push-skip-preserve',
-      )) as { data: unknown; error: { message: string; code?: string; details?: string } | null } | null;
+      )) as AppendResult | null;
       if (appendRes?.error && !isMissingRpcError(appendRes.error)) {
         reportFrontendEvent({
           event: 'canvas.push',
@@ -425,7 +428,7 @@ function isValidTimestamp(value: unknown): value is string {
 function remoteDocumentFromRow(
   row: CanvasRemoteDocumentRow,
   documentId: string,
-): { document: CanvasDocument; updatedAt: string } {
+): RemoteDocument {
   if (!documentId || !row.document || typeof row.document !== 'object') {
     throw new Error('Invalid remote Canvas document snapshot');
   }
@@ -458,7 +461,7 @@ type TargetedCanvasPullResult =
 
 function targetedPullConflict(
   localDoc: CanvasDocument,
-  remote: { document: CanvasDocument; updatedAt: string },
+  remote: RemoteDocument,
 ): TargetedCanvasPullResult {
   return { kind: 'conflict', conflict: {
     localDoc, remoteDoc: remote.document,
@@ -576,7 +579,7 @@ let opChain: Promise<unknown> = Promise.resolve();
 
 const pendingPushById = new Map<
   string,
-  { id: string; doc?: CanvasDocument; options?: { forceResurrect?: boolean } }
+  { id: string; doc?: CanvasDocument; options?: CanvasPushOptions }
 >();
 let pushFlushQueued = false;
 let pushFlushPromise: Promise<void> | null = null;
@@ -994,7 +997,7 @@ function hasBlockedPushes() {
 
 export async function queueCanvasCloudPush(
   doc: CanvasDocument,
-  options?: { forceResurrect?: boolean },
+  options?: CanvasPushOptions,
 ): Promise<void> {
   recordPendingCanvasPush({ id: doc.id, options });
   pendingPushById.set(doc.id, { id: doc.id, doc, options });

@@ -79,7 +79,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
     }, 200);
   }, []);
 
-  const confirm = useCallback((opts: Omit<DialogOptions, 'onConfirm' | 'onCancel'>): Promise<boolean> => {
+  const confirm = useCallback<DialogContextValue['confirm']>((opts) => {
     return new Promise((resolve) => {
       if (!mountedRef.current) { resolve(false); return; }
       openDialog({
@@ -98,7 +98,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
     });
   }, [closeDialog, openDialog]);
 
-  const alert = useCallback((opts: Omit<DialogOptions, 'type' | 'cancelLabel' | 'onConfirm' | 'onCancel'>): Promise<void> => {
+  const alert = useCallback<DialogContextValue['alert']>((opts) => {
     return new Promise((resolve) => {
       if (!mountedRef.current) { resolve(); return; }
       openDialog({

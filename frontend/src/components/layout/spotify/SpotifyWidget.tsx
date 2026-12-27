@@ -29,6 +29,7 @@ import { useBrowseWidthPopover } from '../widgets/widgetPopover';
 import { api } from '../../../api';
 import { errorMessage } from '@/utils/errors';
 import {
+  type RawTrack,
   T,
   createSpotifyController,
   useValue,
@@ -187,9 +188,7 @@ function SearchResults({ controller, query }: { controller: SpotifyController; q
     };
   }, [query]);
 
-  const tracks = ((data?.tracks as { items?: unknown[] } | undefined)?.items || []) as Array<{
-    id?: string; uri?: string; name?: string; artists?: Array<{ name?: string }>; album?: { name?: string };
-  }>;
+  const tracks = ((data?.tracks as { items?: unknown[] } | undefined)?.items || []) as Array<RawTrack>;
   const albums = ((data?.albums as { items?: unknown[] } | undefined)?.items || []) as Array<{
     uri?: string; name?: string; artists?: Array<{ name?: string }>;
   }>;
@@ -340,11 +339,11 @@ function QueueTab() {
     void (async () => {
       try {
         const data = (await api.spotifyQueue({ action: 'get' })) as {
-          currently_playing?: { name?: string; artists?: Array<{ name?: string }>; uri?: string; album?: { name?: string } };
-          queue?: Array<{ name?: string; artists?: Array<{ name?: string }>; uri?: string; album?: { name?: string } }>;
+          currently_playing?: RawTrack;
+          queue?: Array<RawTrack>;
         };
         if (cancelled) return;
-        const lite = (t?: { name?: string; artists?: Array<{ name?: string }>; uri?: string; album?: { name?: string } }): TrackLite | null =>
+        const lite = (t?: RawTrack): TrackLite | null =>
           t?.name
             ? { name: t.name, uri: t.uri, artists: (t.artists || []).map((a) => a?.name).filter(Boolean).join(', '), album: t.album?.name || '' }
             : null;
@@ -392,7 +391,7 @@ function QueueTab() {
 }
 
 function SavedTab({ controller }: { controller: SpotifyController }) {
-  const [items, setItems] = useState<Array<{ added_at?: string; track?: { id?: string; uri?: string; name?: string; artists?: Array<{ name?: string }>; album?: { name?: string } } }>>([]);
+  const [items, setItems] = useState<Array<{ added_at?: string; track?: RawTrack }>>([]);
   const [failed, setFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 

@@ -19,7 +19,7 @@ export default function PdfImportOptionsDialog({
   const maxSelectablePage = Math.min(preflight.pageCount, DEFAULT_PDF_IMPORT_LIMITS.maxPages);
   const [pageStart, setPageStart] = useState(1);
   const [pageEnd, setPageEnd] = useState(Math.max(1, maxSelectablePage));
-  const [mixedPagePolicy, setMixedPagePolicy] = useState<'reject' | 'scale-to-first'>('reject');
+  const [mixedPagePolicy, setMixedPagePolicy] = useState<PdfImportOptionsValue['mixedPagePolicy']>('reject');
 
   const clampPage = (value: number, fallback: number) => {
     if (!Number.isFinite(value)) return fallback;

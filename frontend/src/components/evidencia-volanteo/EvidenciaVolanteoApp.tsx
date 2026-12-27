@@ -1,3 +1,4 @@
+import type { DocumentFormat } from '@/utils/deliverRenderedDocument';
 import { useCallback, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Loader2 } from 'lucide-react';
 import { useToast } from '../../hooks/useToast';
@@ -26,7 +27,7 @@ export default function EvidenciaVolanteoApp() {
   const session = useEvidenciaSession();
   const { addToast } = useToast();
   const { confirm } = useDialog();
-  const [exportFormat, setExportFormat] = useState<'pdf' | 'docx'>('pdf');
+  const [exportFormat, setExportFormat] = useState<DocumentFormat>('pdf');
   const [logoError, setLogoError] = useState<string | null>(null);
 
   const handleLogoChange = useCallback((side: 'left' | 'right', file: File | null) => {

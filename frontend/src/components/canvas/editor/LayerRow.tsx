@@ -1,3 +1,4 @@
+import type { LayerTreeDropPosition } from '@/components/canvas/ops/layerOps';
 import { memo, useEffect, useRef, type RefObject } from 'react';
 import {
   ChevronDown,
@@ -24,13 +25,13 @@ import {
   Component,
   Frame,
 } from 'lucide-react';
-import { isLayerContainer } from '../ops/layerTree';
+import { isLayerContainer, type FlatLayerRow } from '../ops/layerTree';
 import type { CanvasLayer } from '../types';
 import { isImageLayerType, isTextualLayerType } from '../layerKinds';
 import { getThumbnailUrl } from '../utils/imageBlobStore';
 import { VisibilityIcon } from './VisibilityIcon';
 import Button from '@/components/ui/Button';
-export type CapasDropPosition = 'before' | 'after' | 'inside';
+export type CapasDropPosition = LayerTreeDropPosition;
 
 function capasDropPosition(
   layer: CanvasLayer,
@@ -75,10 +76,7 @@ function layerIcon(type: CanvasLayer['type'], value?: string) {
   return <Layers className="h-3 w-3" />;
 }
 
-interface LayerRowProps {
-  layer: CanvasLayer;
-  depth: number;
-  hasChildren: boolean;
+interface LayerRowProps extends FlatLayerRow {
   expanded: boolean;
   selected: boolean;
   renaming: boolean;

@@ -12,7 +12,7 @@ type ListNode = {
   children: ListNode[];
 };
 
-type RenderInline = (value: string, key: string) => ReactNode[];
+export type RenderInline = (value: string, key: string) => ReactNode[];
 
 function listTree(items: MarkdownListItem[]): ListNode[] {
   const root: ListNode[] = [];
@@ -40,7 +40,7 @@ function itemContent(item: MarkdownListItem, key: string, renderInline: RenderIn
 }
 
 function groupNodes(nodes: ListNode[]) {
-  const groups: { kind: 'ul' | 'ol'; nodes: ListNode[] }[] = [];
+  const groups: { kind: MarkdownListItem['kind']; nodes: ListNode[] }[] = [];
   for (const node of nodes) {
     const latest = groups[groups.length - 1];
     if (latest?.kind === node.item.kind) latest.nodes.push(node);

@@ -1,3 +1,4 @@
+import type { WriteDiffPreview } from '../../api/agentApi';
 export type DiffLine = {
   kind: 'context' | 'add' | 'remove';
   text: string;
@@ -57,13 +58,7 @@ function lines(text: string): string[] {
   return parts;
 }
 
-export type WriteDiffPreview = {
-  added_lines: number;
-  removed_lines: number;
-  unchanged: boolean;
-  preview: string;
-  truncated: boolean;
-};
+export type { WriteDiffPreview } from '../../api/agentApi';
 
 export function parseUnifiedDiff(preview: WriteDiffPreview): FileChange {
   const lines: DiffLine[] = [];

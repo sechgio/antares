@@ -1,3 +1,4 @@
+import type { CustomTemplate, CustomColumn as PreviewColumn } from './PreviewPanel';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WithHoverTooltip } from "@/components/ui/HoverTooltip";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -29,6 +30,7 @@ import TemplatePicker from "./TemplatePicker";
 import { REPORT_FIELDS } from "./constants";
 import { validateTemplateStructure } from "./utils";
 import {
+  type SheetRows,
   computeAutoMappings,
   filterImagesForRecord,
   pickSheetToLoad,
@@ -50,17 +52,9 @@ import "./template-picker.css";
 import Button from "@/components/ui/Button";
 import { errorMessage } from "@/utils/errors";
 
-interface TemplateInfo {
-  id: string;
-  name: string;
-  filename: string;
-}
+type TemplateInfo = Pick<Awaited<ReturnType<typeof api.templatesList>>['templates'][number], 'id' | 'name' | 'filename'>;
 
-interface CustomColumn {
-  id: string;
-  name: string;
-  mappedTo: string;
-}
+type CustomColumn = Required<PreviewColumn>;
 
 const CUSTOM_COLS_KEY = "antares_preview_custom_columns";
 const loadPreviewPanel = () => import("./PreviewPanel");
@@ -76,7 +70,7 @@ export default function PreviewPanelView() {
   const [headers, setHeaders] = useState<string[]>([]);
   const [images, setImages] = useState<File[]>([]);
   const [sheets, setSheets] = useState<
-    Array<{ name: string; rows: unknown[][]; rowCount?: number }>
+    Array<SheetRows>
   >([]);
   const [selectedSheetName, setSelectedSheetName] = useState("");
   const { spillToken, setSpillToken, spillTokenRef, releaseSpillToken } =
@@ -102,10 +96,7 @@ export default function PreviewPanelView() {
   const { logoLeft, logoRight, handleLogoUpload } =
     usePersistedLogos((message) => addToast({ message, type: "error" }));
 
-  const [customTemplate, setCustomTemplate] = useState<{
-    name: string;
-    content: string;
-  } | null>(null);
+  const [customTemplate, setCustomTemplate] = useState<CustomTemplate | null>(null);
   const [templateStatus, setTemplateStatus] = useState<
     "valid" | "invalid" | null
   >(null);
@@ -291,7 +282,7 @@ export default function PreviewPanelView() {
   }, []);
 
   const loadSheetData = useCallback(
-    (sheet: { name: string; rows: unknown[][] }) => {
+    (sheet: SheetRows) => {
       const result = rowsToRecords(sheet.rows);
       if ("error" in result) {
         addToast({ message: `Hoja «${sheet.name}»: ${result.error}`, type: "error" });
@@ -366,7 +357,7 @@ export default function PreviewPanelView() {
 
   const applyParsedSheets = useCallback(
     (
-      allSheets: { name: string; rows: unknown[][]; rowCount?: number }[],
+      allSheets: SheetRows[],
       warnings?: string[],
       spillBacked = false,
     ) => {
@@ -402,18 +393,7 @@ export default function PreviewPanelView() {
   const parseFile = async (file: File) => {
     const parseGen = ++parseGenRef.current;
     const prevSpill = spillTokenRef.current;
-    const win = window as unknown as {
-      electronAPI?: {
-        fileStagedCreate: (n: string, s: number) => Promise<{ token: string }>;
-        fileStagedAppend: (
-          t: string,
-          c: ArrayBuffer | Uint8Array | string,
-        ) => Promise<unknown>;
-        fileStagedComplete: (t: string) => Promise<{ file_token: string }>;
-      };
-    };
-
-    if (!win.electronAPI?.fileStagedCreate) {
+    if (!window.electronAPI?.fileStagedCreate) {
       addToast({
         message: "Importar Excel requiere la app de escritorio Antares",
         type: "error",

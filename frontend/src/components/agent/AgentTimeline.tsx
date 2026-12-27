@@ -1,7 +1,40 @@
 import { Fragment, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppWindow, ArrowLeft, ArrowRight, Ban, BookOpen, Camera, ChevronDown, ChevronRight, CircleCheck, Download, FilePen, FileText, FolderOpen, Globe, Hand, Keyboard, ListChecks, Loader2, Monitor, Mouse, Move, MousePointerClick, Network, Package, Plug, RotateCw, Search, ShieldCheck, Terminal, TriangleAlert, Upload, Wrench } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-import type { agentApi, AgentApproval, AgentArtifact, AgentChannel, AgentMessage, AgentPanel, AgentQuestion, AgentToolCall, MailDraftPreview } from '../../api/agentApi';
+import {
+  AppWindow,
+  ArrowLeft,
+  ArrowRight,
+  Ban,
+  BookOpen,
+  Camera,
+  ChevronDown,
+  ChevronRight,
+  CircleCheck,
+  Download,
+  FilePen,
+  FileText,
+  FolderOpen,
+  Globe,
+  Hand,
+  Keyboard,
+  ListChecks,
+  Loader2,
+  Monitor,
+  Mouse,
+  Move,
+  MousePointerClick,
+  Network,
+  Package,
+  Plug,
+  RotateCw,
+  Search,
+  ShieldCheck,
+  Terminal,
+  TriangleAlert,
+  Upload,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react';
+import type { agentApi, AgentApproval, AgentArtifact, AgentChannel, AgentMessage, AgentPanel, AgentQuestion, AgentToolCall, MailDraftPreview, AgentDecisionRule } from '../../api/agentApi';
 import Button from '../ui/Button';
 import Toggle from '../ui/Toggle';
 import AgentAvatar from './AgentAvatar';
@@ -1158,7 +1191,7 @@ export function ApprovalCard({
   busy: boolean;
   decision?: 'approve' | 'deny';
   onDecide: (id: string, ok: boolean, opts?: Parameters<typeof agentApi.agentApprove>[1]) => void;
-  onRule?: (channel: AgentChannel, rule: 'allow' | 'deny') => void;
+  onRule?: (channel: AgentChannel, rule: AgentDecisionRule) => void;
 }) {
   const { params, context } = approval;
   const sendingMail = approval.method === 'mail_send';

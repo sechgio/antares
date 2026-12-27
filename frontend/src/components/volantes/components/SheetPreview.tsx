@@ -1,22 +1,14 @@
 import { forwardRef, useLayoutEffect, useRef, useState } from "react";
 import FlyerCard from "./FlyerCard";
 import type {
-  BrandConfig,
-  FooterConfig,
-  FlyerEncabezados,
-  FlyerHeading,
+  VolantesDraft,
   FlyerRecord,
   LayoutMode,
 } from "../types";
 
-interface SheetPreviewProps {
-  brand: BrandConfig;
-  footer?: FooterConfig;
-  heading: FlyerHeading;
-  encabezados: FlyerEncabezados;
+interface SheetPreviewProps extends Pick<VolantesDraft, 'brand' | 'heading' | 'encabezados' | 'layoutMode' | 'records'>,
+  Partial<Pick<VolantesDraft, 'footer'>> {
   exportMode?: boolean;
-  layoutMode: LayoutMode;
-  records: FlyerRecord[];
 }
 
 const PAGE_WIDTH = 1123;

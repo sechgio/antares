@@ -1,7 +1,8 @@
+import type { ScheduleProps, TaskStatusProps } from './TaskRowPrimitives';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import { ChartGantt, ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { BoardColumn, Tarea, TareaStatus } from '../../types';
+import type { BoardColumn } from '../../types';
 import { localTodayString } from '../../utils/dates';
 import { computeTaskStats } from '../../utils/filters';
 import {
@@ -32,14 +33,9 @@ import EmptyState, { isEmptyAfterLoad } from '../EmptyState';
 import ViewStatsBar from './ViewStatsBar';
 import Button from '@/components/ui/Button';
 
-interface GanttViewProps {
+interface GanttViewProps extends ScheduleProps {
   loading?: boolean;
-  tareas: Tarea[];
-  columns?: BoardColumn[];
-  onDatesChange: (id: string, startDate: string | null, dueDate: string | null) => void;
-  onAddTask?: () => void;
-  onAddTaskOnDate?: (dueDate: string) => void;
-  onEditTask?: (tarea: Tarea) => void;
+  onDatesChange: NonNullable<ScheduleProps['onDatesChange']>;
 }
 
 type ZoomLevel = GanttZoomLevel;
@@ -70,7 +66,7 @@ function formatRangeDuration(start: string, end: string): string {
   return `${a} – ${b} (${days}d)`;
 }
 
-function StatusDot({ status, color, isDone }: { status: TareaStatus; color: string; isDone?: boolean }) {
+function StatusDot({ status, color, isDone }: TaskStatusProps) {
   if (isDone || status === 'done' || status === 'closed') {
     return (
       <span

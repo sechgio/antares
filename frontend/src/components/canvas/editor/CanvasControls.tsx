@@ -58,7 +58,7 @@ export function CanvasToggleRow({ checked, onChange, label, icon, disabled }: Ca
   );
 }
 
-interface SegmentOption<T extends string> {
+export interface SegmentOption<T extends string> {
   value: T;
   label: string;
 }
@@ -119,14 +119,7 @@ export function CanvasSegmented<T extends string>({
   );
 }
 
-interface CanvasCheckboxProps {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  label?: string;
-  disabled?: boolean;
-}
-
-export function CanvasCheckbox({ checked, onChange, label, disabled }: CanvasCheckboxProps) {
+export function CanvasCheckbox({ checked, onChange, label, disabled }: CanvasToggleProps) {
   return (
     <label
       className="inline-flex items-center gap-2 select-none"

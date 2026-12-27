@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { agentApi, type AgentExternalTrigger, type AgentSession, type AgentTask, type AgentTaskResultTrigger } from '../../api/agentApi';
+import {
+  agentApi,
+  type AgentExternalTrigger,
+  type AgentSession,
+  type AgentTask,
+  type AgentTaskResultTrigger,
+  type TriggerProvider,
+} from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
@@ -34,7 +41,7 @@ function everyText(ms: number): string {
   return `cada ${minutes} min`;
 }
 
-function makeTrigger(type: string, provider: 'google' | 'microsoft', value: string): AgentExternalTrigger | AgentTaskResultTrigger | undefined {
+function makeTrigger(type: string, provider: TriggerProvider, value: string): AgentExternalTrigger | AgentTaskResultTrigger | undefined {
   if (type === 'email_received') return { type, provider, query: value };
   if (type === 'drive_file_added') return { type, provider, folder_id: value };
   if (type === 'webhook') return { type, path: value };
@@ -91,7 +98,7 @@ export default function AgentRoutines({ profileId, maxRoutines = 3 }: {
   const [content, setContent] = useState('');
   const [minutes, setMinutes] = useState('1440');
   const [triggerType, setTriggerType] = useState('interval');
-  const [provider, setProvider] = useState<'google' | 'microsoft'>('google');
+  const [provider, setProvider] = useState<TriggerProvider>('google');
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const conversations = sessions.map((session) => ({ value: session.id, label: session.title || 'Sin título' }));

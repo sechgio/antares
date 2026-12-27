@@ -1,3 +1,4 @@
+import type { AlignMode } from '@/components/canvas/ops/layerOps';
 import type { FC } from 'react';
 import type { CanvasLayer } from '../../types';
 
@@ -24,7 +25,7 @@ export interface SectionProps {
   setMeta: (patch: NonNullable<CanvasLayer['meta']>) => void;
   setMetaLive: (patch: NonNullable<CanvasLayer['meta']>) => void;
   onCommitLive?: () => void;
-  onAlign: (align: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
+  onAlign: (align: AlignMode) => void;
   multiSelection?: boolean;
   logoSideConflict?: boolean;
   zOrder: ZOrderCallbacks;

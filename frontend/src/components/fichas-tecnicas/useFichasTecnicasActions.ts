@@ -1,28 +1,16 @@
-import {
-  useCallback,
-  useEffect,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
 import { useKeyboardShortcut } from "../../hooks/useKeyboardShortcut";
-import type { ReportWorkspaceMobileTab } from "../../hooks/useReportWorkspace";
+import type { ReportWorkspaceActions } from '../../hooks/useReportWorkspace';
 import { changeLogoFile } from "../../utils/logoFile";
 import { renderPdfDownload } from "../../utils/renderPdfDownload";
 import { fichasTecnicasApi } from "./api";
 import { formatIpcError } from "./formatIpcError";
 import type { FichaTecnica, FichaTecnicaListItem } from "./types";
 
-interface WorkspaceSlice {
-  fichas: FichaTecnicaListItem[];
-  formData: FichaTecnica | null;
-  hasChanges: boolean;
-  runOperation: (op: () => Promise<void>) => Promise<void>;
-  saveCurrent: () => Promise<FichaTecnica | null>;
-  setMobileTab: Dispatch<SetStateAction<ReportWorkspaceMobileTab>>;
-}
+type Workspace = ReportWorkspaceActions<FichaTecnica, FichaTecnicaListItem>;
+type WorkspaceSlice = Omit<Workspace, 'reports'> & { fichas: Workspace['reports'] };
 
 export function useFichasTecnicasActions(workspace: WorkspaceSlice) {
   const { addToast } = useToast();

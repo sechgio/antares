@@ -41,7 +41,7 @@ interface ProcessRunnerHookResult {
   running: boolean;
   pollError: string | null;
   pollStatus: () => Promise<void>;
-  startProcess: (body: ProcessBody) => Promise<{ started: boolean; reason?: string; job_id?: string } | undefined>;
+  startProcess: (body: ProcessBody) => Promise<Awaited<ReturnType<typeof api.startProcess>> | undefined>;
   cancelProcess: () => Promise<void>;
 }
 

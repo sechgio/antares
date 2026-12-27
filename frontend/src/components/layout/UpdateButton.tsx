@@ -1,3 +1,4 @@
+import type { UpdateEvent } from '../../api/core';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Download, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { useDialog } from '../../hooks/useDialog';
@@ -6,11 +7,8 @@ import Button from '@/components/ui/Button';
 
 type UpdateStatus = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'up-to-date';
 
-interface UpdateData {
+interface UpdateData extends Omit<UpdateEvent, 'status'> {
   status: UpdateStatus;
-  version: string | null;
-  progress: number;
-  message?: string;
 }
 
 export default function UpdateButton() {

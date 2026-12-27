@@ -1,6 +1,7 @@
-import type { MutableRefObject, RefObject } from 'react';
+import type { SnappingGesture, LayerGesture, PointerDownEvent } from './artboardGestureTypes';
+import type { MutableRefObject } from 'react';
 import { flushSync } from 'react-dom';
-import type { CanvasGuide, CanvasLayer } from '../types';
+import type { CanvasLayer } from '../types';
 import { clientToMm, MM_TO_PX } from '../ops/drawHelpers';
 import {
   angleFromCenter,
@@ -14,17 +15,13 @@ import {
   snapUnalignedAxesToGrid,
   type HandlePos,
   type RectMm,
-  type SmartGuide,
 } from '../ops/selectionTransform';
 import { expandWithDescendants } from '../ops/layerTree';
 import { replaceLayerById } from '../ops/patchLayers';
 import { dragLineAnchor, dragLineHandle } from '../ops/pathEditGestures';
 import { resizeSmartGap, tidySmartSequence, type SmartSequence } from '../ops/smartSelection';
 import { createGestureRaf } from '../ops/gestureRaf';
-import type {
-  PointerGestureOwner,
-  PointerGestureSession,
-} from '../ops/pointerGestureSession';
+import type { PointerGestureSession } from '../ops/pointerGestureSession';
 import {
   computeRadiusFromDrag,
   layerSupportsCornerRadius,
@@ -46,34 +43,11 @@ export function cloneLayers(layers: CanvasLayer[], deepIds?: ReadonlySet<string>
   );
 }
 
-interface PointerDownEvent {
-  stopPropagation: () => void;
-  preventDefault: () => void;
-  clientX: number;
-  clientY: number;
-}
-
-interface ArtboardTransformGestureDeps {
-  frameRef: RefObject<HTMLDivElement | null>;
-  zoomRef: MutableRefObject<number>;
-  layersRef: MutableRefObject<CanvasLayer[]>;
-  pinchGestureRef: MutableRefObject<boolean>;
-  gestureDirtyRef: MutableRefObject<boolean>;
-  pageSizeRef: MutableRefObject<{ widthMm: number; heightMm: number }>;
-  manualGuidesRef: MutableRefObject<CanvasGuide[]>;
-  pageMarginRef: MutableRefObject<number>;
-  snapToGridRef: MutableRefObject<boolean>;
-  gridSizeMmRef: MutableRefObject<number>;
-  pointerGestures: PointerGestureOwner;
+interface ArtboardTransformGestureDeps extends SnappingGesture {
   editableSelected: string[];
   bbox: RectMm | null;
   onCancelInertia?: () => void;
   applyImperativePreview: (moved: CanvasLayer[], nextIds: string[]) => void;
-  applyGestureLayers: (layers: CanvasLayer[]) => void;
-  endGesture: () => void;
-  abortGesturePreview: (restore?: { layers: CanvasLayer[]; ids: string[] }) => void;
-  setGuidesIfChanged: (next: SmartGuide[]) => void;
-  setGestureBbox: (box: RectMm | null) => void;
   setRadiusDrag: (drag: { label: string; corner: CornerId } | null) => void;
 }
 
@@ -280,17 +254,10 @@ export function createArtboardTransformGestures(deps: ArtboardTransformGestureDe
   return { startResize, startRotate, startRadiusResize };
 }
 
-interface PathGapGestureDeps {
-  frameRef: RefObject<HTMLDivElement | null>;
-  zoomRef: MutableRefObject<number>;
-  layersRef: MutableRefObject<CanvasLayer[]>;
+interface PathGapGestureDeps extends LayerGesture {
   gestureDirtyRef: MutableRefObject<boolean>;
-  pointerGestures: PointerGestureOwner;
   pathEditLayer: CanvasLayer | null | undefined;
   onCancelInertia?: () => void;
-  applyGestureLayers: (layers: CanvasLayer[]) => void;
-  endGesture: () => void;
-  abortGesturePreview: (restore?: { layers: CanvasLayer[]; ids: string[] }) => void;
 }
 
 export function createArtboardPathGapGestures(deps: PathGapGestureDeps) {

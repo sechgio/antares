@@ -42,15 +42,17 @@ export function isWaterCutFormat(format: OutputFormat): boolean {
   return format === "water-cut-notice";
 }
 
+export type PreviewVariant = Exclude<OutputFormat, 'water-cut-notice'>;
+
 export function isLuriganchoFormat(
   format: OutputFormat,
-): format is "volante-lurigancho" | "volanteo-lurigancho-v2" {
+): format is Exclude<PreviewVariant, 'service-interruption'> {
   return format === "volante-lurigancho" || format === "volanteo-lurigancho-v2";
 }
 
 export function resolvePreviewVariant(
   format: OutputFormat,
-): "service-interruption" | "volante-lurigancho" | "volanteo-lurigancho-v2" {
+): PreviewVariant {
   return isLuriganchoFormat(format) ? format : "service-interruption";
 }
 

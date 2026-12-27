@@ -1,3 +1,4 @@
+import { BULLET_STYLES } from "../types";
 import { reportFrontendError } from "../../../utils/observability";
 import { isIndexedDbAvailable } from "../../../utils/persistence";
 import { DEFAULT_BRAND, DEFAULT_ENCABEZADOS, DEFAULT_FOOTER, DEFAULT_HEADING } from "../constants";
@@ -38,14 +39,7 @@ const NUMBER_FIELDS = [
   "zonesFontSize3up",
 ] as const;
 
-const BULLET_STYLES = new Set<BulletStyle>([
-  "none",
-  "disc",
-  "dash",
-  "arrow",
-  "check",
-  "number",
-]);
+const bulletStyles = new Set<BulletStyle>(BULLET_STYLES);
 
 let writeChain: Promise<void> = Promise.resolve();
 
@@ -85,7 +79,7 @@ function readImageSlot(
 }
 
 function isBulletStyle(value: unknown): value is BulletStyle {
-  return typeof value === "string" && BULLET_STYLES.has(value as BulletStyle);
+  return typeof value === "string" && bulletStyles.has(value as BulletStyle);
 }
 
 function normalizeRecord(value: unknown): FlyerRecord | null {

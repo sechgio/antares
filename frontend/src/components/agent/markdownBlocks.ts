@@ -4,7 +4,7 @@ import { closesFence, FENCE, REFERENCE } from './markdownSyntax';
 export type Block =
   | { kind: 'p'; text: string }
   | { kind: 'h'; level: number; text: string }
-  | { kind: 'ul' | 'ol'; items: MarkdownListItem[] }
+  | { kind: MarkdownListItem['kind']; items: MarkdownListItem[] }
   | { kind: 'hr' }
   | { kind: 'code'; text: string; lang?: string; open?: true }
   | { kind: 'table'; headers: string[]; align: ('left' | 'center' | 'right')[]; rows: string[][] }
@@ -99,7 +99,7 @@ export function parseBlocks(source: string): Block[] {
       blocks.push({ kind: 'h', level: heading[1].length, text: heading[2] });
     } else if (bullet || numbered) {
       flush();
-      const kind: 'ul' | 'ol' = bullet ? 'ul' : 'ol';
+      const kind: MarkdownListItem['kind'] = bullet ? 'ul' : 'ol';
       const indent = bullet ? bullet[1] : numbered![1];
       const item = {
         text: bullet ? bullet[2] : numbered![3],

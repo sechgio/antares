@@ -1,5 +1,6 @@
 import type { ImageAsset } from '../../types/imageAssets';
 
+export type ExportMode = 'skip_empty' | 'include_empty';
 type MatchStrategy = 'prefix' | 'contains' | 'exact' | 'regex';
 
 export type LogoAsset = ImageAsset;
@@ -24,11 +25,7 @@ export interface MatchRule {
   regexPattern?: string;
 }
 
-interface PanelImageRefVM {
-  filename: string;
-  caption: string;
-  position: number;
-}
+type PanelImageRefVM = PanelMatchImageRefResponse;
 
 export interface PanelVM {
   cuadrante: string;
@@ -55,11 +52,7 @@ export interface MatchResult {
   warnings: string[];
 }
 
-export interface HeaderFormState {
-  cuadrante: string;
-  fechaCorte: string;
-  motivo: string;
-}
+export type HeaderFormState = Pick<PanelVM, 'cuadrante' | 'fechaCorte' | 'motivo'>;
 
 interface PanelMatchImageRefResponse {
   filename: string;

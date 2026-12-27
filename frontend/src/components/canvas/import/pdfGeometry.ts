@@ -4,7 +4,7 @@ const POINTS_PER_INCH = 72;
 const MM_PER_INCH = 25.4;
 const EPSILON = 1e-6;
 
-interface CanvasBox {
+export interface CanvasBox {
   xMm: number;
   yMm: number;
   widthMm: number;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../../api';
 import type { PdfQuality } from '../../../utils/pdfAssets';
 import { imageToPdfSource, logoToPdfSource } from '../../../utils/pdfAssets';
-import type { CanvasDocument, CanvasDocumentSummary } from '../types';
+import type { CanvasDocument, CanvasDocumentSummary, ExportColorMode } from '../types';
 import { A4_HEIGHT_PX, A4_WIDTH_PX, normalizeDocument } from '../types';
 import { collectDemoFieldKeys } from '../runtime/demoFill';
 import { buildImagesByRecordId, normalizeRecordId } from '../../../utils/recordMatching';
@@ -99,7 +99,7 @@ export default function GeneratePanel({
   const [searchOrder, setSearchOrder] = useState('');
   const [exportScope, setExportScope] = useState<GenerateExportScope>('single');
   const [pdfQuality, setPdfQuality] = useState<PdfQuality>('high');
-  const [colorMode, setColorMode] = useState<'rgb' | 'cmyk'>('rgb');
+  const [colorMode, setColorMode] = useState<ExportColorMode>('rgb');
   const [colorProfile, setColorProfile] = useState('cmyk_iso_coated_v2');
   const [bleedMm, setBleedMm] = useState(0);
   const [showCropMarks, setShowCropMarks] = useState(false);

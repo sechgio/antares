@@ -6,10 +6,13 @@ import { mm, newId, normalizeDocument, type CanvasDocument, type CanvasLayer } f
 import { resolvePdfImportLimits } from './pdfImportLimits';
 import type { PdfImportLimits } from './pdfImportLimits';
 import {
+  type CanvasBox,
   pdfBoxToCanvasBox,
   pdfPointsToMm,
 } from './pdfGeometry';
 import type {
+  PdfBox,
+  PdfImportOptionsValue,
   PdfCanvasFragment,
   PdfImportIssue,
   PdfPageExtraction,
@@ -20,7 +23,7 @@ export type { PdfCanvasFragment } from './pdfImportTypes';
 
 interface PdfToCanvasOptions {
   limits?: Partial<PdfImportLimits>;
-  mixedPagePolicy?: 'reject' | 'scale-to-first';
+  mixedPagePolicy?: PdfImportOptionsValue['mixedPagePolicy'];
   assetValues?: ReadonlyMap<string, string>;
 }
 
@@ -40,7 +43,7 @@ function samePageSize(a: PdfPageExtraction, b: PdfPageExtraction): boolean {
   return Math.abs(a.widthPt - b.widthPt) < 0.01 && Math.abs(a.heightPt - b.heightPt) < 0.01;
 }
 
-function pageScales(pages: PdfPageExtraction[], policy: 'reject' | 'scale-to-first'): PageScale[] {
+function pageScales(pages: PdfPageExtraction[], policy: PdfImportOptionsValue['mixedPagePolicy']): PageScale[] {
   const first = pages[0];
   if (!first) return [];
   const mixed = pages.some((page) => !samePageSize(first, page));
@@ -72,7 +75,7 @@ function pageScales(pages: PdfPageExtraction[], policy: 'reject' | 'scale-to-fir
   });
 }
 
-function scaledBox(box: { x: number; y: number; width: number; height: number }, factor: number) {
+function scaledBox(box: PdfBox, factor: number) {
   return {
     x: box.x * factor,
     y: box.y * factor,
@@ -82,16 +85,16 @@ function scaledBox(box: { x: number; y: number; width: number; height: number },
 }
 
 function cssBox(
-  box: { x: number; y: number; width: number; height: number },
+  box: PdfBox,
   page: PageScale,
-): { xMm: number; yMm: number; widthMm: number; heightMm: number } {
+): CanvasBox {
   return pdfBoxToCanvasBox(scaledBox(box, page.factor), {
     widthPt: page.widthPt,
     heightPt: page.heightPt,
   });
 }
 
-function baseVars(box: { xMm: number; yMm: number; widthMm: number; heightMm: number }) {
+function baseVars(box: CanvasBox) {
   return {
     '--width': mm(Math.max(0.01, box.widthMm)),
     '--height': mm(Math.max(0.01, box.heightMm)),

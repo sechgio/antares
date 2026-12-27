@@ -1,28 +1,27 @@
 
 import type { CanvasLayer } from '../types';
-import { layerBounds } from './layerBounds';
+import { layerBounds, type RectMm } from './layerBounds';
 
-type BBox = { x: number; y: number; w: number; h: number };
+type BBox = RectMm;
 
 interface SpatialIndex {
   query(rect: BBox): string[];
   hitTest(x: number, y: number): string[];
 }
 
-interface ItemNode {
-  id: string;
+interface Bounds {
   minX: number;
   minY: number;
   maxX: number;
   maxY: number;
+}
+
+interface ItemNode extends Bounds {
+  id: string;
   zOrder: number;
 }
 
-interface RTreeNode {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
+interface RTreeNode extends Bounds {
   children?: RTreeNode[];
   item?: ItemNode;
 }

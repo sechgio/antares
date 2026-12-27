@@ -1,12 +1,6 @@
-import type { HeaderData, PadronItem } from './data';
-import type { Orientation } from './data';
-import {
-  formatPageNumberLabel,
-  getPageNumberAppearanceStyle,
-  type PageNumberFontStyle,
-  type PageNumberSize,
-  type PageNumberStyle,
-} from './folio';
+import type { PreviewVariant } from './previewMath';
+import type { Orientation, HeaderData, PadronItem } from './data';
+import { formatPageNumberLabel, getPageNumberAppearanceStyle, type PageFolioProps } from './folio';
 
 interface VProps {
   label: string;
@@ -41,20 +35,15 @@ function DT({ label, dateVal, timeVal }: DTProps) {
   );
 }
 
-interface PreviewPageProps {
+interface PreviewPageProps extends PageFolioProps {
   headerData: HeaderData;
   items: PadronItem[];
   orientation: Orientation;
   accionaLogo: string;
   sedapalLogo: string;
-  pageNumber: number;
-  totalPages: number;
   isFirstPage: boolean;
   isLastPage: boolean;
-  variant?: 'service-interruption' | 'volante-lurigancho' | 'volanteo-lurigancho-v2';
-  pageNumberStyle?: PageNumberStyle;
-  pageNumberSize?: PageNumberSize;
-  pageNumberFontStyle?: PageNumberFontStyle;
+  variant?: PreviewVariant;
 }
 
 export default function PreviewPage({

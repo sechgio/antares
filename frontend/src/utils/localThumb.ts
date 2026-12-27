@@ -1,3 +1,4 @@
+import type { LocalImageRequest } from '../api/systemApi';
 
 import { api } from '../api';
 import { createConcurrencyLimiter } from './concurrency';
@@ -75,13 +76,13 @@ function cacheSet(key: string, dataUrl: string): void {
   }
 }
 
-function localImageRequest(fileRef: string, maxEdge?: number): { path?: string; file_token?: string; maxEdge?: number } {
+function localImageRequest(fileRef: string, maxEdge?: number): LocalImageRequest & { maxEdge?: number } {
   return fileRef.startsWith(READ_TOKEN_PREFIX)
     ? { file_token: fileRef, maxEdge }
     : { path: fileRef, maxEdge };
 }
 
-function localImageDataRequest(fileRef: string): { path?: string; file_token?: string } {
+function localImageDataRequest(fileRef: string): LocalImageRequest {
   return fileRef.startsWith(READ_TOKEN_PREFIX)
     ? { file_token: fileRef }
     : { path: fileRef };

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Hand, ShieldAlert, ShieldCheck } from 'lucide-react';
-import type { AgentApprovalRules, AgentPermissionMode } from '../../api/agentApi';
+import type { AgentApprovalRules, AgentPermissionMode, AgentFileRule } from '../../api/agentApi';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '../ui/Button';
 import AutonomyMap from './AutonomyMap';
@@ -28,7 +28,7 @@ function nextFilePermission(value: AgentPermissionMode, fileRule: AgentApprovalR
 export default function PermissionPicker({ value, onChange, onFileRuleChange, disabled, pending, rules, globalRules }: {
   value: AgentPermissionMode;
   onChange: (mode: AgentPermissionMode) => void;
-  onFileRuleChange: (rule: 'allow' | 'ask') => void;
+  onFileRuleChange: (rule: AgentFileRule) => void;
   disabled: boolean;
   pending: number;
   rules: AgentApprovalRules;

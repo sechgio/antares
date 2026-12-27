@@ -54,23 +54,11 @@ interface CampoPanelsActions {
     resetSession: () => void;
 }
 
-interface CampoPanelsHookResult {
+interface CampoPanelsHookResult extends CampoPanelsSelectionState, CampoPanelsActions {
     panels: CampoPanel[];
-    selectedPanel: CampoPanel | null;
-    selectedPanelId: string | null;
     panelListItems: CampoPanelListItem[];
-    currentPanelIndex: number;
     selection: CampoPanelsSelectionState;
     actions: CampoPanelsActions;
-    createPanel: () => CampoPanel;
-    selectPanel: (id: string) => void;
-    updateHeader: (key: string, value: string) => void;
-    addPhotos: (files: FileList | null) => { added: number; rejected: number };
-    clearPhotos: () => void;
-    deletePanel: (id: string) => void;
-    duplicatePanel: (id: string) => void;
-    goRelativePanel: (direction: -1 | 1) => void;
-    resetSession: () => void;
 }
 
 export function useCampoPanels(config: ReportTypeConfig): CampoPanelsHookResult {

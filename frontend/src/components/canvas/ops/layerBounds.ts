@@ -1,8 +1,8 @@
 
-import type { CanvasLayer } from '../types';
-import { parseMm } from '../types';
+import { parseMm, type CanvasLayer } from '../types';
 
 export type RectMm = { x: number; y: number; w: number; h: number };
+type LayerBounds = RectMm & { right: number; bottom: number; cx: number; cy: number };
 
 export function rectsOverlap(a: RectMm, b: RectMm): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -13,7 +13,7 @@ export function parseRotateDeg(layer: CanvasLayer): number {
 }
 
 const layerBoundsMmCache = new WeakMap<CanvasLayer['cssVars'], RectMm>();
-const layerBoundsCache = new WeakMap<CanvasLayer['cssVars'], RectMm & { right: number; bottom: number; cx: number; cy: number }>();
+const layerBoundsCache = new WeakMap<CanvasLayer['cssVars'], LayerBounds>();
 
 function layerBoundsMm(layer: CanvasLayer): RectMm {
   const cached = layerBoundsMmCache.get(layer.cssVars);
@@ -30,7 +30,7 @@ function layerBoundsMm(layer: CanvasLayer): RectMm {
 
 export function layerBounds(
   layer: CanvasLayer,
-): RectMm & { right: number; bottom: number; cx: number; cy: number } {
+): LayerBounds {
   const cached = layerBoundsCache.get(layer.cssVars);
   if (cached) return cached;
 
@@ -82,7 +82,7 @@ export function layerBounds(
 
 export function layerLocalBounds(
   layer: CanvasLayer,
-): RectMm & { right: number; bottom: number; cx: number; cy: number } {
+): LayerBounds {
   const { x, y, w, h } = layerBoundsMm(layer);
   return { x, y, w, h, right: x + w, bottom: y + h, cx: x + w / 2, cy: y + h / 2 };
 }

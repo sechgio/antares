@@ -1,5 +1,5 @@
-import type { CanvasLayer, GridRule } from '../types';
-import { mm, newId, parseMm } from '../types';
+import type { RectMm } from './layerBounds';
+import { mm, newId, parseMm, type CanvasLayer, type GridRule } from '../types';
 
 export type { GridRule };
 
@@ -74,7 +74,7 @@ export function layoutGridSlots(
   rows: number,
   gapMm: number,
   tracks?: { cols?: number[]; rows?: number[] },
-): Array<{ x: number; y: number; w: number; h: number }> {
+): Array<RectMm> {
   const safeCols = Math.max(0, cols);
   const safeRows = Math.max(0, rows);
   const gap = Math.max(0, gapMm);
@@ -86,7 +86,7 @@ export function layoutGridSlots(
   const rowTracks = normalizeTracks(tracks?.rows, safeRows);
   const colSizes = sizesFromTracks(colTracks, availableW, MIN_GRID_CELL_MM);
   const rowSizes = sizesFromTracks(rowTracks, availableH, MIN_GRID_CELL_MM);
-  const slots: Array<{ x: number; y: number; w: number; h: number }> = [];
+  const slots: Array<RectMm> = [];
 
   let y = originY;
   for (let row = 0; row < safeRows; row += 1) {

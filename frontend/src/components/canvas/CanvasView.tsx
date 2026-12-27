@@ -1,3 +1,4 @@
+import type { RenameRequest } from '@/components/canvas/hooks/canvasCommandTypes';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
@@ -53,6 +54,9 @@ import {
   trackImageRef,
 } from './utils/imageBlobStore';
 import {
+  type AlignMode,
+  type DistributionAxis,
+  type LayerTreeDropPosition,
   alignLayers,
   bringForward,
   bringToFront,
@@ -233,7 +237,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
   const [enteredGroupId, setEnteredGroupId] = useState<string | null>(null);
   const [eyedropperActive, setEyedropperActive] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [renameRequest, setRenameRequest] = useState<{ layerId: string; nonce: number } | null>(null);
+  const [renameRequest, setRenameRequest] = useState<RenameRequest | null>(null);
   const [pathEditingLayerId, setPathEditingLayerId] = useState<string | null>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -1105,7 +1109,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     propsClipboardRef,
   });
 
-  const onAlign = (align: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => {
+  const onAlign = (align: AlignMode) => {
     if (!selectedIds.length) return;
     if (panelBaselineRef.current) onPanelCommitLive();
     setAllLayers(
@@ -1113,7 +1117,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     );
   };
 
-  const onDistribute = (axis: 'horizontal' | 'vertical') => {
+  const onDistribute = (axis: DistributionAxis) => {
     if (selectedIds.length < 3) return;
     if (panelBaselineRef.current) onPanelCommitLive();
     setAllLayers(
@@ -1151,7 +1155,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
   }, [history.document.layers, selectedContentIdSet]);
 
   const onMoveLayer = useCallback(
-    (draggedId: string, targetId: string, position: 'before' | 'after' | 'inside') => {
+    (draggedId: string, targetId: string, position: LayerTreeDropPosition) => {
       setAllLayers(moveLayerInTree(history.document.layers, draggedId, targetId, position));
     },
     [history.document.layers, setAllLayers],

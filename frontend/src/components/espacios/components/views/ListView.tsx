@@ -1,48 +1,18 @@
+import type { TaskListProps, TaskRowData } from './TaskRowPrimitives';
 import { ListTodo } from 'lucide-react';
 import React, { useMemo } from 'react';
-import { List } from 'react-window';
+import { List, type RowComponentProps } from 'react-window';
 import EmptyState, { isEmptyAfterLoad } from '../EmptyState';
-import type { BoardColumn, Tarea, TeamMember } from '../../types';
 import { isOverdue } from '../../utils/filters';
 import ListTaskRowContent from './ListTaskRowContent';
 import SelectAllCheckbox from './SelectAllCheckbox';
 import { useViewportHeight } from './useViewportHeight';
 import { ESPACIOS_VIRTUALIZE_THRESHOLD, LIST_ROW_HEIGHT } from './virtualizeConfig';
 
-interface ListViewProps {
-  loadingRows?: React.ReactNode;
-  tareas: Tarea[];
-  members: TeamMember[];
-  columns?: BoardColumn[];
-  selectedIds?: Set<string>;
-  onToggleSelect?: (id: string) => void;
-  onToggleSelectAll?: () => void;
-  onStatusChange: (id: string, status: Tarea['status']) => void;
-  onEdit?: (tarea: Tarea) => void;
-  onDelete: (id: string) => void;
-  onAddTask?: () => void;
-}
-
 const ROW_GRID =
   'grid grid-cols-[auto_minmax(180px,2fr)_140px_140px_120px_88px] items-center gap-2 min-w-[720px]';
 
-type RowData = {
-  tareas: Tarea[];
-  members: TeamMember[];
-  columns: BoardColumn[];
-  selectedIds?: Set<string>;
-  selectable: boolean;
-  onToggleSelect?: (id: string) => void;
-  onStatusChange: (id: string, status: Tarea['status']) => void;
-  onEdit?: (tarea: Tarea) => void;
-  onDelete: (id: string) => void;
-};
-
-type RowComponentProps = {
-  ariaAttributes: { 'aria-posinset': number; 'aria-setsize': number; role: 'listitem' };
-  index: number;
-  style: React.CSSProperties;
-} & RowData;
+type RowData = TaskRowData & Pick<TaskListProps, 'tareas'>;
 
 const ListVirtualRow = React.memo(function ListVirtualRow({
   ariaAttributes,
@@ -57,7 +27,7 @@ const ListVirtualRow = React.memo(function ListVirtualRow({
   onStatusChange,
   onEdit,
   onDelete,
-}: RowComponentProps) {
+}: RowComponentProps<RowData>) {
   const tarea = tareas[index];
   if (!tarea) return <div style={style} />;
   const overdue = isOverdue(tarea, columns);
@@ -102,21 +72,7 @@ function ListRowTable({
   onStatusChange,
   onEdit,
   onDelete,
-}: {
-  loadingRows?: React.ReactNode;
-  tareas: Tarea[];
-  members: TeamMember[];
-  columns: BoardColumn[];
-  selectedIds?: Set<string>;
-  selectable: boolean;
-  allSelected: boolean;
-  someSelected: boolean;
-  onToggleSelect?: (id: string) => void;
-  onToggleSelectAll?: () => void;
-  onStatusChange: (id: string, status: Tarea['status']) => void;
-  onEdit?: (tarea: Tarea) => void;
-  onDelete: (id: string) => void;
-}) {
+}: RowData & Pick<TaskListProps, 'loadingRows' | 'onToggleSelectAll'> & { allSelected: boolean; someSelected: boolean }) {
   return (
     <div className="overflow-x-auto px-2">
       <table className="w-full min-w-[720px] text-left text-base">
@@ -183,7 +139,7 @@ export default function ListView({
   onEdit,
   onDelete,
   onAddTask,
-}: ListViewProps) {
+}: TaskListProps) {
   const useVirtual = tareas.length >= ESPACIOS_VIRTUALIZE_THRESHOLD;
   const { containerRef, height: listHeight } = useViewportHeight(useVirtual);
 
@@ -265,7 +221,7 @@ export default function ListView({
             rowHeight={LIST_ROW_HEIGHT}
             defaultHeight={listHeight}
             overscanCount={8}
-            rowComponent={ListVirtualRow as (props: RowComponentProps) => React.ReactElement | null}
+            rowComponent={ListVirtualRow as (props: RowComponentProps<RowData>) => React.ReactElement | null}
             rowProps={rowProps}
             style={{ height: listHeight, width: '100%' }}
             role="list"

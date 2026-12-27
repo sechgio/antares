@@ -31,6 +31,9 @@ export interface AutoImgStatus {
   carpetasActivas?: number;
 }
 
+export type SyncMessage = { error?: string; result?: string };
+export type Coverage = Pick<AutoImgStatus, 'completos' | 'faltantes' | 'sobrantes' | 'sinSgio'>;
+
 export interface DriveFolderThumb {
   id: string;
   name: string;

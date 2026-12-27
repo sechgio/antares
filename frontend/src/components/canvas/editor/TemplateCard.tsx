@@ -6,14 +6,17 @@ import Button from '@/components/ui/Button';
 
 const THUMB_SCALE = 140 / A4_HEIGHT_PX;
 
-interface TemplateCardProps {
-  presetId: string;
+export interface TemplateActions {
   label: string;
   meta: PresetMeta;
   document: CanvasDocument;
-  onInspect: () => void;
   onCreate: () => void;
   onApply: () => void;
+}
+
+interface TemplateCardProps extends TemplateActions {
+  presetId: string;
+  onInspect: () => void;
 }
 
 export default function TemplateCard({

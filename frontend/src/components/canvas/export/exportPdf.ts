@@ -1,6 +1,5 @@
 import { api } from '../../../api';
-import type { CanvasDocument, CanvasLayer } from '../types';
-import { newId } from '../types';
+import { newId, type CanvasPage, type ExportColorMode, type CanvasDocument, type CanvasLayer } from '../types';
 import { planMultiPageRender, renderMultiPageHtmlAsync } from '../runtime/planning';
 import {
   mergeCanvasHtmlDocuments,
@@ -17,7 +16,7 @@ interface ExportCanvasPdfOptions {
   filename: string;
   outputPath?: string;
   localImagePaths?: Record<string, string>;
-  colorMode?: 'rgb' | 'cmyk';
+  colorMode?: ExportColorMode;
   colorProfile?: string;
   dpi?: number;
   bleedMm?: number;
@@ -28,7 +27,7 @@ function expandCmykDocument(
   document: CanvasDocument,
   contexts: FillContext[],
 ): { document: CanvasDocument; contexts: FillContext[] } {
-  const pages: Array<{ id: string; name: string }> = [];
+  const pages: Array<CanvasPage> = [];
   const layers: CanvasLayer[] = [];
   const paired: FillContext[] = [];
   let pageIndex = 0;

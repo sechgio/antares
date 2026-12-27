@@ -1,9 +1,4 @@
-export type PresetCategory =
-  | 'reservorios'
-  | 'volanteo'
-  | 'certificados'
-  | 'operaciones'
-  | 'general';
+export type PresetCategory = typeof PRESET_CATEGORY_ORDER[number];
 
 export const PRESET_DISTRICTS = ['SJL', 'Lurigancho', 'Chorrillos', 'Villa / SUNASS'] as const;
 
@@ -16,13 +11,13 @@ export interface PresetMeta {
   description: string;
 }
 
-export const PRESET_CATEGORY_ORDER: ReadonlyArray<PresetCategory> = [
+export const PRESET_CATEGORY_ORDER = [
   'reservorios',
   'volanteo',
   'certificados',
   'operaciones',
   'general',
-];
+] as const;
 
 export const PRESET_CATEGORY_LABELS: Record<PresetCategory, string> = {
   reservorios: 'Reservorios',
