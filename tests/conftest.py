@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,23 @@ def _cleanup_test_user_data() -> None:
 atexit.register(_cleanup_test_user_data)
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if shard := os.environ.get("ANTARES_PYTEST_SHARD"):
+        index, count = map(int, shard.split("/"))
+        sizes = Counter(item.path for item in items)
+        if not 1 <= index <= count <= len(sizes):
+            raise pytest.UsageError(f"Invalid backend shard: {shard}")
+        loads = [0] * count
+        owner = {}
+        for path in sorted(sizes, key=lambda path: (-sizes[path], path)):
+            target = loads.index(min(loads))
+            loads[target] += sizes[path]
+            owner[path] = target + 1
+        selected = [item for item in items if owner[item.path] == index]
+        config.hook.pytest_deselected(items=[item for item in items if owner[item.path] != index])
+        items[:] = sorted(selected, key=lambda item: item.get_closest_marker("ci_stress") is None)
+
     if sys.platform == "win32":
         return
     for item in items:
