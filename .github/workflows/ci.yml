@@ -277,11 +277,15 @@ jobs:
           node scripts/with-budget.js 30 -- node scripts/check-budgets.js --agent-prompt-only
 
   electron:
-    name: Electron and runtime tests (Windows)
+    name: Electron and runtime tests (Windows, shard ${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.electron == 'true'
     runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-windows-2025' || 'windows-latest' }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -297,18 +301,19 @@ jobs:
           report-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.ci_profile == 'electron-cache' && 'true' || 'false' }}
         timeout-minutes: 3
 
-      - name: Run Electron and turns suites
-        shell: bash
-        run: >-
-          node scripts/with-budget.js 200 -- node scripts/run-test-suites.js electron &&
-          node scripts/with-budget.js 60 -- node scripts/run-test-suites.js turns
+      - name: Run Electron tests
+        run: node scripts/with-budget.js 200 -- node scripts/run-test-suites.js electron ${{ matrix.shard }}/4
+
+      - name: Run turns suite
+        if: matrix.shard == 4
+        run: node scripts/with-budget.js 60 -- node scripts/run-test-suites.js turns
 
       - name: Require the agent evaluation to meet its threshold
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == 3 }}
         run: node scripts/agent-eval.js --mock --timeout 30
 
       - name: Upload simulated agent evaluation
-        if: always()
+        if: always() && matrix.shard == 3
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: agent-eval-mock
@@ -475,11 +480,15 @@ jobs:
         run: node scripts/with-budget.js 60 -- node scripts/run-test-suites.js frontend 4/4
 
   backend:
-    name: Backend tests (Windows)
+    name: Backend tests (Windows, shard ${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-windows-2025' || 'windows-latest' }}
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -516,6 +525,7 @@ jobs:
       - name: Run backend, stress, and scalability tests
         id: backend-tests
         env:
+          ANTARES_PYTEST_SHARD: ${{ matrix.shard }}/4
           PYTEST_ADDOPTS: "-m 'not slow or ci_stress' --dist=worksteal --durations=25 --junitxml=.pytest_cache/ci-backend.xml"
         run: node scripts/with-budget.js 300 -- node scripts/run-test-suites.js backend
 
@@ -524,7 +534,7 @@ jobs:
         if: ${{ !cancelled() && (steps.backend-tests.outcome == 'success' || steps.backend-tests.outcome == 'failure') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: backend-pytest-junit
+          name: backend-pytest-junit-${{ matrix.shard }}
           path: backend/.pytest_cache/ci-backend.xml
           include-hidden-files: true
           retention-days: 7
@@ -568,10 +578,14 @@ jobs:
           if-no-files-found: warn
 
   profile-electron-cache:
-    name: Try package-store caching for Electron (Windows)
+    name: Try package-store caching for Electron (Windows, shard ${{ matrix.shard }}/4)
     if: github.event_name == 'workflow_dispatch' && inputs.ci_profile == 'electron-cache'
     runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-8vcpu-windows-2025' || 'windows-latest' }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -587,14 +601,15 @@ jobs:
           cache-strategy: stores
           report-cache: 'true'
 
-      - name: Run Electron and turns suites
-        shell: bash
-        run: >-
-          node scripts/with-budget.js 200 -- node scripts/run-test-suites.js electron &&
-          node scripts/with-budget.js 60 -- node scripts/run-test-suites.js turns
+      - name: Run Electron tests
+        run: node scripts/with-budget.js 200 -- node scripts/run-test-suites.js electron ${{ matrix.shard }}/4
+
+      - name: Run turns suite
+        if: matrix.shard == 4
+        run: node scripts/with-budget.js 60 -- node scripts/run-test-suites.js turns
 
       - name: Require the agent evaluation to meet its threshold
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == 3 }}
         run: node scripts/agent-eval.js --mock --timeout 30
 
   verify:

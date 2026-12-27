@@ -5,6 +5,7 @@ const { execFileSync, spawnSync } = require('child_process');
 const { load: parseYaml } = require('js-yaml');
 
 const { assert, assertActionsPinned, finish, makeTempDir } = require('./helpers/harness');
+const { selectShard } = require('../scripts/lib/select-shard');
 const affected = require('../scripts/ci-affected.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -402,7 +403,7 @@ function run() {
   const realEval = workflow.jobs['agent-eval-real'];
   const realStep = realEval.steps.find((step) => step.run?.includes('agent-eval.js --provider openai'));
   assert(
-    mockEval?.if === '${{ !cancelled() }}' && !mockEval['continue-on-error'] && !mockEval.env,
+    mockEval?.if === '${{ !cancelled() && matrix.shard == 3 }}' && !mockEval['continue-on-error'] && !mockEval.env,
     'The credential-free mock eval gates Electron CI and reports even after a test failure',
   );
   assert(
@@ -415,11 +416,40 @@ function run() {
     const steps = name === 'agent-eval-mock' ? workflow.jobs.electron.steps : realEval.steps;
     const upload = steps.find((step) => step.with?.name === name);
     assert(
-      upload?.if === 'always()' && upload.with.path === 'benchmarks/agent-eval/*.json',
+      upload?.if === (name === 'agent-eval-mock' ? 'always() && matrix.shard == 3' : 'always()') &&
+        upload.with.path === 'benchmarks/agent-eval/*.json',
       `${name} uploads reports on failure too`,
     );
   }
-  assert(!/^\s+(?:strategy|matrix):/m.test(ci), 'CI does not accidentally multiply suites through a matrix');
+  const matrixJobs = ['electron', 'backend', 'profile-electron-cache'];
+  assert(
+    Object.entries(workflow.jobs).every(([id, config]) =>
+      matrixJobs.includes(id)
+        ? config.strategy?.['fail-fast'] === false &&
+          JSON.stringify(config.strategy.matrix) === JSON.stringify({ shard: [1, 2, 3, 4] })
+        : !config.strategy,
+    ),
+    'Only backend, Electron and its manual cache comparison fan out to four required shards each',
+  );
+  for (const id of ['electron', 'profile-electron-cache']) {
+    const steps = workflow.jobs[id].steps;
+    assert(
+      steps.some((step) => step.run?.endsWith('run-test-suites.js electron ${{ matrix.shard }}/4')) &&
+        steps.find((step) => step.run?.endsWith('run-test-suites.js turns'))?.if === 'matrix.shard == 4' &&
+        steps.find((step) => step.run?.includes('agent-eval.js --mock'))?.if ===
+          '${{ !cancelled() && matrix.shard == 3 }}',
+      `${id} partitions Electron and runs turns and the mock evaluation once`,
+    );
+  }
+  const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const partition = [1, 2, 3, 4].flatMap((index) => selectShard(files, `${index}/4`));
+  assert(
+    selectShard(files) === files && partition.sort().join() === files.join(),
+    'Electron sharding covers the unsharded pool exactly once, including the uneven tail',
+  );
+  for (const invalid of ['0/4', '5/4', '1/0', '1/8']) {
+    require('node:assert').throws(() => selectShard(files, invalid), /Invalid shard/);
+  }
   assert(!ci.includes('ubuntu-latest'), 'PR CI runs only on Windows');
   for (const name of [...workerJobs, 'node-dev-audit', 'changes', 'verify']) {
     assert(
@@ -725,16 +755,19 @@ function run() {
     job('backend').includes(
       'PYTEST_ADDOPTS: "-m \'not slow or ci_stress\' --dist=worksteal --durations=25 --junitxml=.pytest_cache/ci-backend.xml"',
     ) &&
+      workflow.jobs.backend.steps.find((step) => step.id === 'backend-tests').env.ANTARES_PYTEST_SHARD ===
+        '${{ matrix.shard }}/4' &&
       job('backend').includes('with-budget.js 300 -- node scripts/run-test-suites.js backend') &&
       pyproject.includes("-m 'not slow'") &&
       pyproject.includes('"ci_stress:'),
-    'Windows CI runs the default backend selection and the CI stress tests in one session',
+    'Windows CI runs the default backend selection and the CI stress tests together on each backend shard',
   );
   const backendReport = workflow.jobs.backend.steps.find((step) => step.name === 'Upload backend test diagnostics');
   assert(
     backendReport?.['continue-on-error'] === true &&
       backendReport.if.includes("steps.backend-tests.outcome == 'success'") &&
       backendReport.if.includes("steps.backend-tests.outcome == 'failure'") &&
+      backendReport.with.name === 'backend-pytest-junit-${{ matrix.shard }}' &&
       backendReport.with.path === 'backend/.pytest_cache/ci-backend.xml' &&
       backendReport.with['retention-days'] === 7,
     'Backend CI uploads only the JUnit report after pytest runs, including on test failure',
@@ -955,12 +988,12 @@ function run() {
     runner.includes('async function runNodeTestsParallel') &&
       runner.includes('const PARALLEL_NODE_CONCURRENCY = readParallelConcurrency()') &&
       runner.includes('ANTARES_NODE_TEST_CONCURRENCY') &&
-      runner.includes('await runNodeTestsParallel(ELECTRON_TESTS)'),
+      runner.includes('await runNodeTestsParallel(selectShard(ELECTRON_TESTS, shard))'),
     'The electron suite runs as a bounded, overridable pool of parallel Node workers',
   );
   assert(
     runner.includes('function ensureElectronBinary()') &&
-      runner.indexOf('ensureElectronBinary();') < runner.indexOf('await runNodeTestsParallel(ELECTRON_TESTS)'),
+      runner.indexOf('ensureElectronBinary();') < runner.indexOf('await runNodeTestsParallel(selectShard(ELECTRON_TESTS, shard))'),
     'The electron suite installs the binary once before the parallel pool',
   );
   assert(runner.includes('runNodeTests(CONTRACT_TESTS)'), 'The contract suite stays serial');

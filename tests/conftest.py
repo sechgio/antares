@@ -31,7 +31,17 @@ def _cleanup_test_user_data() -> None:
 atexit.register(_cleanup_test_user_data)
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if shard := os.environ.get("ANTARES_PYTEST_SHARD"):
+        index, count = map(int, shard.split("/"))
+        if not 1 <= index <= count <= len(items):
+            raise pytest.UsageError(f"Invalid backend shard: {shard}")
+        selected = items[index - 1 :: count]
+        config.hook.pytest_deselected(items=[item for i, item in enumerate(items) if i % count != index - 1])
+        # The 10x scalability scenario can outlast the rest of a worker's queue.
+        items[:] = sorted(selected, key=lambda item: item.get_closest_marker("ci_stress") is None)
+
     if sys.platform == "win32":
         return
     for item in items:
