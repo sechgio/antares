@@ -44,6 +44,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El registro local de los agentes distingue cuándo el backend confirma la recepción de una herramienta y cuándo entrega el resultado. Las dos mediciones se relacionan sin guardar el comando ni su salida.
 - Los comandos de PowerShell devuelven el resultado en cuanto sale el proceso, sin esperar al intervalo de comprobación de plazos.
 
+- Las comprobaciones previas al empaquetado de Windows se ejecutan en paralelo sobre la misma revisión de la versión.
+
 ### Fixed
 
 - «Quitar la carpeta de trabajo» revoca el acceso de esa conversación y devuelve al agente a sus borradores.

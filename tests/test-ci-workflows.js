@@ -372,7 +372,7 @@ function run() {
       templateBinary === 'jscpd' &&
       templateDirectory === 'backend/templates' &&
       templateOptions.join(' ') === '--min-tokens 70 --threshold 3' &&
-      packageJson.scripts.ci.includes('bun run check:templates'),
+      packageJson.scripts['ci:quality'].includes('bun run check:templates'),
     'Local and GitHub CI enforce the 3% duplication threshold on bundled templates',
   );
   const templateFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-template-duplication-'));
@@ -926,9 +926,9 @@ function run() {
   );
   assertActionsPinned(setupCi, 'setup-ci');
 
-  assert(packageJson.scripts.ci.includes('bun run audit:node'), 'shared CI gate includes Node dependency audits');
-  assert(packageJson.scripts.ci.includes('bun run check:ratchet'), 'shared CI gate includes the quality ratchet');
-  assert(packageJson.scripts.ci.includes('bun run check:complexity'), 'shared CI gate includes the complexity ratchet');
+  assert(packageJson.scripts['ci:quality'].includes('bun run audit:node'), 'shared CI gate includes Node dependency audits');
+  assert(packageJson.scripts['ci:quality'].includes('bun run check:ratchet'), 'shared CI gate includes the quality ratchet');
+  assert(packageJson.scripts['ci:quality'].includes('bun run check:complexity'), 'shared CI gate includes the complexity ratchet');
   assert(packageJson.scripts.ci.split(' && ').includes('bun run test'), 'shared CI gate runs the full test suite');
   assert(
     packageJson.scripts['typecheck:backend'].includes(
@@ -999,11 +999,34 @@ function run() {
     'Release verification fetches the history used by the CI gate',
   );
   const releasePangoStep = releaseVerify.steps.findIndex((step) => step.run === './scripts/install-ci-pango.ps1');
-  const releaseCiStep = releaseVerify.steps.findIndex((step) => step.run === 'bun run ci');
+  const releaseCiStep = releaseVerify.steps.findIndex((step) => step.name === 'Run CI checks');
+  const plan = releaseJobs.prepare.steps.find((step) => step.id === 'plan').run;
+  const releaseChecks = releaseVerify.steps[releaseCiStep];
+  assert(
+    packageJson.scripts.ci === 'bun run ci:quality && bun run test' &&
+      packageJson.scripts.test === 'node scripts/run-test-suites.js' &&
+      plan.includes(packageJson.scripts.ci) &&
+      plan.includes('suites=["quality","backend","electron","1/4","2/4","3/4","4/4"]') &&
+      plan.includes('suites=["legacy"]') &&
+      releaseVerify.strategy.matrix.suite === '${{ fromJSON(needs.prepare.outputs.suites) }}' &&
+      releaseVerify.strategy['fail-fast'] === false,
+    'The release matrix covers the shared quality gate and all test groups with a serial fallback for old tags',
+  );
+  assert(
+    releaseVerify.needs === 'prepare' &&
+      releaseJobs.build.needs.join() === 'prepare,verify' &&
+      releaseJobs.publish.needs.join() === 'build' &&
+      [releaseVerify, releaseJobs.build].every(
+        (job) =>
+          job.steps.find((step) => step.name === 'Checkout repository').with.ref === '${{ needs.prepare.outputs.commit }}',
+      ),
+    'All shards and the gated build check out the same release commit',
+  );
   assert(
     releaseVerify['runs-on'] === workflow.jobs.backend['runs-on'] &&
       releasePangoStep >= 0 &&
-      releasePangoStep < releaseCiStep,
+      releasePangoStep < releaseCiStep &&
+      releaseVerify.steps[releasePangoStep].if === "matrix.suite == 'backend' || matrix.suite == 'legacy'",
     'Release runs the full CI gate with the Windows backend runtime',
   );
   assert(release.includes('uses: ./.github/actions/setup-ci'), 'Release verify reuses the shared setup-ci action');
@@ -1012,7 +1035,20 @@ function run() {
     'Release build uses setup-ci with the committed Node version file',
   );
   assert(!release.includes('continue-on-error: true'), 'Release dependency audits fail closed');
-  assert(release.includes('run: bun run ci'), 'Release reuses the same fail-closed CI quality gate');
+  assert(
+    releaseChecks.env.SUITE === '${{ matrix.suite }}' &&
+      releaseChecks.run.includes('set -euo pipefail') &&
+      releaseChecks.run.includes('legacy) bun run ci ;;') &&
+      releaseChecks.run.includes('quality) bun run ci:quality && node scripts/run-test-suites.js contracts ;;') &&
+      releaseChecks.run.includes('backend) node scripts/run-test-suites.js backend ;;') &&
+      releaseChecks.run.includes(
+        'electron) node scripts/run-test-suites.js electron && node scripts/run-test-suites.js turns ;;',
+      ) &&
+      releaseChecks.run.includes('[1-4]/4) node scripts/run-test-suites.js frontend "$SUITE" ;;') &&
+      releaseChecks.run.includes('*) exit 1 ;;') &&
+      runner.includes("['contracts', 'backend', 'electron', 'turns', 'frontend']"),
+    'Release runs every local CI suite and rejects an unknown partition',
+  );
   assert(
     release.includes('Validate required build configuration'),
     'Release rejects missing production build configuration',
