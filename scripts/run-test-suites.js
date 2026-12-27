@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { selectShard } = require('./lib/select-shard');
 const { resolveBun } = require('./lib/resolve-bun');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -156,7 +157,7 @@ async function runSuite(name, shard = null) {
       return;
     case 'electron':
       ensureElectronBinary();
-      await runNodeTestsParallel(ELECTRON_TESTS);
+      await runNodeTestsParallel(selectShard(ELECTRON_TESTS, shard));
       return;
     case 'turns':
       run(bunCommand, ['run', 'test:turns'], ROOT);

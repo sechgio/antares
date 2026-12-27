@@ -24,6 +24,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El menú **+** del compositor se abre al instante y agrupa los adjuntos, la carpeta, los permisos, el razonamiento y el uso de contexto. Las citas, la skill activa y los adjuntos se muestran junto al borrador.
 - El selector de razonamiento se despliega dentro de las opciones del mensaje. Muestra el modelo completo, los extremos de la escala y un botón para restablecer el nivel.
 
+- CI distribuye las pruebas de Electron y del backend entre varios equipos Windows y conserva un informe por grupo del backend.
 - Las galerías del chat se alinean con el texto del bot y muestran las miniaturas completas, respetando su proporción.
 - El visor de imágenes tiene flechas laterales y miniaturas para recorrer las fotos que aparecen juntas en el chat.
 
