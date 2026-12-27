@@ -41,6 +41,7 @@ function testShallowPullRequestSelection() {
     git('commit', '-m', subject);
     return git('rev-parse', 'HEAD');
   };
+  write('scripts/ci-affected.js', fs.readFileSync(path.join(ROOT, 'scripts', 'ci-affected.js'), 'utf8'));
   write('backend/remove.py', 'pass');
   write('frontend/rename.ts', 'export {};');
   commit('Fork');
@@ -58,11 +59,15 @@ function testShallowPullRequestSelection() {
   const shallow = path.join(cwd, 'shallow');
   const sourceUrl = require('node:url').pathToFileURL(cwd).href;
   git('clone', '--depth=2', '--branch', 'merge-fixture', sourceUrl, shallow);
+  run(shallow, 'sparse-checkout', 'set', '--no-cone', '/scripts/ci-affected.js');
+  assert(
+    fs.existsSync(path.join(shallow, 'scripts', 'ci-affected.js')) && !fs.existsSync(path.join(shallow, 'safe.md')),
+    'The selector checkout excludes unrelated files',
+  );
   const output = path.join(cwd, 'output');
-  const script = path.join(ROOT, 'scripts', 'ci-affected.js');
   const runSelector = (directory, args, extra = {}) => {
     fs.writeFileSync(output, '');
-    const stdout = execFileSync(process.execPath, [script, ...args], {
+    const stdout = execFileSync(process.execPath, [path.join(directory, 'scripts', 'ci-affected.js'), ...args], {
       encoding: 'utf8',
       cwd: directory,
       env: { ...process.env, GITHUB_OUTPUT: output, CI_VERIFIED_PR_BASE: '', ...extra },
@@ -483,16 +488,30 @@ function run() {
   }
   for (const output of Object.values(gateByJob)) {
     assert(
-      job('changes').includes(`${output}: \${{ steps.affected.outputs.${output} }}`),
-      `changes job publishes the ${output} selection`,
+      workflow.jobs.changes.outputs[output] ===
+        `\${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.${output} }}`,
+      `changes selects ${output} unconditionally outside PRs and requires its classifier result on PRs`,
     );
   }
   assert(
     job('changes').includes('node scripts/ci-affected.js'),
     'The changes job delegates affected selection to the versioned classifier',
   );
+  const selectorCheckouts = workflow.jobs.changes.steps.filter((step) => step.uses?.startsWith('actions/checkout@'));
   assert(
-    job('changes').includes("fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '1' }}") &&
+    selectorCheckouts.length === 2 &&
+      selectorCheckouts.every(
+        ({ with: options }) =>
+          options.filter === 'blob:none' &&
+          options['sparse-checkout'] === '/scripts/ci-affected.js' &&
+          options['sparse-checkout-cone-mode'] === false,
+      ),
+    'Both selector checkouts materialize only the classifier',
+  );
+  assert(
+    selectorCheckouts[0].with['fetch-depth'] === 2 &&
+      selectorCheckouts[0].if === "github.event_name == 'pull_request'" &&
+      workflow.jobs.changes.steps.find((step) => step.id === 'affected').if === "github.event_name == 'pull_request'" &&
       job('changes').includes("steps.merge-parents.outputs.base == ''") &&
       job('changes').includes('fetch-depth: 0') &&
       !job('changes').includes('setup-ci'),
