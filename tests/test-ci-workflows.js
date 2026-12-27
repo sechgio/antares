@@ -488,8 +488,9 @@ function run() {
   }
   for (const output of Object.values(gateByJob)) {
     assert(
-      job('changes').includes(`${output}: \${{ steps.affected.outputs.${output} }}`),
-      `changes job publishes the ${output} selection`,
+      workflow.jobs.changes.outputs[output] ===
+        `\${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.${output} }}`,
+      `changes selects ${output} unconditionally outside PRs and requires its classifier result on PRs`,
     );
   }
   assert(
@@ -508,7 +509,9 @@ function run() {
     'Both selector checkouts materialize only the classifier',
   );
   assert(
-    job('changes').includes("fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '1' }}") &&
+    selectorCheckouts[0].with['fetch-depth'] === 2 &&
+      selectorCheckouts[0].if === "github.event_name == 'pull_request'" &&
+      workflow.jobs.changes.steps.find((step) => step.id === 'affected').if === "github.event_name == 'pull_request'" &&
       job('changes').includes("steps.merge-parents.outputs.base == ''") &&
       job('changes').includes('fetch-depth: 0') &&
       !job('changes').includes('setup-ci'),
