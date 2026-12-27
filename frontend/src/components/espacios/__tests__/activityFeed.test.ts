@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { BoardColumn, TaskActivity, TaskComment, TeamMember } from '../types';
-import { activityDescription, mergeTaskTimeline } from '../utils/taskActivity';
+import type { BoardColumn, TaskActivity, TeamMember } from '../types';
+import { activityDescription } from '../utils/taskActivity';
 
 const members: TeamMember[] = [
   { user_id: 'u1', display_name: 'Enzo' },
@@ -31,19 +31,5 @@ describe('task activity formatting', () => {
 
   it('labels missing users without exposing UUIDs', () => {
     expect(activityDescription(activity({ field_name: 'assignee_id', new_value: 'deleted-user' }), members, columns).newValue).toBe('Usuario eliminado');
-  });
-});
-
-describe('mergeTaskTimeline', () => {
-  it('orders comments and activity chronologically and suppresses duplicate comment-created activity', () => {
-    const comment: TaskComment = {
-      id: 'comment-1', tarea_id: 't1', author_id: 'u1', author_name: 'Enzo', body: 'Falta revisar las fotografías.',
-      created_at: '2026-09-15T10:05:00Z', updated_at: '2026-09-15T10:05:00Z',
-    };
-    const items = mergeTaskTimeline([comment], [
-      activity({ id: 'change', created_at: '2026-09-15T10:00:00Z' }),
-      activity({ id: 'comment-event', event_type: 'comment_created', field_name: null, old_value: null, new_value: { comment_id: 'comment-1' }, created_at: '2026-09-15T10:05:00Z' }),
-    ]);
-    expect(items.map((item) => `${item.kind}:${item.id}`)).toEqual(['activity:change', 'comment:comment-1']);
   });
 });

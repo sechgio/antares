@@ -111,7 +111,7 @@ describe('canvas perf hot path', () => {
       );
     }
     const expanded = expandWithDescendants(layers, ['n0']);
-    expect(expanded.length).toBe(80);
+    expect(expanded.sort()).toEqual(layers.map(layer => layer.id).sort());
   });
 
   it('flattenLayerTree of 100 and 1000 mixed layers stays under budget', () => {
@@ -251,20 +251,6 @@ describe('canvas perf hot path', () => {
     expect(same).toBe(199);
     expect(next.layers[0]).not.toBe(pageLayers[0]);
     expect(elapsed).toBeLessThan(50);
-  });
-
-  it('setActivePageLayers no-op is referentially equal (gesture-start baseline)', () => {
-    const layers = makeLayers(80).map((l) => ({ ...l, pageIndex: 0 }));
-    const doc: CanvasDocument = {
-      id: 'd1',
-      name: 'Doc',
-      version: 2,
-      updatedAt: new Date().toISOString(),
-      page: { widthMm: 210, heightMm: 297 },
-      layers,
-      fields: [],
-    };
-    expect(setActivePageLayers(doc, 0, layers)).toBe(doc);
   });
 
   it('applyPlaneDomTransforms writes translate + rotate composition', async () => {

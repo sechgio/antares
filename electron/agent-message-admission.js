@@ -81,7 +81,7 @@ async function sendOrReplay(session, requestId, send) {
     .catch(() => {})
     .then(async () => {
       const submission = await finalizeRequest(state, session, requestId);
-      return submission ? { accepted: true, duplicate: true } : send();
+      return submission ? { accepted: true, duplicate: true, receipt: submissionStatus(submission) } : send();
     });
   inFlight.set(key, next);
   try {
@@ -89,6 +89,26 @@ async function sendOrReplay(session, requestId, send) {
   } finally {
     if (inFlight.get(key) === next) inFlight.delete(key);
   }
+}
+
+function submissionStatus(submission) {
+  if (submission?.type !== 'input') return { status: 'missing' };
+  return {
+    status: submission.status,
+    submission_id: submission.id,
+    ...(submission.entry === undefined ? {} : { entry_id: submission.entry }),
+    ...(submission.answer === undefined ? {} : { answer_id: submission.answer }),
+  };
+}
+
+function readMessageStatus(session, requestId) {
+  const state = shared.state;
+  return state.harness.commit(async (tx) => {
+    const { pending } = await tx.doc(state.MessageAdmissionsDoc);
+    const submission = await tx.submissionByRequest(session.conversationId, requestId);
+    if (pending[admissionKey(session, requestId)]) return { status: 'finalizing' };
+    return submissionStatus(submission);
+  }, ctx());
 }
 
 async function prepareAdmission(
@@ -138,7 +158,7 @@ async function admitPreparedMessage(session, requestId, details, submit) {
       }
       throw error;
     });
-    await finalizeRequest(state, session, requestId);
+    return submissionStatus(await finalizeRequest(state, session, requestId));
   } finally {
     change?.release();
   }
@@ -204,6 +224,7 @@ async function waitForTurnAdmission(session, conversationId, context) {
 module.exports = {
   defineMessageAdmissions,
   sendOrReplay,
+  readMessageStatus,
   admitPreparedMessage,
   recoverAdmissions,
   reconcileWorkAdmissions,

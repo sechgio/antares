@@ -290,6 +290,26 @@ it('desacopla la página con un diálogo montado dentro de la app, no solo en <b
   await waitFor(() => expect(call).toHaveBeenLastCalledWith('bounds', { bounds: expect.objectContaining({ x: 600, y: 80 }) }));
 });
 
+it('oculta la página cuando solo el fondo de una confirmación la cubre', async () => {
+  const call = vi.spyOn(agentApi, 'agentBrowser').mockResolvedValue({ ...base, open: true });
+  const { container } = render(<AgentBrowserPanel onClose={vi.fn()} />);
+  vi.spyOn(screen.getByTestId('agent-browser-viewport'), 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(640, 80, 360, 500));
+  await waitFor(() => expect(call).toHaveBeenCalledWith('bounds', expect.any(Object)));
+  const overlay = document.createElement('div');
+  overlay.className = 'app-dialog-overlay';
+  vi.spyOn(overlay, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1024, 768));
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'alertdialog');
+  vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(new DOMRect(240, 260, 380, 150));
+  overlay.appendChild(dialog);
+
+  await act(async () => { container.appendChild(overlay); });
+  await waitFor(() => expect(call).toHaveBeenLastCalledWith('bounds', { bounds: expect.any(Object), hidden: true }));
+  await act(async () => { overlay.remove(); });
+  await waitFor(() => expect(call).toHaveBeenLastCalledWith('bounds', { bounds: expect.objectContaining({ x: 640 }) }));
+});
+
 it('elige el navegador del agente desde el menú y avisa cuando navega en una ventana aparte', async () => {
   vi.spyOn(agentApi, 'agentBrowser').mockResolvedValue({ ...base, tabs: [] });
   const engines = vi.spyOn(agentApi, 'agentBrowserEngines').mockResolvedValue({

@@ -28,7 +28,8 @@ export function useCopy() {
     return () => window.clearTimeout(timer);
   }, [copied]);
   const copy = (text: string, html?: string) => writeClipboard(text, html).then(
-    () => setStatus('copied'), () => setStatus('failed'),
+    () => { setStatus('copied'); return true; },
+    () => { setStatus('failed'); return false; },
   );
   const error = status === 'failed' && <span role="alert">{copyFailure}</span>;
   return { copied, copy, error, Icon: copied ? Check : Copy };

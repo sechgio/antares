@@ -53,14 +53,13 @@ export function ArtifactList({ artifacts, sessionId, onRefresh, onOpenModule }: 
         </button>
       )}
       {groupImageRuns(artifacts.slice(hidden)).map((run) => {
-        const cards = run.map((artifact) => (
-          <div key={artifact.id} id={`agent-artifact-${artifact.id}`} className="shrink-0 scroll-mt-4">
-            <ArtifactCard artifact={artifact} sessionId={sessionId} onRefresh={onRefresh} onOpenModule={onOpenModule} />
-          </div>
-        ));
-        return run[0].kind === 'image'
-          ? <div key={run[0].id} className="flex snap-x gap-2 overflow-x-auto pb-1">{cards}</div>
-          : cards;
+        if (run.every((artifact) => artifact.kind === 'image')) {
+          return <ImageGallery key={run[0].id} artifacts={run} sessionId={sessionId} onRefresh={onRefresh} />;
+        }
+        const [artifact] = run;
+        return <div key={artifact.id} id={`agent-artifact-${artifact.id}`} className="scroll-mt-4">
+          <ArtifactCard artifact={artifact} sessionId={sessionId} onRefresh={onRefresh} onOpenModule={onOpenModule} />
+        </div>;
       })}
     </div>
   );
@@ -69,7 +68,7 @@ export function ArtifactList({ artifacts, sessionId, onRefresh, onOpenModule }: 
 export default function ArtifactCard(props: {
   artifact: AgentArtifact; sessionId: string; onRefresh: () => void; onOpenModule?: (module: string, id?: string) => void;
 }) {
-  if (props.artifact.kind === 'image') return <ImageGallery artifact={props.artifact} sessionId={props.sessionId} onRefresh={props.onRefresh} />;
+  if (props.artifact.kind === 'image') return <ImageGallery artifacts={[props.artifact]} sessionId={props.sessionId} onRefresh={props.onRefresh} />;
   if (props.artifact.kind === 'page') return <PageArtifactCard artifact={props.artifact} sessionId={props.sessionId} />;
   return <DocumentArtifactCard {...props} artifact={props.artifact} />;
 }

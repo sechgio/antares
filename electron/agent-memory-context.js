@@ -183,7 +183,8 @@ async function prepareTurnRequest(messages, session, profile, context) {
     allowed && selected?.context &&
       `Memoria vigente. Si difiere de una cita histórica o del resumen, usa esta versión.\n${selected.context}`,
     allowed && selected?.references?.length &&
-      `Referencias de los recuerdos seleccionados. Cita solo el origen disponible:\n${JSON.stringify(selected.references)}`,
+      'Referencias disponibles si un recuerdo sustenta la respuesta o el usuario pide su origen. ' +
+      `Omite los recuerdos ajenos al pedido.\n${JSON.stringify(selected.references)}`,
     lookup && historyNote(history, redact, asksDate, selected),
   ]
     .filter(Boolean)

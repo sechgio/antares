@@ -4,22 +4,18 @@ import CanvasPresenceBadge from '../editor/CanvasPresenceBadge';
 import SyncStatusBadge from '../editor/SyncStatusBadge';
 
 describe('SyncStatusBadge', () => {
-  it('renders synced status and hides when idle', () => {
-    const { rerender, container } = render(<SyncStatusBadge status="synced" />);
+  it('updates the badge as sync starts, fails, succeeds and becomes idle', () => {
+    const { rerender, container } = render(<SyncStatusBadge status="syncing" />);
+    expect(screen.getByLabelText('Sincronizando cambios en la nube')).toBeInTheDocument();
+
+    rerender(<SyncStatusBadge status="error" />);
+    expect(screen.getByLabelText('Error al sincronizar con la nube — reintentando')).toBeInTheDocument();
+
+    rerender(<SyncStatusBadge status="synced" />);
     expect(screen.getByLabelText('Sincronizado con la nube')).toBeInTheDocument();
 
     rerender(<SyncStatusBadge status="idle" />);
     expect(container).toBeEmptyDOMElement();
-  });
-
-  it('renders syncing state with spinner', () => {
-    render(<SyncStatusBadge status="syncing" />);
-    expect(screen.getByLabelText('Sincronizando cambios en la nube')).toBeInTheDocument();
-  });
-
-  it('renders error state', () => {
-    render(<SyncStatusBadge status="error" />);
-    expect(screen.getByLabelText('Error al sincronizar con la nube — reintentando')).toBeInTheDocument();
   });
 });
 
@@ -31,29 +27,23 @@ const collaborator = {
 };
 
 describe('CanvasPresenceBadge', () => {
-  it('hides when there is no active realtime state', () => {
-    const { container } = render(<CanvasPresenceBadge collaborators={[]} status="idle" />);
+  it('shows realtime status only after connecting and reports connection errors', () => {
+    const { container, rerender } = render(<CanvasPresenceBadge collaborators={[]} status="idle" />);
     expect(container).toBeEmptyDOMElement();
-  });
 
-  it('shows live state without collaborators', () => {
-    render(<CanvasPresenceBadge collaborators={[]} status="live" />);
+    rerender(<CanvasPresenceBadge collaborators={[]} status="live" />);
     expect(screen.getByRole('status', { name: 'Canvas en vivo' })).toBeInTheDocument();
+
+    rerender(<CanvasPresenceBadge collaborators={[]} status="error" />);
+    expect(screen.getByRole('status', { name: 'Error de colaboración, reintentando' })).toBeInTheDocument();
   });
 
-  it('shows collaborator count and names', () => {
-    render(<CanvasPresenceBadge collaborators={[collaborator]} status="live" />);
+  it('keeps the collaborator count when the live channel goes offline', () => {
+    const { rerender } = render(<CanvasPresenceBadge collaborators={[collaborator]} status="live" />);
     expect(screen.getByRole('status', { name: '1 colaborador conectado' })).toBeInTheDocument();
     expect(screen.getByText('1')).toBeInTheDocument();
-  });
 
-  it('retains known collaborators when the channel goes offline', () => {
-    render(<CanvasPresenceBadge collaborators={[collaborator]} status="offline" />);
+    rerender(<CanvasPresenceBadge collaborators={[collaborator]} status="offline" />);
     expect(screen.getByRole('status', { name: '1 colaborador conectado' })).toHaveAttribute('data-status', 'offline');
-  });
-
-  it('shows connection errors', () => {
-    render(<CanvasPresenceBadge collaborators={[]} status="error" />);
-    expect(screen.getByRole('status', { name: 'Error de colaboración, reintentando' })).toBeInTheDocument();
   });
 });

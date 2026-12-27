@@ -47,27 +47,6 @@ def test_resolve_rename_plan_lote_con_grupos_y_lookup(tmp_path) -> None:
     assert plan.lookup("L1") == {"sgio": "SGIO_A"}
 
 
-def test_resolve_rename_plan_posicional_con_offset(monkeypatch, tmp_path) -> None:
-    files = [str(tmp_path / n) for n in ("X_1.jpg", "X_2.jpg", "X_3.jpg")]
-    rows = [{"sgio": "SGIO_A"}, {"sgio": "SGIO_B"}, {"sgio": "SGIO_C"}]
-    calls: list[tuple[int, int]] = []
-
-    def fake_obtener_todos(limit=None, offset=0):
-        calls.append((limit, offset))
-        return rows[offset : offset + limit] if limit is not None else rows
-
-    monkeypatch.setattr("backend.core.database.obtener_todos", fake_obtener_todos)
-
-    engine = RenamerEngine("{sgio}_{seq}{ext}", 1, sequence_mode="global")
-    plan = resolve_rename_plan(files[1:], engine, use_column_rename=True, global_offset=1)
-
-    assert plan.items == [
-        (files[1], "SGIO_B_001.jpg", True),
-        (files[2], "SGIO_C_002.jpg", True),
-    ]
-    assert calls == [(2, 1)]
-
-
 def test_parity_preview_vs_process_key_column(monkeypatch, tmp_path) -> None:
     names = ("PLAN_001.jpg", "PLAN_002.jpg", "SOLO_7.jpg")
     files = [str(tmp_path / n) for n in names]
@@ -151,10 +130,13 @@ def test_parity_preview_vs_process_posicional_entre_chunks(monkeypatch, tmp_path
         Path(f).write_text("x")
 
     rows = [{"sgio": "SGIO_A"}, {"sgio": "SGIO_B"}, {"sgio": "SGIO_C"}]
-    monkeypatch.setattr(
-        "backend.core.database.obtener_todos",
-        lambda limit=None, offset=0: rows[offset : offset + limit] if limit is not None else rows,
-    )
+    calls: list[tuple[int | None, int]] = []
+
+    def get_rows(limit=None, offset=0):
+        calls.append((limit, offset))
+        return rows[offset : offset + limit] if limit is not None else rows
+
+    monkeypatch.setattr("backend.core.database.obtener_todos", get_rows)
     monkeypatch.setattr("backend.core.config_fields.get_field_names", lambda: ["nis", "sgio"])
 
     patron = "{sgio}_{seq}{ext}"
@@ -192,3 +174,5 @@ def test_parity_preview_vs_process_posicional_entre_chunks(monkeypatch, tmp_path
     preview_names = [item["nuevo"] for item in preview_result["preview"]]
     assert process_names == preview_names
     assert preview_names == ["SGIO_A_001.jpg", "SGIO_B_002.jpg", "SGIO_C_003.jpg"]
+    assert [item["en_bd"] for item in preview_result["preview"]] == [True, True, True]
+    assert calls == [(3, 0), (2, 0), (1, 2)]

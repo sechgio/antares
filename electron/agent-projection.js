@@ -399,7 +399,7 @@ async function projectQueuedSteers(convId, ts) {
     const content = userTextOf(item);
     const attachments = userAttachmentsOf(item);
     return content || attachments.length
-      ? [{ role: 'user', content, ...(attachments.length ? { attachments } : {}), received: true, ts }]
+      ? [{ role: 'user', content, ...(attachments.length ? { attachments } : {}), received: true, submission_id: item.id, ts }]
       : [];
   });
 }

@@ -14,14 +14,16 @@ import { FileCard } from './ContextChips';
 import { FilePreviewContext } from './filePreviewContext';
 import { MentionablesContext, MentionText, profileName } from './agentMentions';
 import AgentFileCards from './AgentFileCards';
-import MessageMarkdown from './MessageMarkdown';
+import AssistantAnswer from './AssistantAnswer';
+import MessageActions from './MessageActions';
+import { splitMessageReply } from './messageReply';
 import PanelRenderer, { type PanelRespond } from './PanelRenderer';
 import QuestionCard, { AnsweredQuestion, answeredQuestion } from './QuestionCard';
 import Reasoning, { ThinkingStatus } from './Reasoning';
 import SubagentTrace from './SubagentTrace';
 import { channelLabel } from './channels';
 import { METHOD_LABELS, mcpServer, methodLabel } from './methodLabels';
-import { activityText, liveStatus, modelStatus, planStepText, thinkingPhrase, workingPhrase } from './statusPhrase';
+import { activityText, joinActivityLabels, liveStatus, modelStatus, thinkingPhrase, workingPhrase } from './statusPhrase';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 
 export type TranscriptView = 'normal' | 'thinking' | 'verbose';
@@ -46,12 +48,12 @@ export function dayLabel(ts: number, now = Date.now()): string {
   return DAY_FORMAT.format(day);
 }
 
-export function DaySeparator({ label }: { label: string }) {
+export function TranscriptTimeSeparator({ label, ts }: { label: string; ts: number }) {
   return (
-    <div className="flex justify-center py-1" role="separator" aria-label={label}>
-      <span className="text-sm font-medium leading-normal text-[var(--text-muted)]">
+    <div className="agent-transcript-time flex justify-center py-1" role="separator" aria-label={label}>
+      <time dateTime={new Date(ts).toISOString()} className="text-sm tabular-nums leading-normal text-[var(--text-muted)]">
         {label}
-      </span>
+      </time>
     </div>
   );
 }
@@ -117,7 +119,6 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   cua_zoom: Search,
   cua_launch_app: AppWindow,
   cua_bring_to_front: AppWindow,
-  task_plan: ListChecks,
   tools_load: Package,
   skills_list: BookOpen,
   skills_read: BookOpen,
@@ -500,9 +501,10 @@ function ToolCallStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
 
 function UserBubble({ msg }: { msg: AgentMessage }) {
   const onPreview = useContext(FilePreviewContext);
+  const { text, reply } = splitMessageReply(msg.content);
   return (
-    <div className="agent-trace-in group flex min-w-0 flex-col items-end gap-1.5">
-      {!!msg.attachments?.length && <div aria-label="Archivos del mensaje" className="flex w-[320px] max-w-[88%] flex-col gap-1.5">
+    <div className="agent-trace-in group flex min-w-0 flex-col items-end gap-1.5" role="group" aria-label="Tú">
+      {!!msg.attachments?.length && <div aria-label="Archivos del mensaje" className="agent-user-attachments flex w-[320px] max-w-[88%] flex-col gap-1.5">
         {msg.attachments.map((file, index) => <Button key={`${index}:${file.path}`} variant="none" size="none"
           disabled={file.folder || !onPreview} aria-label={`Previsualizar ${file.path.split(/[\\/]/).pop() || file.path}`}
           onClick={() => onPreview?.(file.path)}
@@ -510,12 +512,15 @@ function UserBubble({ msg }: { msg: AgentMessage }) {
           <FileCard path={file.path} folder={file.folder} />
         </Button>)}
       </div>}
-      {msg.content && <div className="flex w-full min-w-0 items-start justify-end gap-1">
-        <CopyButton text={msg.content} label="Copiar mensaje" />
-        <div className="agent-message-user min-w-0 max-w-[min(600px,88%)] rounded-2xl px-3 py-2 text-base leading-relaxed">
-          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"><MentionText text={msg.content} /></p>
+      {msg.content && <MessageActions text={msg.content} side="user">
+        <div className="agent-message-user min-w-0 max-w-[min(36rem,88%)] rounded-2xl px-3.5 py-2.5 text-base leading-relaxed">
+          {reply && <blockquote aria-label={`En respuesta a ${reply.author}`} className="agent-message-quote mb-1.5 min-w-0 rounded-lg border-s-2 border-[var(--border-control)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm leading-normal">
+            <p className="truncate font-medium">{reply.author}</p>
+            <p className="truncate text-[var(--text-secondary)]" title={reply.excerpt}>{reply.excerpt}</p>
+          </blockquote>}
+          {text && <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"><MentionText text={text} /></p>}
         </div>
-      </div>}
+      </MessageActions>}
     </div>
   );
 }
@@ -538,8 +543,13 @@ function workDuration(ms: number): string {
 }
 
 const count = (n: number, one: string, other: string) => `${n} ${n === 1 ? one : other}`;
+function toolFileName({ params }: AgentToolCall): string {
+  if (typeof params.path !== 'string') return '';
+  return params.path.split(/[\\/]/).pop() || params.path;
+}
+
 const fileNames = (verb: string) => (calls: AgentToolCall[]) => {
-  const names = [...new Set(calls.map((call) => (typeof call.params.path === 'string' ? call.params.path.split(/[\\/]/).pop() || call.params.path : '')))];
+  const names = [...new Set(calls.map(toolFileName))];
   return names.length <= 2 && names.every(Boolean) ? `${verb} ${names.join(' y ')}` : `${verb} ${count(names.length, 'archivo', 'archivos')}`;
 };
 
@@ -571,7 +581,8 @@ export function stepsSummary(calls: AgentToolCall[]): string {
   for (const call of calls) {
     if (NON_ACTIVITY_TOOLS.has(call.name)) continue;
     const kind = STEP_KINDS.findIndex((step) => step.match(call.name));
-    groups.set(kind, [...(groups.get(kind) ?? []), call]);
+    if (!groups.has(kind)) groups.set(kind, []);
+    groups.get(kind)?.push(call);
   }
   if (groups.size === 0) return '';
   const sorted = [...groups].sort((a, b) => b[1].length - a[1].length);
@@ -582,7 +593,7 @@ export function stepsSummary(calls: AgentToolCall[]): string {
   });
   const rest = sorted.slice(shown.length).reduce((total, [, group]) => total + group.length, 0);
   if (rest > 0) return `${labels.join(', ')} y ${count(rest, 'paso más', 'pasos más')}`;
-  return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}` : labels[0];
+  return joinActivityLabels(labels);
 }
 
 const NON_ACTIVITY_TOOLS = new Set(['task_plan', 'status_set', 'task_reflect']);
@@ -608,30 +619,22 @@ function finishedActivityLabel(steps: string, duration?: number): string {
 
 function liveActivity(
   entries: ActivityEntry[],
-  planStep: string | null,
   status: string | null,
   agentName: (agent: string) => string | undefined,
 ): string {
   const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []));
   const running = [...calls].reverse().find((call) => call.status === 'running');
-  if (running) return liveStatus(activityText(running, false, agentName), planStep, status);
+  if (running) return liveStatus(activityText(running, false, agentName), status);
   if (calls.some((call) => call.status === 'pending')) return 'Esperando tu aprobación';
   const thought = [...entries].reverse().find((entry) => entry.kind === 'reasoning' && entry.streaming);
   if (thought?.kind === 'reasoning') return thinkingPhrase(thought.key);
-  return liveStatus(workingPhrase('working'), planStep, status);
+  return liveStatus(workingPhrase('working'), status);
 }
 
-function AssistantBubble({ text, streaming = false, messageId }: { text: string; streaming?: boolean; messageId?: number }) {
-  return (
-    <div className="agent-answer-row group/answer min-w-0">
-      <div className="agent-message-answer min-w-0 text-base leading-relaxed text-[var(--text-primary)]">
-        <MessageMarkdown text={text} streaming={streaming} dashboards messageId={messageId} />
-      </div>
-      <div className="agent-answer-actions flex min-h-6 items-center gap-1">
-        {!streaming && <CopyButton text={text} className="agent-answer-copy shrink-0" />}
-      </div>
-    </div>
-  );
+function activityReasoning(entry: Extract<StepEntry, { kind: 'reasoning' }>, view: TranscriptView, hideReasoning: boolean) {
+  if (hideReasoning) return entry.streaming ? <ThinkingStatus seed={entry.key} /> : null;
+  if (view === 'normal') return null;
+  return <Reasoning text={entry.text} streaming={entry.streaming} ms={entry.ms} label={entry.label} defaultOpen />;
 }
 
 function ActivityItem({ entry, onUndo, view, hideReasoning = false }: {
@@ -640,12 +643,9 @@ function ActivityItem({ entry, onUndo, view, hideReasoning = false }: {
   view: TranscriptView;
   hideReasoning?: boolean;
 }) {
-  if (entry.kind === 'reasoning') {
-    if (hideReasoning) return entry.streaming ? <ThinkingStatus seed={entry.key} /> : null;
-    if (view === 'normal') return null;
-    return <Reasoning text={entry.text} streaming={entry.streaming} ms={entry.ms} label={entry.label} defaultOpen />;
-  }
-  if (entry.kind === 'note') return <AssistantBubble text={entry.text} />;
+  if (entry.kind === 'reasoning') return activityReasoning(entry, view, hideReasoning);
+  if (entry.kind === 'note') return <AssistantAnswer text={entry.text} />;
+  if (entry.call.name === 'task_plan') return <p className="text-sm text-[var(--accent-red)]">No se pudo actualizar el progreso interno.</p>;
   return (
     <div>
       <ToolCallStep call={entry.call} verbose={view === 'verbose'} />
@@ -654,14 +654,23 @@ function ActivityItem({ entry, onUndo, view, hideReasoning = false }: {
   );
 }
 
-function Activity({ entries, agent, working, answering, duration, startedAt, planStep = null, status = null, onUndo, view, hideReasoning = false }: {
+function shouldFoldTerminal(view: TranscriptView, calls: AgentToolCall[]): boolean {
+  return view === 'verbose' && calls.some(({ name }) => name === 'shell_run' || name === 'shell_output' || name.startsWith('shell_job_'));
+}
+
+function earlierStepCount(entries: StepEntry[], live: boolean, view: TranscriptView): number {
+  if (!live || view === 'verbose' || entries.length <= LIVE_TAIL + 1) return 0;
+  const firstReview = entries.findIndex((entry) => entry.kind === 'call' && (NEEDS_REVIEW.includes(entry.call.status) || entry.call.gated));
+  return Math.min(entries.length - LIVE_TAIL, firstReview === -1 ? Infinity : firstReview);
+}
+
+function Activity({ entries, agent, working, answering, duration, startedAt, status = null, onUndo, view, hideReasoning = false }: {
   entries: StepEntry[];
   agent?: AgentIdentity;
   working: boolean;
   answering: boolean;
   duration?: number;
   startedAt?: number;
-  planStep?: string | null;
   status?: string | null;
   onUndo?: (callId: string) => Promise<void>;
   view: TranscriptView;
@@ -679,11 +688,10 @@ function Activity({ entries, agent, working, answering, duration, startedAt, pla
   const detailEntries = leadNote ? entries.filter((entry) => entry !== leadNote) : entries;
   const live = working && !answering;
   const needsAttention = calls.some((call) => NEEDS_REVIEW.includes(call.status) || (live && call.gated));
-  const open = expanded ?? (view === 'verbose' || (live && !leadNote) || needsAttention);
-  const firstReview = detailEntries.findIndex((entry) => entry.kind === 'call' && (NEEDS_REVIEW.includes(entry.call.status) || entry.call.gated));
-  const earlier = live && view !== 'verbose' && detailEntries.length > LIVE_TAIL + 1
-    ? Math.min(detailEntries.length - LIVE_TAIL, firstReview === -1 ? Infinity : firstReview) : 0;
-  if (entries.length <= 2 && !leadNote) {
+  const foldTerminal = shouldFoldTerminal(view, calls);
+  const open = expanded ?? (!foldTerminal && (view === 'verbose' || (live && !leadNote) || needsAttention));
+  const earlier = earlierStepCount(detailEntries, live, view);
+  if (entries.length <= 2 && !leadNote && !foldTerminal) {
     return (
       <div className="w-full space-y-0.5">
         {entries.map((entry) => <ActivityItem key={entry.key} entry={entry} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />)}
@@ -693,11 +701,11 @@ function Activity({ entries, agent, working, answering, duration, startedAt, pla
   const icons = [...new Set(calls.map((call) => (call.name === 'shell_run' ? Terminal : toolIcon(call.name))))].slice(0, 4);
   const steps = [stepsSummary(calls), notes.length > 0 ? count(notes.length, 'nota', 'notas') : ''].filter(Boolean).join(' · ');
   const label = live
-    ? liveActivity(entries, planStep, status, (agent) => profileName(agent, profiles))
+    ? liveActivity(entries, status, (agent) => profileName(agent, profiles))
     : finishedActivityLabel(steps, duration);
   return (
     <div className="w-full space-y-1.5">
-      {leadNote && <AssistantBubble text={leadNote.text} />}
+      {leadNote && <AssistantAnswer text={leadNote.text} />}
       <button
         type="button"
         aria-expanded={open}
@@ -721,7 +729,7 @@ function Activity({ entries, agent, working, answering, duration, startedAt, pla
         {review > 0 && <span className="shrink-0 text-[var(--accent-red)]">· {review} por revisar</span>}
         <ChevronRight size={14} className={`shrink-0 text-[var(--text-muted)] transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
       </button>
-      {!open && !leadNote && latestNote && <AssistantBubble text={latestNote.text} />}
+      {!open && !leadNote && latestNote && <AssistantAnswer text={latestNote.text} />}
       {open && (
         <div className={`${TASK_BODY} agent-activity-body mt-0.5 space-y-0.5`}>
           {earlier > 0 && (
@@ -935,7 +943,7 @@ function collectAssistantActivity({
     }
     if (!compact && message.content?.trim() && message !== answer) entries.push({ kind: 'note', key: `note-${index}`, text: message.content });
     for (const call of message.tool_calls ?? []) {
-      if ((call.name === 'task_plan' && call.status === 'done') || call.name === 'status_set') continue;
+      if (call.name === 'status_set' || (call.name === 'task_plan' && !['failed', 'interrupted', 'denied'].includes(call.status))) continue;
       if (call.name === 'task_reflect') {
         const text = reflectionText(call.params);
         if (!compact && text) entries.push({ kind: 'reasoning', key: call.id, text, streaming: false, label: 'Reflexionó' });
@@ -959,7 +967,7 @@ function collectAssistantActivity({
   return { entries, answered, drafts, connectionIssues };
 }
 
-function TurnActivity({ messages, compact, entries, view, hideReasoning, ...activity }: Omit<Parameters<typeof Activity>[0], 'planStep' | 'status'> & {
+function TurnActivity({ messages, compact, entries, view, hideReasoning, ...activity }: Omit<Parameters<typeof Activity>[0], 'status'> & {
   messages: AgentMessage[];
   compact: boolean;
 }) {
@@ -971,10 +979,33 @@ function TurnActivity({ messages, compact, entries, view, hideReasoning, ...acti
   if (compact || entries.length === 0) return null;
   const turnCalls = messages.flatMap((message) => message.tool_calls ?? []);
   return <Activity {...activity} entries={entries} view={view} hideReasoning={hideReasoning}
-    planStep={planStepText(turnCalls)} status={modelStatus(turnCalls)} />;
+    status={modelStatus(turnCalls)} />;
 }
 
-function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
+const CONTEXT_FALLBACK_PREFIX = '⚠ Contexto compactado con un resumen de emergencia';
+
+function ContextFallbackNotice({ text }: { text: string }) {
+  return (
+    <details className="group text-sm leading-normal text-[var(--text-secondary)]">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-md py-0.5">
+        <TriangleAlert size={14} className="shrink-0 text-[var(--accent-yellow)]" aria-hidden="true" />
+        El historial anterior puede estar incompleto
+        <ChevronRight size={14} className="shrink-0 group-open:rotate-90" aria-hidden="true" />
+      </summary>
+      <p className="ml-5 mt-1 max-w-prose break-words">{text.replace(/^⚠\s*/u, '')}</p>
+    </details>
+  );
+}
+
+function AssistantTurnView(props: AssistantTurnProps) {
+  const [message] = props.messages;
+  if (props.messages.length === 1 && message.notice && message.content.startsWith(CONTEXT_FALLBACK_PREFIX)) {
+    return <><ContextFallbackNotice text={message.content} />{props.results}</>;
+  }
+  return <AssistantTurnBody {...props} />;
+}
+
+function AssistantTurnBody({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
   const last = messages[messages.length - 1];
   const answer = last?.content && (!last.tool_calls?.length || last.tool_calls.some((call) => call.name === 'ask_user')) ? last : null;
   const { entries, answered, drafts, connectionIssues } = collectAssistantActivity({
@@ -994,7 +1025,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
     <div className={`agent-trace-in agent-turn group min-w-0 ${compact ? 'agent-turn--compact space-y-1' : 'space-y-2'}`} role="group" aria-label={agent?.name ?? 'Agente'}>
       {compact && messages.map((message, index) => (
         <Fragment key={index}>
-          {message.content?.trim() && <AssistantBubble text={message.content} messageId={message.id} streaming={!!message.partial} />}
+          {message.content?.trim() && <AssistantAnswer text={message.content} messageId={message.id} streaming={!!message.partial} />}
           {sessionId && onPanelRespond && panelEntries.filter((panel) => message.tool_calls?.some((call) => call.id === panel.call_id))
             .map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
         </Fragment>
@@ -1010,7 +1041,7 @@ function AssistantTurnView({ messages, agent, onUndo, startedAt, results, view =
           <MailDraftContent draft={draft} />
         </section>
       ))}
-      {!compact && answer && <AssistantBubble text={answer.content} messageId={answer.id} streaming={!!answer.partial} />}
+      {!compact && answer && <AssistantAnswer text={answer.content} messageId={answer.id} streaming={!!answer.partial} />}
       {onOpenModule && [...connectionIssues.values()].map(({ provider, error, action }) => (
         <div key={provider} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2">
           <p className="min-w-0 break-words text-base text-[var(--text-secondary)]">{error}</p>
@@ -1127,6 +1158,7 @@ export function ApprovalCard({
       : methodLabel(approval.method) !== approval.method ? methodLabel(approval.method) : undefined);
   const ruleChannel = approvalChannelForRules(approval);
   const channel = channelLabel(approval.channel);
+  const fileWrite = ruleChannel === 'files' && (approval.method === 'fs_write' || approval.method === 'fs_edit');
   const facts = [
     ...credentialApprovalFacts(approval),
     typeof params.id === 'string' && `Elemento: ${params.id}`,
@@ -1147,7 +1179,7 @@ export function ApprovalCard({
     typeof params.description === 'string' && `Descripción: ${params.description.slice(0, 300)}`,
     typeof params.url === 'string' && `Página: ${params.url}`,
     typeof params.cwd === 'string' && `Carpeta: ${params.cwd}`,
-    typeof params.path === 'string' && `Ruta: ${params.path}`,
+    (!fileWrite || !approval.resources?.length) && typeof params.path === 'string' && `Ruta: ${params.path}`,
     typeof params.target === 'string' && `Abrir: ${params.target}${typeof params.args === 'string' ? ` ${params.args}` : ''}`,
     typeof params.title === 'string' && `Ventana: ${params.title}`,
     typeof params.keys === 'string' && `Teclas: ${params.keys}`,
@@ -1255,9 +1287,9 @@ export function ApprovalCard({
               <>
                 {ruleChannel !== 'terminal' && ruleChannel !== 'other' && ruleChannel !== 'mensajes' && (
                   <Button size="sm" variant="ghost" className="!text-xs !text-[var(--text-muted)] hover:!text-[var(--text-primary)]"
-                    aria-label={`Permitir siempre este canal en esta conversación: ${channel}`}
+                    aria-label={fileWrite ? undefined : `Permitir siempre este canal en esta conversación: ${channel}`}
                     disabled={busy || !!decision} onClick={() => onRule?.(ruleChannel, 'allow')}>
-                    Siempre en este chat
+                    {fileWrite ? 'Permitir archivos en este chat' : 'Siempre en este chat'}
                   </Button>
                 )}
                 <Button size="sm" variant="ghost" className="!text-xs !text-[var(--text-muted)] hover:!text-[var(--text-primary)]"
@@ -1289,10 +1321,10 @@ export function ApprovalCard({
                 Siempre esta app
               </Button>
             )}
-            <Button size="sm" aria-label={sendingMail ? 'Permitir envío' : 'Permitir esta acción'} disabled={busy || (sendingMail && !draft)}
+            <Button size="sm" aria-label={sendingMail ? 'Permitir envío' : fileWrite ? undefined : 'Permitir esta acción'} disabled={busy || (sendingMail && !draft)}
               onClick={() => alwaysDomain ? onDecide(approval.id, true, { remember }) : onDecide(approval.id, true)}>
               {decision === 'approve' && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-              {sendingMail ? 'Permitir envío' : 'Permitir'}
+              {sendingMail ? 'Permitir envío' : fileWrite ? 'Permitir una vez' : 'Permitir'}
             </Button>
           </div>
         </div>

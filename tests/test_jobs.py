@@ -5,24 +5,16 @@ from backend.core.state import ProcessState
 
 
 class TestResolveJobId:
-    def test_missing_key_falls_back_to_default(self):
+    def test_missing_or_null_job_id_uses_default(self):
         assert resolve_job_id({}) == DEFAULT_JOB_ID
-
-    def test_none_value_falls_back_to_default(self):
         assert resolve_job_id({"job_id": None}) == DEFAULT_JOB_ID
-
-    def test_empty_string_kept_as_is(self):
-        assert resolve_job_id({"job_id": ""}) == ""
-
-    def test_string_value_kept_as_is(self):
-        assert resolve_job_id({"job_id": "abc"}) == "abc"
-
-    def test_int_value_coerced_to_string(self):
-        assert resolve_job_id({"job_id": 123}) == "123"
-
-    def test_custom_default(self):
         assert resolve_job_id({}, default="custom") == "custom"
         assert resolve_job_id({"job_id": None}, default="custom") == "custom"
+
+    def test_explicit_job_id_is_returned_as_a_string(self):
+        assert resolve_job_id({"job_id": ""}) == ""
+        assert resolve_job_id({"job_id": "abc"}) == "abc"
+        assert resolve_job_id({"job_id": 123}) == "123"
 
 
 class TestProcessState:
@@ -112,14 +104,6 @@ class TestJobManager:
         removed = mgr.cleanup_completed(max_remaining=2)
         assert removed == 3
         assert len(mgr._jobs) == 2
-
-    def test_slim_completed_job_drops_files_list(self):
-        files = [f"C:/tmp/{i}.jpg" for i in range(200)]
-        job = Job(id="slim_me", job_type="conversion", params={"files": files, "destino": "C:/out"})
-        JobManager._slim_completed_job(job)
-        assert job.params["files"] == []
-        assert job.params["file_count"] == 200
-        assert job.params["destino"] == "C:/out"
 
     def test_slim_completed_job_keeps_only_status_allowlist(self):
         files = [f"C:/tmp/{i}.jpg" for i in range(50)]

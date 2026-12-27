@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import GanttView from '../components/views/GanttView';
 import type { Tarea } from '../types';
 
@@ -19,7 +19,25 @@ function makeTarea(partial: Partial<Tarea> & Pick<Tarea, 'id' | 'title'>): Tarea
   };
 }
 
+function dragByDays(target: Element, days: number) {
+  const startX = 1000;
+  const endX = startX + 72 * days;
+  fireEvent.pointerDown(target, { clientX: startX, pointerId: 1 });
+  fireEvent.pointerMove(target, { clientX: endX, pointerId: 1 });
+  fireEvent.pointerUp(target, { clientX: endX, pointerId: 1 });
+}
+
 describe('GanttView', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 6, 8, 12));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
   it('shows empty state with create action', () => {
     const onAddTask = vi.fn();
     render(<GanttView tareas={[]} onDatesChange={vi.fn()} onAddTask={onAddTask} />);
@@ -53,50 +71,49 @@ describe('GanttView', () => {
     }
   });
 
-  it('renders non-overlapping task bars and creates from day header', () => {
+  it('reuses lanes for non-overlapping tasks and opens, moves, or creates tasks from the chart', () => {
+    const onDatesChange = vi.fn();
     const onAddTaskOnDate = vi.fn();
     const onEditTask = vi.fn();
     const tareas = [
-      makeTarea({
-        id: 't1',
-        title: 'Tarea 1',
-        start_date: '2026-07-05',
-        due_date: '2026-07-05',
-        status: 'in_progress',
-      }),
-      makeTarea({
-        id: 't2',
-        title: 'Tarea 2',
-        start_date: '2026-07-05',
-        due_date: '2026-07-06',
-        status: 'todo',
-      }),
-    ];
+      ['A', '2026-07-01', '2026-07-02'],
+      ['B', '2026-07-04', '2026-07-05'],
+      ['C', '2026-07-05', '2026-07-05'],
+      ['D', '2026-07-05', '2026-07-05'],
+      ['E', '2026-07-06', '2026-07-07'],
+      ['F', '2026-07-04', '2026-07-06'],
+    ].map(([id, start_date, due_date]) => makeTarea({ id, title: 'Tarea ' + id, start_date, due_date }));
 
     render(
       <GanttView
         tareas={tareas}
-        onDatesChange={vi.fn()}
+        onDatesChange={onDatesChange}
         onAddTaskOnDate={onAddTaskOnDate}
         onEditTask={onEditTask}
       />,
     );
 
-    expect(screen.getByText('Tarea 1')).toBeInTheDocument();
-    expect(screen.getByText('Tarea 2')).toBeInTheDocument();
+    const bar = (id: string) => screen.getByRole('button', { name: new RegExp('^Tarea ' + id + ',') });
+    const top = (id: string) => parseFloat(bar(id).style.top);
+    expect(top('B')).toBe(top('A'));
+    expect(top('E')).toBe(top('A'));
+    const occupiedLanes = ['B', 'F', 'C', 'D'].map(top);
+    expect(new Set(occupiedLanes).size).toBe(4);
+    expect(occupiedLanes).toEqual([...occupiedLanes].sort((left, right) => left - right));
 
     fireEvent.click(screen.getByRole('button', { name: /Crear tarea el 2026-07-08/i }));
     expect(onAddTaskOnDate).toHaveBeenCalledWith('2026-07-08');
 
-    const bar = screen.getByLabelText(/Redimensionar fin de Tarea 1/i).closest('[data-gantt-bar]')!;
-    fireEvent.pointerDown(bar, { clientX: 100, pointerId: 1 });
-    fireEvent.pointerUp(bar, { clientX: 100, pointerId: 1 });
-    expect(onEditTask).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }));
+    fireEvent.pointerDown(bar('B'), { clientX: 100, pointerId: 1 });
+    fireEvent.pointerUp(bar('B'), { clientX: 100, pointerId: 1 });
+    expect(onEditTask).toHaveBeenCalledWith(expect.objectContaining({ id: 'B' }));
+    expect(onDatesChange).not.toHaveBeenCalled();
+    dragByDays(bar('B'), 2);
+    expect(onDatesChange).toHaveBeenCalledExactlyOnceWith('B', '2026-07-06', '2026-07-07');
   });
 
-  it('resizes duration by dragging the end handle', () => {
+  it('extends a single-day task and cannot drag the end earlier than the start', () => {
     const onDatesChange = vi.fn();
-    const colW = 72;
     const tareas = [
       makeTarea({
         id: 't1',
@@ -107,19 +124,20 @@ describe('GanttView', () => {
       }),
     ];
 
-    render(<GanttView tareas={tareas} onDatesChange={onDatesChange} />);
+    const { rerender } = render(<GanttView tareas={tareas} onDatesChange={onDatesChange} />);
+    const endHandle = () => screen.getByLabelText('Redimensionar fin de Tarea resize');
+    dragByDays(endHandle(), 3);
 
-    const endHandle = screen.getByLabelText(/Redimensionar fin de Tarea resize/i);
-    fireEvent.pointerDown(endHandle, { clientX: 200, pointerId: 1 });
-    fireEvent.pointerMove(endHandle, { clientX: 200 + colW * 3, pointerId: 1 });
-    fireEvent.pointerUp(endHandle, { clientX: 200 + colW * 3, pointerId: 1 });
-
-    expect(onDatesChange).toHaveBeenCalledWith('t1', '2026-07-05', '2026-07-08');
+    rerender(<GanttView tareas={[{ ...tareas[0], due_date: '2026-07-08' }]} onDatesChange={onDatesChange} />);
+    dragByDays(endHandle(), -10);
+    expect(onDatesChange.mock.calls).toEqual([
+      ['t1', '2026-07-05', '2026-07-08'],
+      ['t1', '2026-07-05', '2026-07-05'],
+    ]);
   });
 
-  it('resizes start date by dragging the start handle', () => {
+  it('resizes the start date and cannot move it past the end date', () => {
     const onDatesChange = vi.fn();
-    const colW = 72;
     const tareas = [
       makeTarea({
         id: 't1',
@@ -133,11 +151,13 @@ describe('GanttView', () => {
     render(<GanttView tareas={tareas} onDatesChange={onDatesChange} />);
 
     const startHandle = screen.getByLabelText(/Redimensionar inicio de Tarea start/i);
-    fireEvent.pointerDown(startHandle, { clientX: 300, pointerId: 1 });
-    fireEvent.pointerMove(startHandle, { clientX: 300 + colW, pointerId: 1 });
-    fireEvent.pointerUp(startHandle, { clientX: 300 + colW, pointerId: 1 });
+    dragByDays(startHandle, 1);
+    dragByDays(startHandle, 10);
 
-    expect(onDatesChange).toHaveBeenCalledWith('t1', '2026-07-06', '2026-07-08');
+    expect(onDatesChange.mock.calls).toEqual([
+      ['t1', '2026-07-06', '2026-07-08'],
+      ['t1', '2026-07-08', '2026-07-08'],
+    ]);
   });
 
   it('shows title outside the bar for single-day and multi-day tasks', () => {
@@ -185,12 +205,13 @@ describe('GanttView', () => {
 
     expect(dayHeadWidth()).toBe('72px');
     fireEvent.wheel(scroll, { deltaY: 120, ctrlKey: true });
-    expect(parseFloat(dayHeadWidth())).toBeLessThan(72);
+    expect(dayHeadWidth()).toBe('60px');
     fireEvent.wheel(scroll, { deltaY: -120, ctrlKey: true });
     expect(dayHeadWidth()).toBe('72px');
   });
 
   it('switches Día / Semana / Mes presets to distinct column widths and spans', () => {
+    vi.stubGlobal('ResizeObserver', undefined);
     const tareas = [
       makeTarea({
         id: 't1',
@@ -229,6 +250,13 @@ describe('GanttView', () => {
     expect(monthSpan).toBeGreaterThanOrEqual(120);
     expect(monthSpan).toBeGreaterThan(weekSpan);
 
+    const chart = container.querySelector('.gantt-scroll')!;
+    Object.defineProperty(chart, 'clientWidth', { configurable: true, value: 4000 });
+    fireEvent(window, new Event('resize'));
+    expect(dayCount()).toBeGreaterThanOrEqual(Math.ceil(4000 / 26) + 2);
+
+    Object.defineProperty(chart, 'clientWidth', { configurable: true, value: 0 });
+    fireEvent(window, new Event('resize'));
     fireEvent.click(screen.getByRole('button', { name: 'Día' }));
     expect(dayHeadWidth()).toBe('72px');
     expect(dayCount()).toBe(daySpan);

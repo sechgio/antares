@@ -86,9 +86,10 @@ describe('renderHtml grid frames (Generar preview/export)', () => {
     expect(gridStyle).toContain('border:2px solid #333333');
   });
 
-  it('preset grid keeps its panel frame in export (with images)', () => {
+  it('keeps both the panel frame and the slot stroke when preset slots are filled', () => {
     const doc = docWithPresetGrid();
-    const gridId = doc.layers.find((l) => l.type === 'grid')!.id;
+    const grid = doc.layers.find((l) => l.type === 'grid')!;
+    const slot = doc.layers.find((l) => l.type === 'imageSlot' && l.meta?.index === 0)!;
     const html = renderMultiPageHtml(
       doc,
       {
@@ -99,17 +100,7 @@ describe('renderHtml grid frames (Generar preview/export)', () => {
       },
       { forScreen: true },
     );
-    expect(styleOf(html, gridId)).toContain('border:2px solid #333333');
-  });
-
-  it('filled preset slots keep their real stroke frame', () => {
-    const doc = docWithPresetGrid();
-    const slot = doc.layers.find((l) => l.type === 'imageSlot' && l.meta?.index === 0)!;
-    const html = renderMultiPageHtml(
-      doc,
-      { data: {}, images: ['data:image/png;base64,AAA'], logoLeft: null, logoRight: null },
-      { forScreen: true },
-    );
+    expect(styleOf(html, grid.id)).toContain('border:2px solid #333333');
     const slotStyle = styleOf(html, slot.id);
     expect(slotStyle).toContain('border:1px solid #E0E0E0');
     expect(slotStyle.toLowerCase()).toContain('#fafafa');

@@ -91,6 +91,7 @@ const cases = {
     ];
     const result = withCurrentInstructions(history, profile);
     assert.equal(result[0].sections.instructions, wrapped(agentInstructions(profile)));
+    assert.equal(withCurrentInstructions(result, profile), result);
     assert.equal(result[0].sections.policy, 'Autorización vigente');
     assert.deepEqual(result[2].sections, { tools: 'Herramientas disponibles' });
     assert.equal(history[0].sections.instructions, wrapped(initial));
@@ -108,7 +109,8 @@ const cases = {
       assert.match(instructions, /Responde a saludos sin plan ni herramientas/);
       assert.match(instructions, /Si te presentas, ofrece ayuda y un primer paso/);
       assert.match(instructions, /ejemplos y listas cortas si ayudan/);
-      assert.match(instructions, /Da primero el resultado. En consultas simples, usa una a tres frases/);
+      assert.match(instructions, /Empieza con la respuesta o la entrega\. Responde a una consulta simple en una o dos frases/);
+      assert.match(instructions, /una diferencia puntual o un dato, responde a eso en un párrafo de hasta 45 palabras/);
       assert.match(instructions, /Conserva el detalle pedido, las cifras, fuentes y advertencias/);
       assert.match(instructions, /Omite saludos repetidos, elogios de trámite y despedidas automáticas/);
       assert.match(instructions, /Ante frustración, reconoce el problema y di cómo seguir/);
@@ -118,12 +120,21 @@ const cases = {
       assert.match(instructions, /Respeta el formato exacto sin preámbulos ni preguntas extra/);
     }
   },
-  'aplica la pauta de avances, cierre y recuerdos a chats nuevos y existentes': () => {
+  'pide avances de hitos antes de continuar en chats nuevos y existentes': () => {
+    const restored = withCurrentInstructions([{ role: 'system', sections: { instructions: OLD_PROMPT } }]);
+    for (const instructions of [agentInstructions({ name: 'Revisor' }), restored[0].sections.instructions]) {
+      assert.match(instructions, /encargos de varias etapas, anuncia en una frase qué vas a comprobar o preparar primero/);
+      assert.match(instructions, /resultado verificable y queden pasos, escribe una nota visible antes de llamar a la siguiente herramienta/);
+      assert.match(instructions, /Di qué ya obtuviste y qué sigue. Escribe también estos avances en el idioma del usuario/);
+      assert.match(instructions, /Si un hallazgo, bloqueo o demora cambia la entrega, comunica su efecto en el momento/);
+      assert.match(instructions, /Para consultas rápidas, o si el usuario pide solo la entrega, omite los avisos voluntarios/);
+      assert.match(instructions, /Evita narrar cada herramienta/);
+    }
+  },
+  'aplica la pauta de cierre y recuerdos a chats nuevos y existentes': () => {
     for (const instructions of [SYSTEM_PROMPT, migrateInstructions(OLD_PROMPT)]) {
-      assert.match(instructions, /avance de una frase solo si un hallazgo, cambio de plan o demora afecta la entrega/);
-      assert.match(instructions, /Evita repetir avisos o lo que ya muestra el plan, la actividad o una tarjeta/);
       assert.match(instructions, /si el usuario debe actuar, di qué falta y cómo seguir/i);
-      assert.match(instructions, /Cierra con el resultado, la evidencia y los pendientes relevantes/);
+      assert.match(instructions, /Cierra con el resultado\. Añade evidencia o pendientes solo cuando cambien la entrega/);
       assert.match(instructions, /Di qué falta verificar solo si cambia lo que hará el usuario. Omite la crónica de pasos salvo que la pidan o sirva para reproducir el resultado/);
       assert.match(instructions, /Por defecto, guarda los nuevos solo en el perfil actual/);
       assert.match(instructions, /Si falta un dato duradero, busca con memory_search/);

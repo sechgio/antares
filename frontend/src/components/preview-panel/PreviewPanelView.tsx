@@ -1382,7 +1382,7 @@ export default function PreviewPanelView() {
                 addCustomColumn();
               }}
               onKeyDown={handleCustomColumnKeyDown}
-              className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-5 w-full max-w-md mx-4 shadow-lg animate-scale-in"
+              className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-5 w-full max-w-md mx-4 animate-scale-in"
             >
               <h3
                 id="preview-column-modal-title"

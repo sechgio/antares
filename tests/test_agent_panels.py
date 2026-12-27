@@ -71,6 +71,27 @@ def test_dismissing_a_panel_closes_it_and_tells_the_agent(dispatch, tmp_path):
         respond({"session_id": "s1", "panel_id": table_id, "response": {"dismissed": True}})
 
 
+def test_panel_delivery_keeps_the_first_decision_until_the_chat_accepts_it(dispatch, tmp_path):
+    panel_id = dispatch("delivery-1", "panel_show", {"type": "choice", "props": {"prompt": "¿Formato?", "options": ["PDF", "Excel"]}})["panel"]["id"]
+    prepare = agent_internal.HANDLERS["agent_internal_panel_prepare_delivery"]
+    complete = agent_internal.HANDLERS["agent_internal_panel_complete_delivery"]
+    address = {"session_id": "s1", "panel_id": panel_id}
+    with pytest.raises(Exception, match=r"supera 12\.000"):
+        prepare({**address, "response": {"choice": "a" * 12_000}})
+    first = prepare({**address, "response": {"choice": "PDF"}})
+    assert first["panel"]["delivery_pending"] is True
+    assert prepare({**address, "response": {"choice": "PDF"}}) == first
+    with pytest.raises(Exception, match="ya no está activo"):
+        prepare({**address, "response": {"choice": "Excel"}})
+    with pytest.raises(Exception, match="no tiene una respuesta preparada"):
+        complete({**address, "session_id": "s2"})
+    [saved] = agent.AgentStore(tmp_path / "agent").panels_for("s1")
+    assert saved["delivery_pending"] is True and saved["response"] == {"choice": "PDF"}
+    delivered = complete(address)
+    assert delivered["panel"]["delivery_pending"] is False
+    assert complete(address) == delivered
+
+
 def test_invalid_panels_are_rejected_and_tables_take_no_answers(dispatch):
     assert "error" in dispatch("bad-1", "panel_show", {"type": "page", "props": {}})
     assert "error" in dispatch("bad-2", "panel_show", {"type": "choice", "props": {"text": "x" * 210_000}})

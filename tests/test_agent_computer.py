@@ -333,7 +333,8 @@ def test_write_approval_binds_the_current_file_revision(store):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell")
-def test_shell_runs_powershell_in_the_workspace(store):
+def test_shell_runs_powershell_in_the_workspace(store, monkeypatch):
+    monkeypatch.setattr(computer_shell, "time", SimpleNamespace(monotonic=time.monotonic))
     out = _run(store, "shell_run", command="Write-Output ('ñandú ' + (2+3)); Get-Location | % Path; exit 3")
     assert out["exit_code"] == 3
     assert out["stdout"].splitlines() == ["ñandú 5", str(store.drafts_dir("s1"))]
@@ -500,17 +501,19 @@ def test_shell_job_defers_incomplete_utf8_and_crlf_until_more_output(store, tmp_
 def test_shell_job_publishes_terminal_status_after_its_final_output(store, monkeypatch):
     writing = threading.Event()
     release = threading.Event()
-    write = computer_jobs.atomic_write_json
+    events = []
+    monkeypatch.setattr(computer_jobs.agent_progress, "emit", _capture_progress(events))
+    write = computer_shell.write_output
 
-    def hold_final_output(path, payload):
+    def hold_final_output(root, output_id, payload):
         if payload.get("stdout") == "final":
             writing.set()
             if not release.wait(10):
                 raise OSError("La prueba no liberó la escritura final")
-        return write(path, payload)
+        return write(root, output_id, payload)
 
     monkeypatch.setattr(computer_jobs, "_WRITE_INTERVAL_S", 3600)
-    monkeypatch.setattr(computer_jobs, "atomic_write_json", hold_final_output)
+    monkeypatch.setattr(computer_shell, "write_output", hold_final_output)
     job = _run(store, "shell_job_start", command="[Console]::Write('final')")
     try:
         assert writing.wait(10)
@@ -520,6 +523,47 @@ def test_shell_job_publishes_terminal_status_after_its_final_output(store, monke
         release.set()
     assert _wait_job(store, job["job_id"], {"exited"})["exit_code"] == 0
     assert _run(store, "shell_output", output_id=job["output_id"])["content"] == "final"
+    [finished] = _wait_progress(events, job["job_id"], "finish")
+    assert finished["stdout"] == "final" and finished["exit_code"] == 0
+
+
+def test_shell_output_waits_for_concurrent_publish(store, monkeypatch):
+    output_id = "a" * 32
+    root = store.drafts_dir("s1")
+    computer_shell.write_output(root, output_id, {"stdout": "anterior"})
+    writing = threading.Event()
+    reading = threading.Event()
+    release = threading.Event()
+    lock = computer_shell._OUTPUT_IO_LOCK
+    write = computer_shell.atomic_write_json
+
+    class ObservedLock:
+        def __enter__(self):
+            if writing.is_set():
+                reading.set()
+            lock.acquire()
+
+        def __exit__(self, *_):
+            lock.release()
+
+    def hold_publish(path, payload):
+        writing.set()
+        assert release.wait(10)
+        write(path, payload)
+
+    monkeypatch.setattr(computer_shell, "_OUTPUT_IO_LOCK", ObservedLock())
+    monkeypatch.setattr(computer_shell, "atomic_write_json", hold_publish)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        publish = pool.submit(computer_shell.write_output, root, output_id, {"stdout": "actual"})
+        try:
+            assert writing.wait(10)
+            page = pool.submit(_run, store, "shell_output", output_id=output_id)
+            assert reading.wait(10)
+        finally:
+            release.set()
+        publish.result(timeout=10)
+        assert page.result(timeout=10)["content"] == "actual"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell")
@@ -628,10 +672,11 @@ def test_shell_job_emits_error_when_it_fails(store, monkeypatch):
     events = []
     monkeypatch.setattr(computer_jobs.agent_progress, "emit", _capture_progress(events))
     try:
-        job = _run(store, "shell_job_start", command="exit 2")
+        job = _run(store, "shell_job_start", command="[Console]::Error.Write('diagnóstico'); exit 2")
         assert _wait_job(store, job["job_id"], {"failed"}, timeout=15)["exit_code"] == 2
         errors = _wait_progress(events, job["job_id"], "error")
         assert errors[-1]["status"] == "failed" and errors[-1]["exit_code"] == 2
+        assert errors[-1]["stderr"] == "diagnóstico"
     finally:
         computer_jobs.kill_all()
 

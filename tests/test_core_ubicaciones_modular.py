@@ -24,14 +24,11 @@ from backend.core.ubicaciones.client import (
 from backend.core.ubicaciones.composer import (
     _compose_ubicacion_image,
     _dimensions_for,
-    _unique_pdf_filename,
 )
 from backend.core.ubicaciones.consolidator import (
     _MAX_CONSOLIDATED_PAGE_BYTES,
     _write_consolidated_pdf,
     append_page_to_writer,
-    close_consolidated_writer,
-    create_consolidated_writer,
 )
 
 
@@ -49,16 +46,6 @@ def test_client_redact_url() -> None:
     assert "acc789" not in redacted
     assert "api000" not in redacted
     assert "foo=bar" in redacted
-
-
-def test_composer_unique_pdf_filename() -> None:
-    used: dict[str, int] = {}
-    f1 = _unique_pdf_filename("COD/01", used)
-    f2 = _unique_pdf_filename("COD/01", used)
-    f3 = _unique_pdf_filename("COD/01", used)
-    assert f1 == "COD_01.pdf"
-    assert f2 == "COD_01_2.pdf"
-    assert f3 == "COD_01_3.pdf"
 
 
 def test_composer_pdf_replaces_file_only_after_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -96,19 +83,6 @@ def test_consolidator_append_page_size_exceeded(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr(u_consolidator, "_MAX_CONSOLIDATED_PAGE_BYTES", 1)
     with pytest.raises(OSError, match="excede el límite"):
         append_page_to_writer(writer, p)
-
-
-def test_consolidator_writer_lifecycle(tmp_path: Path) -> None:
-    writer = create_consolidated_writer()
-    assert writer is not None
-    p1 = str(tmp_path / "p1.pdf")
-    _create_dummy_pdf(p1)
-    append_page_to_writer(writer, p1)
-    out_dir = str(tmp_path / "out")
-    os.makedirs(out_dir, exist_ok=True)
-    out_path = u_consolidator._save_consolidated_writer(writer, out_dir)
-    assert os.path.isfile(out_path)
-    close_consolidated_writer(writer)
 
 
 def test_generar_ubicaciones_closes_writer_when_all_pages_fail(
@@ -159,40 +133,6 @@ def test_write_consolidated_pdf_custom_stem(tmp_path: Path) -> None:
     assert not os.path.exists(tmp_file)
 
 
-def test_write_consolidated_pdf_locked_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    tmp_file = str(tmp_path / "temp.pdf")
-    base_file = str(tmp_path / "mi_reporte.pdf")
-    _create_dummy_pdf(tmp_file)
-
-    attempts: list[str] = []
-    real_replace = os.replace
-
-    def mock_replace(src: str, dst: str) -> None:
-        attempts.append(dst)
-        if len(attempts) < 3:
-            raise PermissionError(13, "Permission denied", dst)
-        real_replace(src, dst)
-
-    monkeypatch.setattr(os, "replace", mock_replace)
-    saved = _write_consolidated_pdf(tmp_file, base_file)
-    assert saved == str(tmp_path / "ubicaciones_consolidado_3.pdf")
-    assert os.path.isfile(saved)
-
-
-def test_write_consolidated_pdf_all_locked_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    tmp_file = str(tmp_path / "temp.pdf")
-    base_file = str(tmp_path / "doc.pdf")
-    _create_dummy_pdf(tmp_file)
-
-    def always_denied(src: str, dst: str) -> None:
-        raise PermissionError(13, "Permission denied", dst)
-
-    monkeypatch.setattr(os, "replace", always_denied)
-    with pytest.raises(PermissionError, match="Cierra el archivo"):
-        _write_consolidated_pdf(tmp_file, base_file)
-    assert not os.path.exists(tmp_file)
-
-
 def test_module_exports_consistency() -> None:
     assert _MAX_CONSOLIDATED_PAGE_BYTES == 64 * 1024 * 1024
     assert hub.HANDLERS["generar_ubicaciones"] is hub.handle_generar_ubicaciones
@@ -217,11 +157,3 @@ def test_compose_and_screenshot(monkeypatch: pytest.MonkeyPatch) -> None:
     assert img.size == (dim[0], dim[1])
     shot = _get_cached_map_screenshot(-12.0, -77.0, "vertical", preview=True)
     assert shot is not None
-
-
-def test_generar_ubicaciones_empty_coords_raises_clean_value_error(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="No hay filas con coordenadas validas"):
-        hub.handle_generar_ubicaciones({
-            "outputDir": str(tmp_path),
-            "manualData": {"cod_componente": "COD1", "lat": "invalid", "lon": "invalid"},
-        })

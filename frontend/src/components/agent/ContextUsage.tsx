@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
+import { Gauge } from 'lucide-react';
 import type { AgentUsage } from '../../api/agentApi';
 
 export function formatTokens(value: number): string {
@@ -19,7 +20,7 @@ function Ring({ ratio, level, spinning }: { ratio: number; level: 'ok' | 'warn' 
   const circumference = 2 * Math.PI * radius;
   const color = level === 'critical' ? 'var(--accent-red)' : level === 'warn' ? 'var(--accent-yellow)' : 'var(--text-secondary)';
   return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className={`-rotate-90 shrink-0 ${spinning ? 'animate-spin motion-reduce:animate-none' : ''}`}>
+    <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true" className={`-rotate-90 shrink-0 ${spinning ? 'animate-spin motion-reduce:animate-none' : ''}`}>
       <circle cx="9" cy="9" r={radius} fill="none" stroke="currentColor" strokeWidth="2" opacity="0.18" />
       <circle
         cx="9"
@@ -80,16 +81,19 @@ export default function ContextUsage({ usage, contextWindow, thresholds, compact
         type="button"
         aria-label="Contexto usado"
         aria-describedby={open ? cardId : undefined}
-        className={`inline-flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-full px-1.5 text-sm tabular-nums transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] ${level === 'warn' ? 'text-[var(--accent-yellow)]' : level === 'critical' ? 'text-[var(--accent-red)]' : 'text-[var(--text-muted)]'}`}
+        className="agent-composer-option w-full"
       >
-        {(max || compacting) && <Ring ratio={ratio} level={level} spinning={compacting} />}
-        {compacting ? <span className="sr-only">Compactando…</span> : max ? <span className="sr-only">{percent}</span> : formatTokens(used)}
+        {max || compacting ? <Ring ratio={ratio} level={level} spinning={compacting} /> : <Gauge size={16} aria-hidden="true" />}
+        <span className="agent-composer-option-name">Contexto</span>
+        <span className="agent-composer-option-detail tabular-nums" data-warning={level === 'warn' || undefined} data-critical={level === 'critical' || undefined}>
+          {compacting ? 'Compactando…' : max ? percent : formatTokens(used)}
+        </span>
       </button>
       {open && (
         <div
           id={cardId}
           role="tooltip"
-          className="agent-popover-in absolute bottom-full right-0 z-menu-raised mb-2 w-64 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-sm shadow-lg"
+          className="agent-popover-in absolute bottom-full end-0 z-menu-raised mb-2 w-full max-w-64 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-sm shadow-lg"
         >
           <div className="p-3.5">
             {compacting && <p className="mb-1 text-xs text-[var(--text-muted)]">Compactando el contexto…</p>}

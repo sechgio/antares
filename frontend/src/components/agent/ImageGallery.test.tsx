@@ -119,20 +119,44 @@ it('el resultado de images_show aparece dentro de la respuesta del agente que lo
     const view = render(<AssistantTurn messages={producer.messages}
       results={<ArtifactList artifacts={placed.get(producer.key) ?? []} sessionId="s1" onRefresh={vi.fn()} />} />);
     expect(screen.getByText('Aquí están los gráficos.')).toBeVisible();
-    expect(screen.getByRole('region', { name: 'Imágenes generadas' })).toBeVisible();
+    const gallery = screen.getByRole('region', { name: 'Imágenes generadas' });
+    expect(gallery.closest('.agent-image-run')).toBeVisible();
+    expect(within(gallery).getByRole('button', { name: 'Ampliar Metrado por día' }).style.getPropertyValue('--agent-image-ratio'))
+      .toBe('1.5');
     await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(3));
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     view.unmount();
   }
 });
 
-it('varias galerías seguidas comparten una sola fila de miniaturas', async () => {
-  vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) => ({ png_base64: 'png', sha256: params.sha256 }));
-  const second: AgentImageArtifact = { ...artifact, id: 'images-2' };
+it('recorre las galerías consecutivas con flechas y miniaturas en el mismo visor', async () => {
+  const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) => ({ png_base64: 'png', sha256: params.sha256 }));
+  const second: AgentImageArtifact = {
+    ...artifact, id: 'images-2',
+    files: [{ ...artifact.files[0], title: 'Última foto', sha256: 'four' }],
+  };
   render(<ArtifactList artifacts={[artifact, second]} sessionId="s1" onRefresh={vi.fn()} />);
   const [first, next] = screen.getAllByRole('region', { name: 'Imágenes generadas' });
   expect(first.parentElement?.parentElement).toBe(next.parentElement?.parentElement);
-  await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(6));
+  await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(4));
+  const trigger = within(first).getByRole('button', { name: 'Ampliar Cuadrillas MB' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const viewer = screen.getByRole('dialog', { name: 'Cuadrillas MB' });
+  const nextImage = within(viewer).getByRole('button', { name: 'Imagen siguiente' });
+  fireEvent.click(nextImage);
+  expect(viewer).toHaveAccessibleName('Última foto');
+  expect(nextImage).toHaveAttribute('aria-disabled', 'true');
+  expect(within(viewer).getByText('4 / 4')).toBeVisible();
+  expect(within(viewer).getByRole('button', { name: 'Ver imagen 4 de 4: Última foto' })).toHaveAttribute('aria-current', 'true');
+  expect(action).toHaveBeenCalledWith(expect.objectContaining({ artifact_id: 'images-2', file_index: 0, full_size: true }));
+  fireEvent.click(nextImage);
+  expect(viewer).toHaveAccessibleName('Última foto');
+  fireEvent.click(within(viewer).getByRole('button', { name: 'Ver imagen 1 de 4: Metrado por día' }));
+  expect(viewer).toHaveAccessibleName('Metrado por día');
+  expect(within(viewer).getByRole('button', { name: 'Imagen anterior' })).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(within(viewer).getByRole('button', { name: 'Cerrar imagen' }));
+  expect(trigger).toHaveFocus();
 });
 
 it('navegar en el visor usa la imagen precargada sin volver a pedirla ni mostrar carga', async () => {

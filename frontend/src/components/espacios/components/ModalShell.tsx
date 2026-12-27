@@ -71,7 +71,7 @@ export default function ModalShell({
     >
       <div
         ref={dialogRef}
-        className={`flex w-full min-h-0 flex-col border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg ${
+        className={`flex w-full min-h-0 flex-col border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
           isDrawer
             ? 'h-full max-w-xl border-l'
             : `${maxWidth} max-h-[calc(100dvh-2rem)] animate-scale-in rounded-xl border`

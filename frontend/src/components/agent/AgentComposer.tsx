@@ -1,6 +1,17 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { AgentFilePreviewTarget } from '../../api/agentApi';
-import { ArrowUp, CornerDownRight, FolderOpen, ListOrdered, Paperclip, Plus, Sparkles, Square, X } from 'lucide-react';
+import {
+  ArrowUp,
+  CornerDownRight,
+  FolderOpen,
+  ListOrdered,
+  Paperclip,
+  Plus,
+  Reply,
+  Sparkles,
+  Square,
+  X,
+} from 'lucide-react';
 import {
   agentApi,
   type AgentApprovalRules,
@@ -25,19 +36,12 @@ import type { useAgentMessageQueue } from './useAgentMessageQueue';
 import type { useAgentComposerSuggestions } from './useAgentComposerSuggestions';
 import { AgentComposerSuggestions } from './AgentComposerSuggestions';
 
-function resumeControlVisible(
-  canResume: boolean,
-  canResumeSummary: boolean,
-  running: boolean,
-  pending: number,
-) {
+function resumeControlVisible(canResume: boolean, canResumeSummary: boolean, running: boolean, pending: number) {
   return (canResume || canResumeSummary) && !running && pending === 0;
 }
 
 function resumeControlTitle(canResumeSummary: boolean) {
-  return canResumeSummary
-    ? 'Reintentar el resumen del contexto'
-    : 'Reanudar el encargo desde el último punto';
+  return canResumeSummary ? 'Reintentar el resumen del contexto' : 'Reanudar el encargo desde el último punto';
 }
 
 function resumeSummaryOrTurn(
@@ -75,6 +79,7 @@ export function AgentComposer({
   globalRules,
   changeModel,
   changePermissions,
+  changeFilePermission,
   changeReasoning,
   selectingWorkspace,
   selectWorkspace,
@@ -103,13 +108,24 @@ export function AgentComposer({
   globalRules: AgentApprovalRules;
   changeModel: (next: { provider: string; model: string }) => Promise<void>;
   changePermissions: (mode: AgentPermissionMode) => Promise<void>;
+  changeFilePermission: (rule: 'allow' | 'ask') => Promise<void>;
   changeReasoning: (effort: AgentReasoningEffort) => Promise<void>;
   selectingWorkspace: boolean;
   selectWorkspace: () => Promise<void>;
   setFilePreview: (preview: { sessionId: string; target: AgentFilePreviewTarget } | null) => void;
   setBrowserOpen: (open: boolean) => void;
 }) {
-  const { context, running, pending, usage, contextWindow, compactionThresholds, compacting, canResume, canResumeSummary } = transcript;
+  const {
+    context,
+    running,
+    pending,
+    usage,
+    contextWindow,
+    compactionThresholds,
+    compacting,
+    canResume,
+    canResumeSummary,
+  } = transcript;
   const {
     canAttach,
     attachFiles,
@@ -123,13 +139,38 @@ export function AgentComposer({
     attachToDraft,
   } = queue;
   const { draftRef, composer, autocomplete, listboxId, selectedOptionId, pickSuggestion } = suggestions;
+  const { reply } = drafts.current;
+  const workspace = context?.workspace ?? undefined;
   const [dragging, setDragging] = useState(false);
 
   const [composerOptionsOpen, setComposerOptionsOpen] = useState(false);
   const composerOptionsId = useId();
   const composerOptionsRef = useRef<HTMLButtonElement>(null);
+  const composerPanelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!composerOptionsOpen) return;
+    const panel = composerPanelRef.current;
+    const trigger = composerOptionsRef.current;
+    if (!panel || !trigger) return;
+    panel.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    const dismiss = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || panel.contains(target) || trigger.contains(target)) return;
+      if (target.closest('[aria-modal="true"]')) return;
+      if (
+        [...panel.querySelectorAll('[aria-expanded="true"][aria-controls]')].some((control) =>
+          document.getElementById(control.getAttribute('aria-controls') ?? '')?.contains(target),
+        )
+      )
+        return;
+      setComposerOptionsOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [composerOptionsOpen]);
   const working = running || pending.length > 0;
-  const sendDisabled = (!sessionId && !provider) || !canSendDraft || modelBusy || stopping || (!working && sending) || selectingWorkspace;
+  const sendDisabled =
+    (!sessionId && !provider) || !canSendDraft || modelBusy || stopping || (!working && sending) || selectingWorkspace;
   return (
     <>
       {session && (
@@ -153,7 +194,7 @@ export function AgentComposer({
       <div
         role="group"
         aria-label="Redactar mensaje"
-        className="agent-composer relative rounded-2xl border"
+        className="agent-composer relative border"
         data-dragging={dragging}
         onDragOver={(event) => {
           if (!canAttach || !event.dataTransfer.types.includes('Files')) return;
@@ -171,6 +212,34 @@ export function AgentComposer({
         }}
       >
         <AgentComposerSuggestions suggestions={suggestions} />
+        {reply && (
+          <div
+            role="group"
+            aria-label="Mensaje citado"
+            className="mx-2 mt-2 flex min-w-0 items-center gap-2 rounded-lg bg-[var(--bg-input)] py-1.5 pl-2.5 pr-1.5"
+          >
+            <Reply size={14} aria-hidden="true" className="shrink-0 text-[var(--text-muted)]" />
+            <div className="min-w-0 flex-1 text-sm">
+              <p className="truncate font-medium text-[var(--text-primary)]">{reply.author}</p>
+              <p className="truncate text-[var(--text-secondary)]" title={reply.excerpt}>
+                {reply.excerpt}
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="none"
+              aria-label="Quitar cita"
+              title="Quitar cita"
+              className="size-6 shrink-0"
+              onClick={() => {
+                drafts.update(sessionId, () => ({ reply: null }), true);
+                draftRef.current?.focus();
+              }}
+            >
+              <X size={13} aria-hidden="true" />
+            </Button>
+          </div>
+        )}
         {activeSkill && (
           <div className="flex flex-wrap gap-2 px-3 pt-3" aria-label="Skill activa">
             <span className="flex max-w-[60%] items-center gap-1 rounded-full bg-[var(--bg-input)] py-0.5 pl-2 pr-1 text-xs text-[var(--text-secondary)]">
@@ -234,45 +303,45 @@ export function AgentComposer({
             })}
           </div>
         )}
-        <AgentComposerInput
-          ref={draftRef}
-          value={draft}
-          profiles={profiles}
-          connectors={suggestions.connectors}
-          onEdit={(text, caret) => {
-            drafts.update(sessionId, () => ({ text }), true);
-            composer.edited(caret);
-          }}
-          onMove={composer.moved}
-          onPaste={(event) => {
-            const files = Array.from(event.clipboardData.files ?? []);
-            if (!files.length) {
-              for (const item of Array.from(event.clipboardData.items ?? [])) {
-                const file = item.kind === 'file' ? item.getAsFile() : null;
-                if (file) files.push(file);
+        <div className="agent-composer-row">
+          <AgentComposerInput
+            ref={draftRef}
+            value={draft}
+            profiles={profiles}
+            connectors={suggestions.connectors}
+            onEdit={(text, caret) => {
+              drafts.update(sessionId, () => ({ text }), true);
+              composer.edited(caret);
+            }}
+            onMove={composer.moved}
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData.files ?? []);
+              if (!files.length) {
+                for (const item of Array.from(event.clipboardData.items ?? [])) {
+                  const file = item.kind === 'file' ? item.getAsFile() : null;
+                  if (file) files.push(file);
+                }
               }
-            }
-            if (!files.length || !canAttach) return;
-            event.preventDefault();
-            void attachFiles(files);
-          }}
-          aria-controls={autocomplete ? listboxId : undefined}
-          aria-activedescendant={selectedOptionId}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-            if (e.key === 'Enter' && e.repeat && !e.shiftKey) {
-              e.preventDefault();
-              return;
-            }
-            if (composer.keyDown(e, pickSuggestion)) return;
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-          placeholder={running || pending.length > 0 ? 'Añade una indicación…' : 'Escribe un mensaje…'}
-        />
-        <div className="flex min-w-0 items-center gap-1 px-2 pb-2 pt-0.5">
+              if (!files.length || !canAttach) return;
+              event.preventDefault();
+              void attachFiles(files);
+            }}
+            aria-controls={autocomplete ? listboxId : undefined}
+            aria-activedescendant={selectedOptionId}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+              if (e.key === 'Enter' && e.repeat && !e.shiftKey) {
+                e.preventDefault();
+                return;
+              }
+              if (composer.keyDown(e, pickSuggestion)) return;
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+            placeholder={running || pending.length > 0 ? 'Añade una indicación…' : 'Escribe un mensaje…'}
+          />
           <Button
             ref={composerOptionsRef}
             variant="none"
@@ -311,6 +380,7 @@ export function AgentComposer({
               value={{ provider: session?.provider ?? provider, model: session?.model ?? model }}
               onChange={(next) => void changeModel(next)}
               disabled={sending || modelBusy || reasoningBusy || running || stopping || pending.length > 0}
+              compact
               className="agent-composer-model"
             />
           ) : (
@@ -318,36 +388,39 @@ export function AgentComposer({
               <span className="truncate">{session?.model || model || providerLabel || 'Proveedor IA'}</span>
             </span>
           )}
-          {working && (
-            <button
-              type="button"
-              className="agent-stop flex size-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50"
-              onClick={() => void cancelTurn()}
-              aria-label="Detener"
-              disabled={stopping}
-              title="Detener el turno"
+          <div className="agent-composer-actions flex items-center gap-1">
+            {working && (
+              <button
+                type="button"
+                className="agent-stop flex size-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50"
+                onClick={() => void cancelTurn()}
+                aria-label="Detener"
+                disabled={stopping}
+                title="Detener el turno"
+              >
+                <Square size={12} fill="currentColor" aria-hidden="true" />
+              </button>
+            )}
+            <Button
+              variant="none"
+              size="none"
+              className="agent-send flex size-8 shrink-0 items-center justify-center rounded-full"
+              onClick={() => void send()}
+              disabled={sendDisabled}
+              aria-label="Enviar"
+              title="Enviar (Intro)"
             >
-              <Square size={12} fill="currentColor" aria-hidden="true" />
-            </button>
-          )}
-          <Button
-            variant="none"
-            size="none"
-            className="agent-send flex size-8 shrink-0 items-center justify-center rounded-full"
-            onClick={() => void send()}
-            disabled={sendDisabled}
-            aria-label="Enviar"
-            title="Enviar (Intro)"
-          >
-            <ArrowUp size={16} aria-hidden="true" />
-          </Button>
+              <ArrowUp size={16} aria-hidden="true" />
+            </Button>
+          </div>
         </div>
         <div
+          ref={composerPanelRef}
           id={composerOptionsId}
           hidden={!composerOptionsOpen}
           role="group"
           aria-label="Opciones del mensaje"
-          className="agent-composer-options flex flex-wrap items-center gap-0.5 rounded-b-2xl border-t border-[var(--border-subtle)] px-2 py-1.5"
+          className="agent-composer-options"
           onKeyDown={(event) => {
             if (
               event.key !== 'Escape' ||
@@ -360,103 +433,108 @@ export function AgentComposer({
             composerOptionsRef.current?.focus();
           }}
         >
-          <Button
-            variant="none"
-            size="none"
-            className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
-            onClick={() => void attachToDraft(async () => (await agentApi.agentAttach('files')).attachments)}
-            disabled={!canAttach}
-            aria-label="Adjuntar archivos"
-            title="Adjuntar archivos (solo lectura para el agente)"
-          >
-            <Paperclip size={14} aria-hidden="true" />
-            <span>Adjuntar</span>
-          </Button>
-          <Button
-            variant="none"
-            size="none"
-            className="flex h-7 min-w-7 max-w-44 shrink items-center justify-center gap-1.5 rounded-full px-2.5 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
-            onClick={() => void selectWorkspace()}
-            disabled={!sessionId || running || sending || selectingWorkspace}
-            aria-label="Seleccionar carpeta de trabajo"
-            title={
-              context?.workspace
-                ? `Trabajar en ${context.workspace}. Haz clic para cambiar de carpeta`
-                : 'Elegir dónde el agente leerá, creará y editará archivos y ejecutará comandos'
-            }
-          >
-            <FolderOpen size={14} className="shrink-0" />
-            <span className="truncate">
-              {selectingWorkspace
-                ? 'Seleccionando…'
-                : context?.workspace?.split(/[\\/]/).filter(Boolean).pop() || 'Carpeta de trabajo'}
-            </span>
-          </Button>
-          {context?.workspace && (
-            <button
-              type="button"
-              className="-ml-1 flex size-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
-              onClick={() => {
-                if (context.workspace) void removeFile(context.workspace);
-              }}
-              disabled={!sessionId || selectingWorkspace}
-              aria-label="Quitar la carpeta de trabajo"
-              title="Quitar la carpeta de trabajo y volver a los borradores"
+          <div className="agent-composer-option-list">
+            <Button
+              variant="none"
+              size="none"
+              className="agent-composer-option"
+              onClick={() => void attachToDraft(async () => (await agentApi.agentAttach('files')).attachments)}
+              disabled={!canAttach}
+              aria-label="Adjuntar archivos"
+              aria-describedby={`${composerOptionsId}-attachment-note`}
             >
-              <X size={12} />
-            </button>
-          )}
-          {[session, usage, compacting].some(Boolean) && <span className="agent-composer-divider" aria-hidden="true" />}
-          {session && (
-            <PermissionPicker
-              key={`permissions-${session.id}`}
-              value={session.permission_mode ?? 'auto'}
-              onChange={(mode) => void changePermissions(mode)}
-              disabled={permissionsBusy || modelBusy || running || stopping || pending.length > 0}
-              pending={pending.length}
-              rules={session.approval_rules ?? {}}
-              globalRules={globalRules}
-            />
-          )}
-          {!!session?.reasoning_levels?.length && (
-            <ReasoningPicker
-              key={`reasoning-${session.id}`}
-              levels={session.reasoning_levels}
-              value={session.reasoning_effort ?? 'low'}
-              model={session.model}
-              onChange={(effort) => void changeReasoning(effort)}
-              disabled={sending || reasoningBusy || modelBusy || running || stopping || pending.length > 0}
-            />
-          )}
-          {working && (
-            <>
+              <Paperclip size={16} aria-hidden="true" />
+              <span className="agent-composer-option-name">Adjuntar archivos</span>
+              <span className="agent-composer-option-detail" aria-hidden="true">Solo lectura</span>
+              <span id={`${composerOptionsId}-attachment-note`} className="sr-only">Solo lectura para el agente</span>
+            </Button>
+            <div className="flex min-w-0 items-center gap-1">
               <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void deferSend()}
-                disabled={sendDisabled || sending}
+                variant="none"
+                size="none"
+                className="agent-composer-option flex-1"
+                onClick={() => void selectWorkspace()}
+                disabled={!sessionId || running || sending || selectingWorkspace}
+                aria-label="Seleccionar carpeta de trabajo"
+                aria-describedby={`${composerOptionsId}-workspace-note`}
+                title={workspace}
               >
-                <ListOrdered size={14} aria-hidden="true" />
-                Dejar para después
+                <FolderOpen size={16} aria-hidden="true" />
+                <span className="agent-composer-option-name">Carpeta de trabajo</span>
+                <span id={`${composerOptionsId}-workspace-note`} className={workspace || selectingWorkspace ? 'agent-composer-option-detail' : 'sr-only'}>
+                  {selectingWorkspace ? 'Seleccionando…' : workspace?.split(/[\\/]/).filter(Boolean).pop() || workspace || 'Sin seleccionar'}
+                </span>
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void send(true)}
-                disabled={sendDisabled || sending || sendingCorrection}
-              >
-                <CornerDownRight size={14} aria-hidden="true" />
-                {pending.length > 0 ? 'Indicar y rechazar aprobaciones' : 'Indicar ahora'}
-              </Button>
-            </>
+              {workspace && (
+                <button
+                  type="button"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                  onClick={() => void removeFile(workspace)}
+                  disabled={!sessionId || selectingWorkspace}
+                  aria-label="Quitar la carpeta de trabajo"
+                  title="Quitar la carpeta de trabajo y volver a los borradores"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+            {working && (
+              <div className="agent-composer-option-group">
+                <Button
+                  variant="none"
+                  size="none"
+                  className="agent-composer-option"
+                  onClick={() => void deferSend()}
+                  disabled={sendDisabled || sending}
+                >
+                  <ListOrdered size={16} aria-hidden="true" />
+                  Dejar para después
+                </Button>
+                <Button
+                  variant="none"
+                  size="none"
+                  className="agent-composer-option"
+                  onClick={() => void send(true)}
+                  disabled={sendDisabled || sending || sendingCorrection}
+                >
+                  <CornerDownRight size={16} aria-hidden="true" />
+                  {pending.length > 0 ? 'Indicar y rechazar aprobaciones' : 'Indicar ahora'}
+                </Button>
+              </div>
+            )}
+          </div>
+          {(session || usage || compacting) && (
+            <div className="agent-composer-option-group">
+              {session && (
+                <PermissionPicker
+                  key={`permissions-${session.id}`}
+                  value={session.permission_mode ?? 'auto'}
+                  onChange={(mode) => void changePermissions(mode)}
+                  onFileRuleChange={(rule) => void changeFilePermission(rule)}
+                  disabled={permissionsBusy || modelBusy || running || stopping || pending.length > 0}
+                  pending={pending.length}
+                  rules={session.approval_rules ?? {}}
+                  globalRules={globalRules}
+                />
+              )}
+              {!!session?.reasoning_levels?.length && (
+                <ReasoningPicker
+                  key={`reasoning-${session.id}`}
+                  levels={session.reasoning_levels}
+                  value={session.reasoning_effort ?? 'low'}
+                  model={session.model}
+                  onChange={(effort) => void changeReasoning(effort)}
+                  disabled={sending || reasoningBusy || modelBusy || running || stopping || pending.length > 0}
+                />
+              )}
+              <ContextUsage
+                usage={usage}
+                contextWindow={contextWindow}
+                thresholds={compactionThresholds}
+                compacting={compacting}
+              />
+            </div>
           )}
-          <span className="ml-auto" aria-hidden="true" />
-          <ContextUsage
-            usage={usage}
-            contextWindow={contextWindow}
-            thresholds={compactionThresholds}
-            compacting={compacting}
-          />
         </div>
       </div>
     </>

@@ -371,7 +371,7 @@ export default function DataPreviewModal({
       aria-labelledby="data-preview-modal-title"
     >
       <div
-        className={`w-full flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] shadow-lg transition-[height,max-width,max-height] duration-200 animate-scale-in ${
+        className={`w-full flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)] transition-[height,max-width,max-height] duration-200 animate-scale-in ${
           isFullScreen
             ? "h-[96vh] max-w-[98vw]"
             : "h-[90vh] max-h-[940px] max-w-[1500px]"

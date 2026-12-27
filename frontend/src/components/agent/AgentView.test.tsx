@@ -96,56 +96,30 @@ it('muestra el estado de un encargo dirigido y permite volver entre conversacion
   expect(await screen.findByText('Encargo enviado a Revisor')).toBeInTheDocument();
 });
 
-it('abre la evidencia de archivo del plan con el visor y la sesión actuales', async () => {
+it.each(['normal', 'verbose'])('mantiene el plan interno en la vista %s y en el menú', async (view) => {
+  vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [{
+    id: 'revisor', name: 'Revisor', description: '', instructions: '', starter: '', tools: null,
+  }] });
+  localStorage.setItem('antares-agent-transcript-view', view);
+  const step = 'Contrastar el anexo';
+  const plan = { goal: 'Revisar el informe', steps: [{ title: step, status: 'in_progress' as const }] };
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
     ...empty,
-    messages: [{ role: 'assistant', content: 'Informe revisado', ts: 1 }],
-    plan: { goal: 'Revisar el informe', steps: [{
-      id: 'anexo', title: 'Contrastar el anexo', status: 'done', evidence: 'Cifras comprobadas',
-      evidence_ref: { kind: 'file', ref: 'anexo.txt' },
-    }] },
-  });
-  localStorage.setItem('antares-agent-transcript-view', 'verbose');
-  const preview = vi.spyOn(agentApi, 'agentFilePreview').mockResolvedValue({
-    kind: 'text', name: 'anexo.txt', size: 5, text: 'Cifras del anexo', truncated: false,
-  });
-  render(<AgentView />);
-  await clickChat('Primera');
-  fireEvent.click(await screen.findByRole('button', { name: /Revisar el informe/ }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Abrir evidencia de Contrastar el anexo' }));
-  expect(await screen.findByText('Cifras del anexo')).toBeInTheDocument();
-  expect(preview).toHaveBeenLastCalledWith(session.id, { kind: 'resource', resource: 'anexo.txt' }, 0, 0);
-});
-
-it('oculta el plan completado de un encargo anterior al pedir algo nuevo', async () => {
-  const plan = { goal: 'Revisar el informe', steps: [{ title: 'Contrastar el anexo', status: 'done' as const, evidence: 'Cifras comprobadas' }] };
-  const planned = { role: 'assistant' as const, content: '', ts: 1, tool_calls: [
-    { id: 'p', name: 'task_plan', params: plan, status: 'done' as const, gated: false }] };
-  const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, plan,
-    messages: [planned, { role: 'assistant', content: 'Informe revisado', ts: 2 }] });
-  localStorage.setItem('antares-agent-transcript-view', 'verbose');
-  const { unmount } = render(<AgentView />);
-  await clickChat('Primera');
-  expect(await screen.findByText('Plan completado')).toBeVisible();
-  unmount();
-  list.mockResolvedValue({ ...empty, plan, messages: [planned, { role: 'assistant', content: 'Informe revisado', ts: 2 },
-    { role: 'user', content: 'Ahora otro tema', ts: 3 }, { role: 'assistant', content: 'Entendido', ts: 4 }] });
-  render(<AgentView />);
-  await clickChat('Primera');
-  expect(await screen.findByText('Entendido')).toBeVisible();
-  expect(screen.queryByRole('region', { name: 'Plan del agente' })).not.toBeInTheDocument();
-});
-
-it('oculta el plan en la vista normal', async () => {
-  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
-    ...empty,
-    messages: [{ role: 'assistant', content: 'Informe revisado', ts: 1 }],
-    plan: { goal: 'Revisar el informe', steps: [{ title: 'Contrastar el anexo', status: 'in_progress' }] },
+    running: true,
+    plan,
+    messages: [{
+      role: 'assistant', content: 'Informe revisado', ts: 1,
+      tool_calls: [{ id: 'plan', name: 'task_plan', params: plan, status: 'done', gated: false }],
+    }],
   });
   render(<AgentView />);
   await clickChat('Primera');
   expect(await screen.findByText('Informe revisado')).toBeVisible();
   expect(screen.queryByRole('region', { name: 'Plan del agente' })).not.toBeInTheDocument();
+  expect(screen.queryByText(step)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Opciones de la conversación' }));
+  const menu = screen.getByRole('menu', { name: 'Opciones de la conversación' });
+  expect(within(menu).queryByRole('menuitem', { name: /ver plan|ocultar plan/i })).not.toBeInTheDocument();
 });
 
 function openComposerOptions() {
@@ -160,6 +134,34 @@ function editComposer(composer: HTMLElement, value: string, caret = value.length
   document.getSelection()?.collapse(text, caret);
   fireEvent.input(composer);
 }
+
+it('responde al mensaje elegido y permite quitar la cita sin perder el borrador', async () => {
+  const content = 'Revisé los datos de @bot:revisor.';
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
+    ...empty, messages: [{ id: 8, role: 'assistant', content, ts: 1 }],
+  });
+  render(<AgentView />);
+  await clickChat('Primera');
+  await screen.findByText(content);
+  const input = screen.getByRole('textbox', { name: 'Mensaje para el agente' });
+  const reply = screen.getByRole('button', { name: 'Responder a este mensaje' });
+  editComposer(input, 'Verifica el segundo dato.');
+  fireEvent.click(reply);
+  expect(input).toHaveFocus();
+  expect(input).toHaveTextContent('Verifica el segundo dato.');
+  expect(screen.getByRole('group', { name: 'Mensaje citado' })).toHaveTextContent(content);
+  expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Quitar cita' }));
+  expect(input).toHaveFocus();
+  expect(input).toHaveTextContent('Verifica el segundo dato.');
+  expect(screen.queryByRole('group', { name: 'Mensaje citado' })).not.toBeInTheDocument();
+
+  fireEvent.click(reply);
+  const transport = 'Verifica el segundo dato.\n\n> En respuesta a Antares: Revisé los datos de ＠bot:revisor.';
+  await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+  expect(agentApi.agentMessageSend).toHaveBeenCalledExactlyOnceWith(session.id, transport, expect.any(String), []);
+  expect(screen.queryByRole('group', { name: 'Mensaje citado' })).not.toBeInTheDocument();
+});
 
 it('abre adjuntos y referencias en el visor sin enviar mensajes al agente', async () => {
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty,
@@ -215,6 +217,7 @@ beforeEach(() => {
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [] });
   vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({ sessions: [session] });
   vi.spyOn(agentApi, 'agentMessageSend').mockResolvedValue({ accepted: true });
+  vi.spyOn(agentApi, 'agentMessageStatus').mockResolvedValue({ status: 'missing' });
   vi.spyOn(agentApi, 'agentPolicyGet').mockResolvedValue({ rules: {}, audit: [] });
 });
 
@@ -1172,8 +1175,10 @@ it('regula el razonamiento con los niveles del modelo y lo guarda al soltar', as
   await act(async () => {});
   openComposerOptions();
   fireEvent.click(screen.getByRole('button', { name: 'Razonamiento: Alto' }));
-  expect(within(screen.getByRole('dialog', { name: 'Nivel de razonamiento' })).getByText(session.model)).toBeVisible();
-  const slider = within(screen.getByRole('dialog', { name: 'Nivel de razonamiento' })).getByRole('slider', { name: 'Nivel de razonamiento' });
+  const options = screen.getByRole('group', { name: 'Opciones del mensaje' });
+  const reasoning = within(options).getByRole('dialog', { name: 'Nivel de razonamiento' });
+  expect(within(reasoning).getByText(session.model)).toBeVisible();
+  const slider = within(reasoning).getByRole('slider', { name: 'Nivel de razonamiento' });
   expect(slider).toHaveAttribute('max', '2');
   fireEvent.change(slider, { target: { value: '1' } });
   expect(slider).toHaveAttribute('aria-valuetext', 'Medio');
@@ -1261,6 +1266,57 @@ it('cambia los permisos por conversación y conserva el modo si falla el guardad
   await act(async () => { fireEvent.click(screen.getByRole('menuitemradio', { name: /^Solicitar aprobación/ })); });
   expect(screen.getByRole('button', { name: 'Permisos: Acceso completo' })).toBeEnabled();
   expect(addToast).toHaveBeenCalledWith({ message: 'No se pudieron guardar los permisos', type: 'error' });
+});
+
+it('muestra la aprobación de archivos aislada y actualiza el chat tras la decisión de Electron', async () => {
+  const api = window.electronAPI!;
+  const previous = api.agentFileApprovalCardAvailable;
+  api.agentFileApprovalCardAvailable = true;
+  try {
+    localStorage.setItem('antares-agent-session', session.id);
+    const notify = agentUpdates();
+    const pendingFile: AgentApproval = {
+      id: 'file-approval', session_id: session.id, call_id: 'file-call', method: 'fs_write', channel: 'files',
+      params: { path: 'nota.txt', content: 'Borrador' }, status: 'pending', created_at: 1, decided_at: null,
+    };
+    const messages = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, pending_approvals: [pendingFile] });
+    const card = vi.spyOn(agentApi, 'agentFileApprovalCard').mockResolvedValue({ opened: true });
+    const approve = vi.spyOn(agentApi, 'agentApprove');
+    render(<AgentView />);
+    expect(await screen.findByRole('button', { name: 'Revisar archivo' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Permitir una vez' })).toBeNull();
+    const viewId = card.mock.calls.find(([action]) => action === 'open')?.[1];
+    expect(card).toHaveBeenCalledWith('open', viewId, pendingFile.id, session.id);
+    messages.mockResolvedValue(empty);
+    await act(async () => { notify('agent.file_approval_card', { view_id: viewId }); });
+    expect(screen.queryByRole('button', { name: 'Revisar archivo' })).toBeNull();
+    expect(card).toHaveBeenCalledWith('close', viewId, pendingFile.id, session.id);
+    expect(approve).not.toHaveBeenCalled();
+  } finally {
+    api.agentFileApprovalCardAvailable = previous;
+  }
+});
+
+it('permite archivos para este chat y vuelve a preguntar sin cambiar las otras reglas', async () => {
+  const rules = { cloud: 'deny' } as const;
+  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [{ ...session, approval_rules: rules }] });
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  const save = vi.spyOn(agentApi, 'agentSessionRulesSet').mockImplementation(async (_id, next) => ({
+    session: { ...session, approval_rules: next }, audit: [],
+  }));
+  render(<AgentView />);
+  await act(async () => {});
+  await clickChat('Primera');
+  openComposerOptions();
+  const openPermissions = () => fireEvent.click(screen.getByRole('button', { name: /^Permisos: Aprobar por mí/ }));
+  openPermissions();
+  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /^Permitir archivos en este chat/ })); });
+  expect(save).toHaveBeenLastCalledWith(session.id, { ...rules, files: 'allow' });
+  openPermissions();
+  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /^Pedir aprobación para archivos/ })); });
+  expect(save).toHaveBeenLastCalledWith(session.id, { ...rules, files: 'ask' });
+  openPermissions();
+  expect(screen.getByRole('menuitem', { name: /^Permitir archivos en este chat/ })).toBeVisible();
 });
 
 it.each([
@@ -1359,7 +1415,10 @@ it.each(['running', 'approval'])('impide cambiar permisos durante un turno en %s
   expect(trigger).toBeDisabled();
   fireEvent.click(trigger);
   expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-  if (state === 'approval') expect(screen.getByLabelText('1 por aprobar')).toBeInTheDocument();
+  if (state === 'approval') {
+    expect(trigger).toHaveAccessibleDescription('1 por aprobar');
+    expect(trigger).toHaveTextContent('1 por aprobar');
+  }
 });
 
 it.each<{ mode: AgentPermissionMode; label: string }>([
@@ -1624,7 +1683,14 @@ it('muestra una línea de actividad sin trazas en Normal y permite volver desde 
   const menu = screen.getByRole('button', { name: 'Opciones de la conversación' });
   fireEvent.click(menu);
   fireEvent.click(screen.getByRole('menuitemradio', { name: /Detallado/ }));
+  const activity = transcript.getByRole('button', { name: /Ejecutando algunos comandos/ });
+  expect(activity).toHaveAttribute('aria-expanded', 'false');
+  expect(transcript.queryByText('npm test')).not.toBeInTheDocument();
+  expect(transcript.queryByRole('log')).not.toBeInTheDocument();
+  fireEvent.click(activity);
   expect(screen.getByRole('log', { name: 'Salida de npm test' })).toBeInTheDocument();
+  fireEvent.click(activity);
+  expect(screen.queryByRole('log')).not.toBeInTheDocument();
   expect(transcript.queryByText('Trabajando en ello')).not.toBeInTheDocument();
   fireEvent.click(menu);
   fireEvent.click(screen.getByRole('menuitemradio', { name: /Normal/ }));
@@ -1757,6 +1823,30 @@ it('aplica un tramo consecutivo en vivo y reconcilia al perder una revisión', a
   expect(await screen.findByText('Terminada')).toBeInTheDocument();
   expect(screen.queryByText('En vivo, actualizado')).not.toBeInTheDocument();
   expect(screen.getByText('Hola').closest('[data-entry-ids]')).toHaveAttribute('data-entry-ids', '2');
+});
+
+it.each([12, 13])('reconcilia el texto vivo recibido durante una lectura con la revisión %i', async (snapshotRevision) => {
+  const notify = agentUpdates();
+  const reading = deferred<Snapshot>();
+  localStorage.setItem('antares-agent-session', session.id);
+  const list = vi.spyOn(agentApi, 'agentMessagesList')
+    .mockResolvedValueOnce({ ...empty, revision: 10, running: true })
+    .mockReturnValueOnce(reading.promise)
+    .mockResolvedValue({ ...empty, revision: 14, messages: [{ role: 'assistant', content: 'Recuperado', ts: 2 }] });
+  render(<AgentView />);
+  await act(async () => {});
+  await act(async () => notify('agent.changed', { session_id: session.id, revision: 11 }));
+  const partial = { role: 'assistant', content: 'Texto en vivo', partial: true, ts: 2 };
+  await act(async () => notify('agent.changed', { session_id: session.id, revision: 14, partial }));
+  await act(async () => reading.resolve({ ...empty, revision: snapshotRevision, running: true }));
+  if (snapshotRevision === 13) {
+    expect(screen.getByText('Texto en vivo')).toBeVisible();
+    expect(list).toHaveBeenCalledTimes(2);
+  } else {
+    expect(screen.getByText('Recuperado')).toBeVisible();
+    expect(screen.queryByText('Texto en vivo')).not.toBeInTheDocument();
+    expect(list).toHaveBeenCalledTimes(3);
+  }
 });
 
 it('reutiliza la identidad de los mensajes que no cambian entre snapshots', () => {
@@ -2230,6 +2320,32 @@ it('pausa y reordena la cola, cancela una edición y envía el texto guardado al
   await waitFor(() => expect(agentApi.agentMessageSend).toHaveBeenNthCalledWith(1, 's1', 'Segundo editado', expect.any(String), []));
 });
 
+it.each(['pregunta', 'panel'])('la cola espera mientras hay una %s y continúa cuando se resuelve', async (kind) => {
+  const notify = agentUpdates();
+  localStorage.setItem('antares-agent-session', session.id);
+  const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });
+  render(<AgentView />);
+  openComposerOptions();
+  const later = await screen.findByRole('button', { name: 'Dejar para después' });
+  editComposer(screen.getByRole('textbox', { name: 'Mensaje para el agente' }), 'Encargo en espera');
+  await act(async () => fireEvent.click(later));
+
+  list.mockResolvedValue(kind === 'pregunta' ? {
+    ...empty, questions: [{ id: 'q1', session_id: session.id, questions: [{ id: 'format', prompt: '¿Qué formato?' }] }],
+  } : {
+    ...empty, messages: [{ role: 'assistant', content: 'Elige formato', ts: 1, tool_calls: [{
+      id: 'show', name: 'show_panel', params: {}, gated: false, status: 'done',
+    }] }], panels: [{ id: 'p1', session_id: session.id, call_id: 'show', type: 'choice',
+      props: { prompt: '¿Qué formato?', options: ['PDF', 'Excel'] }, status: 'open', response: null, created_at: 2 }],
+  });
+  await act(async () => notify());
+  expect(within(screen.getByRole('region', { name: 'Mensajes en cola' })).getByText('Espera tu respuesta')).toBeVisible();
+  expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
+  list.mockResolvedValue(empty);
+  await act(async () => notify());
+  expect(agentApi.agentMessageSend).toHaveBeenCalledExactlyOnceWith(session.id, 'Encargo en espera', expect.any(String), []);
+});
+
 it('permite desplegar un mensaje largo en cola sin enviarlo ni alterar el borrador', async () => {
   localStorage.setItem('antares-agent-session', session.id);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });
@@ -2268,6 +2384,75 @@ it('restaura la conversación y la cola sin enviar tareas automáticamente tras 
   expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
   await act(async () => { fireEvent.click(screen.getByText('Tarea pendiente')); });
   expect(agentApi.agentMessageSend).toHaveBeenCalledExactlyOnceWith(session.id, 'Tarea pendiente', 'req-guardado', []);
+});
+
+it('reconcilia al reiniciar solo los envíos admitidos con su identificador original', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  localStorage.setItem('antares-agent-queue', JSON.stringify([
+    { session: session.id, text: 'Mensaje idéntico', requestId: 'guardado' },
+    { session: session.id, text: 'Mensaje idéntico', requestId: 'sin-enviar' },
+  ]));
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, messages: [
+    { id: 1, role: 'user', content: 'Mensaje idéntico', ts: 1 },
+  ] });
+  vi.mocked(agentApi.agentMessageStatus).mockImplementation(async (_session, request) =>
+    request === 'guardado' ? { status: 'done', entry_id: 1, answer_id: 2 } : { status: 'missing' },
+  );
+  render(<AgentView />);
+  await act(async () => {});
+  const queue = within(screen.getByRole('region', { name: 'Mensajes en cola' }));
+  expect(queue.getByLabelText('1 mensaje pendiente')).toBeVisible();
+  expect(JSON.parse(localStorage.getItem('antares-agent-queue') || '[]')).toMatchObject([{ requestId: 'sin-enviar' }]);
+  expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
+});
+
+it('guarda el envío antes de invocar al agente y recupera un acuse perdido sin reenviarlo', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  let journalAtSend: unknown;
+  vi.mocked(agentApi.agentMessageSend).mockImplementation(async () => {
+    journalAtSend = JSON.parse(localStorage.getItem('antares-agent-queue') || '[]');
+    list.mockResolvedValue({ ...empty, running: true, messages: [{ id: 4, role: 'user', content: 'Revisa el informe', ts: 1 }] });
+    throw new Error('Se perdió el acuse');
+  });
+  vi.mocked(agentApi.agentMessageStatus).mockResolvedValue({ status: 'placed', entry_id: 4 });
+  render(<AgentView />);
+  await act(async () => {});
+  editComposer(screen.getByRole('textbox', { name: 'Mensaje para el agente' }), 'Revisa el informe');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Enviar', exact: true })));
+  const requestId = vi.mocked(agentApi.agentMessageSend).mock.calls[0][2];
+  expect(journalAtSend).toMatchObject([{ requestId }]);
+  expect(agentApi.agentMessageStatus).toHaveBeenCalledExactlyOnceWith(session.id, requestId);
+  expect(agentApi.agentMessageSend).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Mensaje recibido.')).toBeInTheDocument();
+  expect(JSON.parse(localStorage.getItem('antares-agent-queue') || '[]')).toEqual([]);
+});
+
+it('vuelve a comprobar una transcripción inactiva cuando se restablece la conexión', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
+  render(<AgentView />);
+  await act(async () => {});
+  list.mockResolvedValue({ ...empty, messages: [{ role: 'assistant', content: 'Respuesta al reconectar', ts: 1 }] });
+  await act(async () => window.dispatchEvent(new Event('online')));
+  expect(await screen.findByText('Respuesta al reconectar')).toBeVisible();
+});
+
+it('muestra un turno admitido que terminó sin respuesta sin ofrecer un reenvío duplicado', async () => {
+  const notify = agentUpdates();
+  localStorage.setItem('antares-agent-session', session.id);
+  const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });
+  vi.mocked(agentApi.agentMessageSend).mockResolvedValue({ accepted: true, receipt: { status: 'queued' } });
+  vi.mocked(agentApi.agentMessageStatus).mockResolvedValue({ status: 'unanswered' });
+  render(<AgentView />);
+  await act(async () => {});
+  editComposer(screen.getByRole('textbox', { name: 'Mensaje para el agente' }), 'Una indicación');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Enviar', exact: true })));
+  list.mockResolvedValue(empty);
+  await act(async () => notify());
+  const receipt = within(screen.getByRole('region', { name: 'Estado de los envíos' }));
+  expect(receipt.getByText('El turno terminó sin respuesta.')).toBeVisible();
+  expect(receipt.queryByRole('button', { name: /Reintentar/ })).not.toBeInTheDocument();
 });
 
 it('muestra respuestas progresivas y estados de herramientas en Detallado durante el sondeo', async () => {
@@ -2383,24 +2568,34 @@ it('muestra el progreso en vivo de subagentes y jobs y permite cancelarlos', asy
       name: 'npm run build', status: 'running', cancellable: true,
     });
   });
-  expect(within(panel).getByText('npm run build')).toBeInTheDocument();
+  const job = within(panel).getByText(/Comando en segundo plano/);
+  expect(job.closest('details')).not.toHaveAttribute('open');
+  expect(within(panel).getByText('npm run build')).not.toBeVisible();
   await act(async () => {
     update('agent.progress', {
       session_id: session.id, source: 'shell_job', event: 'step', id: jobId,
       name: 'npm run build', status: 'running', stdout: 'Compilando…', cancellable: true,
     });
   });
-  expect(within(panel).getByText('Compilando…')).toBeInTheDocument();
+  expect(job.closest('details')).not.toHaveAttribute('open');
+  expect(within(panel).getByText('Compilando…')).not.toBeVisible();
+  fireEvent.click(job);
+  expect(within(panel).getByText('Compilando…')).toBeVisible();
   await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'Cancelar npm run build' })); });
   await waitFor(() => expect(jobCancel).toHaveBeenCalledWith(session.id, jobId));
+  expect(within(panel).getByText('paso · Deteniendo el comando')).toBeInTheDocument();
   await act(async () => {
     update('agent.progress', {
       session_id: session.id, source: 'shell_job', event: 'finish', id: jobId,
       name: 'npm run build', status: 'exited', detail: 'terminado', cancellable: false,
+      stdout: 'Compilación terminada', stderr: 'Advertencia del compilador', exit_code: 0,
     });
   });
   expect(within(panel).queryByRole('button', { name: 'Cancelar npm run build' })).toBeNull();
   expect(within(panel).getByText('fin · completado · terminado')).toBeInTheDocument();
+  expect(within(panel).getByRole('region', { name: 'Salida estándar' })).toHaveTextContent('Compilación terminada');
+  expect(within(panel).getByRole('region', { name: 'Salida de error' })).toHaveTextContent('Advertencia del compilador');
+  expect(within(panel).getByText('Código de salida 0')).toBeVisible();
   await act(async () => {
     update('agent.progress', {
       session_id: session.id, source: 'subagent', event: 'step', id: 'call-3',
@@ -2408,6 +2603,30 @@ it('muestra el progreso en vivo de subagentes y jobs y permite cancelarlos', asy
     });
   });
   expect(within(panel).queryByRole('button', { name: 'Cancelar No cancelable' })).toBeNull();
+});
+
+it('conserva el progreso de cada chat y descarta eventos activos tardíos de un comando finalizado', async () => {
+  const other = { ...session, id: 's2', title: 'Segunda' };
+  vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [session, other] });
+  localStorage.setItem('antares-agent-transcript-view', 'verbose');
+  const update = agentUpdates();
+  render(<AgentView />);
+  await clickChat('Primera');
+
+  const job = { source: 'shell_job', id: 'job-1', session_id: session.id, name: 'Compilar' };
+  await act(async () => { update('agent.progress', { ...job, event: 'start', status: 'running' }); });
+  expect(screen.getByRole('region', { name: 'Progreso en vivo' })).toHaveTextContent('1 en curso');
+  await clickChat('Segunda');
+  expect(screen.queryByRole('region', { name: 'Progreso en vivo' })).not.toBeInTheDocument();
+
+  await act(async () => {
+    update('agent.progress', { ...job, event: 'finish', status: 'exited' });
+    update('agent.progress', { ...job, event: 'step', status: 'running' });
+  });
+  await clickChat('Primera');
+  const progress = screen.getByRole('region', { name: 'Progreso en vivo' });
+  expect(within(progress).getByText('Comando en segundo plano · completado')).toBeVisible();
+  expect(within(progress).queryByRole('button', { name: 'Cancelar Compilar' })).not.toBeInTheDocument();
 });
 
 it('marca el progreso como finalizado si la cancelación llega tarde', async () => {
@@ -2465,23 +2684,34 @@ it.each([true, false])('muestra la decisión en curso y permite reintentar si fa
   const deny = vi.spyOn(agentApi, 'agentDeny').mockReturnValue(attempt.promise);
   render(<AgentView />);
   await act(async () => {});
-  const [card, other] = screen.getAllByRole('group', { name: 'Confirmación de acción' });
-  const action = within(card).getByRole('button', { name: approved ? 'Permitir esta acción' : 'Rechazar esta acción' });
+  const [review, other] = screen.getAllByRole('button', { name: 'Revisar comando de PowerShell' });
+  expect(screen.queryByText('npm test', { exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Permitir esta acción' })).not.toBeInTheDocument();
+  fireEvent.click(review);
+  const card = screen.getByRole('dialog', { name: 'Revisar comando de PowerShell' });
+  expect(within(card).getByText('npm test', { exact: true })).toBeVisible();
+  fireEvent.click(within(card).getByRole('button', { name: 'Cerrar revisión' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(approve).not.toHaveBeenCalled();
+  expect(deny).not.toHaveBeenCalled();
+  fireEvent.click(review);
+  const reopened = screen.getByRole('dialog', { name: 'Revisar comando de PowerShell' });
+  const action = within(reopened).getByRole('button', { name: approved ? 'Permitir esta acción' : 'Rechazar esta acción' });
   await act(async () => { fireEvent.click(action); fireEvent.click(action); });
   expect(screen.getByRole('status', { name: 'Estado de la aprobación' })).toHaveTextContent(approved ? 'Aprobando…' : 'Rechazando…');
   expect(approved ? approve : deny).toHaveBeenCalledTimes(1);
   expect(approved ? deny : approve).not.toHaveBeenCalled();
-  expect(within(other).queryByRole('status')).not.toBeInTheDocument();
-  expect(within(other).getByRole('button', { name: 'Permitir esta acción' })).toBeDisabled();
+  expect(other).toBeDisabled();
   await act(async () => { attempt.reject(new Error('Sin conexión')); });
-  expect(within(card).getByRole('button', { name: 'Permitir esta acción' })).toBeEnabled();
-  expect(within(card).getByRole('button', { name: 'Rechazar esta acción' })).toBeEnabled();
+  expect(within(reopened).getByRole('button', { name: 'Permitir esta acción' })).toBeEnabled();
+  expect(within(reopened).getByRole('button', { name: 'Rechazar esta acción' })).toBeEnabled();
   expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Sin conexión', type: 'error' }));
   (approved ? approve : deny).mockResolvedValue({ approval: { ...approval, status: approved ? 'approved' : 'denied' } });
   list.mockResolvedValue(empty);
   await act(async () => { fireEvent.click(action); });
   expect(approved ? approve : deny).toHaveBeenCalledTimes(2);
-  expect(screen.queryByRole('group', { name: 'Confirmación de acción' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Revisar comando de PowerShell' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Revisar comando de PowerShell' })).not.toBeInTheDocument();
 });
 
 it.each(['content', 'reasoning'] as const)('muestra un solo indicador en Detallado cuando ya transmite %s', async (field) => {
@@ -2515,9 +2745,9 @@ it('envía un mensaje en cola como corrección del encargo en curso', async () =
 });
 
 it('admite una indicación inmediata una sola vez y confirma recepción después de aceptarla', async () => {
-  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });
+  const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, running: true });
   const admitted = deferred<{ accepted: boolean }>();
-  vi.mocked(agentApi.agentMessageSend).mockReturnValue(admitted.promise);
+  vi.mocked(agentApi.agentMessageSend).mockReturnValueOnce(admitted.promise);
   render(<AgentView />);
   await act(async () => {});
   await clickChat('Primera');
@@ -2528,9 +2758,17 @@ it('admite una indicación inmediata una sola vez y confirma recepción después
   fireEvent.click(indicate);
   expect(agentApi.agentMessageSend).toHaveBeenCalledExactlyOnceWith('s1', 'Usa la plantilla B', expect.any(String), [], true);
   expect(screen.queryByText(/Indicación recibida/)).not.toBeInTheDocument();
+  const refresh = deferred<Snapshot>();
+  list.mockReturnValueOnce(refresh.promise);
   await act(async () => { admitted.resolve({ accepted: true }); });
   expect(screen.getByText('Indicación recibida.')).toHaveAttribute('role', 'status');
   expect(screen.queryByText('En cola')).not.toBeInTheDocument();
+  editComposer(screen.getByLabelText('Mensaje para el agente'), 'Incluye el anexo');
+  const next = screen.getByRole('button', { name: 'Indicar ahora' });
+  expect(next).toBeEnabled();
+  await act(async () => { fireEvent.click(next); });
+  expect(agentApi.agentMessageSend).toHaveBeenLastCalledWith('s1', 'Incluye el anexo', expect.any(String), [], true);
+  await act(async () => { refresh.resolve({ ...empty, running: true }); });
 });
 
 it.each(['rechazo', 'sin aceptación'])('una indicación con %s conserva borrador, adjuntos e identidad y mantiene el turno anterior', async (failure) => {
@@ -2596,7 +2834,7 @@ it('permite quitar la carpeta de trabajo desde el compositor', async () => {
   expect(screen.getByLabelText('Seleccionar carpeta de trabajo')).toHaveTextContent('proyecto');
   await act(async () => { fireEvent.click(screen.getByLabelText('Quitar la carpeta de trabajo')); });
   expect(remove).toHaveBeenCalledWith('s1', 'C:\\proyecto');
-  expect(screen.getByLabelText('Seleccionar carpeta de trabajo')).toHaveTextContent('Carpeta de trabajo');
+  expect(screen.getByLabelText('Seleccionar carpeta de trabajo')).toHaveAccessibleDescription('Sin seleccionar');
   expect(screen.queryByLabelText('Quitar la carpeta de trabajo')).toBeNull();
 });
 
@@ -2847,7 +3085,7 @@ it('crea la conversación con el modelo real elegido en el selector', async () =
   vi.spyOn(aiProvidersApi, 'aiProvidersList').mockResolvedValue({ providers: [
     { id: 'local', label: 'Local', configured: true, has_key: true, needs_key: false, default_model: 'prueba' },
   ] } as never);
-  vi.spyOn(aiProvidersApi, 'aiProviderStatus').mockResolvedValue({ provider: {
+  const status = vi.spyOn(aiProvidersApi, 'aiProviderStatus').mockResolvedValue({ provider: {
     id: 'local', label: 'Local', description: '', docs: '', editable_base_url: false, default_base_url: '', default_model: 'prueba',
     provider: 'openai', configured: true, has_key: true, key_masked: null, base_url: '', needs_key: false,
     reachable: true, models_count: 2, models: ['prueba', 'otro-modelo'], error: null,
@@ -2857,25 +3095,35 @@ it('crea la conversación con el modelo real elegido en el selector', async () =
   const create = vi.spyOn(agentApi, 'agentSessionCreate').mockResolvedValue({ session: { ...session, id: 's8' } });
   render(<AgentView />);
   await act(async () => {});
-  fireEvent.click(screen.getByLabelText('Elegir proveedor y modelo'));
+  const trigger = screen.getByLabelText('Elegir proveedor y modelo');
+  fireEvent.click(trigger);
   const dialog = await screen.findByRole('dialog', { name: 'Modelos disponibles' });
-  await waitFor(() => expect(within(dialog).getByText('otro-modelo')).toBeInTheDocument());
-  fireEvent.click(within(dialog).getByText('otro-modelo'));
+  const options = within(within(dialog).getByRole('group', { name: 'Local' }));
+  await options.findByRole('option', { name: 'otro-modelo' });
+  expect(options.getByRole('option', { name: 'prueba' })).toHaveAttribute('aria-selected', 'true');
+  expect(status).toHaveBeenCalledWith('local');
+  fireEvent.change(within(dialog).getByRole('combobox', { name: 'Buscar modelo' }), { target: { value: 'OTRO' } });
+  expect(options.queryByRole('option', { name: 'prueba' })).not.toBeInTheDocument();
+  fireEvent.click(options.getByRole('option', { name: 'otro-modelo' }));
+  expect(dialog).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
   editComposer(screen.getByRole('textbox', { name: 'Mensaje para el agente' }), 'Primer mensaje');
   const send = screen.getByRole('button', { name: 'Enviar' });
   await act(async () => { fireEvent.click(send); });
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ provider: 'local', model: 'otro-modelo' }));
 });
 
-it('cambia el modelo del chat actual, conserva los mensajes y retiene el anterior si falla', async () => {
+it('cambia de proveedor y modelo en el chat actual y conserva la selección si falla otro cambio', async () => {
   const provider = {
     id: 'local', label: 'Local', description: '', docs: '', editable_base_url: false, default_base_url: '', default_model: 'prueba',
     provider: 'openai', configured: true, has_key: true, key_masked: null, base_url: '', needs_key: false,
   };
-  vi.spyOn(aiProvidersApi, 'aiProvidersList').mockResolvedValue({ providers: [provider] });
-  vi.spyOn(aiProvidersApi, 'aiProviderStatus').mockResolvedValue({ provider: {
-    ...provider, reachable: true, models_count: 2, models: ['prueba', 'otro-modelo'], error: null,
-  } });
+  const remote = { ...provider, id: 'openai', label: 'OpenAI', default_model: 'gpt-4o' };
+  vi.spyOn(aiProvidersApi, 'aiProvidersList').mockResolvedValue({ providers: [provider, remote] });
+  const status = vi.spyOn(aiProvidersApi, 'aiProviderStatus').mockImplementation(async (id) => ({ provider: {
+    ...(id === remote.id ? remote : provider), reachable: true, models_count: 2,
+    models: id === remote.id ? ['gpt-4o', 'gpt-4.1'] : ['prueba', 'otro-modelo'], error: null,
+  } }));
   const list = vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty,
     messages: [{ role: 'assistant', content: 'Respuesta anterior', ts: 1 }],
   });
@@ -2887,17 +3135,24 @@ it('cambia el modelo del chat actual, conserva los mensajes y retiene el anterio
   await clickChat('Primera');
   const trigger = screen.getByLabelText('Elegir proveedor y modelo');
   fireEvent.click(trigger);
-  fireEvent.click(await screen.findByRole('option', { name: /otro-modelo/ }));
-  expect(set).toHaveBeenCalledWith('s1', 'local', 'otro-modelo');
+  const remoteOptions = within(await screen.findByRole('group', { name: 'OpenAI' }));
+  const next = await remoteOptions.findByRole('option', { name: 'gpt-4.1' });
+  await within(screen.getByRole('group', { name: 'Local' })).findByRole('option', { name: 'otro-modelo' });
+  expect(status).toHaveBeenCalledWith('local');
+  expect(status).toHaveBeenCalledWith('openai');
+  fireEvent.click(next);
+  expect(set).toHaveBeenCalledWith('s1', 'openai', 'gpt-4.1');
   expect(trigger).toBeDisabled();
   expect(screen.getByText('Respuesta anterior')).toBeVisible();
-  await act(async () => { save.resolve({ session: { ...session, model: 'otro-modelo' } }); });
-  expect(trigger).toHaveTextContent('otro-modelo');
+  await act(async () => { save.resolve({ session: { ...session, provider: 'openai', model: 'gpt-4.1' } }); });
+  expect(trigger).toHaveTextContent('gpt-4.1');
   expect(create).not.toHaveBeenCalled();
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole('option', { name: /prueba/ }));
+  expect(set).toHaveBeenLastCalledWith('s1', 'local', 'prueba');
   await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Proveedor no disponible' })));
-  expect(trigger).toHaveTextContent('otro-modelo');
+  expect(trigger).toHaveTextContent('gpt-4.1');
+  expect(screen.getByText('Respuesta anterior')).toBeVisible();
   list.mockResolvedValue({ ...empty, running: true });
   editComposer(screen.getByLabelText('Mensaje para el agente'), 'Continúa');
   await act(async () => { fireEvent.click(screen.getByLabelText('Enviar')); });
@@ -3260,15 +3515,26 @@ it('pone el campo de escritura antes de los controles y despliega las opciones c
   const options = within(composer.getByRole('group', { name: 'Opciones del mensaje' }));
   const attach = options.getByRole('button', { name: 'Adjuntar archivos' });
   expect(attach).toBeVisible();
-  expect(options.getByRole('button', { name: 'Seleccionar carpeta de trabajo' })).toBeVisible();
-  expect(options.getByRole('button', { name: 'Permisos: Aprobar por mí' })).toBeVisible();
-  attach.focus();
+  expect(attach).toHaveAccessibleDescription('Solo lectura para el agente');
+  expect(attach).toHaveFocus();
+  expect(options.getByRole('button', { name: 'Seleccionar carpeta de trabajo' })).toHaveAccessibleDescription('Sin seleccionar');
+  expect(options.getByRole('button', { name: 'Permisos: Aprobar por mí' })).toHaveTextContent('Aprobar por mí');
   fireEvent.keyDown(attach, { key: 'Escape' });
   expect(trigger).toHaveFocus();
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   expect(composer.queryByRole('group', { name: 'Opciones del mensaje' })).not.toBeInTheDocument();
   expect(model).toBeVisible();
   expect(screen.queryByText('Mayús + Intro para una nueva línea')).not.toBeInTheDocument();
+
+  fireEvent.click(trigger);
+  const permissions = composer.getByRole('button', { name: 'Permisos: Aprobar por mí' });
+  fireEvent.click(permissions);
+  const permissionMenu = screen.getByRole('menu', { name: 'Permisos del agente' });
+  fireEvent.pointerDown(within(permissionMenu).getByRole('menuitemradio', { name: /Aprobar por mí/ }));
+  expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.pointerDown(input);
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(composer.queryByRole('group', { name: 'Opciones del mensaje' })).not.toBeInTheDocument();
 
   fireEvent.click(model);
   fireEvent.click(await screen.findByRole('option', { name: 'otro-modelo' }));
@@ -3296,7 +3562,7 @@ it('mantiene un único selector de permisos cuando también hay selector de razo
   openComposerOptions();
   const options = within(screen.getByRole('group', { name: 'Opciones del mensaje' }));
   expect(options.getAllByRole('button', { name: /^Permisos:/ })).toHaveLength(1);
-  expect(options.getAllByRole('button', { name: /^Razonamiento:/ })).toHaveLength(1);
+  expect(options.getByRole('button', { name: /^Razonamiento:/ })).toHaveTextContent('RazonamientoMáximo');
 });
 
 it('un mensaje sin aceptación conserva su borrador y ofrece recuperar la misma petición', async () => {
@@ -3637,7 +3903,7 @@ it('invoca una skill con «/»: filtra el catálogo, elige con el teclado y env�
   expect(screen.queryByLabelText('Skill activa')).not.toBeInTheDocument();
 });
 
-it('responde un panel del chat como mensaje de usuario con referencia al panel', async () => {
+it('entrega un panel en su conversación aunque se pierda la confirmación', async () => {
   const panel: AgentPanel = { id: 'p1', session_id: 's1', call_id: 'show', type: 'choice', props: { prompt: '¿Qué formato?', options: ['PDF', 'Excel'] },
     status: 'open', response: null, created_at: 1 };
   let saved: AgentPanel = panel;
@@ -3645,9 +3911,12 @@ it('responde un panel del chat como mensaje de usuario con referencia al panel',
     { role: 'user', content: 'Exporta el informe', ts: 1 },
     { role: 'assistant', content: '', ts: 2, tool_calls: [{ id: 'show', name: 'panel_show', params: {}, gated: false, status: 'done' }] },
   ] }));
-  const respond = vi.spyOn(agentApi, 'agentPanelRespond').mockImplementation(async () => {
-    saved = { ...panel, status: 'answered', response: { choice: 'Excel' } };
-    return { panel: saved, message: '[panel:p1] Opción elegida: Excel' };
+  const respond = vi.spyOn(agentApi, 'agentPanelReply').mockImplementationOnce(async () => {
+    saved = { ...panel, status: 'answered', response: { choice: 'Excel' }, delivery_pending: true };
+    throw new Error('Se interrumpió la confirmación');
+  }).mockImplementationOnce(async () => {
+    saved = { ...saved, delivery_pending: false };
+    return { panel: saved };
   });
   render(<AgentView />);
   await act(async () => {});
@@ -3658,9 +3927,29 @@ it('responde un panel del chat como mensaje de usuario con referencia al panel',
   expect(within(attention).getByRole('button', { name: 'Responder' })).toHaveAttribute('aria-controls', 'agent-panel-p1');
   await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'Excel' })); });
   expect(respond).toHaveBeenCalledExactlyOnceWith('s1', 'p1', { choice: 'Excel' });
-  await waitFor(() => expect(agentApi.agentMessageSend).toHaveBeenCalledWith('s1', '[panel:p1] Opción elegida: Excel', expect.any(String), []));
+  const retry = await screen.findByRole('button', { name: 'Reintentar entrega' });
+  expect(screen.getByText('Entrega pendiente')).toBeVisible();
+  expect(within(card).queryByRole('button', { name: 'PDF' })).toBeNull();
+  await act(async () => { fireEvent.click(retry); });
+  expect(respond).toHaveBeenNthCalledWith(2, 's1', 'p1', { choice: 'Excel' });
+  expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
   expect(screen.getByRole('region', { name: '¿Qué formato?' })).toHaveAttribute('data-panel-state', 'answered');
+  expect(screen.queryByRole('button', { name: 'Reintentar entrega' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Atención del agente' })).toBeNull();
+});
+
+it('ofrece reintentar una respuesta guardada aunque su mensaje ya no esté en la página del historial', async () => {
+  localStorage.setItem('antares-agent-session', session.id);
+  const panel: AgentPanel = { id: 'fuera', session_id: session.id, call_id: 'otro-turno', type: 'choice',
+    props: { prompt: '¿Adjuntar listado?', options: ['Sí', 'No'] }, status: 'dismissed', response: { dismissed: true },
+    created_at: 1, delivery_pending: true };
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({ ...empty, panels: [panel], messages: [
+    { role: 'user', id: 20, content: 'Otro mensaje', ts: 20 },
+  ] });
+  render(<AgentView />);
+  const card = await screen.findByRole('region', { name: '¿Adjuntar listado?' });
+  expect(within(card).getByRole('button', { name: 'Reintentar entrega' })).toBeVisible();
+  expect(within(card).queryByRole('button', { name: /Omitir/ })).toBeNull();
 });
 
 it('fija una conversación sin barra lateral y sin cambiar la que Agentes recuerda', async () => {

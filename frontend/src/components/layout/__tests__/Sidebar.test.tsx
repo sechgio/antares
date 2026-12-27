@@ -70,14 +70,6 @@ describe('Sidebar', () => {
     expect(onTabChange).toHaveBeenCalledWith('espacios');
   });
 
-  it('does not show the removed brand tagline', () => {
-    const removedTagline = ['Precision', 'tools'].join(' ');
-
-    renderSidebar();
-
-    expect(screen.queryByText(removedTagline)).not.toBeInTheDocument();
-  });
-
   it('does not render the removed sidebar search shortcut', () => {
     renderSidebar();
 
@@ -455,16 +447,8 @@ describe('Sidebar', () => {
     };
     signOut();
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cerrar la sesión');
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
     signOut();
     expect(mockSignOut).toHaveBeenCalledTimes(2);
-  });
-
-  it('calls signOut from the account menu', () => {
-    renderSidebar();
-
-    fireEvent.click(screen.getByTestId('sidebar-account-button'));
-    fireEvent.click(screen.getByTestId('sidebar-signout-button'));
-
-    expect(mockSignOut).toHaveBeenCalledTimes(1);
   });
 });

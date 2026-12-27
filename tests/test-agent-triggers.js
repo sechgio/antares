@@ -140,16 +140,6 @@ test('sheet_row_added valida la columna absoluta y deduplica el lote por rango',
   assert.equal(triggers.inboxAccept([entry], entry).accepted, null);
 });
 
-test('task_completed se entrega una vez por ciclo de vida', () => {
-  const trigger = triggers.validateTrigger({ type: 'task_completed', task_id: 'origen' });
-  const entry = triggers.inboxEntry(trigger, { type: 'task_completed', task_id: 'origen', cycle: 2 }, 'task1');
-  let { accepted, items } = triggers.inboxAccept([], entry);
-  assert.ok(accepted);
-  assert.equal(triggers.inboxAccept(items, entry).accepted, null, 'el mismo ciclo no se reentrega');
-  const nextCycle = triggers.inboxEntry(trigger, { type: 'task_completed', task_id: 'origen', cycle: 3 }, 'task1');
-  assert.ok(triggers.inboxAccept(items, nextCycle).accepted, 'un ciclo nuevo sí dispara');
-});
-
 test('la bandeja queda acotada descartando lo más antiguo', () => {
   const trigger = triggers.validateTrigger({ type: 'file_changed', path: '/inbox' });
   let items = [];

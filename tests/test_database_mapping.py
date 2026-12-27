@@ -11,29 +11,17 @@ def _write_mapping_excel(path, rows, headers=("ID", "RENOMBRE")) -> None:
 
 
 class TestParseIdRenameMapping:
-    def test_valid_excel_produces_dict(self, tmp_path) -> None:
+    def test_detects_case_insensitive_headers_and_ignores_unmapped_columns(self, tmp_path) -> None:
         excel = tmp_path / "map.xlsx"
         _write_mapping_excel(excel, [
-            ("IMG_0001.jpg", "fachada_norte.jpg"),
-            ("IMG_0002.jpg", "fachada_sur"),
-        ])
+            ("  IMG_0001.jpg  ", "  fachada_norte.jpg  ", "primera"),
+            ("IMG_0002.jpg", "fachada_sur", "segunda"),
+        ], headers=("id", "Renombre", "Notas"))
         result = db.parse_id_rename_mapping(str(excel))
         assert result == {
             "IMG_0001.jpg": "fachada_norte.jpg",
             "IMG_0002.jpg": "fachada_sur",
         }
-
-    def test_headers_case_insensitive(self, tmp_path) -> None:
-        excel = tmp_path / "map.xlsx"
-        _write_mapping_excel(excel, [("A.jpg", "nuevo_a")], headers=("id", "Renombre"))
-        result = db.parse_id_rename_mapping(str(excel))
-        assert result == {"A.jpg": "nuevo_a"}
-
-    def test_extra_column_auto_detects(self, tmp_path) -> None:
-        excel = tmp_path / "map.xlsx"
-        _write_mapping_excel(excel, [("A.jpg", "nuevo", "nota")], headers=("ID", "RENOMBRE", "Notas"))
-        result = db.parse_id_rename_mapping(str(excel))
-        assert result == {"A.jpg": "nuevo"}
 
     def test_extra_column_missing_rename_raises(self, tmp_path) -> None:
         excel = tmp_path / "map.xlsx"
@@ -52,12 +40,6 @@ class TestParseIdRenameMapping:
         _write_mapping_excel(excel, [("A.jpg", "uno"), ("A.jpg", "dos")])
         with pytest.raises(ValueError, match=r"ID duplicado 'A\.jpg' en la fila 3"):
             db.parse_id_rename_mapping(str(excel))
-
-    def test_trims_whitespace(self, tmp_path) -> None:
-        excel = tmp_path / "map.xlsx"
-        _write_mapping_excel(excel, [("  A.jpg  ", "  nuevo_nombre  ")])
-        result = db.parse_id_rename_mapping(str(excel))
-        assert result == {"A.jpg": "nuevo_nombre"}
 
     def test_rename_header_alias(self, tmp_path) -> None:
         excel = tmp_path / "map.xlsx"

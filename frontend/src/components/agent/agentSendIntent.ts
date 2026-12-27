@@ -1,4 +1,5 @@
 import type { useAgentTranscript } from './useAgentTranscript';
+import type { AgentMessageStatus } from '../../api/agentApi';
 
 type OptimisticTranscript = Pick<ReturnType<typeof useAgentTranscript>, 'showOptimistic' | 'dropOptimistic'>;
 
@@ -13,7 +14,8 @@ export type SendIntent = Readonly<{
 }>;
 
 export type SendReceipt = { intent: SendIntent } & (
-  | { phase: 'sending' | 'received' }
+  | { phase: 'sending' }
+  | { phase: 'received'; status?: AgentMessageStatus['status'] }
   | { phase: 'unconfirmed'; reason: string }
 );
 
@@ -38,4 +40,11 @@ export function clearOptimisticDraft(requestId: string | undefined, drop: Optimi
 
 export function chooseRequestId(previous: SendReceipt | undefined, firstRequestId?: string): string {
   return previous?.intent.requestId ?? firstRequestId ?? newRequestId();
+}
+
+export function draftActions(text: string, attachmentCount: number, session: string, attaching: boolean, sending: boolean) {
+  return {
+    canSendDraft: Boolean(text.trim() || attachmentCount) && (Boolean(session) || !attaching),
+    canAttach: Boolean(session) || !sending,
+  };
 }

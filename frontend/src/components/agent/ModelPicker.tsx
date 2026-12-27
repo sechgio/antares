@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Loader2, RefreshCw } from 'lucide-react';
+import { Check, ChevronDown, Cpu, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import { aiProvidersApi, type AiProviderSpec } from '../../api/aiProvidersApi';
 import type { AgentModelRef } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
@@ -12,6 +12,7 @@ interface ModelPickerProps {
   value: AgentModelRef;
   onChange: (next: AgentModelRef) => void;
   disabled?: boolean;
+  compact?: boolean;
   className?: string;
   label?: string;
   placeholder?: string;
@@ -33,6 +34,7 @@ interface MenuItem {
 const lastModelCounts = new Map<string, number>();
 const MENU_HEIGHT = 420;
 const MENU_WIDTH = 300;
+const COMPOSER_MENU_WIDTH = 380;
 
 function ModelSkeletons({ provider }: { provider: string }) {
   const visibleRows = Math.ceil(MENU_HEIGHT / 30);
@@ -53,11 +55,12 @@ function selectedModelLabel(provider: AiProviderSpec | undefined, model: string)
   return model;
 }
 
-export default function ModelPicker({ providers, value, onChange, disabled = false, className, label, placeholder }: ModelPickerProps) {
+export default function ModelPicker({ providers, value, onChange, disabled = false, compact = false, className, label, placeholder }: ModelPickerProps) {
+  const menuWidth = compact ? COMPOSER_MENU_WIDTH : MENU_WIDTH;
   const { isOpen, position, triggerRef, popupRef, open, close, updatePosition } = useAnchoredPopover({
     estimatedHeight: MENU_HEIGHT,
-    estimatedWidth: MENU_WIDTH,
-    align: 'start',
+    estimatedWidth: menuWidth,
+    align: compact ? 'end' : 'start',
     gap: 6,
     maxHeightCap: MENU_HEIGHT,
   });
@@ -189,6 +192,11 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
   }
 
   const modelLabel = selectedModelLabel(selectedProvider, value.model) || placeholder || currentProvider?.default_model || 'Elegir modelo';
+  const usesCustomLabel = selectedProvider?.custom && modelLabel === selectedProvider.label && modelLabel !== selectedProvider.default_model;
+  const triggerLabel = compact && !usesCustomLabel
+    ? modelLabel.slice(modelLabel.lastIndexOf('/') + 1) || modelLabel
+    : modelLabel;
+  const title = [...new Set([selectedProvider?.label ?? currentProvider?.label, value.model || modelLabel])].filter(Boolean).join(' · ');
   let index = -1;
 
   return (
@@ -201,33 +209,38 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
         onClick={() => (isOpen ? close() : openMenu())}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
+        aria-controls={isOpen ? `${listId}-dialog` : undefined}
         aria-label={label ?? 'Elegir proveedor y modelo'}
-        title={`${selectedProvider?.label ?? currentProvider?.label ?? ''} · ${value.model || modelLabel}`}
-        className={`inline-flex h-7 max-w-full items-center gap-1 rounded-full px-2 text-sm transition-colors disabled:pointer-events-none disabled:opacity-50 ${
+        aria-description={compact ? title : undefined}
+        title={title}
+        className={`inline-flex h-7 max-w-full items-center gap-1 rounded-full px-2 text-sm transition-colors disabled:pointer-events-none disabled:opacity-50 ${compact ? 'agent-model-trigger' : ''} ${
           isOpen
             ? 'bg-[var(--bg-input)] text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]'
         }`}
       >
-        <span className="truncate">{modelLabel}</span>
-        <ChevronDown size={12} className="shrink-0 opacity-60" aria-hidden="true" />
+        {compact && <Cpu size={14} className="agent-model-trigger-icon shrink-0" aria-hidden="true" />}
+        <span className="truncate">{triggerLabel}</span>
+        <ChevronDown size={12} className={`shrink-0 ${compact ? 'agent-model-trigger-chevron' : 'opacity-60'}`} aria-hidden="true" />
       </Button>
 
       {isOpen && createPortal(
         <div
           ref={popupRef}
+          id={`${listId}-dialog`}
           role="dialog"
           aria-label="Modelos disponibles"
+          data-compact={compact || undefined}
           className="agent-popover-in agent-model-menu fixed z-menu-raised flex flex-col overflow-hidden rounded-xl border p-1 shadow-md"
           style={{
             top: position?.top ?? -9999,
             left: position?.left ?? -9999,
-            width: position?.width ?? MENU_WIDTH,
+            width: position?.width ?? menuWidth,
             maxHeight: position?.maxHeight ?? MENU_HEIGHT,
             visibility: position ? 'visible' : 'hidden',
             background: 'var(--bg-elevated)',
             borderColor: 'var(--border-medium)',
-            transformOrigin: position && triggerRef.current && position.top < triggerRef.current.getBoundingClientRect().top ? 'bottom left' : 'top left',
+            transformOrigin: `${position && triggerRef.current && position.top < triggerRef.current.getBoundingClientRect().top ? 'bottom' : 'top'} ${compact ? 'right' : 'left'}`,
           }}
           onMouseDown={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
@@ -242,7 +255,8 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
               && !triggerRef.current?.contains(event.relatedTarget)) close();
           }}
         >
-          <div className="mb-1 flex h-8 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-2 pb-1">
+          <div className="agent-model-search mb-1 flex h-8 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-2 pb-1">
+            {compact && <Search size={15} className="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />}
             <input
               ref={searchRef}
               value={query}
@@ -259,6 +273,20 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
               className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
             />
             {loading && <Loader2 size={14} className="shrink-0 animate-spin text-[var(--text-muted)]" />}
+            {compact && query && (
+              <Button
+                variant="none"
+                size="none"
+                className="flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                aria-label="Borrar búsqueda"
+                onClick={() => {
+                  setQuery('');
+                  searchRef.current?.focus();
+                }}
+              >
+                <X size={14} aria-hidden="true" />
+              </Button>
+            )}
           </div>
 
           {!term && defaultProvider?.default_model && (
@@ -275,7 +303,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
             </Button>
           )}
 
-          <div role="listbox" id={listId} aria-label="Modelos" aria-busy={loading} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div role="listbox" id={listId} aria-label="Modelos" aria-busy={loading} className="agent-model-list custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
             {groups.map(({ id, label, state, entries, custom }) => (
               <div key={id} role="group" aria-label={label} className="pt-1.5 first:pt-0">
                 {(groups.length > 1 || custom) && (
@@ -297,12 +325,12 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
                       title={item.detail ? `${item.label} · ${item.detail}` : item.label}
                       onMouseMove={() => setHighlighted(itemIndex)}
                       onClick={() => choose(item.provider, item.model)}
-                      className={`relative flex w-full cursor-default select-none items-baseline gap-2 rounded-lg py-1.5 pl-2 pr-7 text-left text-sm font-normal text-[var(--text-primary)] ${
+                      className={`agent-model-option relative flex w-full cursor-default select-none items-baseline gap-2 rounded-lg py-1.5 pl-2 pr-7 text-left text-sm font-normal text-[var(--text-primary)] ${
                         itemIndex === highlighted ? 'bg-[var(--bg-input)]' : ''
                       }`}
                     >
-                      <span className="min-w-0 shrink truncate">{item.label}</span>
-                      {item.detail && <span className="min-w-0 flex-1 truncate text-xs text-[var(--text-muted)]">{item.detail}</span>}
+                      <span className="agent-model-option-label min-w-0 shrink truncate">{item.label}</span>
+                      {item.detail && <span className="agent-model-option-detail min-w-0 flex-1 truncate text-xs text-[var(--text-muted)]">{item.detail}</span>}
                       {selected && <Check size={14} className="absolute right-2 top-1/2 shrink-0 -translate-y-1/2 text-[var(--text-secondary)]" aria-hidden="true" />}
                     </button>
                   );

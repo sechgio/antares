@@ -18,6 +18,19 @@ export function useTranscriptPolling(
   loadMessages: (sessionId: string) => Promise<void>,
 ) {
   useEffect(() => {
+    if (!sessionId) return;
+    const refresh = () => {
+      if (!document.hidden) void loadMessages(sessionId);
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, [sessionId, loadMessages]);
+
+  useEffect(() => {
     if (!sessionId || !(running || approvalCount > 0 || trackingDelegations || handoffPending)) return;
     const timer = window.setInterval(() => {
       if (Date.now() - lastLiveUpdate.current >= POLL_MS) void loadMessages(sessionId);

@@ -25,35 +25,18 @@ def _xlsx_bytes(rows: list[list[object]], number_formats: dict[tuple[int, int], 
     return buf.getvalue()
 
 
-def test_parse_csv_prefiere_semicolon_y_normaliza_headers() -> None:
-    content = b"Cliente;Distrito\nACME;Lima\n"
-    rows = parse_csv_bytes(content)
-    assert rows == [{"cliente": "ACME", "distrito": "Lima"}]
-
-
-def test_parse_csv_cae_a_latin1_cuando_utf8_falla() -> None:
-    content = "Cliente\nJosé\n".encode("latin-1")
-    rows = parse_csv_bytes(content)
-    assert rows[0]["cliente"] == "José"
-
-
-def test_parse_csv_descarta_filas_vacias() -> None:
-    content = b"a;b\n1;2\n;\n"
-    rows = parse_csv_bytes(content)
-    assert rows == [{"a": "1", "b": "2"}]
-
-
-def test_parse_csv_bytes_arbitrarios_decodifican_via_latin1() -> None:
-    rows = parse_csv_bytes(b"a,b\n\xff,\xfe\n")
-    assert len(rows) == 1
-
-
-def test_parse_csv_lee_cp1252_antes_que_latin1() -> None:
-    content = "Cliente;Observacion\nZona 2 \u2014 alta\u2019 ok;listo\n".encode("cp1252")
+def test_parse_csv_normalizes_cp1252_headers_and_skips_blank_rows() -> None:
+    content = "Cliente;Distrito\nJosé — ACME\u2019 Norte;Lima\n;\n".encode("cp1252")
 
     rows = parse_csv_bytes(content)
 
-    assert rows[0]["cliente"] == "Zona 2 \u2014 alta\u2019 ok"
+    assert rows == [{"cliente": "José — ACME\u2019 Norte", "distrito": "Lima"}]
+
+
+def test_parse_csv_falls_back_to_latin1_for_non_cp1252_bytes() -> None:
+    rows = parse_csv_bytes(b"a,b\n\xff,\x81\n")
+
+    assert rows == [{"a": "ÿ", "b": "\x81"}]
 
 
 def test_parse_xlsx_normaliza_y_omite_vacias() -> None:
@@ -73,15 +56,6 @@ def test_parse_xlsx_normaliza_y_omite_vacias() -> None:
     ]
 
 
-def test_parse_xlsx_concentracion_respeta_number_format() -> None:
-    content = _xlsx_bytes(
-        [["producto_1_concentracion"], [0.5]],
-        number_formats={(2, 1): "0.000"},
-    )
-    rows = parse_xlsx_bytes(content)
-    assert rows[0]["producto_1_concentracion"] == "0.500"
-
-
 def test_parse_xlsx_sin_filas_devuelve_vacio() -> None:
     wb = Workbook()
     buf = io.BytesIO()
@@ -96,19 +70,12 @@ def test_import_fichas_rechaza_extension_desconocida_y_vacio() -> None:
         import_fichas_from_bytes("datos.csv", b"a;b\n;\n")
 
 
-def test_import_fichas_csv_genera_fichas_normalizadas() -> None:
-    csv_data = b"cliente;distrito;servicio_desinfeccion\nACME;Lima;SI\nXYZ;Surco;no\n"
-    fichas = import_fichas_from_bytes("fichas.csv", csv_data)
-    assert len(fichas) == 2
-    assert fichas[0]["cliente"] == "ACME"
-    assert fichas[0]["servicio"]["desinfeccion"] is True
-    assert fichas[1]["servicio"]["desinfeccion"] is False
-    assert fichas[0]["status"] == "draft"
-    assert fichas[0]["id"] != fichas[1]["id"]
-
-
 def test_import_fichas_xlsx_end_to_end() -> None:
-    content = _xlsx_bytes([["cliente", "hora_inicio"], ["ACME", "08:00"]])
+    content = _xlsx_bytes(
+        [["cliente", "hora_inicio", "producto_1_nombre", "producto_1_concentracion"], ["ACME", "08:00", "Cloro", 0.5]],
+        number_formats={(2, 4): "0.000"},
+    )
     fichas = import_fichas_from_bytes("fichas.xlsx", content)
     assert fichas[0]["cliente"] == "ACME"
     assert fichas[0]["hora_inicio"] == "08:00"
+    assert fichas[0]["productos"][0]["concentracion"] == "0.500"

@@ -31,6 +31,7 @@ const { beforeTool } = require('./agent-tool-gating');
 const { computerCheck, restoreComputerChecks } = require('./agent-computer-evidence');
 const { executeTool } = require('./agent-tool-execution');
 const { completeObservation, needsWriteObservation, pendingOutput, startFileCheck } = require('./agent-output-evidence');
+const { hasQueuedSteer, supersedeResponse } = require('./agent-generation-steering');
 
 const BUDGET_WARNING_STEPS = 32;
 const FINAL_ROUND_NOTE =
@@ -81,7 +82,7 @@ function planReminderText(since, planNext, planned) {
   if (planned === false)
     return (
       `Aviso de Antares: llevas ${since} pasos de herramienta sin plan. Si el encargo tiene varios pasos, ` +
-      'publícalo con task_plan (un paso in_progress) antes de seguir.'
+      'registra el plan interno con task_plan (un paso in_progress) antes de seguir.'
     );
   return (
     `Aviso de Antares: llevas ${since} pasos de herramienta sin actualizar task_plan. ` +
@@ -156,7 +157,7 @@ async function refreshTools() {
             await noteTurnStart(api, messages || [], sessionId, session);
             restoreComputerChecks(turnState(api.conversationId), messages || []);
             const markdown = refreshAutonomy(session, profile || portableProfile);
-            const cleaned = withoutMemorySnapshots(messages);
+            const cleaned = withoutMemorySnapshots(messages.filter((message) => !message.antaresSuperseded));
             const instructed = session?.delegation ? cleaned : withCurrentInstructions(cleaned, profile || portableProfile);
             const route = session?.profile ? await loadModelRoute(profile, rounds, api, context) : undefined;
             const { messages: prepared, redact } = await prepareTurnRequest(
@@ -186,14 +187,21 @@ async function refreshTools() {
               return leadingSystem(list)?.messages || list;
             };
             const prepare = await createRequestFitter(api.conversationId, enriched, present);
-            register({ route, prepare, delegated: Boolean(session?.delegation) });
+            register({
+              route, prepare, delegated: Boolean(session?.delegation), conversationId: api.conversationId,
+              pendingSteer: session?.delegation ? undefined : () => hasQueuedSteer(api, context, pi.InboxDoc),
+            });
             return { messages: present(enriched) };
           },
           afterTools: settleToolRound,
-          onYield: finishAnswer,
+          onYield: finishGeneration,
           afterResponse: async (message, api, context) => {
             try {
               const sessionId = await sessionForConversation(api.conversationId, api, context);
+              const session = (await sessions())[sessionId];
+              await applyQueuedSteer(message, session, api, context, pi.InboxDoc);
+              await recordProfileUsage(session, message);
+              if (message.antaresSuperseded) return;
               const turn = turnState(api.conversationId);
               if (turn.memoryConsulted?.length) message.antaresMemory = turn.memoryConsulted;
               trackSilentTurn(message, turn, !!messageText(message.content).trim());
@@ -203,8 +211,6 @@ async function refreshTools() {
                   'El proveedor terminó sin una respuesta visible después de volver a pedir el resultado. Intenta enviar el encargo de nuevo.';
                 message.content.push({ type: 'text', text: message.errorMessage });
               }
-              const session = (await sessions())[sessionId];
-              await recordProfileUsage(session, message);
               await pauseUnfinishedAtLimit(message, turn, api, context);
               if (message.errorMessage) message.errorMessage = sanitizeProviderError(message.errorMessage);
               await recordSessionError(session, message);
@@ -373,6 +379,11 @@ async function recordSessionError(session, message) {
   });
 }
 
+async function applyQueuedSteer(message, session, api, context, inbox) {
+  if (session?.delegation || message.antaresSuperseded) return;
+  if (await hasQueuedSteer(api, context, inbox)) supersedeResponse(message);
+}
+
 function emptyAnswer(answer) {
   return (
     !answer.errorMessage &&
@@ -380,6 +391,18 @@ function emptyAnswer(answer) {
     !messageText(answer.content).trim() &&
     !(answer.content || []).some((block) => block && block.type === 'toolCall')
   );
+}
+
+async function finishGeneration(answer, api, context) {
+  if (!answer.antaresSuperseded && await hasQueuedSteer(api, context, shared.deps.pi.InboxDoc)) {
+    const sessionId = await sessionForConversation(api.conversationId, api, context);
+    if (!(await sessions())[sessionId]?.delegation) supersedeResponse(answer);
+  }
+  if (answer.antaresSuperseded) {
+    await closeTurnLog({ ...answer, stopReason: 'aborted' }, api);
+    return undefined;
+  }
+  return finishAnswer(answer, api, context);
 }
 
 async function finishAnswer(answer, api, context) {

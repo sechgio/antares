@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import MyTasksView from '../components/MyTasksView';
 import { DEFAULT_MY_TASKS_FILTERS, type MyTask } from '../types';
@@ -18,20 +18,39 @@ const baseProps = {
 };
 
 describe('MyTasksView', () => {
-  it('shows grouped task origin, status, priority and due date', () => {
-    render(<MyTasksView {...baseProps} />);
-    expect(screen.getByRole('heading', { name: 'Hoy' })).toBeInTheDocument();
-    expect(screen.getByText('Revisar informe')).toBeInTheDocument();
-    expect(screen.getByText(/En revisión · Alta · Hoy/)).toBeInTheDocument();
-    expect(screen.getByText('Proyecto: Sedapal Norte')).toBeInTheDocument();
-    expect(screen.getByText('Espacio: Informes')).toBeInTheDocument();
-  });
-
-  it('opens the selected task through the shared callback', () => {
+  it('groups tasks by due date and completion and opens the selected task with its project context', () => {
+    const today = task({ due_date: '2026-09-14' });
+    const tasks = [
+      task({ id: 'overdue', title: 'Tarea vencida', due_date: '2026-09-13', priority: 'normal' }),
+      today,
+      task({ id: 'week', title: 'Tarea del domingo', due_date: '2026-09-20' }),
+      task({ id: 'later', title: 'Tarea del lunes', due_date: '2026-09-21' }),
+      task({ id: 'none', title: 'Tarea sin fecha', due_date: null }),
+      task({
+        id: 'done', title: 'Tarea aprobada', due_date: '2026-09-01',
+        status: 'approved', status_name: 'Aprobada', status_is_done: true, priority: 'urgent',
+      }),
+    ];
     const onOpenTask = vi.fn();
-    render(<MyTasksView {...baseProps} onOpenTask={onOpenTask} />);
-    fireEvent.click(screen.getByRole('button', { name: /Abrir Revisar informe/ }));
-    expect(onOpenTask).toHaveBeenCalledWith(baseProps.tasks[0]);
+    render(<MyTasksView {...baseProps} tasks={tasks} today="2026-09-14" onOpenTask={onOpenTask} />);
+
+    expect(screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent)).toEqual([
+      'Atrasadas', 'Hoy', 'Esta semana', 'Más adelante', 'Sin fecha', 'Completadas',
+    ]);
+    const group = (name: string) => within(screen.getByRole('region', { name }));
+    expect(group('Atrasadas').getAllByRole('button')).toHaveLength(1);
+    expect(group('Atrasadas').getByRole('button', { name: 'Abrir Tarea vencida' })).toHaveTextContent('En revisión · Normal');
+    expect(group('Esta semana').getByRole('button', { name: 'Abrir Tarea del domingo' })).toBeInTheDocument();
+    expect(group('Más adelante').getByRole('button', { name: 'Abrir Tarea del lunes' })).toBeInTheDocument();
+    expect(group('Sin fecha').getByRole('button', { name: 'Abrir Tarea sin fecha' })).toBeInTheDocument();
+    expect(group('Completadas').getByRole('button', { name: 'Abrir Tarea aprobada' })).toHaveTextContent('Aprobada · Urgente');
+
+    const selected = group('Hoy').getByRole('button', { name: 'Abrir Revisar informe' });
+    expect(selected).toHaveTextContent('En revisión · Alta · Hoy');
+    expect(selected).toHaveTextContent('Proyecto: Sedapal Norte');
+    expect(selected).toHaveTextContent('Espacio: Informes');
+    fireEvent.click(selected);
+    expect(onOpenTask).toHaveBeenCalledExactlyOnceWith(today);
   });
 
   it('distinguishes no assignments from no filter matches', () => {

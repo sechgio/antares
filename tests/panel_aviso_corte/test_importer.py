@@ -45,15 +45,10 @@ def header_only_xlsx_bytes() -> bytes:
 
 
 class TestParseValidXlsx:
-    def test_returns_excel_source_with_filename(self, valid_xlsx_bytes: bytes) -> None:
+    def test_preserves_columns_and_rows_from_valid_workbook(self, valid_xlsx_bytes: bytes) -> None:
         result = parse_excel_bytes(valid_xlsx_bytes, "datos.xlsx")
         assert isinstance(result, ExcelSource)
         assert result.filename == "datos.xlsx"
-
-    def test_preserves_original_columns_in_order(
-        self, valid_xlsx_bytes: bytes,
-    ) -> None:
-        result = parse_excel_bytes(valid_xlsx_bytes, "datos.xlsx")
         assert result.columns == (
             "CUADRANTE AFECTADO",
             "FECHA DE CORTE",
@@ -61,16 +56,18 @@ class TestParseValidXlsx:
             "DIRECCIÓN",
         )
 
-    def test_normalizes_column_names_removing_accents_and_casefolding(
-        self, valid_xlsx_bytes: bytes,
-    ) -> None:
-        result = parse_excel_bytes(valid_xlsx_bytes, "datos.xlsx")
         assert result.normalized_columns == (
             "cuadrante afectado",
             "fecha de corte",
             "motivo",
             "direccion",
         )
+        assert result.rows == (
+            dict(zip(result.columns, ("CUAD-01", "2024-01-15", "Mantenimiento", "Av. Principal 100"), strict=True)),
+            dict(zip(result.columns, ("CUAD-02", "2024-01-16", "Reparación", "Av. Secundaria 200"), strict=True)),
+            dict(zip(result.columns, ("CUAD-03", "2024-01-17", "Limpieza", "Pasaje Ñandú 50"), strict=True)),
+        )
+        assert result.warnings == ()
 
     def test_normalizes_columns_stripping_symbols(self) -> None:
         content = _build_xlsx(
@@ -85,23 +82,6 @@ class TestParseValidXlsx:
             "numero n",
             "fecha hora",
         )
-
-    def test_rows_indexed_by_original_column_name(
-        self, valid_xlsx_bytes: bytes,
-    ) -> None:
-        result = parse_excel_bytes(valid_xlsx_bytes, "datos.xlsx")
-        assert len(result.rows) == 3
-        first = result.rows[0]
-        assert first["CUADRANTE AFECTADO"] == "CUAD-01"
-        assert first["FECHA DE CORTE"] == "2024-01-15"
-        assert first["MOTIVO"] == "Mantenimiento"
-        assert first["DIRECCIÓN"] == "Av. Principal 100"
-
-    def test_row_values_are_strings(self, valid_xlsx_bytes: bytes) -> None:
-        result = parse_excel_bytes(valid_xlsx_bytes, "datos.xlsx")
-        for row in result.rows:
-            for value in row.values():
-                assert isinstance(value, str)
 
     def test_numeric_cells_are_coerced_to_str(self) -> None:
         content = _build_xlsx(
@@ -145,12 +125,6 @@ class TestParseValidXlsx:
         assert result.rows[1]["A"] == "v3"
         assert result.warnings
         assert any("omitieron" in w.lower() for w in result.warnings)
-
-    def test_warnings_is_empty_tuple_when_no_empty_rows(
-        self, valid_xlsx_bytes: bytes,
-    ) -> None:
-        result = parse_excel_bytes(valid_xlsx_bytes, "datos.xlsx")
-        assert result.warnings == ()
 
     def test_accepts_uppercase_extension(self, valid_xlsx_bytes: bytes) -> None:
         result = parse_excel_bytes(valid_xlsx_bytes, "DATOS.XLSX")

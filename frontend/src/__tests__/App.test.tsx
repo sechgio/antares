@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '../App';
 import { findSidebarTab } from './sidebarNav';
-import { TAB_DEFINITIONS } from '../navigation';
 import * as idle from '../utils/staggeredIdle';
 import { connectionsApi } from '../api/connectionsApi';
 import { aiProvidersApi } from '../api/aiProvidersApi';
@@ -231,21 +230,18 @@ describe('App', () => {
     expect(await screen.findByRole('button', { name: /Seleccionar archivos/i }, { timeout: 8000 })).toBeInTheDocument();
   }, 20000);
 
-  it('opens Reportes de Campo from the sidebar', async () => {
+  it('switches between Reportes de Campo and Informes técnicos from the sidebar', async () => {
     render(<App />);
     fireEvent.click(await findSidebarTab(/Reportes de Campo/i));
 
     expect(await screen.findByRole('heading', { name: /Paneles/i }, { timeout: 10000 })).toBeInTheDocument();
-  }, 15000);
 
-  it('opens Informes tecnicos from the sidebar', async () => {
-    render(<App />);
     fireEvent.click(await findSidebarTab(/Informes técnicos|Informes tecnicos/i));
 
     expect(
       await screen.findByRole('heading', { name: /Informes técnicos|Informes tecnicos/i }, { timeout: 5000 }),
     ).toBeInTheDocument();
-  });
+  }, 20000);
 
   it('renders the image optimizer without its title in a full-height workspace', async () => {
     render(<App />);
@@ -260,30 +256,15 @@ describe('App', () => {
     expect(routeViewport).not.toHaveClass('py-6');
   }, 20000);
 
-  it('does not render the removed shared header for any tool', async () => {
+  it('opens the Design composer and Canvas editor from the sidebar', async () => {
     render(<App />);
 
-    for (const tab of TAB_DEFINITIONS) {
-      fireEvent.click(await findSidebarTab(tab.label));
-      if (tab.id === 'design') {
-        expect(await screen.findByLabelText('Describe lo que quieres generar')).toBeVisible();
-      }
-      await waitFor(
-        () => {
-          expect(screen.queryByTestId('app-header')).not.toBeInTheDocument();
-        },
-        { timeout: 5000 },
-      );
-      if (tab.id === 'canvas') {
-        await waitFor(
-          () => {
-            expect(document.querySelector('.canvas-app')).toBeTruthy();
-          },
-          { timeout: 15000 },
-        );
-      }
-    }
-  }, 90000);
+    fireEvent.click(await findSidebarTab('Design'));
+    expect(await screen.findByLabelText('Describe lo que quieres generar')).toBeVisible();
+
+    fireEvent.click(await findSidebarTab('Canvas'));
+    await waitFor(() => expect(document.querySelector('.canvas-app')).toBeTruthy(), { timeout: 15000 });
+  }, 30000);
 
   it('opens providers below plugins in settings and keeps connections in Complementos', async () => {
     vi.spyOn(connectionsApi, 'connectionsProviders').mockResolvedValue({ providers: [], categories: [] });

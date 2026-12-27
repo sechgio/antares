@@ -5,6 +5,7 @@ import type { FormatInfo } from '../../types';
 import { DialogProvider } from '../../hooks/useDialog';
 import { ToastProvider } from '../../hooks/useToast';
 import { invalidateApiCache } from '../../api';
+import ToastContainer from '../ui/Toast';
 
 const simpleOverlay: FormatInfo = {
   id: 'simple-overlay',
@@ -41,6 +42,7 @@ function renderFormatosView(
       <DialogProvider>
         <FormatosView />
       </DialogProvider>
+      <ToastContainer />
     </ToastProvider>,
   );
   return { container, invoke };
@@ -161,10 +163,15 @@ describe('FormatosView', () => {
       }
     });
 
-    fireEvent.click(await screen.findByText('Generar PDF'));
-
-    await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith('formatos_generate', expect.objectContaining({ output_path: outputPath }));
+    const [, hasta] = await screen.findAllByRole('spinbutton');
+    fireEvent.change(hasta, { target: { value: '500' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Generar 500 páginas' }));
+    expect(await screen.findByText('PDF guardado: simple-overlay_0000001.pdf')).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith('formatos_generate', {
+      format_id: 'simple-overlay',
+      desde: 1,
+      hasta: 500,
+      output_path: outputPath,
     });
   });
 });

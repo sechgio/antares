@@ -55,6 +55,8 @@ function SheetTabs({ sheets, active, onSelect }: { sheets: string[]; active: num
 }
 
 type PreviewState = { kind: 'loading' } | { kind: 'ready'; data: FilePreviewData } | { kind: 'error'; message: string };
+type SelectedFile = Extract<AgentFilePreviewTarget, { kind: 'attachment' }>;
+const previewSelections = new Map<string, SelectedFile>();
 
 function PreviewResizer({ panelRef, width, setWidth }: {
   panelRef: RefObject<HTMLDivElement | null>;
@@ -120,8 +122,34 @@ function PreviewFooter({ data, page, setPage, zoom, setZoom, action }: {
     </footer>) || null;
 }
 
-function loadPreview(sessionId: string, target: AgentFilePreviewTarget | ArtifactPreviewTarget, page: number, sheet: number): Promise<FilePreviewData> {
-  if (target.kind !== 'artifact') return agentApi.agentFilePreview(sessionId, target, page, sheet);
+async function loadPreview(
+  sessionId: string,
+  target: AgentFilePreviewTarget | ArtifactPreviewTarget,
+  page: number,
+  sheet: number,
+  selectedFile: SelectedFile | null,
+): Promise<FilePreviewData> {
+  if (target.kind === 'resource') {
+    const key = JSON.stringify([sessionId, target.resource]);
+    if (selectedFile) {
+      const data = await agentApi.agentFilePreview(sessionId, selectedFile, page, sheet);
+      if (target.resource.split(/[\\/]/).pop() === selectedFile.name) {
+        previewSelections.set(key, selectedFile);
+        if (previewSelections.size > 100) previewSelections.delete(previewSelections.keys().next().value!);
+      }
+      return data;
+    }
+    const remembered = previewSelections.get(key);
+    if (remembered) {
+      try {
+        return await agentApi.agentFilePreview(sessionId, remembered, page, sheet);
+      } catch (err) {
+        if (errorMessage(err, '') !== 'Un adjunto ya no está disponible; vuelve a adjuntarlo') throw err;
+        if (previewSelections.get(key) === remembered) previewSelections.delete(key);
+      }
+    }
+  }
+  if (target.kind !== 'artifact') return agentApi.agentFilePreview(sessionId, selectedFile ?? target, page, sheet);
   return agentApi.agentArtifactAction({ session_id: sessionId, artifact_id: target.artifactId, file_index: target.fileIndex,
     action: 'preview', sha256: target.sha256, page, request_id: crypto.randomUUID() }).then((result) => {
     if (!result.png_base64) throw new Error('No se pudo previsualizar el PDF');
@@ -156,10 +184,36 @@ export default function AgentFilePreview({ sessionId, target, initialPage = 0, o
   const [reload, setReload] = useState(0);
   const [zoom, setZoom] = useState(100);
   const [state, setState] = useState<PreviewState>({ kind: 'loading' });
+  const [selectedFile, setSelectedFile] = useState<SelectedFile | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selectionError, setSelectionError] = useState('');
   const [width, setWidth] = useState<number | null>(storedWidth);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const name = target.kind === 'resource' ? target.resource.split(/[\\/]/).pop() || target.resource : target.name;
+  const source = selectedFile ?? target;
+  const name = source.kind === 'resource' ? source.resource.split(/[\\/]/).pop() || source.resource : source.name;
+  const selectFile = async () => {
+    setSelecting(true);
+    setSelectionError('');
+    try {
+      const { attachments } = await agentApi.agentAttach('files');
+      if (attachments.length === 0) return;
+      if (attachments.length !== 1) {
+        setSelectionError('Selecciona un solo archivo para ver su contenido.');
+        return;
+      }
+      const { id, name: fileName } = attachments[0];
+      setPage(0);
+      setSheet(0);
+      setZoom(100);
+      setSelectedFile({ kind: 'attachment', id, name: fileName });
+      closeRef.current?.focus();
+    } catch (err) {
+      setSelectionError(errorMessage(err, 'No se pudo seleccionar el archivo'));
+    } finally {
+      setSelecting(false);
+    }
+  };
   useEffect(() => {
     const previous = document.activeElement;
     closeRef.current?.focus();
@@ -168,13 +222,13 @@ export default function AgentFilePreview({ sessionId, target, initialPage = 0, o
   useEffect(() => {
     let active = true;
     setState({ kind: 'loading' });
-    void loadPreview(sessionId, target, page, sheet).then((data) => {
+    void loadPreview(sessionId, target, page, sheet, selectedFile).then((data) => {
       if (active) setState({ kind: 'ready', data });
     }).catch((err: unknown) => {
       if (active) setState({ kind: 'error', message: errorMessage(err, 'No se pudo previsualizar el archivo') });
     });
     return () => { active = false; };
-  }, [sessionId, target, page, sheet, reload]);
+  }, [sessionId, target, selectedFile, page, sheet, reload]);
   const data = state.kind === 'ready' ? state.data : null;
   return <div ref={panelRef} style={{ '--preview-width': `${width ?? 0}px` } as CSSProperties}
     className={`absolute inset-0 z-30 flex md:relative md:inset-auto md:min-w-[320px] md:shrink-0 ${width === null ? 'md:w-1/2 md:max-w-[760px]' : 'md:w-[var(--preview-width)] md:max-w-[calc(100%-360px)]'}`}>
@@ -188,19 +242,32 @@ export default function AgentFilePreview({ sessionId, target, initialPage = 0, o
       <Button variant="ghost" size="none" className="size-8" aria-label="Recargar vista previa" onClick={() => setReload((value) => value + 1)}><RotateCw size={14} /></Button>
       <Button ref={closeRef} variant="ghost" size="none" className="size-8" aria-label="Cerrar vista previa" onClick={onClose}><X size={16} /></Button>
     </header>
-    {state.kind === 'ready' && state.data.kind === 'spreadsheet' && target.kind !== 'artifact'
+    {state.kind === 'ready' && state.data.kind === 'spreadsheet' && source.kind !== 'artifact'
       ? state.data.rows.length
         ? <SpreadsheetGrid key={`${state.data.sheet}:${reload}`} first={state.data}
           loadPage={async (next) => {
-            const more = await agentApi.agentFilePreview(sessionId, target, next, sheet);
+            const more = await loadPreview(sessionId, target, next, sheet, selectedFile);
             if (more.kind !== 'spreadsheet') throw new Error('La hoja cambió de formato');
             return more;
           }} />
         : <p className="min-h-0 flex-1 p-6 text-base text-[var(--text-muted)]">Esta hoja está vacía.</p>
       : <div className="custom-scrollbar min-h-0 flex-1 overflow-auto" aria-busy={state.kind === 'loading'}>
         {state.kind === 'loading' ? <p role="status" className="p-6 text-base text-[var(--text-muted)]">Cargando vista previa…</p>
-          : state.kind === 'error' ? <div role="alert" className="space-y-3 p-6 text-base text-[var(--text-secondary)]"><p>{state.message}</p>
-            <Button size="sm" variant="secondary" onClick={() => setReload((value) => value + 1)}>Reintentar</Button></div>
+          : state.kind === 'error' ? (
+            <div className="space-y-3 p-6 text-base text-[var(--text-secondary)]">
+              <p role="alert">{state.message}</p>
+              {source.kind !== 'artifact' && <p>Si tienes el archivo en tu equipo, selecciónalo para verlo aquí.</p>}
+              {selectionError && <p role="alert">{selectionError}</p>}
+              <div className="flex flex-wrap gap-2">
+                {source.kind !== 'artifact' && (
+                  <Button size="sm" pending={selecting} onClick={() => void selectFile()}>Seleccionar archivo…</Button>
+                )}
+                <Button size="sm" variant="secondary" onClick={() => setReload((value) => value + 1)}>
+                  Reintentar
+                </Button>
+              </div>
+            </div>
+          )
             : <PreviewContent data={state.data} zoom={zoom} />}
       </div>}
     {data?.kind === 'spreadsheet' && data.sheets.length > 1 && <SheetTabs sheets={data.sheets} active={sheet} onSelect={setSheet} />}

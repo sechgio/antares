@@ -3,8 +3,15 @@ const {
   makeFakeProc, patchSpawn,
 } = require('./helpers/harness');
 
+let completed = false;
+process.once('beforeExit', () => {
+  if (completed) return;
+  console.error('The backend health test exited before completing all probes.');
+  process.exitCode = 1;
+});
+
 async function run() {
-  console.log('Testing backend health recovery backoff...\n');
+  console.log('Testing backend probes and health recovery backoff...\n');
 
   stubBackendCommand();
 
@@ -43,12 +50,36 @@ async function run() {
   const {
     startPythonBackend,
     runHealthCheckOnce,
+    getHealthStatus,
     getState,
     killPython,
   } = require('../electron/backend-spawner.js');
 
   try {
     await startPythonBackend(true);
+    const initialProc = lastProc;
+    initialProc.stdin.write = (chunk) => {
+      const { id } = JSON.parse(chunk.toString());
+      if (String(id).startsWith('health-')) {
+        const traffic = { jsonrpc: '2.0', id: 'large-canvas', result: { data: 'x'.repeat(200_000) } };
+        const response = { jsonrpc: '2.0', id, result: { version: '0.11.9' } };
+        initialProc.stdout.emit('data', Buffer.from(`${JSON.stringify(traffic)}\n`));
+        initialProc.stdout.emit('data', Buffer.from(`${JSON.stringify(response)}\n`));
+      }
+      return true;
+    };
+    const responsiveProbe = runHealthCheckOnce();
+    await flushAsyncTurns(3);
+    const pendingTimeout = timers.find((timer) => timer.delay === 3_000 && !timer.cleared);
+    if (pendingTimeout) pendingTimeout.fn(...pendingTimeout.args);
+    await responsiveProbe;
+    assert(spawn.count === 1 && getState() === 'ready', 'unrelated traffic does not make a responsive backend restart');
+    const healthyStatus = getHealthStatus();
+    assert(healthyStatus.successes_total === 1, 'Health status counts successful probes');
+    assert(typeof healthyStatus.last_success_at === 'string', 'Health status records last successful probe time');
+    assert(typeof healthyStatus.last_probe_ms === 'number', 'Health status records probe latency');
+    assert(healthyStatus.consecutive_failures === 0, 'Successful probe clears consecutive failures');
+
     const expectedBackoffs = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
     for (let index = 0; index < expectedBackoffs.length; index++) {
       const activeProc = lastProc;
@@ -63,6 +94,7 @@ async function run() {
         await firstProbe;
         assert(spawn.count === 1, 'a single failed probe must not restart the backend');
         assert(getState() === 'ready', 'spawner should remain ready after a single failed probe');
+        assert(getHealthStatus().consecutive_failures === 1, 'Health status records the first consecutive failure');
         assert(
           !timers.some((timer) => timer.delay === expectedBackoffs[0] && !timer.cleared),
           'no recovery backoff should arm after a single failed probe',
@@ -94,6 +126,12 @@ async function run() {
       await recovery;
       assert(spawn.count === expectedSpawnCount + 1, `health recovery ${index + 1} should spawn one replacement`);
       assert(getState() === 'ready', `spawner should return to ready after recovery ${index + 1}`);
+      if (index === 0) {
+        const recoveredStatus = getHealthStatus();
+        assert(recoveredStatus.failures_total === 2, 'Health status counts failed probes');
+        assert(recoveredStatus.last_failure_reason === 'probe_timeout', 'Health status classifies probe timeout');
+        assert(recoveredStatus.consecutive_failures === 2, 'Health status preserves failure streak until a probe succeeds');
+      }
     }
   } finally {
     killPython();
@@ -105,6 +143,7 @@ async function run() {
     if (activeInterval) clearInterval(activeInterval);
   }
 
+  completed = true;
   finish();
 }
 

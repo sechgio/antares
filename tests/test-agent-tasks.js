@@ -711,6 +711,8 @@ async function triggerChain() {
     await open();
     const afterRestart = await tasks.fireEvent({ type: 'task_completed', task_id: sourceId, cycle: 1 });
     assert.equal(afterRestart.fired, 0, 'la bandeja durable sobrevive al reinicio');
+    const nextCycle = await tasks.fireEvent({ type: 'task_completed', task_id: sourceId, cycle: 2 });
+    assert.equal(nextCycle.fired, 1, 'un nuevo ciclo de la misma tarea sí se entrega');
     console.log('[PASS] Encadenamiento task_completed: disparo atómico, dedupe y bandeja durable tras reinicio.');
 
     const watcher = require('../electron/agent-sheet-watcher');

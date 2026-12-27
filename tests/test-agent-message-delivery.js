@@ -34,11 +34,13 @@ async function verifyAdmissionRecovery(file, reopen) {
     session.id,
   );
   const content = 'No modificar los originales al revisar @canvas';
-  const request = { session_id: session.id, content, request_id: 'recover-message', attachments: ['fixture-file'] };
+  const statusRequest = { session_id: session.id, request_id: 'recover-message' };
+  const request = { ...statusRequest, content, attachments: ['fixture-file'] };
   runtime._internal.shared.attachments.set('fixture-file', { kind: 'files', path: file, created: Date.now() });
   const { harness, SessionsDoc, WorkDoc, ctx } = runtime._internal.state();
   const commit = harness.commit;
   let failedCommits = 0;
+  let original;
   harness.commit = (action, context) =>
     commit(async (tx) => {
       const result = await action(tx);
@@ -52,8 +54,9 @@ async function verifyAdmissionRecovery(file, reopen) {
     await assert.rejects(runtime.handlers.agent_message_send(request), /Corte al cerrar la admisión/);
     await until(() => failedCommits >= 2, 5_000);
     const conv = await conversation(session.id);
-    const receipt = await harness.commit((tx) => tx.submissionByRequest(conv.id, request.request_id), ctx);
-    assert.equal(receipt.status, 'placed', 'el modelo espera mientras la condición admitida no se puede aplicar');
+    original = await harness.commit((tx) => tx.submissionByRequest(conv.id, request.request_id), ctx);
+    assert.equal(original.status, 'placed', 'el modelo espera mientras la condición admitida no se puede aplicar');
+    assert.deepEqual(await runtime.handlers.agent_message_status(statusRequest), { status: 'finalizing' });
     const { sessions } = await runtime.handlers.agent_sessions_list();
     assert.equal(sessions.find(({ id }) => id === session.id).title, 'Conversación');
     const doc = await harness.snapshot(WorkDoc, ctx);
@@ -73,8 +76,15 @@ async function verifyAdmissionRecovery(file, reopen) {
   for (const receipt of await Promise.all(
     [replay, request].map((intent) => runtime.handlers.agent_message_send(intent)),
   )) {
-    assert.deepEqual(receipt, { accepted: true, duplicate: true });
+    assert.equal(receipt.accepted, true);
+    assert.equal(receipt.duplicate, true);
+    assert.equal(receipt.receipt.submission_id, original.id, 'el reintento confirma el envío original');
+    assert.equal(receipt.receipt.entry_id, original.entry, 'el reintento confirma la misma entrada');
   }
+  const status = await runtime.handlers.agent_message_status(statusRequest);
+  assert.equal(status.submission_id, original.id);
+  assert.equal(status.entry_id, original.entry);
+  assert.deepEqual(await runtime.handlers.agent_message_status({ ...statusRequest, request_id: 'unknown' }), { status: 'missing' });
   const { sessions } = await runtime.handlers.agent_sessions_list();
   assert.equal(sessions.find(({ id }) => id === session.id).title, content, 'el título viene del mensaje admitido');
   const chat = await runtime.handlers.agent_messages_list({ session_id: session.id });
@@ -107,12 +117,76 @@ async function verifyConcurrentAdmission(file) {
   assert.equal(receipts.filter(({ duplicate }) => duplicate).length, 1);
 }
 
+async function verifyDuringGeneration(faux, fauxAssistantMessage, steer) {
+  const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+  const send = (content, requestId, delivery) => runtime.handlers.agent_message_send({
+    session_id: session.id, content, request_id: requestId, delivery,
+  });
+  const initial = 'Redacta el informe con el código OBRA-Q7L';
+  const update = 'Limítalo a tres puntos y conserva el código anterior';
+  const firstAnswer = 'Borrador extenso del primer pedido';
+  const release = Promise.withResolvers();
+  let signal;
+  let revisedRequest;
+  faux.setResponses([
+    async (_context, options) => {
+      signal = options.signal;
+      const aborted = Promise.withResolvers();
+      signal.addEventListener('abort', aborted.resolve, { once: true });
+      await Promise.race([release.promise, aborted.promise]);
+      return fauxAssistantMessage(firstAnswer);
+    },
+    (context) => {
+      revisedRequest = JSON.stringify(context.messages);
+      return fauxAssistantMessage('OBRA-Q7L: seguridad, materiales y cronograma');
+    },
+  ]);
+  try {
+    await send(initial, 'initial');
+    await until(() => signal, 5000);
+    const sent = await send(update, 'update', steer ? 'steer' : undefined);
+    const replayed = await send(update, 'update', steer ? 'steer' : undefined);
+    assert.equal(replayed.receipt.submission_id, sent.receipt.submission_id);
+    assert.equal(signal.aborted, steer, 'solo la indicación inmediata interrumpe la generación');
+    release.resolve();
+    await until(() => revisedRequest, 5000);
+    await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: session.id })).running);
+    assert.ok(revisedRequest.includes(initial) && revisedRequest.includes(update));
+    assert.equal(revisedRequest.includes(firstAnswer), !steer);
+    const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert.deepEqual(messages.filter(({ role }) => role === 'user').map(({ content }) => content), [initial, update]);
+    assert.deepEqual(messages.filter(({ role }) => role === 'assistant').map(({ content }) => content), [
+      ...(!steer ? [firstAnswer] : []), 'OBRA-Q7L: seguridad, materiales y cronograma',
+    ]);
+  } finally {
+    release.resolve();
+  }
+}
+
 async function main() {
   const { fauxProvider, fauxAssistantMessage } = await import('@earendil-works/pi-ai');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-message-delivery-'));
   let promptReads = null;
   let grants = 0;
+  let losePanelAck = true;
+  const panel = { id: 'format', status: 'open' };
   const bridge = async (method, params) => {
+    if (method === 'agent_internal_panel_prepare_delivery') {
+      assert.equal(params.panel_id, panel.id);
+      panel.status = 'answered';
+      panel.response = params.response;
+      panel.delivery_pending = true;
+      return { panel, message: '[panel:format] Opción elegida: PDF' };
+    }
+    if (method === 'agent_internal_panel_complete_delivery') {
+      assert.equal(params.panel_id, panel.id);
+      if (losePanelAck) {
+        losePanelAck = false;
+        throw new Error('Se interrumpió la confirmación del panel');
+      }
+      panel.delivery_pending = false;
+      return { panel };
+    }
     if (method === 'agent_internal_tools') return { tools: [
       { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object', properties: {} } },
     ] };
@@ -237,6 +311,21 @@ async function main() {
     console.log(
       '[PASS] Un mensaje admitido recupera el título, el contexto y la condición del expediente al reintentar, incluso tras reabrir.',
     );
+    const reply = { session_id: parent.id, panel_id: panel.id, response: { choice: 'PDF' } };
+    await assert.rejects(runtime.handlers.agent_message_send({ session_id: parent.id, content: 'otro', request_id: 'panel-reply:format' }), /reservado/);
+    await assert.rejects(runtime.handlers.agent_panel_reply(reply), /interrumpió/);
+    assert.equal(panel.delivery_pending, true);
+    await runtime.shutdown();
+    await open();
+    const result = await runtime.handlers.agent_panel_reply(reply);
+    assert.equal(result.panel.delivery_pending, false);
+    await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: parent.id })).running);
+    const transcript = await messages(parent.id);
+    assert.equal(transcript.messages.filter(({ content }) => content === '[panel:format] Opción elegida: PDF').length, 1);
+    console.log('[PASS] Una respuesta de panel se entrega una sola vez aunque se pierda su confirmación y se reinicie.');
+    await verifyDuringGeneration(faux, fauxAssistantMessage, true);
+    await verifyDuringGeneration(faux, fauxAssistantMessage, false);
+    console.log('[PASS] Una indicación inmediata interrumpe el borrador y conserva el encargo; un envío en cola espera.');
   } finally {
     await tasks.stop();
     await runtime.shutdown();

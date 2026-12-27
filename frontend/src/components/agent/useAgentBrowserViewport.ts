@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { agentApi } from '../../api/agentApi';
 
-const OVERLAY = '[role="menu"], [role="dialog"], [role="listbox"], [role="alertdialog"]';
+const OVERLAY = '.app-dialog-overlay, [role="menu"], [role="dialog"], [role="listbox"], [role="alertdialog"]';
 
 function viewportBounds(element: HTMLElement) {
   const rect = element.getBoundingClientRect();

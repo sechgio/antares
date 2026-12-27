@@ -82,9 +82,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
   const confirm = useCallback((opts: Omit<DialogOptions, 'onConfirm' | 'onCancel'>): Promise<boolean> => {
     return new Promise((resolve) => {
       if (!mountedRef.current) { resolve(false); return; }
-      if (resolverRef.current) resolverRef.current(false);
-      resolverRef.current = resolve;
-      setOptions({
+      openDialog({
         ...opts,
         type: opts.type ?? 'confirm',
         onConfirm: () => {
@@ -96,16 +94,14 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
           closeDialog();
         },
       });
-      setIsOpen(true);
+      resolverRef.current = resolve;
     });
-  }, [closeDialog]);
+  }, [closeDialog, openDialog]);
 
   const alert = useCallback((opts: Omit<DialogOptions, 'type' | 'cancelLabel' | 'onConfirm' | 'onCancel'>): Promise<void> => {
     return new Promise((resolve) => {
       if (!mountedRef.current) { resolve(); return; }
-      if (alertResolverRef.current) alertResolverRef.current();
-      alertResolverRef.current = resolve;
-      setOptions({
+      openDialog({
         ...opts,
         type: 'alert',
         onConfirm: () => {
@@ -113,9 +109,9 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
           closeDialog();
         },
       });
-      setIsOpen(true);
+      alertResolverRef.current = resolve;
     });
-  }, [closeDialog]);
+  }, [closeDialog, openDialog]);
 
   const value = useMemo(
     () => ({ isOpen, options, openDialog, closeDialog, confirm, alert }),

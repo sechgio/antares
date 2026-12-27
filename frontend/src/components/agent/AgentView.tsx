@@ -1,10 +1,10 @@
+// @refresh reset
 import { useMediaQuery } from '../../hooks/useMediaQuery';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentDecisionTarget, AgentFilePreviewTarget, AgentInboxItem } from '../../api/agentApi';
 import { ArtifactPreviewContext, FileForwardContext, FilePreviewContext, type ArtifactPreviewTarget } from './filePreviewContext';
 import { MentionablesContext } from './agentMentions';
-import { revealTurn } from './revealTurn';
 import { PanelLeftClose, PanelLeftOpen, Settings2, X } from 'lucide-react';
 import {
   agentApi,
@@ -25,6 +25,7 @@ import { useDialog } from '../../hooks/useDialog';
 import { useToast } from '../../hooks/useToast';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { useConversationDrafts } from './useConversationDrafts';
+import { MessageReplyContext, messageReply, type ReplyToMessage } from './messageReply';
 import AgentAttentionInbox from './AgentAttentionInbox';
 import { restoreAgentReviewSource } from './restoreAgentReviewSource';
 import type { AgentReviewSource } from '../espacios/utils/agentReviewSource';
@@ -37,7 +38,6 @@ import AgentBotPanel from './AgentBotPanel';
 import SubagentRoster from './SubagentRoster';
 import RoomRoster from './RoomRoster';
 import AgentProgress from './AgentProgress';
-import { type PlanEvidence } from './AgentPlanCard';
 import { useAgentSidebar, DEFAULT_BOT, BOT_SIDEBAR_BREAKPOINT } from './useAgentSidebar';
 import { useAgentTranscript, SESSION_KEY } from './useAgentTranscript';
 import { useAgentMessageQueue } from './useAgentMessageQueue';
@@ -207,11 +207,8 @@ export default function AgentView({
     delegations,
     rooms,
     tokenBudget,
-    messagesStale,
     messagesVersionRef,
     sessionIdRef,
-    turns,
-    turnArtifacts,
     compactTranscript,
     attention,
     loadMessages,
@@ -225,7 +222,6 @@ export default function AgentView({
   const [permissionsBusy, setPermissionsBusy] = useState(false);
   const [globalRules, setGlobalRules] = useState<AgentApprovalRules>({});
   const [reasoningBusy, setReasoningBusy] = useState(false);
-  const [pendingEvidence, setPendingEvidence] = useState<PlanEvidence | null>(null);
   const drafts = useConversationDrafts(sessionId, sessions, addToast);
   const { text: draft, attachments, skill: activeSkill } = drafts.current;
   useEffect(() => {
@@ -310,16 +306,24 @@ export default function AgentView({
     [],
   );
 
-  const changePermissions = async (mode: AgentPermissionMode) => {
-    if (!sessionId || permissionsBusy) return;
+  const savePermissions = async (save: () => Promise<{ session: AgentSession }>) => {
+    if (permissionsBusy) return;
     setPermissionsBusy(true);
     try {
-      const { session: updated } = await agentApi.agentSessionPermissionsSet(sessionId, mode);
+      const { session: updated } = await save();
       setSessions((list) => list.map((item) => (item.id === updated.id ? updated : item)));
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudieron guardar los permisos'), type: 'error' });
     } finally {
       setPermissionsBusy(false);
+    }
+  };
+  const changePermissions = async (mode: AgentPermissionMode) => {
+    if (sessionId) await savePermissions(() => agentApi.agentSessionPermissionsSet(sessionId, mode));
+  };
+  const changeFilePermission = async (rule: 'allow' | 'ask') => {
+    if (session) {
+      await savePermissions(() => agentApi.agentSessionRulesSet(session.id, { ...session.approval_rules, files: rule }));
     }
   };
   const undoEffect = useCallback(async (callId: string) => {
@@ -396,7 +400,6 @@ export default function AgentView({
     setPausedQueues,
     restoredDrafts,
     stopping,
-    send,
     attachFiles,
   } = queue;
   const removeSession = async (id: string) => {
@@ -528,22 +531,20 @@ export default function AgentView({
     }
   };
 
+  const panelReplyBlocked = () => sendInFlightRef.current || modelBusy || stopping || selectingWorkspace;
   const respondPanel = async (panel: AgentPanel, response: AgentPanelResponse) => {
-    if (!sessionId) return;
-    if (sendInFlightRef.current || modelBusy || stopping || selectingWorkspace) {
-      addToast({ message: 'Espera un momento y vuelve a responder el panel', type: 'warning' });
-      return;
+    const id = panel.session_id;
+    if (!id || id !== sessionIdRef.current) return;
+    if (panelReplyBlocked()) {
+      throw new Error('Espera un momento y vuelve a responder el panel');
     }
     try {
-      const { message } = await agentApi.agentPanelRespond(sessionId, panel.id, response);
-      setPanels((current) =>
-        current.map((item) =>
-          item.id === panel.id ? { ...item, status: 'dismissed' in response ? 'dismissed' : 'answered', response } : item,
-        ),
-      );
-      await send(false, message);
-    } catch (err) {
-      addToast({ message: errorMessage(err, 'No se pudo enviar tu respuesta'), type: 'error' });
+      const { panel: updated } = await agentApi.agentPanelReply(id, panel.id, response);
+      if (id === sessionIdRef.current) {
+        setPanels((current) => current.map((item) => item.id === updated.id ? updated : item));
+      }
+    } finally {
+      if (id === sessionIdRef.current) await loadMessages(id);
     }
   };
   const respondPanelRef = useRef(respondPanel);
@@ -613,6 +614,17 @@ export default function AgentView({
       : undefined),
     [session, activeProfile],
   );
+  const replyHandler = useRef<ReplyToMessage | null>(null);
+  useLayoutEffect(() => {
+    replyHandler.current = (text, side) => {
+      drafts.update(sessionId, () => ({ reply: messageReply(side === 'user' ? 'Tú' : agentIdentity?.name ?? 'Antares', text) }), true);
+      suggestions.draftRef.current?.focus();
+    };
+  }, [sessionId, drafts.update, suggestions.draftRef, agentIdentity?.name]);
+  const replyToMessage = useCallback<ReplyToMessage>(
+    (text, side) => replyHandler.current?.(text, side),
+    [],
+  );
 
   const changeModel = async (next: { provider: string; model: string }) => {
     if (modelBusy || running || pending.length > 0) return;
@@ -657,48 +669,12 @@ export default function AgentView({
     void queue.attachToDraft(async () =>
       (await agentApi.agentAttach('files', { session_id: sessionId, resources: [resource] })).attachments);
   };
-  const evidenceTurn = useCallback((evidence: PlanEvidence) => (
-    evidence.kind === 'tool_call'
-      ? turns.find((turn) => turn.role === 'assistant' && turn.messages.some((message) =>
-        message.tool_calls?.some((call) => call.id === evidence.ref && call.status === 'done')))?.key
-      : [...turnArtifacts].find(([, items]) => items.some((item) => item.id === evidence.ref))?.[0]
-  ), [turns, turnArtifacts]);
-  const revealEvidence = useCallback((evidence: PlanEvidence, turnKey: number) => {
-    const turn = document.getElementById(`agent-turn-${turnKey}`);
-    const artifact = evidence.kind === 'artifact' && document.getElementById(`agent-artifact-${evidence.ref}`);
-    (artifact || turn)?.scrollIntoView({ block: 'nearest' });
-    revealTurn(turn);
-  }, []);
-  useEffect(() => {
-    if (!pendingEvidence || pendingEvidence.session_id !== sessionId || messagesStale) return;
-    const turnKey = evidenceTurn(pendingEvidence);
-    if (turnKey === undefined) return;
-    revealEvidence(pendingEvidence, turnKey);
-    setPendingEvidence(null);
-  }, [pendingEvidence, sessionId, messagesStale, evidenceTurn, revealEvidence]);
-
-  const planEvidenceAction = (evidence: PlanEvidence) => {
-    const source = evidence.session_id;
-    if (source && source !== sessionId) {
-      if ((evidence.kind !== 'tool_call' && evidence.kind !== 'artifact') ||
-        !sessions.some((item) => item.id === source)) return undefined;
-      return () => {
-        setPendingEvidence(evidence);
-        selectSession(source);
-      };
-    }
-    if (evidence.kind === 'file') return () => previewResource(evidence.ref);
-    if (evidence.kind === 'url') return undefined;
-    const turnKey = evidenceTurn(evidence);
-    if (turnKey === undefined) return undefined;
-    return () => revealEvidence(evidence, turnKey);
-  };
-
   return (
     <MentionablesContext.Provider value={mentionables}>
     <FilePreviewContext.Provider value={previewResource}>
     <ArtifactPreviewContext.Provider value={previewArtifact}>
     <FileForwardContext.Provider value={forwardResource}>
+    <MessageReplyContext value={replyToMessage}>
       <div
         className="agent-workspace relative flex h-full min-h-0 bg-[var(--bg-surface)]"
         onKeyDown={(e) => {
@@ -770,10 +746,13 @@ export default function AgentView({
             selectSession={selectSession}
             undoEffect={undoEffect}
             respondPanelStable={respondPanelStable}
-            planEvidenceAction={planEvidenceAction}
             deciding={deciding}
             decide={decide}
             decideWithRule={decideWithRule}
+            refreshAfterFileApproval={() => {
+              void loadMessages(sessionId);
+              void refreshSessions();
+            }}
             activeProfile={activeProfile}
             onOpenModule={onOpenModule}
             profiles={profiles}
@@ -794,7 +773,7 @@ export default function AgentView({
               })
             }
           />
-          <div ref={observeDock} className="agent-composer-dock absolute inset-x-0 bottom-0 z-10 mx-auto w-full px-4 pb-3">
+          <div ref={observeDock} className="agent-composer-dock absolute inset-x-0 bottom-0 z-10 mx-auto w-full pb-3">
             {rooms.length > 0 && <RoomRoster rooms={rooms} />}
             {!compactTranscript && (
               <AgentProgress
@@ -861,6 +840,7 @@ export default function AgentView({
               globalRules={globalRules}
               changeModel={changeModel}
               changePermissions={changePermissions}
+              changeFilePermission={changeFilePermission}
               changeReasoning={changeReasoning}
               selectingWorkspace={selectingWorkspace}
               selectWorkspace={selectWorkspace}
@@ -998,6 +978,7 @@ export default function AgentView({
           )}
         <AgentToolsPopover agentTools={agentTools} sessionId={sessionId} />
       </div>
+    </MessageReplyContext>
     </FileForwardContext.Provider>
     </ArtifactPreviewContext.Provider>
     </FilePreviewContext.Provider>

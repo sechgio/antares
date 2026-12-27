@@ -63,9 +63,10 @@ describe('GeneratePanel wizard', () => {
     });
   });
 
-  it('renders the 6-step workflow and lists canvas templates', async () => {
+  it('renders the workflow and lists local templates without syncing on mount', async () => {
+    const runCloudSync = vi.fn().mockResolvedValue(undefined);
     const design = docWithLayers('Diseño actual', 'doc-design');
-    render(<GeneratePanel document={design} />);
+    render(<GeneratePanel document={design} runCloudSync={runCloudSync} />);
 
     expect(screen.getByText('1/6')).toBeTruthy();
     expect(screen.getByText('Logos y Cabecera')).toBeTruthy();
@@ -90,14 +91,7 @@ describe('GeneratePanel wizard', () => {
       expect(picker.querySelectorAll('option')).toHaveLength(2);
     });
     expect(screen.getByText(/Diseño actual · 1 capa/)).toBeTruthy();
-  });
-
-  it('lists templates via canvasList without calling runCloudSync on mount', async () => {
-    const runCloudSync = vi.fn().mockResolvedValue(undefined);
-    const design = docWithLayers('Diseño actual', 'doc-design');
-    render(<GeneratePanel document={design} runCloudSync={runCloudSync} />);
-
-    await waitFor(() => expect(canvasList).toHaveBeenCalled());
+    expect(canvasList).toHaveBeenCalled();
     expect(runCloudSync).not.toHaveBeenCalled();
   });
 
@@ -206,22 +200,6 @@ describe('GeneratePanel wizard', () => {
     expect(canvasGet).toHaveBeenCalledTimes(1);
   });
 
-  it('parses excel into the datos step', async () => {
-    const design = docWithLayers('Diseño actual', 'doc-design');
-    const { container } = render(<GeneratePanel document={design} />);
-
-    const fileInput = container.querySelector('input[accept=".csv,.xlsx,.xls"]') as HTMLInputElement;
-    expect(fileInput).toBeTruthy();
-    fireEvent.change(fileInput, {
-      target: {
-        files: [new File(['ID,NIS\nA-1,100\nB-2,200'], 'datos.csv', { type: 'text/csv' })],
-      },
-    });
-
-    await waitFor(() => expect(screen.getByText('2 registros cargados')).toBeTruthy());
-    expect(screen.getByText('4/6')).toBeTruthy();
-  });
-
   it('opens column mapping and shows all field keys after excel load', async () => {
     const design = createEmptyDocument('Multi campos');
     design.id = 'doc-design';
@@ -238,7 +216,7 @@ describe('GeneratePanel wizard', () => {
       target: {
         files: [
           new File(
-            ['ID,CENTRO,NIS,SECTOR,FECHA CORTE,DIRECCIONES AFECTADAS\n1,A,100,N,2024-01-01,Calle 1'],
+            ['ID,CENTRO,NIS,SECTOR,FECHA CORTE,DIRECCIONES AFECTADAS\n1,A,100,N,2024-01-01,Calle 1\n2,B,200,S,2024-01-02,Calle 2'],
             'datos.csv',
             { type: 'text/csv' },
           ),
@@ -246,7 +224,8 @@ describe('GeneratePanel wizard', () => {
       },
     });
 
-    await waitFor(() => expect(screen.getByText('1 registro cargado')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('2 registros cargados')).toBeTruthy());
+    expect(screen.getByText('4/6')).toBeTruthy();
 
     await waitFor(() => {
       const heading = screen.getByText('Mapeo de Columnas');

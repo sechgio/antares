@@ -17,26 +17,38 @@ def test_preview_matches_real_import_without_writing(tmp_path, monkeypatch, kind
            "fichas_tecnicas": "FichasTecnicasDB"}[kind]
     store = getattr(database, cls)(path)
     monkeypatch.setattr(module, "_db", lambda: store)
-    store.create_empty()
+    original = [store.create_empty() for _ in range(3)]
     before = path.read_bytes()
-    content = f"{header},otra\nuno,\n,descartar\ndos,".encode()
+    content = f"{header},otra\nuno,\n ,descartar\ndos,".encode()
     params = {"filename": "datos.csv", "content_b64": base64.b64encode(content).decode("ascii")}
     if kind == "informes_v2":
         params["plantilla"] = "reservorios2"
     preview = HANDLERS["report_import_preview"]({**params, "kind": kind})
-    assert preview == {"valid": 2, "discarded": 1, "existing": 1}
+    assert preview == {"valid": 2, "discarded": 1, "existing": 3}
     assert path.read_bytes() == before
-    assert len(store.get_all()) == 1
+    assert store.get_all() == original
     actual = HANDLERS[kind + "_import_file"](params)
-    assert actual["imported_count"] == preview["valid"]
-    assert actual["deleted_count"] == preview["existing"]
+    assert actual == {
+        "success": True,
+        "message": "2 fichas importadas" if kind == "fichas_tecnicas" else "2 informes importados",
+        "imported_count": preview["valid"],
+        "deleted_count": preview["existing"],
+        "total_rows_in_file": 2,
+    }
+    imported = store.get_all()
+    assert len(imported) == 2
+    assert imported[1]["id"].endswith("2")
+    values = [item["cliente"] if kind == "fichas_tecnicas" else item["header"]["suministro"] for item in imported]
+    assert values == ["uno", "dos"]
+    after_import = path.read_bytes()
     invalid = {**params, "content_b64": base64.b64encode(b"unrelated\nvalue").decode("ascii")}
     assert HANDLERS["report_import_preview"]({**invalid, "kind": kind}) == {
         "valid": 0, "discarded": 1, "existing": 2,
     }
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="columnas"):
         HANDLERS[kind + "_import_file"](invalid)
-    assert len(store.get_all()) == 2
+    assert store.get_all() == imported
+    assert path.read_bytes() == after_import
 
 
 def test_preview_is_only_available_to_the_workspace():

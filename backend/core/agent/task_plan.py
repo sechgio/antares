@@ -26,7 +26,7 @@ TOOL_SPECS: list[JsonObject] = [
         "gated": False,
         "module": "plan",
         "description": (
-            "Plan · task_plan (sin efectos): publica o actualiza el plan visible del encargo. Envía siempre la lista "
+            "Plan · task_plan (sin efectos): registra o actualiza el plan interno del encargo. Envía siempre la lista "
             "completa de pasos; usa ids estables y dependencies para los pasos que deben estar «done» antes de empezar. "
             "Mantén un solo paso «in_progress» y marca un paso «done» solo con la evidencia observada que lo comprueba"
         ),

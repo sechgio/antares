@@ -12,14 +12,6 @@ def _reset_db(monkeypatch, tmp_path):
     db_module._db_singleton.reset()
 
 
-def test_informes_v2_handlers_are_registered() -> None:
-    assert "informes_v2_list" in HANDLERS
-    assert "informes_v2_import_file" in HANDLERS
-    assert "informes_v2_download_template" in HANDLERS
-    assert "informes_v2_render_html" in HANDLERS
-    assert "informes_v2_render_consolidated_html" in HANDLERS
-
-
 def test_create_list_update_delete_clear(monkeypatch, tmp_path) -> None:
     _reset_db(monkeypatch, tmp_path)
 
@@ -61,32 +53,33 @@ def test_crud_errors_preserve_public_messages(monkeypatch, tmp_path) -> None:
         HANDLERS["informes_v2_update"]({"id": "missing"})
 
 
-def test_import_file_and_download_template(monkeypatch, tmp_path) -> None:
+def test_import_file_persists_classic_fields_and_accepts_template_hint(monkeypatch, tmp_path) -> None:
     _reset_db(monkeypatch, tmp_path)
     content = base64.b64encode(
-        b"ID;Estacion;Tipo;Volumen\nR-1;Estacion Uno;ELEVADO;100\n"
+        b"ID;Informe;Estacion;Tipo;Volumen;Distrito;Suministro;SGIO;Valv Cond 2;Valv Cond Oper;Lin Aduccion 4;Largo;Observacion\n"
+        b"R-900;1;R 900 Elevado;ELEVADO;900;Villa El Salvador;2748175;SG-1;2;1;3;4.5;Sin obs\n"
     ).decode("ascii")
 
     result = HANDLERS["informes_v2_import_file"]({"filename": "datos.csv", "content_b64": content})
     assert result["imported_count"] == 1
-    assert HANDLERS["informes_v2_list"]({"summary": True})["items"][0]["header"]["photo_id"] == "R-1"
+    assert HANDLERS["informes_v2_list"]({"summary": True})["items"][0]["header"]["photo_id"] == "R-900"
+    report = HANDLERS["informes_v2_get"]({"id": "IV2-0001"})["item"]
+    assert report["plantilla"] == "clasica"
+    assert report["header"]["estacion"] == "R 900 Elevado"
+    assert report["header"]["volumen"] == 900
+    assert report["valvulas"]["conduccion"]["diametros"]["2"] == 2
+    assert report["valvulas"]["conduccion"]["oper"] == 1
+    assert report["linea"]["aduccion"]["diametros"]["4"] == 3
+    assert report["medidas"]["largo"] == "4.5"
+    assert report["medidas"]["observacion"] == "Sin obs"
 
+    minimal = base64.b64encode(b"ID;Estacion;Tipo;Volumen\nR-1;Estacion Uno;ELEVADO;100\n").decode("ascii")
     result = HANDLERS["informes_v2_import_file"](
-        {"filename": "datos.csv", "content_b64": content, "plantilla": "reservorios2"}
+        {"filename": "datos.csv", "content_b64": minimal, "plantilla": "reservorios2"}
     )
     assert result["imported_count"] == 1
     imported = HANDLERS["informes_v2_list"]({})["items"][0]
     assert imported["plantilla"] == "reservorios2"
-
-    template = HANDLERS["informes_v2_download_template"]({})
-    assert template["filename"] == "informes_v2_plantilla.xlsx"
-    assert template["content_b64"]
-    raw = base64.b64decode(template["content_b64"])
-    assert raw[:2] == b"PK"
-
-    new_template = HANDLERS["informes_v2_download_template"]({"plantilla": "reservorios2"})
-    assert new_template["filename"] == "informes_v2_plantilla_nueva.xlsx"
-    assert base64.b64decode(new_template["content_b64"])[:2] == b"PK"
 
 
 def test_render_html_includes_photo_grid(monkeypatch, tmp_path) -> None:

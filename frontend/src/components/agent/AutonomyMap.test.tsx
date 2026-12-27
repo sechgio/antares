@@ -6,7 +6,7 @@ import PermissionPicker from './PermissionPicker';
 function openPicker() {
   const onChange = vi.fn();
   render(
-    <PermissionPicker value="auto" onChange={onChange} disabled={false} pending={0} rules={{}} globalRules={{}} />,
+    <PermissionPicker value="auto" onChange={onChange} onFileRuleChange={vi.fn()} disabled={false} pending={0} rules={{}} globalRules={{}} />,
   );
   const trigger = screen.getByRole('button', { name: 'Permisos: Aprobar por mí' });
   fireEvent.click(trigger);

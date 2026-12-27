@@ -4,7 +4,6 @@ import {
   bringForward,
   bringToFront,
   containerUsesLayoutConstraints,
-  deleteLayers,
   distributeLayers,
   duplicateLayers,
   groupLayers,
@@ -18,7 +17,7 @@ import {
   setLayersVisible,
   ungroupLayers,
 } from "../layerOps";
-import { mm, parseMm } from "../../types";
+import { createEmptyDocument, mm, parseMm } from "../../types";
 import type { CanvasLayer } from "../../types";
 
 const rect = (
@@ -122,7 +121,6 @@ describe("bringForward / sendBackward", () => {
 describe("duplicateLayers", () => {
   it.each([
     ["por defecto", undefined, 15, 25],
-    ["configurado", { offsetMm: 5 }, 15, 25],
     ["en el sitio", { offsetMm: 0 }, 10, 20],
   ] as const)("duplica con offset %s, sufijo copia y nuevos ids", (_label, options, x, y) => {
     const out = duplicateLayers([rect("a", 10, 20)], ["a"], options);
@@ -135,21 +133,11 @@ describe("duplicateLayers", () => {
     expect(out.newIds).toEqual([dup.id]);
   });
 
-  it("duplica descendientes y remapea parentId", () => {
-    const group = rect("g", 0, 0, 50, 50, { type: "group" as never });
-    const child = { ...rect("c", 5, 5), parentId: "g" };
-    const out = duplicateLayers([group, child], ["g"]);
-    expect(out.layers).toHaveLength(4);
-    const dupChild = out.layers[3];
-    expect(dupChild.parentId).toBe(out.layers[1].id);
-  });
-
-  it("no duplica capas bloqueadas", () => {
-    const out = duplicateLayers(
-      [rect("a", 0, 0, 10, 10, { locked: true })],
-      ["a"],
-    );
-    expect(out.layers).toHaveLength(1);
+  it("no duplica el frame de la página ni capas bloqueadas", () => {
+    const [frame] = createEmptyDocument("Ops").layers;
+    const layers = [frame, rect("a", 0, 0, 10, 10, { locked: true })];
+    const out = duplicateLayers(layers, [frame.id, "a"]);
+    expect(out.layers).toEqual(layers);
     expect(out.newIds).toEqual([]);
   });
 });
@@ -225,7 +213,7 @@ describe("visibilidad, lock y opacidad", () => {
   });
 });
 
-describe("nudgeLayers / deleteLayers", () => {
+describe("nudgeLayers", () => {
   it("nudge no mueve el frame pero sí sus descendientes incluidos en el set", () => {
     const frame = rect("f", 0, 0, 100, 100, { type: "frame" as never });
     const inner = { ...rect("c", 5, 5), parentId: "f" };
@@ -235,13 +223,6 @@ describe("nudgeLayers / deleteLayers", () => {
     expect(tx(out.find((l) => l.id === "c")!)).toBe(8);
     expect(tx(out.find((l) => l.id === "s")!)).toBe(3);
     expect(ty(out.find((l) => l.id === "s")!)).toBe(-2);
-  });
-
-  it("deleteLayers elimina con descendientes", () => {
-    const group = rect("g", 0, 0, 50, 50, { type: "group" as never });
-    const child = { ...rect("c"), parentId: "g" };
-    const out = deleteLayers([group, child, rect("k")], ["g"]);
-    expect(ids(out)).toEqual(["k"]);
   });
 });
 

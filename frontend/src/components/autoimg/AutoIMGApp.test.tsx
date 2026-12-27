@@ -49,15 +49,6 @@ describe('AutoIMGApp layout and navigation', () => {
     notifyState.callback = null;
   });
 
-  it('renders unified header and tab buttons in the top bar', async () => {
-    render(<AutoIMGApp />);
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'AutoIMG' })).toBeInTheDocument();
-    });
-    expect(screen.getByRole('button', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Logs' })).toBeInTheDocument();
-  });
-
   it('keeps sidebar panels visible when switching tabs', async () => {
     render(<AutoIMGApp />);
     await screen.findByLabelText('Conectado');
@@ -68,11 +59,11 @@ describe('AutoIMGApp layout and navigation', () => {
     expect(screen.getByText('Test')).toBeInTheDocument();
   });
 
-  it('renders coverage status next to scan actions in the header', async () => {
+  it('shows navigation, coverage and scan actions after bootstrap', async () => {
     render(<AutoIMGApp />);
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'AutoIMG' })).toBeInTheDocument();
-    });
+    expect(await screen.findByRole('heading', { name: 'AutoIMG' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Logs' })).toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Cobertura y auto-sync' })).toBeInTheDocument();
     expect(screen.getByRole('toolbar', { name: 'Operaciones de sincronización' })).toBeInTheDocument();
     expect(screen.getByText('Sin datos de cobertura')).toBeInTheDocument();
@@ -88,13 +79,6 @@ describe('AutoIMGApp layout and navigation', () => {
     fireEvent.click(refresh);
     await waitFor(() => expect(screen.queryByText(/No se pudo actualizar el historial/)).toBeNull());
     expect(mockApi.autoimgLogsList).toHaveBeenCalledTimes(2);
-  });
-
-  it('loads bootstrap once on mount', async () => {
-    render(<AutoIMGApp />);
-    await waitFor(() => {
-      expect(mockApi.autoimgBootstrap).toHaveBeenCalledWith(true);
-    });
   });
 
   it('coalesces refresh events while a bootstrap is already in flight', async () => {
@@ -116,7 +100,7 @@ describe('AutoIMGApp layout and navigation', () => {
 
     render(<AutoIMGApp />);
     await waitFor(() => {
-      expect(mockApi.autoimgBootstrap).toHaveBeenCalledTimes(1);
+      expect(mockApi.autoimgBootstrap).toHaveBeenCalledExactlyOnceWith(true);
       expect(notifyState.callback).toBeTruthy();
     });
 

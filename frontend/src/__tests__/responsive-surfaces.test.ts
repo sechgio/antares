@@ -97,4 +97,15 @@ describe('responsive surface contracts', () => {
     expect(volantesCss).toContain('background: var(--vgen-danger)');
     expect(volantesCss).toContain('@media (max-width: 800px)');
   });
+
+  it('uses the same reading width for chat messages and the composer dock', () => {
+    const agentCss = readSource('components/agent/agent.css');
+
+    expect(agentCss).toMatch(
+      /\.agent-reading-column > \*\s*\{[^}]*max-width:\s*var\(--agent-reading-width(?:,\s*[^)]+)?\)/,
+    );
+    expect(agentCss).toMatch(
+      /:is\(\.agent-composer-dock, \.agent-return-latest\)\s*\{[^}]*max-width:\s*var\(--agent-reading-width\)/,
+    );
+  });
 });

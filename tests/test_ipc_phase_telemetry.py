@@ -6,6 +6,7 @@ import logging
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -108,33 +109,28 @@ def test_rejected_event_omits_handler_ms(monkeypatch: pytest.MonkeyPatch, caplog
 def test_read_message_parse_ms_excludes_stdin_idle(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     monkeypatch.setenv("ANTARES_IPC_TELEMETRY", "1")
     monkeypatch.setattr(telemetry, "_rss_bytes", lambda: 50 * 1024 * 1024)
+    now = 1.0
+    monkeypatch.setattr(telemetry, "time", SimpleNamespace(perf_counter=lambda: now))
+    message_type = ipc_protocol.IPCMessage
 
-    class SlowFirstRead:
+    def parse_message(data):
+        nonlocal now
+        now += 0.01
+        return message_type(data)
 
-        def __init__(self) -> None:
-            self._data = b'{"jsonrpc":"2.0","id":"p1","method":"version","params":{}}\n'
-            self._served = False
-
+    class DelayedInput(io.BytesIO):
         @property
         def buffer(self):
             return self
 
         def readline(self, size: int = -1) -> bytes:
-            if not self._served:
-                time.sleep(0.05)
-                self._served = True
-            if not self._data:
-                return b""
-            newline = self._data.find(b"\n")
-            end = len(self._data) if newline < 0 else newline + 1
-            amount = end if size < 0 else min(size, end)
-            chunk = self._data[:amount]
-            self._data = self._data[amount:]
-            return chunk
+            nonlocal now
+            now += 0.05
+            return super().readline(size)
 
-    stdout = io.StringIO()
-    monkeypatch.setattr(ipc_protocol.sys, "stdin", SlowFirstRead())
-    monkeypatch.setattr(ipc_protocol.sys, "stdout", stdout)
+    stdin = DelayedInput(b'{"jsonrpc":"2.0","id":"p1","method":"version","params":{}}\n')
+    monkeypatch.setattr(ipc_protocol, "IPCMessage", parse_message)
+    monkeypatch.setattr(ipc_protocol.sys, "stdin", stdin)
 
     with caplog.at_level(logging.INFO, logger="backend.core.ipc_phase_telemetry"):
         msg = ipc_protocol.read_message()
@@ -146,7 +142,7 @@ def test_read_message_parse_ms_excludes_stdin_idle(monkeypatch: pytest.MonkeyPat
     assert "parse_ms=" in line
     parse_token = next(part for part in line.split() if part.startswith("parse_ms="))
     parse_ms = float(parse_token.split("=", 1)[1])
-    assert parse_ms < 40.0
+    assert parse_ms == 10.0
 
 
 def test_send_response_emits_serialize_write_and_write_ok(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:

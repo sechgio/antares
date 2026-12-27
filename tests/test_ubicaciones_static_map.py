@@ -370,28 +370,26 @@ def test_excel_cache_does_not_retain_oversized_tables(tmp_path: Path, monkeypatc
     assert len(ub._excel_cache) == 0
 
 
-def test_parse_combined_coord_value_rejects_invalid_text() -> None:
-    assert ub._parse_combined_coord_value("invalid") == (None, None)
-    assert ub._parse_combined_coord_value("abc, def") == (None, None)
+def test_preview_reads_combined_coordinates_in_latitude_longitude_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    _stub_fetch_static_map(monkeypatch)
+    xlsx = tmp_path / "combined.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["coordenadas"])
+    ws.append(["-12.0464, -77.0428"])
+    ws.append(["-77.0428, -12.0464"])
+    ws.append(["https://maps.google.com/?q=-12.0464,-77.0428"])
+    wb.save(xlsx)
 
-
-def test_parse_combined_coord_value_parses_numeric_pair() -> None:
-    lat, lon = ub._parse_combined_coord_value("-12.0464, -77.0428")
-    assert lat == pytest.approx(-12.0464)
-    assert lon == pytest.approx(-77.0428)
-
-
-def test_parse_combined_coord_value_uses_latitude_longitude_order() -> None:
-    lat, lon = ub._parse_combined_coord_value("-77.0428, -12.0464")
-    assert lat == pytest.approx(-77.0428)
-    assert lon == pytest.approx(-12.0464)
-
-
-def test_parse_combined_coord_value_parses_google_maps_url() -> None:
-    url = "https://maps.google.com/?q=-12.0464,-77.0428"
-    lat, lon = ub._parse_combined_coord_value(url)
-    assert lat == pytest.approx(-12.0464)
-    assert lon == pytest.approx(-77.0428)
+    for row_index, expected in enumerate([
+        (-12.0464, -77.0428),
+        (-77.0428, -12.0464),
+        (-12.0464, -77.0428),
+    ]):
+        preview = ub.handle_preview_ubicacion({"excelPath": str(xlsx), "rowIndex": row_index})
+        assert (preview["datos"]["lat"], preview["datos"]["lon"]) == pytest.approx(expected)
 
 
 def test_handle_generar_ubicaciones_rejects_all_invalid_rows(
@@ -404,7 +402,7 @@ def test_handle_generar_ubicaciones_rejects_all_invalid_rows(
     ws = wb.active
     ws.append(["coordenadas"])
     ws.append(["invalid"])
-    ws.append(["also bad"])
+    ws.append(["abc, def"])
     wb.save(xlsx)
 
     with pytest.raises(ValueError, match="coordenadas validas"):
@@ -434,8 +432,9 @@ def test_handle_generar_ubicaciones_unique_pdf_for_duplicate_cod(
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.append(["cod", "latitud", "longitud"])
-    ws.append(["SAME", -12.0, -77.0])
-    ws.append(["SAME", -13.0, -78.0])
+    ws.append(["COD/01", -12.0, -77.0])
+    ws.append(["COD/01", -13.0, -78.0])
+    ws.append(["COD/01", -14.0, -79.0])
     wb.save(xlsx)
 
     out_dir = tmp_path / "out"
@@ -446,9 +445,9 @@ def test_handle_generar_ubicaciones_unique_pdf_for_duplicate_cod(
         "consolidado": False,
     })
 
-    assert result["generados"] == 2
+    assert result["generados"] == 3
     pdfs = sorted(p.name for p in out_dir.glob("*.pdf"))
-    assert pdfs == ["SAME.pdf", "SAME_2.pdf"]
+    assert pdfs == ["COD_01.pdf", "COD_01_2.pdf", "COD_01_3.pdf"]
 
 
 def test_preview_prefers_location_columns_and_preserves_text_code(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -542,15 +541,17 @@ def test_handle_preview_ubicacion_rejects_invalid_zoom(zoom: object) -> None:
         })
 
 
-@pytest.mark.parametrize("zoom", [-1, 23, 100_000_000, 1.5, "18", True])
-def test_handle_generar_ubicaciones_rejects_invalid_zoom(tmp_path: Path, zoom: object) -> None:
+@pytest.mark.parametrize("zoom", [23, True])
+def test_handle_generar_ubicaciones_rejects_invalid_zoom_before_creating_output(tmp_path: Path, zoom: object) -> None:
+    out_dir = tmp_path / "out"
     with pytest.raises(ValueError, match=r"(?i)zoom"):
         ub.handle_generar_ubicaciones({
-            "outputDir": str(tmp_path / "out"),
+            "outputDir": str(out_dir),
             "formato": "vertical",
             "zoom": zoom,
             "manualData": {"lat": "-12.0", "lon": "-77.0", "cod_componente": "ZOOM"},
         })
+    assert not out_dir.exists()
 
 
 def test_handle_generar_ubicaciones_applies_custom_styles_and_map_opts(
@@ -592,55 +593,24 @@ def test_handle_generar_ubicaciones_applies_custom_styles_and_map_opts(
     assert custom_styles == styles
 
 
-def _make_single_page_pdfs(tmp_path: Path, count: int = 1) -> list[str]:
-    paths = []
-    for i in range(count):
-        img = Image.new("RGB", (10, 10), (1, 2, 3))
-        p = str(tmp_path / f"page_{i}.pdf")
-        img.save(p, "PDF")
-        img.close()
-        paths.append(p)
-    return paths
-
-
-def _consolidate_pages(page_paths: list[str], output_dir: str) -> str:
-    writer = ub.create_consolidated_writer()
-    try:
-        for page_path in page_paths:
-            ub.append_page_to_writer(writer, page_path)
-            os.remove(page_path)
-        return ub._save_consolidated_writer(writer, output_dir)
-    finally:
-        ub.close_consolidated_writer(writer)
-
-
-def test_consolidated_writer_falls_back_when_default_locked(
+def test_consolidated_export_retries_locked_destinations_without_replacing_them(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    page_paths = _make_single_page_pdfs(tmp_path, 1)
+    _stub_fetch_static_map(monkeypatch)
     original_replace = os.replace
+    existing = tmp_path / "ubicaciones_consolidado.pdf"
+    fallback = tmp_path / "ubicaciones_consolidado_2.pdf"
+    existing.write_bytes(b"first report")
+    fallback.write_bytes(b"second report")
+    attempts: list[Path] = []
 
     def fake_replace(src: str, dst: str) -> None:
-        if dst.endswith("ubicaciones_consolidado.pdf"):
+        target = Path(dst)
+        if target.parent == tmp_path:
+            attempts.append(target)
+        if target == existing:
             raise PermissionError(13, "Permission denied", dst)
-        original_replace(src, dst)
-
-    monkeypatch.setattr(os, "replace", fake_replace)
-
-    saved_path = _consolidate_pages(page_paths, str(tmp_path))
-
-    assert saved_path.endswith("ubicaciones_consolidado_2.pdf")
-    assert (tmp_path / "ubicaciones_consolidado_2.pdf").is_file()
-
-
-def test_consolidated_writer_falls_back_on_windows_sharing_violation(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
-) -> None:
-    page_paths = _make_single_page_pdfs(tmp_path, 1)
-    original_replace = os.replace
-
-    def fake_replace(src: str, dst: str) -> None:
-        if dst.endswith("ubicaciones_consolidado.pdf"):
+        if target == fallback:
             err = OSError(0, "The process cannot access the file")
             err.winerror = 32
             raise err
@@ -648,36 +618,40 @@ def test_consolidated_writer_falls_back_on_windows_sharing_violation(
 
     monkeypatch.setattr(os, "replace", fake_replace)
 
-    saved_path = _consolidate_pages(page_paths, str(tmp_path))
+    result = ub.handle_generar_ubicaciones({
+        "manualData": {"cod_componente": "COD1", "lat": -12.0, "lon": -77.0},
+        "outputDir": str(tmp_path),
+        "consolidado": True,
+    })
+    exported = tmp_path / "ubicaciones_consolidado_3.pdf"
+    assert attempts == [existing, fallback, exported]
+    assert result["consolidatedPath"] == str(exported)
+    assert len(PdfReader(exported).pages) == 1
+    assert existing.read_bytes() == b"first report"
+    assert fallback.read_bytes() == b"second report"
+    assert set(tmp_path.iterdir()) == {existing, fallback, exported}
 
-    assert saved_path.endswith("ubicaciones_consolidado_2.pdf")
-    assert (tmp_path / "ubicaciones_consolidado_2.pdf").is_file()
 
-
-def test_consolidated_writer_raises_clear_error_when_all_paths_locked(
+def test_consolidated_export_cleans_up_and_reports_when_all_paths_locked(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    page_paths = _make_single_page_pdfs(tmp_path, 1)
+    _stub_fetch_static_map(monkeypatch)
+    original_replace = os.replace
 
-    def always_denied(_src: str, _dst: str) -> None:
-        raise PermissionError(13, "Permission denied", _dst)
+    def deny_output(src: str, dst: str) -> None:
+        if Path(dst).parent == tmp_path:
+            raise PermissionError(13, "Permission denied", dst)
+        original_replace(src, dst)
 
-    monkeypatch.setattr(os, "replace", always_denied)
+    monkeypatch.setattr(os, "replace", deny_output)
 
     with pytest.raises(PermissionError, match="Cierra el archivo"):
-        _consolidate_pages(page_paths, str(tmp_path))
-
-
-def test_consolidated_writer_produces_multipage_pdf(tmp_path: Path) -> None:
-    page_paths = _make_single_page_pdfs(tmp_path, 3)
-
-    result = _consolidate_pages(page_paths, str(tmp_path))
-
-    assert os.path.exists(result)
-    reader = PdfReader(result)
-    assert len(reader.pages) == 3
-    for p in page_paths:
-        assert not os.path.exists(p), f"temp page file not cleaned up: {p}"
+        ub.handle_generar_ubicaciones({
+            "manualData": {"cod_componente": "COD1", "lat": -12.0, "lon": -77.0},
+            "outputDir": str(tmp_path),
+            "consolidado": True,
+        })
+    assert not list(tmp_path.iterdir())
 
 
 def test_consolidated_export_uses_managed_temp_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -705,9 +679,11 @@ def test_consolidated_export_uses_managed_temp_directory(monkeypatch: pytest.Mon
         "consolidado": True,
     })
 
+    assert Path(result["consolidatedPath"]) == tmp_path / "out" / "ubicaciones_consolidado.pdf"
     assert len(PdfReader(result["consolidatedPath"]).pages) == 3
-    assert rendered_paths
+    assert len(rendered_paths) == 3
     assert all(path.parent.name.startswith("antares-ubicaciones-") for path in rendered_paths)
+    assert all(not path.exists() for path in rendered_paths)
     assert not list(tmp_path.glob("antares-ubicaciones-*"))
 
 

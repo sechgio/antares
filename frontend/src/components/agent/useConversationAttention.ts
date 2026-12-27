@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentApproval, AgentMessage, AgentPanel, AgentQuestion } from '../../api/agentApi';
-import { activityText, liveStatus, modelStatus, planStepText } from './statusPhrase';
+import { conversationWorkLabel } from './statusPhrase';
 
 type ConversationAttention = { key: string; text: string } & (
   | { kind: 'stale' | 'working' }
@@ -9,6 +9,17 @@ type ConversationAttention = { key: string; text: string } & (
 
 function isStreaming(messages: AgentMessage[], compact: boolean) {
   return !compact && messages.some((message) => message.partial);
+}
+
+function panelAttention(panel: AgentPanel | undefined): ConversationAttention | null {
+  if (!panel) return null;
+  return {
+    kind: 'item',
+    key: `panel:${panel.id}`,
+    text: panel.delivery_pending ? 'La respuesta del panel está pendiente de entrega.' : 'El agente espera tu respuesta en el panel.',
+    target: `agent-panel-${panel.id}`,
+    action: panel.delivery_pending ? 'Ver respuesta' : 'Responder',
+  };
 }
 
 export function useConversationAttention({
@@ -36,7 +47,7 @@ export function useConversationAttention({
   const [announcement, setAnnouncement] = useState<{ key: string; text: string } | null>(null);
   const turnStart = messages.map((message) => message.role).lastIndexOf('user') + 1;
   const turnCalls = messages.slice(turnStart).flatMap((message) => message.tool_calls ?? []);
-  const activeCall = [...turnCalls].reverse().find((call) => call.status === 'running');
+  const activeCall = [...turnCalls].reverse().find((call) => call.status === 'running' && call.name !== 'task_plan');
   const streaming = isStreaming(messages, compactTranscript);
   const attention: ConversationAttention | null = changingSession
     ? null
@@ -61,18 +72,10 @@ export function useConversationAttention({
               ? {
                   kind: 'working',
                   key: `working:${activeCall?.id ?? 'turn'}`,
-                  text: liveStatus(activityText(activeCall, compactTranscript), planStepText(turnCalls), modelStatus(turnCalls)),
+                  text: conversationWorkLabel(messages, turnStart, turnCalls, activeCall, compactTranscript),
                 }
               : null
-            : openPanel
-              ? {
-                  kind: 'item',
-                  key: `panel:${openPanel.id}`,
-                  text: 'El agente espera tu respuesta en el panel.',
-                  target: `agent-panel-${openPanel.id}`,
-                  action: 'Responder',
-                }
-              : null;
+            : panelAttention(openPanel);
   const attentionKey = attention ? `${sessionId}:${attention.key}` : '';
   const attentionText = attention?.text ?? '';
   const persistentAttention = attention?.kind === 'item';

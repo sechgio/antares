@@ -507,17 +507,52 @@ class AgentStore:
         with self._lock:
             return [dict(item) for item in self._panels.values() if item.get("session_id") == session_id]
 
-    def respond_panel(self, session_id: str, panel_id: str, response: object) -> tuple[JsonObject, str]:
+    def respond_panel(self, session_id: str, panel_id: str, response: object, *, deliver: bool = False) -> tuple[JsonObject, str]:
         from backend.core.agent.panels import is_dismissal, response_message
 
         with self._lock:
             item = self._panels.get(panel_id)
-            if item is None or item.get("session_id") != session_id or item.get("status") != "open":
+            if item is None or item.get("session_id") != session_id:
                 raise ValueError("El panel ya no está activo en esta conversación")
+            if item.get("status") != "open":
+                return self._replay_panel_response(item, response, deliver)
             message = response_message(item, response)
-            item.update({"status": "dismissed" if is_dismissal(item, response) else "answered", "response": response})
-            atomic_write_json(self._panels_path, self._panels)
-            return dict(item), message
+            status = "dismissed" if is_dismissal(item, response) else "answered"
+            updated = {**item, "status": status, "response": response, **self._panel_delivery_fields(message, deliver)}
+            return self._save_panel(panel_id, updated), message
+
+    @staticmethod
+    def _replay_panel_response(item: JsonObject, response: object, deliver: bool) -> tuple[JsonObject, str]:
+        from backend.core.agent.panels import response_message
+
+        if deliver and "delivery_pending" in item:
+            saved = item["response"]
+            if json.dumps(saved, sort_keys=True) == json.dumps(response, sort_keys=True):
+                return dict(item), response_message(item, saved)
+        raise ValueError("El panel ya no está activo en esta conversación")
+
+    @staticmethod
+    def _panel_delivery_fields(message: str, deliver: bool) -> JsonObject:
+        if not deliver:
+            return {}
+        if len(message.encode("utf-16-le")) // 2 > 12_000:
+            raise ValueError("La respuesta del panel supera 12.000 caracteres")
+        return {"delivery_pending": True}
+
+    def complete_panel_delivery(self, session_id: str, panel_id: str) -> JsonObject:
+        with self._lock:
+            item = self._panels.get(panel_id)
+            if item is None or item.get("session_id") != session_id or "delivery_pending" not in item:
+                raise ValueError("El panel no tiene una respuesta preparada en esta conversación")
+            if not item["delivery_pending"]:
+                return dict(item)
+            return self._save_panel(panel_id, {**item, "delivery_pending": False})
+
+    def _save_panel(self, panel_id: str, item: JsonObject) -> JsonObject:
+        updated = {**self._panels, panel_id: item}
+        atomic_write_json(self._panels_path, updated)
+        self._panels = updated
+        return dict(item)
 
     def attention(self) -> JsonObject:
         with self._lock:

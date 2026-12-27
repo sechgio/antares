@@ -29,7 +29,14 @@ function fixture() {
   const win = { webContents: sender, isDestroyed: () => false };
 
   let dispatch = handleUbicacionesCall;
+  const agentCalls = [];
   stubModule('electron/dialog-handlers', { handleDialogCall: (...args) => dispatch(...args) });
+  stubModule('electron/agent-handlers', {
+    handleAgentCall(method, params) {
+      agentCalls.push({ method, params });
+      return { removed: 1 };
+    },
+  });
   const router = loadIpcRouter({
     electron: { ipcMain: { handle: (name, listener) => registrations.set(name, listener) } },
     backend: { getProcess: () => child },
@@ -42,11 +49,12 @@ function fixture() {
       dispatch = native;
     },
     backendMethods,
+    agentCalls,
   };
 }
 
 async function main() {
-  const { call, setNativeHandler, backendMethods } = fixture();
+  const { call, setNativeHandler, backendMethods, agentCalls } = fixture();
   await assert.rejects(call('dialog_files'), /Método nativo no soportado/);
   assert.deepEqual(backendMethods, [], 'A failed native dispatch must never fall through to Python');
 
@@ -55,6 +63,13 @@ async function main() {
     assert.deepEqual(await call('dialog_files'), value, 'Native payloads reach the renderer unchanged');
   }
   assert.deepEqual(backendMethods, [], 'Successful native returns do not enter the Python router');
+
+  const params = { session_id: 'session-owning-grant', path: path.resolve(__dirname, 'fixture-workspace') };
+  assert.deepEqual(await call('agent_context_remove_file', params), { removed: 1 });
+  await assert.rejects(call('agent_context_remove_file', { ...params, path: ['invalid'] }), /no cumplen el esquema/);
+  await assert.rejects(call('agent_context_remove_file', { ...params, extraPath: params.path }), /raw absolute paths not allowed/);
+  await assert.rejects(call('agent_workspace_set', params), /raw absolute paths not allowed/);
+  assert.deepEqual(agentCalls, [{ method: 'agent_context_remove_file', params }]);
 
   let touchedNetworkConfig = false;
   stubModule('electron', {

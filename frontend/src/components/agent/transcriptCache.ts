@@ -141,7 +141,6 @@ export function transcriptDetails(res: TranscriptSnapshot) {
     contextWindow: res.context_window ?? null,
     compactionThresholds: res.compaction_thresholds ?? null,
     compacting: !!res.compacting,
-    plan: res.plan ?? null,
     canResume: res.can_resume === true,
     canResumeSummary: res.can_resume_summary === true,
     tokenBudget: res.token_budget ?? null,

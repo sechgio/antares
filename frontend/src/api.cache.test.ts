@@ -45,15 +45,6 @@ describe('api cache dedupe', () => {
     expect(b).toEqual({ templates: [] });
   });
 
-  it('dedupes concurrent formatosList calls', async () => {
-    mockInvoke.mockImplementation(async () => ({ formats: [] }));
-    const [a, b] = await Promise.all([api.formatosList(), api.formatosList()]);
-    expect(mockInvoke).toHaveBeenCalledTimes(1);
-    expect(mockInvoke).toHaveBeenCalledWith('formatos_list', undefined);
-    expect(a).toEqual({ formats: [] });
-    expect(b).toEqual({ formats: [] });
-  });
-
   it('reserva el último número de formatos incluso al invalidar la caché', async () => {
     mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'a' }, { id: 'b' }] });
     await api.formatosList();
@@ -64,11 +55,12 @@ describe('api cache dedupe', () => {
     expect(formatPlaceholderCount()).toBe(1);
   });
 
-  it('formatos mutations invalidate formatos_list cache', async () => {
-    mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'f1' }] });
-    await api.formatosList();
-    await api.formatosList();
-    expect(mockInvoke).toHaveBeenCalledTimes(1);
+  it('shares formatos reads until each mutation invalidates the list', async () => {
+    const firstList = { formats: [{ id: 'f1' }] };
+    mockInvoke.mockResolvedValueOnce(firstList);
+    await expect(Promise.all([api.formatosList(), api.formatosList()])).resolves.toEqual([firstList, firstList]);
+    await expect(api.formatosList()).resolves.toEqual(firstList);
+    expect(mockInvoke).toHaveBeenCalledExactlyOnceWith('formatos_list', undefined);
     mockInvoke.mockResolvedValueOnce({ format: { id: 'f2' } });
     await api.formatosUpload({ nombre: 'n', filename: 'f.pdf', content_b64: 'x' });
     expect(mockInvoke).toHaveBeenCalledTimes(2);
@@ -91,30 +83,16 @@ describe('api cache dedupe', () => {
     expect(mockInvoke).toHaveBeenCalledTimes(7);
   });
 
-  it('caches sequential calls within TTL', async () => {
-    mockInvoke.mockResolvedValue({ formats: ['JPEG'] });
-    const first = await api.formats();
-    const second = await api.formats();
-    expect(mockInvoke).toHaveBeenCalledTimes(1);
-    expect(first).toEqual(second);
-  });
-
-  it('invalidates cache on demand', async () => {
-    mockInvoke.mockResolvedValue({ fields: [] });
-    await api.getFields();
+  it('shares concurrent field reads and refreshes the cache on demand', async () => {
+    const first = { fields: [] };
+    mockInvoke.mockResolvedValueOnce(first);
+    await expect(Promise.all([api.getFields(), api.getFields(), api.getFields()])).resolves.toEqual([first, first, first]);
     expect(mockInvoke).toHaveBeenCalledTimes(1);
     invalidateApiCache('db_fields');
-    await api.getFields();
+    const refreshed = { fields: [{ name: 'codigo', type: 'TEXT' }] };
+    mockInvoke.mockResolvedValueOnce(refreshed);
+    await expect(api.getFields()).resolves.toEqual(refreshed);
     expect(mockInvoke).toHaveBeenCalledTimes(2);
-  });
-
-  it('dedupes concurrent getFields calls', async () => {
-    mockInvoke.mockImplementation(async () => ({ fields: [] }));
-    const [a, b, c] = await Promise.all([api.getFields(), api.getFields(), api.getFields()]);
-    expect(mockInvoke).toHaveBeenCalledTimes(1);
-    expect(a).toEqual({ fields: [] });
-    expect(b).toEqual({ fields: [] });
-    expect(c).toEqual({ fields: [] });
   });
 
   it('dedupes concurrent getRenamePatterns calls', async () => {
@@ -125,13 +103,7 @@ describe('api cache dedupe', () => {
     expect(b).toEqual({ patterns: [] });
   });
 
-  it('dedupes concurrent getDbColumns calls', async () => {
-    mockInvoke.mockResolvedValue({ columns: [], records: [], total: 0 });
-    await Promise.all([api.getDbColumns(), api.getDbColumns()]);
-    expect(mockInvoke).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not repopulate an invalidated cache with an in-flight result', async () => {
+  it('shares in-flight column reads and discards their stale cache entry after import', async () => {
     let resolveColumns: (value: { columns: string[]; records: any[]; total: number }) => void = () => {};
     const pendingColumns = new Promise<{ columns: string[]; records: any[]; total: number }>((resolve) => {
       resolveColumns = resolve;
@@ -142,11 +114,13 @@ describe('api cache dedupe', () => {
       throw new Error(`Unexpected method: ${method}`);
     });
 
-    const staleRead = api.getDbColumns();
+    const staleReads = Promise.all([api.getDbColumns(), api.getDbColumns()]);
     await Promise.resolve();
+    expect(mockInvoke).toHaveBeenCalledTimes(1);
     await api.importExcel('catalogo.xlsx');
-    resolveColumns({ columns: ['old'], records: [], total: 0 });
-    await staleRead;
+    const stale = { columns: ['old'], records: [], total: 0 };
+    resolveColumns(stale);
+    await expect(staleReads).resolves.toEqual([stale, stale]);
 
     mockInvoke.mockResolvedValueOnce({ columns: ['new'], records: [], total: 0 });
     await expect(api.getDbColumns()).resolves.toEqual({ columns: ['new'], records: [], total: 0 });
@@ -172,15 +146,9 @@ describe('api cache dedupe', () => {
     expect(mockInvoke).toHaveBeenCalledTimes(5);
   });
 
-  it('dedupes concurrent getTheme calls', async () => {
-    mockInvoke.mockResolvedValue({ name: 'test' });
-    await Promise.all([api.getTheme(), api.getTheme()]);
-    expect(mockInvoke).toHaveBeenCalledTimes(1);
-  });
-
-  it('mutating call invalidates theme_get', async () => {
+  it('shares theme reads until a mutating call invalidates the cache', async () => {
     mockInvoke.mockResolvedValueOnce({ name: 'a' });
-    await api.getTheme();
+    await Promise.all([api.getTheme(), api.getTheme()]);
     expect(mockInvoke).toHaveBeenCalledTimes(1);
     await api.getTheme();
     expect(mockInvoke).toHaveBeenCalledTimes(1);
@@ -191,7 +159,7 @@ describe('api cache dedupe', () => {
     expect(mockInvoke).toHaveBeenCalledTimes(3);
   });
 
-  it('does not cache failed invokes', async () => {
+  it('retries a failed invoke and caches the successful result', async () => {
     mockInvoke.mockRejectedValueOnce(new Error('fail'));
     await expect(api.formats()).rejects.toThrow('fail');
     expect(mockInvoke).toHaveBeenCalledTimes(1);
@@ -199,6 +167,8 @@ describe('api cache dedupe', () => {
     const res = await api.formats();
     expect(mockInvoke).toHaveBeenCalledTimes(2);
     expect(res).toEqual({ formats: ['PNG'] });
+    await expect(api.formats()).resolves.toEqual(res);
+    expect(mockInvoke).toHaveBeenCalledTimes(2);
   });
 
   it('invalidateApiCache without key clears all', async () => {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { PROGRESS_LIMIT, mergeAgentProgress, parseAgentProgress, progressLabel, progressName, type AgentProgressItem } from './AgentProgress';
+import { PROGRESS_LIMIT, mergeAgentProgress, parseAgentProgress, progressName, type AgentProgressItem } from './AgentProgress';
 
 function item(id: string, event: AgentProgressItem['event'], status = 'running'): AgentProgressItem {
   return {
@@ -32,9 +32,13 @@ it('conserva las filas activas al superar el límite', () => {
   expect(items).toHaveLength(PROGRESS_LIMIT);
 });
 
-it('traduce los estados terminales', () => {
-  expect(progressLabel(item('c1', 'finish', 'cancelled'))).toBe('fin · cancelado');
-  expect(progressLabel(item('c2', 'finish', 'exited'))).toBe('fin · completado');
+it('conserva la salida final separada y el código aunque lleguen pasos atrasados', () => {
+  const base = { session_id: 's', source: 'shell_job', id: 'j' };
+  const partial = parseAgentProgress('s', { ...base, event: 'step', stdout: 'parcial' })!;
+  const terminal = parseAgentProgress('s', { ...base, event: 'error', status: 'failed', stdout: 'final\n', stderr: 'aviso', exit_code: 2 })!;
+  const completed = mergeAgentProgress([partial], terminal);
+  expect(mergeAgentProgress(completed, partial)).toBe(completed);
+  expect(completed[0]).toMatchObject({ stdout: 'final\n', stderr: 'aviso', exitCode: 2, cancellable: false });
 });
 
 it('respeta el contrato de cancelación sin perder el nombre del job', () => {

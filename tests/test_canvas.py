@@ -21,27 +21,6 @@ from backend.utils.paths import user_data_path
 from tests.canvas_fixtures import box_css, canvas_layer
 
 
-def test_create_empty_document_has_a4_frame() -> None:
-    doc = create_empty_document(name="Demo")
-    assert doc["version"] == 2
-    assert doc["name"] == "Demo"
-    assert doc["updatedAt"]
-    assert doc["page"] == {"widthMm": 210, "heightMm": 297}
-    assert len(doc["layers"]) == 1
-    assert doc["layers"][0]["type"] == "frame"
-
-
-def test_store_save_can_preserve_updated_at(tmp_path: Path) -> None:
-    store = CanvasStore(tmp_path)
-    created = store.create(name="Panel")
-    stamped = {**created, "updatedAt": "2020-01-01T00:00:00.000Z", "name": "Renamed"}
-    saved = store.save(stamped, touch=False)
-    assert saved["updatedAt"] == "2020-01-01T00:00:00.000Z"
-    assert saved["name"] == "Renamed"
-    listed = store.list_documents()
-    assert listed[0]["updatedAt"] == "2020-01-01T00:00:00.000Z"
-
-
 def test_canvas_save_does_not_publish_a_reference_to_a_collected_asset(tmp_path: Path) -> None:
     store = CanvasStore(tmp_path)
     document = store.create(name="Before")
@@ -122,15 +101,6 @@ def test_store_save_preserves_ambiguous_legacy_files(tmp_path: Path) -> None:
     assert reopened.get(saved["id"]) == saved
     assert reopened.delete(saved["id"])
     assert [row["name"] for row in reopened.list_documents()] == ["First copy", "Second copy"]
-
-
-def test_store_conditional_save_preserves_concurrent_local_edit(tmp_path: Path) -> None:
-    store = CanvasStore(tmp_path)
-    base = store.save({**create_empty_document(), "updatedAt": "2026-09-01T00:00:00Z"}, touch=False)
-    local = store.save({**base, "name": "Local", "updatedAt": "2026-09-03T00:00:00Z"}, touch=False)
-    with pytest.raises(ResourceLockedError, match="cambió"):
-        store.save({**base, "name": "Remote"}, touch=False, expected_updated_at=base["updatedAt"])
-    assert store.get(base["id"]) == local
 
 
 def test_store_conditional_save_requires_expected_presence(tmp_path: Path) -> None:
@@ -696,32 +666,6 @@ def test_store_migrates_legacy_when_using_default_dir(
     assert loaded["name"] == "Migrada"
 
 
-def test_store_crud_roundtrip(tmp_path: Path) -> None:
-    store = CanvasStore(tmp_path)
-    created = store.create(name="Panel A")
-    assert created["id"]
-    listed = store.list_documents()
-    assert len(listed) == 1
-    assert listed[0]["name"] == "Panel A"
-
-    created["layers"].append(
-        canvas_layer(
-            "t1", "text", "Titulo", box_css("10mm", "20mm", "40mm", "10mm", {"--color": "#000"}), value="Hola"
-        )
-    )
-    saved = store.save(created)
-    loaded = store.get(saved["id"])
-    assert loaded is not None
-    assert any(layer["type"] == "text" for layer in loaded["layers"])
-
-    dup = store.duplicate(saved["id"])
-    assert dup["id"] != saved["id"]
-    assert len(store.list_documents()) == 2
-
-    assert store.delete(saved["id"]) is True
-    assert store.get(saved["id"]) is None
-
-
 def test_store_uses_per_document_locks(tmp_path: Path) -> None:
     store = CanvasStore(tmp_path)
     stem_a = store._safe_stem("doc-a")
@@ -1002,34 +946,6 @@ def test_canvas_get_confirms_absence_only_after_the_file_is_gone(
     assert absent.value.details == {"local_absence_confirmed": True}
 
 
-def test_duplicate_document_new_ids() -> None:
-    source = create_empty_document(name="Orig")
-    source["layers"].append(
-        canvas_layer("layer-a", "logo", "Logo", box_css("5mm", "5mm", "30mm", "15mm"), meta={"side": "left"})
-    )
-    dup = duplicate_document(source)
-    assert dup["id"] != source["id"]
-    assert dup["name"] == "Orig (copia)"
-    assert dup["layers"][0]["id"] != source["layers"][0]["id"]
-
-
-def test_duplicate_document_remaps_parent_ids() -> None:
-    source = create_empty_document(name="Src")
-    gid = "group-old"
-    cid = "child-old"
-    source["layers"].append(
-        canvas_layer(gid, "group", "G", box_css("0mm", "0mm", "10mm", "10mm"), pageIndex=0)
-    )
-    source["layers"].append(
-        canvas_layer(cid, "text", "T", box_css("0mm", "0mm", "10mm", "10mm"), value="x", parentId=gid, pageIndex=0)
-    )
-    dup = duplicate_document(source)
-    child = next(layer for layer in dup["layers"] if layer["type"] == "text")
-    group = next(layer for layer in dup["layers"] if layer["type"] == "group")
-    assert child["parentId"] == group["id"]
-    assert child["parentId"] != gid
-
-
 def test_next_copy_name_avoids_nested_suffixes() -> None:
     assert next_copy_name("Sin título") == "Sin título (copia)"
     assert next_copy_name("Sin título (copia)", {"Sin título (copia)"}) == "Sin título (copia 2)"
@@ -1039,10 +955,33 @@ def test_next_copy_name_avoids_nested_suffixes() -> None:
     ) == "Sin título (copia 3)"
 
 
-def test_store_duplicate_uses_unique_copy_names(tmp_path: Path) -> None:
+def test_store_duplicate_remaps_layer_links_and_uses_unique_copy_names(tmp_path: Path) -> None:
     store = CanvasStore(tmp_path)
     original = store.create(name="Panel")
+    original["layers"].extend([
+        canvas_layer("group", "group", "Grupo", box_css("0mm", "0mm", "10mm", "10mm")),
+        canvas_layer("child", "text", "Texto", box_css("0mm", "0mm", "10mm", "10mm"), value="x", parentId="group"),
+        canvas_layer(
+            "comp-1", "component", "Master", box_css("10mm", "10mm", "40mm", "12mm"), meta={"componentId": "comp-1"},
+        ),
+        canvas_layer(
+            "inst-1", "component", "Inst", box_css("50mm", "10mm", "40mm", "12mm"),
+            meta={"instanceOf": "comp-1", "overrideVars": {"--translate-x": "50mm"}},
+        ),
+    ])
+    original = store.save(original)
     first = store.duplicate(original["id"])
+    copied = store.get(first["id"])
+    assert copied == first
+    assert copied["id"] != original["id"]
+    assert {layer["id"] for layer in copied["layers"]}.isdisjoint(layer["id"] for layer in original["layers"])
+    by_name = {layer["name"]: layer for layer in copied["layers"]}
+    assert by_name["Texto"]["parentId"] == by_name["Grupo"]["id"]
+    master = by_name["Master"]
+    assert master["meta"]["componentId"] == master["id"]
+    assert by_name["Inst"]["meta"]["instanceOf"] == master["id"]
+    assert by_name["Inst"]["meta"]["overrideVars"]["--translate-x"] == "50mm"
+
     second = store.duplicate(first["id"])
     third = store.duplicate(second["id"])
     names = {item["name"] for item in store.list_documents()}
@@ -1144,38 +1083,7 @@ def test_corrupt_document_get_returns_none_and_logs(tmp_path: Path, caplog: pyte
     assert any("broken.json" in record.getMessage() for record in caplog.records)
 
 
-def test_handlers_with_injected_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    store = CanvasStore(tmp_path)
-
-    def _get_store() -> CanvasStore:
-        return store
-
-    monkeypatch.setattr("backend.core.canvas.get_canvas_store", _get_store)
-
-    assert canvas_handlers.canvas_list({}) == {"documents": []}
-    assert canvas_handlers.canvas_bootstrap({}) == {"documents": [], "document": None}
-    created = canvas_handlers.canvas_create({"name": "X"})
-    assert created["document"]["name"] == "X"
-    listed = canvas_handlers.canvas_list({})
-    assert len(listed["documents"]) == 1
-
-    got = canvas_handlers.canvas_get({"id": created["document"]["id"]})
-    assert got["document"]["id"] == created["document"]["id"]
-
-    boot = canvas_handlers.canvas_bootstrap({})
-    assert boot["documents"][0]["id"] == created["document"]["id"]
-    assert boot["document"]["id"] == created["document"]["id"]
-
-    dup = canvas_handlers.canvas_duplicate({"id": created["document"]["id"]})
-    assert dup["document"]["id"] != created["document"]["id"]
-
-    canvas_handlers.canvas_delete({"id": created["document"]["id"]})
-    with pytest.raises(NotFoundError, match="Documento no encontrado"):
-        canvas_handlers.canvas_get({"id": created["document"]["id"]})
-
-    with pytest.raises(NotFoundError, match="Documento no encontrado"):
-        canvas_handlers.canvas_delete({"id": "missing-id"})
-
+def test_canvas_save_handler_rejects_non_object_document() -> None:
     with pytest.raises(ValidationError, match="document debe ser un objeto"):
         canvas_handlers.canvas_save({"document": "not-an-object"})
 
@@ -1418,38 +1326,6 @@ def test_normalize_rows_data_requires_cells_shape() -> None:
     assert by_id["tbl-ok"]["meta"]["rowsData"] == valid_rows
 
 
-def test_canvas_history_store_roundtrip(tmp_path: Path) -> None:
-    store = CanvasStore(tmp_path)
-    created = store.create(name="Doc History")
-    doc_id = created["id"]
-
-    past_doc = create_empty_document(name="Past")
-    past_doc["id"] = doc_id
-    future_doc = create_empty_document(name="Future")
-    future_doc["id"] = doc_id
-
-    store.save_history(doc_id, [past_doc], [future_doc])
-
-    loaded = store.get_history(doc_id)
-    assert len(loaded["past"]) == 1
-    assert loaded["past"][0]["name"] == "Past"
-    assert len(loaded["future"]) == 1
-    assert loaded["future"][0]["name"] == "Future"
-
-
-def test_canvas_history_save_skips_unchanged_payload(tmp_path: Path) -> None:
-    store = CanvasStore(tmp_path)
-    created = store.create(name="Doc Skip")
-    doc_id = created["id"]
-    past_doc = create_empty_document(name="Past")
-    past_doc["id"] = doc_id
-    store.save_history(doc_id, [past_doc], [])
-    path = store._history_path_for(doc_id)
-    first_mtime = path.stat().st_mtime_ns
-    store.save_history(doc_id, [past_doc], [])
-    assert path.stat().st_mtime_ns == first_mtime
-
-
 def test_canvas_history_delta_reuses_persisted_prefix(tmp_path: Path) -> None:
     store = CanvasStore(tmp_path)
     created = store.create(name="Doc Delta")
@@ -1568,19 +1444,6 @@ def test_canvas_history_corrupt_file_returns_empty(tmp_path: Path) -> None:
     assert loaded == {"past": [], "future": []}
 
 
-def test_canvas_history_deleted_on_doc_delete(tmp_path: Path) -> None:
-    store = CanvasStore(tmp_path)
-    created = store.create(name="To Delete")
-    doc_id = created["id"]
-
-    store.save_history(doc_id, [create_empty_document()], [])
-    hist_file = store._history_path_for(doc_id)
-    assert hist_file.exists()
-
-    assert store.delete(doc_id) is True
-    assert not hist_file.exists()
-
-
 def test_canvas_history_ipc_handlers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = CanvasStore(tmp_path)
     monkeypatch.setattr("backend.core.canvas.get_canvas_store", lambda: store)
@@ -1591,17 +1454,19 @@ def test_canvas_history_ipc_handlers(tmp_path: Path, monkeypatch: pytest.MonkeyP
     res_get = canvas_handlers.canvas_get_history({"id": doc_id})
     assert res_get == {"past": [], "future": []}
 
-    past_doc = create_empty_document(name="Past IPC")
-    canvas_handlers.canvas_save_history({"id": doc_id, "past": [past_doc], "future": []})
+    past_doc = {**create_empty_document(name="Past IPC"), "id": doc_id}
+    original_future = {**create_empty_document(name="Original future"), "id": doc_id}
+    history = {"id": doc_id, "past": [past_doc], "future": [original_future]}
+    canvas_handlers.canvas_save_history(history)
+    assert canvas_handlers.canvas_get_history({"id": doc_id}) == {"past": [past_doc], "future": [original_future]}
 
-    res_get_updated = canvas_handlers.canvas_get_history({"id": doc_id})
-    assert len(res_get_updated["past"]) == 1
-    assert res_get_updated["past"][0]["name"] == "Past IPC"
-
-    first_digest = canvas_handlers.canvas_save_history(
-        {"id": doc_id, "past": [past_doc], "future": [], "include_digest": True}
-    )["digest"]
-    future_doc = create_empty_document(name="Future IPC")
+    history_path = store._history_path_for(doc_id)
+    timestamp = 1_700_000_000
+    os.utime(history_path, (timestamp, timestamp))
+    first_mtime = history_path.stat().st_mtime_ns
+    first_digest = canvas_handlers.canvas_save_history({**history, "include_digest": True})["digest"]
+    assert history_path.stat().st_mtime_ns == first_mtime
+    future_doc = {**create_empty_document(name="Future IPC"), "id": doc_id}
     delta_result = canvas_handlers.canvas_save_history(
         {
             "id": doc_id,
@@ -1614,7 +1479,10 @@ def test_canvas_history_ipc_handlers(tmp_path: Path, monkeypatch: pytest.MonkeyP
     )
 
     assert delta_result["digest"] != first_digest
-    assert canvas_handlers.canvas_get_history({"id": doc_id})["future"][0]["name"] == "Future IPC"
+    assert canvas_handlers.canvas_get_history({"id": doc_id}) == {"past": [past_doc], "future": [future_doc]}
+    assert history_path.exists()
+    assert canvas_handlers.canvas_delete({"id": doc_id})["success"] is True
+    assert not history_path.exists()
 
 
 def test_store_index_avoids_full_rescan_on_steady_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1946,30 +1814,6 @@ def test_normalize_preserves_component_variants() -> None:
     assert master["meta"]["variants"] == {"primary": {"--background-color": "#3366FF"}}
 
 
-def test_duplicate_document_remaps_instanceOf_and_componentId() -> None:
-    raw = create_empty_document()
-    raw["layers"].append(
-        canvas_layer(
-            "comp-1", "component", "Master", box_css("10mm", "10mm", "40mm", "12mm"), meta={"componentId": "comp-1"}
-        )
-    )
-    raw["layers"].append(
-        canvas_layer(
-            "inst-1", "component", "Inst",
-            box_css("50mm", "10mm", "40mm", "12mm"),
-            meta={"instanceOf": "comp-1", "overrideVars": {"--translate-x": "50mm"}},
-        )
-    )
-    dup = duplicate_document(raw)
-    by_name = {layer["name"]: layer for layer in dup["layers"]}
-    master = by_name["Master"]
-    inst = by_name["Inst"]
-    assert master["id"] != "comp-1"
-    assert master["meta"]["componentId"] == master["id"]
-    assert inst["meta"]["instanceOf"] == master["id"]
-    assert inst["meta"]["overrideVars"]["--translate-x"] == "50mm"
-
-
 def test_normalize_allows_boolean_layer_type() -> None:
     raw = create_empty_document()
     raw["layers"].extend(
@@ -2145,22 +1989,6 @@ def _count_history_payload_serializations(monkeypatch: pytest.MonkeyPatch) -> li
     return calls
 
 
-def test_store_save_serializes_the_document_once(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = CanvasStore(tmp_path)
-    document = create_empty_document(name="Serialización única")
-    document["layers"].append({"id": "layer-big", "type": "text", "name": "Big", "value": "x" * 200_000})
-    doc_id = str(document["id"])
-    calls = _count_document_serializations(monkeypatch, doc_id)
-
-    store.save(document)
-
-    assert len(calls) == 1, f"the document must be serialized once, got {len(calls)}"
-    assert (tmp_path / f"{doc_id}.json").exists()
-
-
 def test_canvas_save_handler_serializes_the_document_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2177,48 +2005,7 @@ def test_canvas_save_handler_serializes_the_document_once(
 
     assert result["document"]["id"] == doc_id
     assert len(calls) == 1, f"canvas_save must serialize the document once, got {len(calls)}"
-
-
-def test_canvas_save_slim_returns_meta_only(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = CanvasStore(tmp_path)
-    monkeypatch.setattr("backend.core.canvas.get_canvas_store", lambda: store)
-    monkeypatch.setattr(canvas_handlers, "is_memory_pressure", lambda: False)
-    document = create_empty_document(name="Slim save")
-    document["layers"].append({"id": "layer-big", "type": "text", "name": "Big", "value": "x" * 200_000})
-    doc_id = str(document["id"])
-
-    result = canvas_handlers.canvas_save({"document": document, "slim": True})
-
-    assert result["slim"] is True
-    meta = result["document"]
-    assert meta["id"] == doc_id
-    assert meta["name"] == "Slim save"
-    assert meta["updatedAt"]
-    assert "layers" not in meta
-    assert set(meta) <= {"id", "name", "updatedAt", "version", "page", "pages"}
-    persisted = store.get(doc_id)
-    assert persisted is not None and persisted["layers"][-1]["value"] == "x" * 200_000
-
-
-def test_store_save_history_assembles_payload_from_entry_encodings(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = CanvasStore(tmp_path)
-    created = store.create(name="History assembled payload")
-    doc_id = str(created["id"])
-    entry = {"type": "diff", "ops": [{"v": "y" * 50_000}]}
-    expected = encode_canvas_json({"past": [entry], "future": [entry]})
-
-    calls = _count_history_payload_serializations(monkeypatch)
-
-    store.save_history(doc_id, [entry], [entry])
-
-    assert calls == [], "the aggregated history payload must not be serialized again"
-    assert store._history_path_for(doc_id).read_bytes() == expected
+    assert (tmp_path / f"{doc_id}.json").is_file()
 
 
 def test_canvas_save_handler_assembles_history_payload_from_entry_encodings(

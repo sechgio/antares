@@ -44,24 +44,30 @@ async function _approveAgentAction(params, handler) {
       throw new Error('El envío de correo requiere una aprobación individual del borrador');
     }
     const { params: effect, context } = approval;
-    const detail = [effect?.command, effect?.path, context?.page_url, context?.computer?.app, ...httpApprovalDetail(approval)]
+    const fileWrite = approval.channel === 'files' && ['fs_write', 'fs_edit'].includes(approval.method);
+    const filePath = fileWrite ? approval.resources?.[0]?.path || effect?.path : effect?.path;
+    const detail = [effect?.command, filePath, context?.page_url, context?.computer?.app, ...httpApprovalDetail(approval)]
       .filter((value) => typeof value === 'string' && value)
       .map((value) => JSON.stringify(value))
       .join('\n');
     if (detail.length > 1800) throw new Error('La acción supera el tamaño del diálogo de aprobación');
-    const scope = remember || grant_app || rule
+    const scope = fileWrite && rule
+      ? 'Se permitirá esta acción y las siguientes del canal Archivos en esta conversación, dentro de las ubicaciones autorizadas.'
+      : remember || grant_app || rule
       ? `La decisión también puede guardar un permiso para futuras acciones del canal ${approval.channel}.`
       : 'La decisión solo se aplica a esta solicitud.';
     const { dialog } = require('electron');
     const win = require('./window-manager').getMainWindow();
-    const { response } = await dialog.showMessageBox(win, {
+    const options = {
       type: 'warning',
-      buttons: ['Aprobar', 'Cancelar'],
+      buttons: [fileWrite ? (rule ? 'Permitir archivos en este chat' : 'Permitir una vez') : 'Aprobar', 'Cancelar'],
       defaultId: 1,
       cancelId: 1,
       noLink: true,
       title: 'Aprobar acción del agente',
-      message: mail ? '¿Enviar este correo?' : `¿Permitir que el agente ejecute ${approval.method}?`,
+      message: mail ? '¿Enviar este correo?' : fileWrite
+        ? (approval.method === 'fs_edit' ? '¿Permitir que el agente edite este archivo?' : '¿Permitir que el agente escriba este archivo?')
+        : `¿Permitir que el agente ejecute ${approval.method}?`,
       detail: mail
         ? [
             'Cuenta: ' + mail.account, 'Para: ' + mail.to.join(', '), 'Cc: ' + mail.cc.join(', '),
@@ -71,7 +77,10 @@ async function _approveAgentAction(params, handler) {
           ].join('\n')
         : detail ? `${detail}\n\n${scope}` : scope,
       ...credentialApprovalDialog(approval, params),
-    });
+    };
+    const { response } = fileWrite && process.platform === 'win32'
+      ? await require('./agent-file-confirmation').confirmAgentFile(win, approval_id, options)
+      : await dialog.showMessageBox(win, options);
     if (response !== 0) throw new Error('Aprobación cancelada');
     return await handler(params);
   } finally {
@@ -99,6 +108,7 @@ async function credentialsAction(input) {
 const windowActions = {
   agent_browser: (params) => require('./agent-browser').browserAction(params),
   agent_credentials: credentialsAction,
+  agent_file_approval_card: (params) => require('./agent-file-approval-card').fileApprovalCard(params),
 };
 
 async function handleAgentCall(method, params) {

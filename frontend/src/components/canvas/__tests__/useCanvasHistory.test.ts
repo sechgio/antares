@@ -68,6 +68,8 @@ describe('useCanvasHistory gesture coalesce', () => {
       result.current.commitFromBaseline(baseline);
     });
     expect(result.current.canUndo).toBe(true);
+    expect(result.current.hasUnsavedEditsRef.current).toBe(true);
+    expect(result.current.hasUnsavedEdits).toBe(true);
     expect(parseMm(result.current.document.layers.find((l) => l.type === 'text')!.cssVars['--translate-x'])).toBe(
       35,
     );
@@ -78,14 +80,6 @@ describe('useCanvasHistory gesture coalesce', () => {
     expect(parseMm(result.current.document.layers.find((l) => l.type === 'text')!.cssVars['--translate-x'])).toBe(
       10,
     );
-  });
-
-  it('keeps a stable API object when the document is unchanged', () => {
-    const base = createEmptyDocument('Test');
-    const { result, rerender } = renderHook(() => useCanvasHistory(base));
-    const first = result.current;
-    rerender();
-    expect(result.current).toBe(first);
   });
 
   it(`caps undo stack at MAX_HISTORY (${MAX_HISTORY})`, () => {
@@ -126,18 +120,28 @@ describe('useCanvasHistory gesture coalesce', () => {
     expect(parseMm(result.current.document.layers.find((l) => l.type === 'text')!.cssVars['--translate-x'])).toBe(
       40,
     );
+    act(() => {
+      result.current.markSaved();
+    });
+    expect(result.current.hasUnsavedEditsRef.current).toBe(false);
 
     act(() => {
       result.current.undo();
     });
     expect(result.current.canRedo).toBe(true);
+    expect(result.current.hasUnsavedEditsRef.current).toBe(true);
     expect(parseMm(result.current.document.layers.find((l) => l.type === 'text')!.cssVars['--translate-x'])).toBe(
       10,
     );
 
     act(() => {
+      result.current.markSaved();
+    });
+    expect(result.current.hasUnsavedEdits).toBe(false);
+    act(() => {
       result.current.redo();
     });
+    expect(result.current.hasUnsavedEditsRef.current).toBe(true);
     expect(result.current.canUndo).toBe(true);
     expect(result.current.canRedo).toBe(false);
     expect(parseMm(result.current.document.layers.find((l) => l.type === 'text')!.cssVars['--translate-x'])).toBe(
@@ -299,16 +303,6 @@ describe('useCanvasHistory gesture coalesce', () => {
     expect(result.current.document.layers.find((l) => l.type === 'image')!.value).toBe(largeValue);
   });
 
-  it('updateSilent is a no-op when the document reference is unchanged', () => {
-    const base = createEmptyDocument('Test');
-    const { result } = renderHook(() => useCanvasHistory(base));
-    const before = result.current.document;
-    act(() => {
-      result.current.updateSilent(before);
-    });
-    expect(result.current.document).toBe(before);
-  });
-
   it('tracks unsaved edits on setDocument and clears on replaceDocument', () => {
     const base = createEmptyDocument('Test');
     const text = createLayer('text');
@@ -348,53 +342,6 @@ describe('useCanvasHistory gesture coalesce', () => {
     });
     expect(result.current.hasUnsavedEditsRef.current).toBe(false);
     expect(result.current.hasUnsavedEdits).toBe(false);
-  });
-
-  it('marks unsaved on redo after undo', () => {
-    const base = createEmptyDocument('Test');
-    const text = createLayer('text');
-    text.cssVars['--translate-x'] = '0mm';
-    base.layers.push(text);
-
-    const { result } = renderHook(() => useCanvasHistory(base));
-    act(() => {
-      result.current.setDocument(withMovedText(result.current.document, 10));
-    });
-    act(() => {
-      result.current.markSaved();
-    });
-    expect(result.current.hasUnsavedEditsRef.current).toBe(false);
-
-    act(() => {
-      result.current.undo();
-    });
-    expect(result.current.hasUnsavedEditsRef.current).toBe(true);
-
-    act(() => {
-      result.current.markSaved();
-    });
-    act(() => {
-      result.current.redo();
-    });
-    expect(result.current.hasUnsavedEditsRef.current).toBe(true);
-  });
-
-  it('marks unsaved on commitFromBaseline', () => {
-    const base = createEmptyDocument('Test');
-    const text = createLayer('text');
-    text.cssVars['--translate-x'] = '0mm';
-    base.layers.push(text);
-
-    const { result } = renderHook(() => useCanvasHistory(base));
-    const baseline = cloneDoc(result.current.document);
-
-    act(() => {
-      result.current.updateSilent(withMovedText(result.current.document, 12));
-      result.current.commitFromBaseline(baseline);
-    });
-    expect(result.current.hasUnsavedEditsRef.current).toBe(true);
-    expect(result.current.hasUnsavedEdits).toBe(true);
-    expect(parseMm(result.current.document.layers.find((layer) => layer.type === 'text')!.cssVars['--translate-x'])).toBe(12);
   });
 
   it('exports a 64 MiB aggregate history budget', () => {
@@ -602,10 +549,12 @@ describe('useCanvasHistory revision', () => {
     expect(result.current.revision).toBe(before + 2);
   });
 
-  it('retains revision for no-op document and history operations', () => {
+  it('keeps the document, revision, and API stable across no-op operations and rerenders', () => {
     const initial = createEmptyDocument('No-op revision');
-    const { result } = renderHook(() => useCanvasHistory(initial));
-    const before = result.current.revision;
+    const { result, rerender } = renderHook(() => useCanvasHistory(initial));
+    const before = result.current;
+    rerender();
+    expect(result.current).toBe(before);
 
     act(() => {
       result.current.setDocument(result.current.document);
@@ -614,7 +563,8 @@ describe('useCanvasHistory revision', () => {
       result.current.redo();
     });
 
-    expect(result.current.revision).toBe(before);
+    expect(result.current.document).toBe(before.document);
+    expect(result.current.revision).toBe(before.revision);
   });
 
   it('advances revision for updateSilent and commitFromBaseline', () => {

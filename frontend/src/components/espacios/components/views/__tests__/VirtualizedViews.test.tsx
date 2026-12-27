@@ -39,23 +39,7 @@ describe('Virtualized TableView & ListView Components', () => {
       expect(screen.getByRole('table')).toBeInTheDocument();
     });
 
-    it('switches to virtualized layout for >= 50 items', () => {
-      const tareas = createMockTareas(55);
-      const { container } = render(
-        <TableView
-          tareas={tareas}
-          members={mockMembers}
-          onStatusChange={vi.fn()}
-          onComplete={vi.fn()}
-          onDelete={vi.fn()}
-        />,
-      );
-
-      expect(container.querySelector('[data-virtualized-table="true"]')).toBeTruthy();
-      expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    });
-
-    it('exposes list semantics in virtualized rows', () => {
+    it('switches to virtualized rows with list semantics for a large task set', () => {
       const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
         x: 0,
         y: 0,
@@ -69,7 +53,7 @@ describe('Virtualized TableView & ListView Components', () => {
       });
       try {
         const tareas = createMockTareas(55);
-        render(
+        const { container } = render(
           <TableView
             tareas={tareas}
             members={mockMembers}
@@ -79,6 +63,8 @@ describe('Virtualized TableView & ListView Components', () => {
           />,
         );
 
+        expect(container.querySelector('[data-virtualized-table="true"]')).toBeTruthy();
+        expect(screen.queryByRole('table')).not.toBeInTheDocument();
         expect(screen.getByRole('list', { name: 'Tareas' })).toBeInTheDocument();
         expect(screen.getAllByRole('listitem').length).toBeGreaterThan(0);
       } finally {
@@ -118,16 +104,7 @@ describe('Virtualized TableView & ListView Components', () => {
       expect(screen.getByText('Tarea 10')).toBeInTheDocument();
     });
 
-    it('uses virtualized list shell for >= 50 items', () => {
-      const tareas = createMockTareas(60);
-      const { container } = render(
-        <ListView tareas={tareas} members={mockMembers} onStatusChange={vi.fn()} onDelete={vi.fn()} />,
-      );
-
-      expect(container.querySelector('[data-virtualized-list]')).toBeTruthy();
-    });
-
-    it('exposes list semantics in virtualized rows', () => {
+    it('virtualizes a large task set while exposing list semantics', () => {
       const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
         x: 0,
         y: 0,
@@ -141,8 +118,11 @@ describe('Virtualized TableView & ListView Components', () => {
       });
       try {
         const tareas = createMockTareas(60);
-        render(<ListView tareas={tareas} members={mockMembers} onStatusChange={vi.fn()} onDelete={vi.fn()} />);
+        const { container } = render(
+          <ListView tareas={tareas} members={mockMembers} onStatusChange={vi.fn()} onDelete={vi.fn()} />,
+        );
 
+        expect(container.querySelector('[data-virtualized-list]')).toBeTruthy();
         expect(screen.getByRole('list', { name: 'Tareas' })).toBeInTheDocument();
         expect(screen.getAllByRole('listitem').length).toBeGreaterThan(0);
       } finally {

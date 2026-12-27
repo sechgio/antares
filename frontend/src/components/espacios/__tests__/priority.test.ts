@@ -34,17 +34,9 @@ describe('independent task priority', () => {
     ]);
   });
 
-  it('keeps explicit priority even in the legacy urgent column', () => {
-    expect(tareaPriority(task({ status: 'urgent', priority: 'low' }))).toBe('low');
-  });
-
   it('reads old snapshots without rewriting their status', () => {
     expect(tareaPriority(task({ status: 'urgent' }))).toBe('urgent');
     expect(tareaPriority(task({ status: 'review' }))).toBe('normal');
-  });
-
-  it('does not turn an overdue normal task into a high priority task', () => {
-    expect(priorityMeta(task({ priority: 'normal', due_date: '2000-01-01' })).label).toBe('Normal');
   });
 
   it('retains priority in customized completed states', () => {

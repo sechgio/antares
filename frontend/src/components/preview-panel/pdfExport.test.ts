@@ -178,7 +178,7 @@ describe("preview panel PDF export helpers", () => {
     expect(html).toContain("<p>A</p>");
   });
 
-  it("uses a local image token for high quality export after staging", async () => {
+  it("stages the original image for high quality export when compression is unavailable", async () => {
     stageFileForIpc.mockResolvedValue("antares-read_preview");
     const file = new File(["image"], "foto.jpg", { type: "image/jpeg" });
     const source = await imageToPdfSource(file, "high", "row-1-img-0");
@@ -186,16 +186,7 @@ describe("preview panel PDF export helpers", () => {
     expect(source.src).toBe(buildLocalImageToken("row-1-img-0"));
     expect(source.token).toBe(source.src);
     expect(source.fileToken).toBe("antares-read_preview");
-  });
-
-  it("uses a local image token for max quality export after staging", async () => {
-    stageFileForIpc.mockResolvedValue("antares-read_preview");
-    const file = new File(["image"], "foto.jpg", { type: "image/jpeg" });
-    const source = await imageToPdfSource(file, "max", "row-1-img-0");
-
-    expect(source.src).toBe(buildLocalImageToken("row-1-img-0"));
-    expect(source.token).toBe(source.src);
-    expect(source.fileToken).toBe("antares-read_preview");
+    expect(stageFileForIpc).toHaveBeenCalledExactlyOnceWith(file);
   });
 
   it("uses original file data URL for max quality without Electron path", async () => {

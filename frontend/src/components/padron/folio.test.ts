@@ -5,7 +5,6 @@ import {
   formatPageNumberLabel,
   getPageFolio,
   getPageNumberAppearanceStyle,
-  resolvePageNumberStyle,
   resolvePhysicalFolios,
   syncFolioEndWithPageCount,
 } from './folio';
@@ -106,14 +105,6 @@ describe('formatPageNumberLabel', () => {
   it('explicit style overrides plantilla default', () => {
     expect(formatPageNumberLabel('pagina_de', 1, 3, 'volante-lurigancho')).toBe('Página 1 de 3');
     expect(formatPageNumberLabel('solo', 4, 10, 'service-interruption')).toBe('4');
-  });
-});
-
-describe('resolvePageNumberStyle', () => {
-  it('passes through explicit styles', () => {
-    expect(resolvePageNumberStyle('solo')).toBe('solo');
-    expect(resolvePageNumberStyle('n_de')).toBe('n_de');
-    expect(resolvePageNumberStyle('pagina_de')).toBe('pagina_de');
   });
 });
 

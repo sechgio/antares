@@ -31,7 +31,7 @@ class DeferredBrowserWindow {
   }
 
   async loadFile(filePath) {
-    await fs.promises.readFile(filePath, 'utf8');
+    this.html = await fs.promises.readFile(filePath, 'utf8');
     this.listeners.get('did-finish-load')?.();
   }
 
@@ -39,10 +39,12 @@ class DeferredBrowserWindow {
     this.listeners.get('did-finish-load')?.();
   }
 
-  resolvePrint(buffer) {
+  resolvePrint() {
     const resolve = this.printResolvers.shift();
     assert(resolve);
-    resolve(buffer);
+    const label = this.html.match(/<p>(\w+)<\/p>/)?.[1];
+    assert(label, 'render should load the request content');
+    resolve(Buffer.from(`%PDF-${label}`));
   }
 
   isDestroyed() {
@@ -72,7 +74,7 @@ async function run() {
   const session = { fromPartition: () => ({ webRequest: { onBeforeRequest: () => {} } }) };
   const electronModules = { BrowserWindow: DeferredBrowserWindow, session };
   const params = (name) => ({
-    html: `<html><body>${name}</body></html>`,
+    html: `<html><body><p>${name}</p></body></html>`,
     filename: `${name}.pdf`,
     timeoutMs: 10_000,
   });
@@ -112,14 +114,20 @@ async function run() {
     assert.strictEqual(fs.existsSync(stagedPath), false, 'queue rejection cleans staged image files');
     assert.throws(() => resolveCapability(capability.token, 'read', null), /not found|expired/);
 
-    DeferredBrowserWindow.instances[0].resolvePrint(Buffer.from('%PDF-first'));
-    DeferredBrowserWindow.instances[1].resolvePrint(Buffer.from('%PDF-second'));
+    DeferredBrowserWindow.instances[0].resolvePrint();
+    DeferredBrowserWindow.instances[1].resolvePrint();
     await waitFor(() => DeferredBrowserWindow.instances.every((window) => window.printResolvers.length === 1));
-    DeferredBrowserWindow.instances[0].resolvePrint(Buffer.from('%PDF-third'));
-    DeferredBrowserWindow.instances[1].resolvePrint(Buffer.from('%PDF-fourth'));
+    DeferredBrowserWindow.instances[0].resolvePrint();
+    DeferredBrowserWindow.instances[1].resolvePrint();
 
     const results = await Promise.all([first, second, third, fourth]);
-    await Promise.all(results.map((result) => fs.promises.rm(result.saved_path, { force: true })));
+    try {
+      assert.strictEqual(DeferredBrowserWindow.instances.length, 2, 'queued renders reuse the original windows');
+      const contents = await Promise.all(results.map(({ saved_path }) => fs.promises.readFile(saved_path, 'utf8')));
+      assert.deepStrictEqual(contents, ['%PDF-first', '%PDF-second', '%PDF-third', '%PDF-fourth']);
+    } finally {
+      await Promise.all(results.map((result) => fs.promises.rm(result.saved_path, { force: true })));
+    }
 
     const realSetTimeout = global.setTimeout;
     const delays = [];
@@ -132,7 +140,7 @@ async function run() {
       await waitFor(() => DeferredBrowserWindow.instances.some((window) => window.printResolvers.length === 1));
       DeferredBrowserWindow.instances
         .find((window) => window.printResolvers.length === 1)
-        .resolvePrint(Buffer.from('%PDF-huge'));
+        .resolvePrint();
       const result = await huge;
       await fs.promises.rm(result.saved_path, { force: true });
     } finally {

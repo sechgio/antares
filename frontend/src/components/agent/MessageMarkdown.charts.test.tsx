@@ -3,7 +3,6 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('html-to-image', () => ({ toBlob: vi.fn(async () => new Blob(['png'], { type: 'image/png' })) }));
 import MessageMarkdown from './MessageMarkdown';
-import { parseBlocks } from './markdownBlocks';
 import {
   chartToMermaid,
   horizontalChart,
@@ -16,12 +15,6 @@ import { stubClipboard } from './__tests__/fixtures';
 
 const chart =
   '```chart\n{"type":"bar","title":"Ventas","labels":["Ene","Feb"],"series":[{"name":"2026","data":[3,5]}]}\n```';
-
-it('reconoce el lenguaje del bloque y marca los que siguen abiertos', () => {
-  expect(parseBlocks(chart)[0]).toMatchObject({ kind: 'code', lang: 'chart' });
-  expect(parseBlocks(chart)[0]).not.toHaveProperty('open');
-  expect(parseBlocks('```svg\n<svg>')[0]).toMatchObject({ lang: 'svg', open: true });
-});
 
 it('dibuja un bloque chart como gráfico SVG con Pele y permite ver su código', async () => {
   const { container } = render(<MessageMarkdown text={chart} />);
@@ -180,6 +173,10 @@ it('muestra un marcador mientras el bloque se transmite y el código si queda ab
 
   expect(screen.getByText('No se pudo dibujar el gráfico; se muestra su código.')).toBeInTheDocument();
   expect(screen.queryByRole('img')).toBeNull();
+
+  rerender(<MessageMarkdown text={'```svg\n<svg>'} streaming />);
+  expect(screen.getByRole('status')).toHaveTextContent('Generando ilustración…');
+  expect(screen.queryByTitle('Ilustración')).not.toBeInTheDocument();
 });
 
 it('aísla HTML y SVG en un iframe sin scripts y sanitizado', async () => {

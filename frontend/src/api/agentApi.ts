@@ -202,6 +202,7 @@ export interface AgentToolCall {
 
 export interface AgentMessage {
   received?: true;
+  submission_id?: number;
   id?: number;
   role: 'user' | 'assistant' | 'tool_result';
   content: string;
@@ -218,6 +219,12 @@ export interface AgentMessage {
 }
 
 export type AgentTranscriptMatch = { id: number; text: string; ts: number };
+export type AgentMessageStatus = {
+  status: 'missing' | 'finalizing' | 'queued' | 'placed' | 'done' | 'unanswered';
+  submission_id?: number;
+  entry_id?: number;
+  answer_id?: number;
+};
 
 interface AgentTranscript {
   messages: AgentMessage[];
@@ -483,6 +490,7 @@ export interface AgentPanel {
   props: Record<string, unknown>;
   status: 'open' | 'answered' | 'dismissed';
   response: AgentPanelResponse | null;
+  delivery_pending?: boolean;
   created_at: number;
 }
 export type AgentPanelResponse = { choice: string } | { values: Record<string, string | number | boolean> } | { dismissed: true };
@@ -682,6 +690,9 @@ export const agentApi = {
   agentSessionPermissionsSet: (id: string, permission_mode: AgentPermissionMode) =>
     _invoke<{ session: AgentSession }>('agent_session_permissions_set', { id, permission_mode }),
 
+  agentSessionRulesSet: (id: string, rules: AgentApprovalRules) =>
+    _invoke<{ session: AgentSession; audit: AgentRuleAudit[] }>('agent_session_rules_set', { id, rules }),
+
   agentPolicyGet: () =>
     _invoke<{ rules: AgentApprovalRules; scoped_rules?: AgentScopedRule[]; audit: AgentRuleAudit[] }>('agent_policy_get'),
 
@@ -745,11 +756,14 @@ export const agentApi = {
     ),
 
   agentMessageSend: (session_id: string, content: string, request_id: string, attachments: string[] = [], correction = false, skill_id?: string, delivery?: 'steer') =>
-    _invoke<{ accepted: boolean; duplicate?: boolean; files?: AgentMessageFiles; mentions?: AgentMessageMentions }>(
+    _invoke<{ accepted: boolean; duplicate?: boolean; receipt?: AgentMessageStatus; files?: AgentMessageFiles; mentions?: AgentMessageMentions }>(
       'agent_message_send',
       { session_id, content, request_id, ...(attachments.length ? { attachments } : {}), ...(correction ? { correction: true } : {}),
         ...(skill_id ? { skill_id } : {}), delivery },
     ),
+
+  agentMessageStatus: (session_id: string, request_id: string) =>
+    _invoke<AgentMessageStatus>('agent_message_status', { session_id, request_id }),
 
   agentAttach: (kind: 'files' | 'folder', dropped?: { paths?: string[]; data?: { name: string; data: string }[]; session_id?: string; resources?: string[] }) =>
     _invoke<{ attachments: AgentAttachment[] }>('agent_attach', { kind, ...dropped }),
@@ -782,6 +796,9 @@ export const agentApi = {
 
   agentShellJobCancel: (session_id: string, job_id: string) =>
     _invoke<{ job_id: string; cancelled: boolean; status: string }>('agent_shell_job_cancel', { session_id, job_id }),
+
+  agentFileApprovalCard: (action: 'open' | 'close' | 'focus', view_id: string, approval_id: string, session_id: string) =>
+    _invoke<{ opened?: boolean; focused?: boolean }>('agent_file_approval_card', { action, view_id, approval_id, session_id }),
 
   agentApprove: (approval_id: string, options?: boolean | { remember?: boolean; grantApp?: boolean; channel?: AgentChannel; rule?: 'allow' | 'deny' }) =>
     _invoke<{ approval: AgentApproval }>('agent_approve', {
@@ -867,6 +884,8 @@ export const agentApi = {
     _invoke<{ question: AgentQuestion }>('agent_question_answer', { session_id, question_id, answers }),
   agentPanelRespond: (session_id: string, panel_id: string, response: AgentPanelResponse) =>
     _invoke<{ panel: AgentPanel; message: string }>('agent_panel_respond', { session_id, panel_id, response }),
+  agentPanelReply: (session_id: string, panel_id: string, response: AgentPanelResponse) =>
+    _invoke<{ panel: AgentPanel }>('agent_panel_reply', { session_id, panel_id, response }),
 
   agentProfilesList: () => _invoke<{ profiles: AgentProfile[]; accepted_proposals?: Record<string, string> }>('agent_profiles_list'),
 

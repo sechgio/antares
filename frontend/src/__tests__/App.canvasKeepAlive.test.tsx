@@ -126,6 +126,7 @@ describe('App Canvas keep-alive', () => {
   }, 30000);
 
   it('keeps Canvas mounted when switching away and back', async () => {
+    await import('../components/canvas');
     render(<App />);
 
     fireEvent.click(await findSidebarTab('Canvas'));

@@ -7,8 +7,61 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Las respuestas de los paneles y la opción de omitirlos quedan listas para reintentar si se interrumpe el envío. Cada decisión se entrega una sola vez al chat que creó el panel.
+- Los agentes recuperan el estado de un envío por su identificador. Si se pierde la confirmación o se reinicia Antares, los mensajes ya admitidos se reconcilian sin volver a enviarlos.
+
+### Changed
+
+- Las solicitudes para escribir o editar archivos se pueden aprobar con un clic en el chat desde una tarjeta que Electron vincula a la acción pendiente.
+- La confirmación para escribir o editar archivos se alinea con la columna del chat y toma su ancho.
+
+- Desde Permisos puedes permitir la escritura y edición en ubicaciones autorizadas para un chat o volver a pedir aprobación. La tarjeta distingue entre permitir una vez y guardar la regla.
+- El menú **+** del compositor se abre al instante y muestra en filas compactas los adjuntos, la carpeta, los permisos, el razonamiento y el uso de contexto.
+- El selector de razonamiento se despliega dentro de las opciones del mensaje. Muestra el modelo completo, los extremos de la escala y un botón para restablecer el nivel.
+
+- Las galerías del chat se alinean con el texto del bot y muestran las miniaturas completas, respetando su proporción.
+- El visor de imágenes tiene flechas laterales y miniaturas para recorrer las fotos que aparecen juntas en el chat.
+
+- El selector de plantillas de agentes tiene el mismo ancho que Configuración, agrupa las plantillas por categoría y mantiene la vista previa a mano mientras recorres el catálogo.
+- El campo para escribir a los bots reserva más ancho para el texto, ajusta sus márgenes y muestra el nombre corto del modelo junto al botón de enviar.
+- El selector junto a Enviar muestra más del nombre del modelo en escritorio. Su menú se alinea con el botón y permite leer los nombres completos y borrar la búsqueda.
+
+- Los permisos de PowerShell aparecen en un aviso compacto. Al pulsar «Revisar» se abre el comando con sus advertencias y opciones de aprobación.
+- El chat compacto actualiza un solo resumen de lecturas y cambios mientras el bot trabaja. Si la compactación de emergencia puede haber perdido contexto, aparece un aviso desplegable.
+- Los agentes responden de forma más breve por defecto, respetan el detalle pedido y citan recuerdos cuando sustentan la respuesta o cuando se les pide el origen.
+- Los chats de bots distinguen mejor tus mensajes de las respuestas y muestran el botón de copiar cuando el bot termina de responder.
+- En encargos de varias etapas, los agentes anuncian el primer paso y comunican los hitos. Si el modelo sigue trabajando sin enviar un avance, la vista Normal resume las acciones completadas.
+- Los mensajes consecutivos se muestran más juntos. El chat indica la hora al empezar un día o al retomar la conversación después de 30 minutos.
+- El historial de bots da más espacio entre intercambios y adapta los márgenes al ancho del panel.
+- Tus mensajes y las respuestas de los bots se pueden copiar desde el menú de tres puntos o con clic derecho. El chat confirma la copia.
+- La flecha junto al mensaje permite responder con una cita que puedes quitar antes de enviarla.
+- Los cuadros de diálogo y el aviso de error de la interfaz se muestran sin sombra exterior.
+- Las consultas simultáneas al catálogo de herramientas del agente comparten una comprobación de revisión con el backend.
+- El registro local de los agentes distingue cuándo el backend confirma la recepción de una herramienta y cuándo entrega el resultado. Las dos mediciones se relacionan sin guardar el comando ni su salida.
+- Los comandos de PowerShell devuelven el resultado en cuanto sale el proceso, sin esperar al intervalo de comprobación de plazos.
+
 ### Fixed
 
+- «Quitar la carpeta de trabajo» revoca el acceso de esa conversación y devuelve al agente a sus borradores.
+- Las respuestas del agente se alinean al inicio de la conversación. Los mensajes y adjuntos del usuario comparten el borde opuesto. Las acciones quedan junto a cada burbuja o debajo en paneles estrechos.
+- El campo para escribir comparte los bordes de la conversación y tiene esquinas más redondeadas.
+- Si un enlace del chat necesita una copia local, puedes elegirla desde la vista previa y volver a abrirla desde el mismo enlace mientras siga vigente la selección.
+- El menú «Copiar» de los mensajes se coloca encima del campo de escritura cuando le falta espacio y muestra un foco más discreto.
+- El chat compacto muestra el estado del turno y el recuento de herramientas en el mismo indicador de progreso.
+- Las solicitudes simples de leer archivos o listar carpetas usan las herramientas de archivos autorizados, sin pedir permiso de PowerShell.
+- Los comandos en segundo plano muestran su salida final aunque terminen antes de la primera actualización. Al expandirlos se distinguen la salida estándar, los errores y el código de salida.
+- Consultar la salida de un comando en segundo plano mientras se guarda deja de producir errores de acceso en Windows.
+- En desarrollo, editar un hook del agente ya no deja la vista del chat en la pantalla de error durante la recarga en caliente.
+- Puedes enviar otra indicación al agente mientras el historial se actualiza después de una confirmación.
+- Una indicación enviada mientras el agente redacta interrumpe el borrador anterior y se aplica junto con el contexto del encargo.
+- Cuando el agente reduce el historial para ajustarse a la ventana del modelo, conserva el encargo en curso con sus adjuntos e indicaciones de seguimiento.
+- El progreso de comandos y subagentes se conserva al cambiar de conversación. Cuando pides cancelar un comando, el chat muestra la cancelación en curso hasta que llega su resultado.
+- La cola del agente espera a que respondas una pregunta o un panel antes de enviar el siguiente encargo. El chat conserva el texto en vivo que llega mientras carga el historial y vuelve a sincronizarse si faltan actualizaciones.
+- El plan del agente queda interno. La vista Detallado mantiene contraídos los comandos y su salida hasta que los abras.
+- Las confirmaciones se muestran por encima de los diálogos, incluida la de eliminar un modelo personalizado desde Configuración. Escape cierra primero la confirmación.
+- El fondo de los diálogos cubre también el navegador integrado del agente.
 - La verificación de releases ejecuta toda la suite de CI en Windows, con el historial de Git y las dependencias de PDF.
 - El workflow de releases vuelve a empaquetar el instalador y la versión portátil de Windows sin credenciales de firma. Publica las sumas SHA-256 y los archivos del actualizador.
 

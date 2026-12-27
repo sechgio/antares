@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { agentApi, type AgentImageArtifact } from '../../api/agentApi';
 import { useToast } from '../../hooks/useToast';
@@ -35,8 +35,8 @@ function usePreviewImage(request: PreviewRequest, enabled: boolean) {
 }
 
 function imageFit(fullSize: boolean, zoom: boolean) {
-  if (!fullSize) return 'size-full object-cover object-top';
-  return zoom ? 'w-[200%] max-w-none' : 'size-full object-contain';
+  if (!fullSize) return 'size-full object-contain';
+  return zoom ? 'w-[200%] max-w-none shrink-0' : 'size-full object-contain';
 }
 
 function PreviewNotice({ error, fullSize, enabled, retry }: {
@@ -60,20 +60,37 @@ function ImagePreview({ sessionId, artifactId, fileIndex, file, fullSize = false
     onError={preview.onError} className={imageFit(fullSize, zoom)} />;
 }
 
-export default function ImageGallery({ artifact, sessionId, onRefresh }: { artifact: AgentImageArtifact; sessionId: string; onRefresh: () => void }) {
+export default function ImageGallery({ artifacts, sessionId, onRefresh }: { artifacts: AgentImageArtifact[]; sessionId: string; onRefresh: () => void }) {
   const { addToast } = useToast();
   const titleId = useId();
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [zoom, setZoom] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveRequest, setSaveRequest] = useState<{ index: number; id: string } | null>(null);
-  const file = selected === null ? null : artifact.files[selected];
-  const open = (index: number) => { setSelected(index); setZoom(false); };
-  const sectionRef = useRef<HTMLElement>(null);
+  const [saveRequest, setSaveRequest] = useState<{ key: string; id: string } | null>(null);
+  const galleryRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const [nearViewport, setNearViewport] = useState(false);
+  const groups = useMemo(() => artifacts.map((artifact) => ({
+    id: artifact.id,
+    entries: artifact.files.map((file, fileIndex) => {
+      const request = { sessionId, artifactId: artifact.id, fileIndex, file, fullSize: false };
+      return { ...request, key: previewKey(request) };
+    }),
+  })), [artifacts, sessionId]);
+  const images = groups.flatMap((group) => group.entries);
+  const index = images.findIndex(({ key }) => key === selectedKey);
+  const selected = images[index];
+  const multiple = images.length > 1;
+  const close = () => setSelectedKey(null);
+  const open = (key: string) => { setSelectedKey(key); setZoom(false); };
+  const move = (step: number) => {
+    const next = images[index + step];
+    if (next) open(next.key);
+  };
 
   useEffect(() => {
-    const section = sectionRef.current;
+    const section = galleryRef.current;
     if (!section || nearViewport) return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) setNearViewport(true);
@@ -82,24 +99,37 @@ export default function ImageGallery({ artifact, sessionId, onRefresh }: { artif
     return () => observer.disconnect();
   }, [nearViewport]);
 
+  const previous = images[index - 1];
+  const next = index < 0 ? undefined : images[index + 1];
   useEffect(() => {
-    if (selected === null) return;
-    for (const index of [selected + 1, selected - 1]) {
-      const item = artifact.files[index];
-      if (item) loadPreview({ sessionId, artifactId: artifact.id, fileIndex: index, file: item, fullSize: true }).catch(() => console.warn('Falló la precarga de la imagen de la galería.'));
+    for (const item of [next, previous]) {
+      if (item) loadPreview({ ...item, fullSize: true }).catch(() => console.warn('Falló la precarga de la imagen de la galería.'));
     }
-  }, [selected, sessionId, artifact]);
+  }, [next, previous]);
 
-  const save = async (index: number) => {
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (stage) {
+      stage.scrollTop = 0;
+      stage.scrollLeft = 0;
+    }
+    const rail = railRef.current;
+    const current = rail?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!rail || !current) return;
+    const left = current.offsetLeft - 4;
+    const right = current.offsetLeft + current.offsetWidth + 4;
+    if (left < rail.scrollLeft) rail.scrollLeft = left;
+    else if (right > rail.scrollLeft + rail.clientWidth) rail.scrollLeft = right - rail.clientWidth;
+  }, [selectedKey]);
+
+  const save = async (item: (typeof images)[number]) => {
     if (saving) return;
-    const item = artifact.files[index];
-    if (!item) return;
-    const request = saveRequest?.index === index ? saveRequest : { index, id: crypto.randomUUID() };
+    const request = saveRequest?.key === item.key ? saveRequest : { key: item.key, id: crypto.randomUUID() };
     setSaving(true);
     setSaveRequest(request);
     try {
-      const result = await agentApi.agentArtifactAction({ session_id: sessionId, artifact_id: artifact.id,
-        file_index: index, sha256: item.sha256, action: 'save', request_id: request.id });
+      const result = await agentApi.agentArtifactAction({ session_id: sessionId, artifact_id: item.artifactId,
+        file_index: item.fileIndex, sha256: item.file.sha256, action: 'save', request_id: request.id });
       setSaveRequest(null);
       if (result.approval) addToast({ message: 'Revisa el guardado y apruébalo en el chat', type: 'info' });
       onRefresh();
@@ -107,39 +137,65 @@ export default function ImageGallery({ artifact, sessionId, onRefresh }: { artif
     finally { setSaving(false); }
   };
 
-  return <section ref={sectionRef} aria-label="Imágenes generadas" className="py-1">
-    <div className="flex snap-x gap-2 overflow-x-auto pb-1">
-      {artifact.files.map((item, index) => <figure key={item.sha256 + index} className="group relative shrink-0 snap-start">
-        <button type="button" aria-label={`Ampliar ${item.title}`} title={item.title} onClick={() => open(index)}
-          className="flex h-40 w-28 items-center justify-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]">
-          <ImagePreview sessionId={sessionId} artifactId={artifact.id} fileIndex={index} file={item} enabled={nearViewport} />
-        </button>
-        <Button size="none" variant="secondary" aria-label={`Descargar ${item.title}`} title={`Descargar ${item.title}`}
-          className="absolute right-1 top-1 size-7 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:opacity-100"
-          disabled={saving} onClick={() => void save(index)}><Download size={14} aria-hidden="true" /></Button>
-      </figure>)}
+  return <>
+    <div ref={galleryRef} className="agent-image-run flex snap-x items-start gap-2 overflow-x-auto py-1">
+      {groups.map((group) => <div key={group.id} id={`agent-artifact-${group.id}`} className="shrink-0 scroll-mt-4">
+        <section aria-label="Imágenes generadas" className="flex items-start gap-2">
+          {group.entries.map(({ key, file, ...request }) => <figure key={key} className="group relative shrink-0 snap-start">
+            <button type="button" aria-label={`Ampliar ${file.title}`} title={file.title} onClick={() => open(key)}
+              style={{ '--agent-image-ratio': file.width > 0 && file.height > 0 ? file.width / file.height : 0.7 } as CSSProperties}
+              className="agent-image-tile flex items-center justify-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent-primary)] focus-visible:-outline-offset-2">
+              <ImagePreview {...request} file={file} enabled={nearViewport} />
+            </button>
+            <Button size="none" variant="secondary" aria-label={`Descargar ${file.title}`} title={file.title}
+              className="absolute right-1 top-1 size-7 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100 focus-visible:opacity-100"
+              disabled={saving} onClick={() => void save({ ...request, key, file })}><Download size={14} aria-hidden="true" /></Button>
+          </figure>)}
+        </section>
+      </div>)}
     </div>
-    {selected !== null && file && <DialogSurface portal shadow={false} labelledBy={titleId} onClose={() => setSelected(null)} className="max-w-6xl overflow-hidden p-0">
-      <div onKeyDown={(event) => {
-        if (event.key === 'ArrowLeft' && selected > 0) { event.preventDefault(); open(selected - 1); }
-        if (event.key === 'ArrowRight' && selected + 1 < artifact.files.length) { event.preventDefault(); open(selected + 1); }
+    {selected && <DialogSurface portal labelledBy={titleId} onClose={close} className="agent-image-viewer max-w-[86rem] overflow-hidden p-0">
+      <div className="agent-image-viewer-layout" onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft' && previous) { event.preventDefault(); move(-1); }
+        if (event.key === 'ArrowRight' && next) { event.preventDefault(); move(1); }
       }}>
-        <div className="flex min-w-0 flex-wrap items-center gap-2 px-4 py-2.5">
-          <h2 id={titleId} className="min-w-0 flex-1 truncate text-base font-medium">{file.title}</h2>
-          <span className="text-sm text-[var(--text-muted)]">{selected + 1} / {artifact.files.length}</span>
-          <Button size="sm" variant="ghost" aria-label="Imagen anterior" disabled={selected === 0} onClick={() => open(selected - 1)}><ChevronLeft size={16} /></Button>
-          <Button size="sm" variant="ghost" aria-label="Imagen siguiente" disabled={selected + 1 === artifact.files.length} onClick={() => open(selected + 1)}><ChevronRight size={16} /></Button>
-          <Button size="sm" variant="ghost" aria-label={zoom ? 'Ajustar imagen' : 'Ampliar imagen'} aria-pressed={zoom} onClick={() => setZoom((value) => !value)}>
-            {zoom ? <ZoomOut size={16} /> : <ZoomIn size={16} />}
+        <div className="flex min-w-0 items-center gap-1 px-2 py-2 sm:px-4">
+          <h2 id={titleId} title={selected.file.title} className="min-w-0 flex-1 truncate px-1 text-base font-medium">{selected.file.title}</h2>
+          <Button size="none" variant="ghost" className="size-8 shrink-0" aria-label={zoom ? 'Ajustar imagen' : 'Ampliar imagen'}
+            title={zoom ? 'Ajustar imagen' : 'Ampliar imagen'} aria-pressed={zoom} onClick={() => setZoom((value) => !value)}>
+            {zoom ? <ZoomOut size={16} aria-hidden="true" /> : <ZoomIn size={16} aria-hidden="true" />}
           </Button>
-          <Button size="sm" variant="ghost" aria-label="Descargar imagen" disabled={saving} onClick={() => void save(selected)}><Download size={16} /></Button>
-          <Button size="sm" variant="ghost" aria-label="Cerrar imagen" onClick={() => setSelected(null)}><X size={16} /></Button>
+          <Button size="none" variant="ghost" className="size-8 shrink-0" aria-label="Descargar imagen" title="Descargar imagen"
+            disabled={saving} onClick={() => void save(selected)}><Download size={16} aria-hidden="true" /></Button>
+          <Button size="none" variant="ghost" className="size-8 shrink-0" aria-label="Cerrar imagen" title="Cerrar imagen"
+            onClick={close}><X size={16} aria-hidden="true" /></Button>
         </div>
-        <div className={`flex h-[75vh] overflow-auto ${zoom ? 'items-start' : 'items-center justify-center'}`}>
-          <ImagePreview sessionId={sessionId}
-            artifactId={artifact.id} fileIndex={selected} file={file} fullSize zoom={zoom} />
+        <div className="agent-image-viewer-body" data-multiple={multiple || undefined}>
+          {multiple && <Button size="none" variant="secondary" className="agent-image-viewer-arrow" aria-label="Imagen anterior"
+            title="Imagen anterior (←)" aria-disabled={!previous} onClick={() => move(-1)}><ChevronLeft size={19} aria-hidden="true" /></Button>}
+          <div ref={stageRef} className={`flex min-h-0 min-w-0 overflow-auto ${zoom ? 'items-start' : 'items-center justify-center'}`}>
+            <ImagePreview sessionId={sessionId} artifactId={selected.artifactId} fileIndex={selected.fileIndex} file={selected.file} fullSize zoom={zoom} />
+          </div>
+          {multiple && <Button size="none" variant="secondary" className="agent-image-viewer-arrow" aria-label="Imagen siguiente"
+            title="Imagen siguiente (→)" aria-disabled={!next} onClick={() => move(1)}><ChevronRight size={19} aria-hidden="true" /></Button>}
         </div>
+        {multiple && (
+          <div className="min-w-0 px-2 pb-2 pt-2">
+            <p aria-live="polite" aria-atomic="true" className="text-center text-sm tabular-nums text-[var(--text-secondary)]">{index + 1} / {images.length}</p>
+            <div ref={railRef} className="custom-scrollbar relative overflow-x-auto">
+              <div className="mx-auto flex w-max gap-1.5 px-1 py-1.5" aria-label="Miniaturas de la galería" role="group">
+                {images.map(({ key, ...item }, position) => (
+                  <button key={key} type="button" aria-current={key === selectedKey || undefined}
+                    className="agent-image-viewer-thumb" aria-label={`Ver imagen ${position + 1} de ${images.length}: ${item.file.title}`}
+                    title={item.file.title} onClick={() => open(key)}>
+                    <span className="grid size-full place-items-center" aria-hidden="true"><ImagePreview {...item} /></span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </DialogSurface>}
-  </section>;
+  </>;
 }

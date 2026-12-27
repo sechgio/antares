@@ -158,19 +158,6 @@ def test_render_pdf_include_empty_keeps_panels_without_images() -> None:
     assert filename.endswith(".pdf")
 
 
-def test_render_pdf_success() -> None:
-    panel = _make_panel()
-    images = {"img1.jpg": _tiny_png(), "img2.jpg": _tiny_png()}
-    pdf_bytes, filename = render_pdf(
-        panels=(panel,),
-        logos={},
-        images=images,
-        export_mode="include_empty",
-    )
-    assert pdf_bytes.startswith(b"%PDF")
-    assert filename.endswith(".pdf")
-
-
 def test_pdf_template_photos_fill_their_cells() -> None:
     template_path = _ROOT / "backend" / "templates" / "panel-aviso-corte.html"
     template = template_path.read_text(encoding="utf-8")
@@ -197,19 +184,6 @@ def test_render_pdf_accepts_disk_backed_images(tmp_path: Path) -> None:
     assert filename.endswith(".pdf")
     reader = PdfReader(BytesIO(pdf_bytes))
     assert any(page.images for page in reader.pages), "disk-backed image missing from PDF"
-
-
-def test_render_docx_success() -> None:
-    panel = _make_panel()
-    images = {"img1.jpg": _tiny_png(), "img2.jpg": _tiny_png()}
-    docx_bytes, filename = render_docx(
-        panels=(panel,),
-        logos={},
-        images=images,
-        export_mode="include_empty",
-    )
-    assert docx_bytes[:4] == b"PK\x03\x04"
-    assert filename.endswith(".docx")
 
 
 def test_render_docx_with_logo() -> None:
@@ -249,17 +223,21 @@ def test_render_docx_multiple_panels() -> None:
 def test_render_pdf_fixture_keeps_four_images_per_page(tmp_path: Path) -> None:
     panels, images = _fixture_panels_and_images()
 
-    pdf_bytes, _ = render_pdf(
+    pdf_bytes, filename = render_pdf(
         panels=panels,
         logos={},
         images=images,
         export_mode="include_empty",
     )
 
+    assert pdf_bytes.startswith(b"%PDF")
+    assert filename.endswith(".pdf")
     output = tmp_path / "fixture-panel-aviso.pdf"
     output.write_bytes(pdf_bytes)
     assert [len(panel.imagenes) for panel in panels] == [4, 4]
-    assert len(PdfReader(str(output)).pages) == 2
+    pages = PdfReader(str(output)).pages
+    assert len(pages) == 2
+    assert all(page.images for page in pages)
 
 
 def test_render_pdf_fixture_with_square_logo_keeps_one_panel_per_page(
@@ -442,13 +420,14 @@ def test_render_docx_fixture_keeps_four_images_without_internal_page_break() -> 
         source_row_index=0,
     )
 
-    docx_bytes, _ = render_docx(
+    docx_bytes, filename = render_docx(
         panels=(panel,),
         logos={},
         images=images,
         export_mode="include_empty",
     )
 
+    assert filename.endswith(".docx")
     with ZipFile(BytesIO(docx_bytes)) as archive:
         document_xml = archive.read("word/document.xml")
     root = ET.fromstring(document_xml)

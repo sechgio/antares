@@ -574,11 +574,12 @@ class TestLowerExpressionIndexes:
         finally:
             conn.close()
 
-        lote = db.buscar_lote_por_codigos(["abc-001", "XYZ-002", "mixed"])
-        assert set(lote) == {"abc-001", "XYZ-002", "mixed"}
-        assert lote["abc-001"]["codigo"] == "AbC-001"
-        assert lote["XYZ-002"]["codigo"] == "xyz-002"
-        assert lote["mixed"]["codigo"] == "MiXeD"
+        lote = db.buscar_lote_por_codigos(["abc-001", "XYZ-002", "mixed", "ausente"])
+        assert lote == {
+            "abc-001": {"codigo": "AbC-001", "nombre": "Producto Uno"},
+            "XYZ-002": {"codigo": "xyz-002", "nombre": "Producto Dos"},
+            "mixed": {"codigo": "MiXeD", "nombre": "Producto Tres"},
+        }
 
         por_col = db.buscar_por_columna(["ABC-001", "Mixed"], "codigo")
         assert set(por_col) == {"ABC-001", "Mixed"}

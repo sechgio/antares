@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import contextPolicy from '../../../../shared/agent-context.json';
 import ContextUsage, { formatCost, formatTokens } from './ContextUsage';
@@ -6,7 +6,8 @@ import ContextUsage, { formatCost, formatTokens } from './ContextUsage';
 it('muestra el porcentaje de la ventana de contexto y el desglose al pasar el cursor', () => {
   render(<ContextUsage usage={{ input: 30000, output: 2000, window: 128000 }} />);
   const trigger = screen.getByRole('button', { name: 'Contexto usado' });
-  expect(trigger).toHaveTextContent('25%');
+  expect(within(trigger).getByText('25%')).toBeVisible();
+  expect(within(trigger).getByText('25%')).not.toHaveClass('sr-only');
   expect(screen.queryByRole('tooltip')).toBeNull();
   fireEvent.mouseEnter(trigger);
   const card = screen.getByRole('tooltip');
@@ -27,23 +28,22 @@ it('calcula la ocupación con el último turno y deja el acumulado en el desglos
   expect(screen.getByRole('tooltip')).not.toHaveTextContent('En caché');
 });
 
-it('no muestra la caché cuando el proveedor no la usa', () => {
-  render(<ContextUsage usage={{ input: 20000, output: 1000, cached: 0, prompt: 20000, window: 128000 }} />);
+it('muestra la proporción en caché cuando el proveedor empieza a usarla', () => {
+  const usage = { input: 20000, output: 1000, cached: 0, prompt: 80000, window: 200000 };
+  const { rerender } = render(<ContextUsage usage={usage} />);
   fireEvent.mouseEnter(screen.getByRole('button', { name: 'Contexto usado' }));
   expect(screen.getByRole('tooltip')).not.toHaveTextContent('En caché');
-});
 
-it('muestra cuánto del prompt se sirvió desde la caché del proveedor', () => {
-  render(<ContextUsage usage={{ input: 20000, output: 1000, cached: 60000, prompt: 80000, window: 200000 }} />);
-  fireEvent.mouseEnter(screen.getByRole('button', { name: 'Contexto usado' }));
+  rerender(<ContextUsage usage={{ ...usage, cached: 60000 }} />);
   expect(screen.getByRole('tooltip')).toHaveTextContent('En caché60 k · 75%');
 });
 
-it('sin ventana conocida muestra solo los tokens y nada si no hay uso', () => {
+it('muestra los tokens cuando faltan ventana y coste, y se oculta si no hay uso', () => {
   const { rerender } = render(<ContextUsage usage={{ input: 1500, output: 200 }} />);
   expect(screen.getByRole('button', { name: 'Contexto usado' })).toHaveTextContent('1,7 k');
   fireEvent.focus(screen.getByRole('button', { name: 'Contexto usado' }));
   expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.getByRole('tooltip')).not.toHaveTextContent('Coste');
   rerender(<ContextUsage usage={null} />);
   expect(screen.queryByRole('button')).toBeNull();
 });
@@ -64,12 +64,6 @@ it('muestra el coste del turno y de la sesión con la ventana real del modelo', 
   expect(card).toHaveTextContent('Coste de la sesión$0,0125');
   expect(card).toHaveTextContent('Compactaciones2');
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '78');
-});
-
-it('no inventa coste cuando el proveedor no lo informa', () => {
-  render(<ContextUsage usage={{ input: 1500, output: 200, context: 1500 }} />);
-  fireEvent.mouseEnter(screen.getByRole('button', { name: 'Contexto usado' }));
-  expect(screen.getByRole('tooltip')).not.toHaveTextContent('Coste');
 });
 
 it('formatea tokens y coste', () => {

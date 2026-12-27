@@ -4,8 +4,10 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { AgentArtifact, AgentMessage } from '../../api/agentApi';
+import { ToastProvider } from '../../hooks/useToast';
 import { AgentTranscript } from './AgentTranscript';
 import { groupTurns, placeArtifacts, placePanels } from './AgentTimeline';
+import { useConversationAttention } from './useConversationAttention';
 
 const { artifactListRenders } = vi.hoisted(() => ({ artifactListRenders: vi.fn() }));
 vi.mock('./ArtifactCard', () => ({
@@ -51,6 +53,7 @@ function transcriptFor(messages: AgentMessage[]): TranscriptState {
     artifacts,
     turnArtifacts: placeArtifacts(turns, artifacts),
     turnPanels: placePanels(turns, []),
+    unplacedPanelReplies: [],
     messagesSessionId: 's1',
     transcriptView: 'normal',
     compactTranscript: true,
@@ -58,7 +61,6 @@ function transcriptFor(messages: AgentMessage[]): TranscriptState {
     questions: [],
     reloadVisibleMessages: noop,
     attention: null,
-    plan: null,
     handoffs: [],
     historyTarget: null,
     running: true,
@@ -73,33 +75,38 @@ function transcriptFor(messages: AgentMessage[]): TranscriptState {
   } as unknown as TranscriptState;
 }
 
-function Transcript({ messages, sessionId = 's1' }: { messages: AgentMessage[]; sessionId?: string }) {
+function Transcript({ messages, sessionId = 's1', working = false }: { messages: AgentMessage[]; sessionId?: string; working?: boolean }) {
+  const { attention, announcement } = useConversationAttention({
+    sessionId, messages, running: working, changingSession: false, messagesStale: false,
+    pending: [], questions: [], compactTranscript: true, openPanel: undefined,
+  });
   return (
-    <AgentTranscript
-      transcript={{ ...transcriptFor(messages), messagesSessionId: sessionId }}
-      admitting={false}
-      session={null}
-      sessionId={sessionId}
-      showHero={false}
-      agentIdentity={identity}
-      readyProviders={[]}
-      onConfigureProvider={undefined}
-      sessions={[]}
-      selectSession={noop}
-      undoEffect={asyncNoop}
-      respondPanelStable={asyncNoop}
-      planEvidenceAction={noop}
-      deciding={null}
-      decide={asyncNoop}
-      decideWithRule={asyncNoop}
-      activeProfile={null}
-      onOpenModule={noop}
-      profiles={profiles}
-      acceptedProposals={accepted}
-      onReviewProfile={noop}
-      onOpenProfile={asyncNoop}
-      decisions={null}
-    />
+    <ToastProvider>
+      <AgentTranscript
+        transcript={{ ...transcriptFor(messages), messagesSessionId: sessionId, attention, announcement }}
+        admitting={false}
+        session={null}
+        sessionId={sessionId}
+        showHero={false}
+        agentIdentity={identity}
+        readyProviders={[]}
+        onConfigureProvider={undefined}
+        sessions={[]}
+        selectSession={noop}
+        undoEffect={asyncNoop}
+        respondPanelStable={asyncNoop}
+        deciding={null}
+        decide={asyncNoop}
+        decideWithRule={asyncNoop}
+        activeProfile={null}
+        onOpenModule={noop}
+        profiles={profiles}
+        acceptedProposals={accepted}
+        onReviewProfile={noop}
+        onOpenProfile={asyncNoop}
+        decisions={null}
+      />
+    </ToastProvider>
   );
 }
 
@@ -109,8 +116,29 @@ it('la respuesta terminada ofrece copia desde el chat', () => {
     { id: 2, role: 'assistant', content: 'El informe está listo.', ts: 2 },
   ]} />);
 
-  expect(screen.getByRole('button', { name: 'Copiar respuesta' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Opciones de la respuesta' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Copiar respuesta' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Opciones de la respuesta' })).toBeInTheDocument();
+});
+
+it('marca la hora al empezar el día y al retomar el chat después de una pausa', () => {
+  const morning = new Date(2020, 11, 21, 10, 0).getTime();
+  const resumed = new Date(2020, 11, 21, 10, 31).getTime();
+  const nextDay = new Date(2020, 11, 22, 10, 0).getTime();
+  render(<Transcript messages={[
+    { role: 'user', content: 'Prepara el informe', ts: morning },
+    { role: 'user', content: 'Incluye las observaciones', ts: morning + 60_000 },
+    { role: 'user', content: 'Añade la fecha de inspección', ts: resumed },
+    { role: 'assistant', content: 'Ya está listo', ts: nextDay },
+  ]} />);
+
+  expect(screen.getAllByRole('separator').map((separator) => separator.textContent)).toEqual([
+    '21 de diciembre · 10:00', '10:31', '22 de diciembre · 10:00',
+  ]);
+  expect(screen.getByRole('separator', { name: '10:31' }).querySelector('time'))
+    .toHaveAttribute('datetime', new Date(resumed).toISOString());
+  const followUp = screen.getByText('Incluye las observaciones').closest('.agent-transcript-turn');
+  expect(followUp).toHaveAttribute('data-message-role', 'user');
+  expect(followUp?.querySelector('time')).toBeNull();
 });
 
 it('al recibir texto en streaming no vuelve a renderizar los turnos anteriores', () => {
@@ -146,6 +174,81 @@ it('al recibir texto en streaming no vuelve a renderizar los turnos anteriores',
   expect(artifactListRenders).not.toHaveBeenCalled();
   expect(parse).not.toHaveBeenCalled();
   parse.mockRestore();
+});
+
+it('muestra los avances antes de la entrega y conserva su orden al terminar', () => {
+  const request: AgentMessage = { id: 1, role: 'user', content: 'Prepara el informe', ts: 1 };
+  const start: AgentMessage = {
+    id: 2, role: 'assistant', content: 'Primero revisaré los datos de las órdenes.', ts: 2,
+    tool_calls: [{ id: 'read', name: 'fs_read', params: {}, status: 'done', gated: false }],
+  };
+  const milestone: AgentMessage = {
+    role: 'assistant', content: 'Verifiqué las 12 órdenes. Ahora preparo el informe.', ts: 3, partial: true,
+  };
+  const final: AgentMessage = { id: 4, role: 'assistant', content: 'El informe está listo para revisar.', ts: 4 };
+  const firstCall = { id: 'read', name: 'fs_read', params: {}, status: 'running', gated: false } as const;
+  const { rerender } = render(<Transcript messages={[request, { ...start, tool_calls: [firstCall] }]} />);
+  expect(screen.getByText(start.content)).toBeVisible();
+  expect(screen.queryByText(milestone.content)).not.toBeInTheDocument();
+
+  rerender(<Transcript messages={[request, start, milestone]} />);
+  expect(screen.getByText(start.content)).toBeVisible();
+  expect(screen.getByText(milestone.content)).toBeVisible();
+  expect(screen.queryByText(final.content)).not.toBeInTheDocument();
+
+  rerender(<Transcript messages={[request, start, { ...milestone, id: 3, partial: false }, final]} />);
+  const turn = screen.getByRole('group', { name: 'Agente' });
+  expect([...turn.querySelectorAll('.agent-message-answer')].map((answer) => answer.textContent))
+    .toEqual([start.content, milestone.content, final.content]);
+});
+
+it('actualiza una sola línea de progreso durante varias llamadas y la retira al terminar', async () => {
+  const request: AgentMessage = { id: 1, role: 'user', content: 'Prepara el informe', ts: 1 };
+  const read = (id: number, status: 'done' | 'running' | 'failed'): AgentMessage => ({
+    id, role: 'assistant', content: '', ts: id,
+    tool_calls: [{ id: String(id), name: 'fs_read', params: { path: 'fuente-privada.txt' }, status, gated: false }],
+  });
+  const completed = [read(2, 'done'), read(3, 'failed'), read(4, 'done'), read(5, 'done')];
+  const next = read(6, 'running');
+  const final: AgentMessage = { id: 7, role: 'assistant', content: 'Aquí tienes el informe.', ts: 7 };
+  const { container, rerender } = render(<Transcript working messages={[request, ...completed.slice(0, 3), next]} />);
+  const rows = () => container.querySelectorAll('.agent-working-row');
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]).toHaveTextContent('Leyendo el archivo');
+
+  rerender(<Transcript working messages={[request, ...completed, next]} />);
+  await waitFor(() => expect(rows()[0]).toHaveTextContent('Completó 3 lecturas'), { timeout: 2000 });
+  expect(rows()).toHaveLength(1);
+  expect(screen.queryByText('fuente-privada.txt')).not.toBeInTheDocument();
+
+  const listed: AgentMessage = {
+    role: 'assistant', content: '', ts: 8,
+    tool_calls: [{ id: 'list', name: 'fs_list', params: {}, status: 'done', gated: false }],
+  };
+  rerender(<Transcript working messages={[request, ...completed, listed, read(9, 'running')]} />);
+  await waitFor(() => expect(rows()[0]).toHaveTextContent('Completó 1 listado y 3 lecturas'), { timeout: 2000 });
+  expect(rows()).toHaveLength(1);
+
+  rerender(<Transcript messages={[
+    request, ...completed, read(6, 'done'), { id: 8, role: 'assistant', content: 'Avance del informe.', ts: 8 },
+    ...Array.from({ length: 12 }, (_, index) => read(9 + index, 'done')), { ...final, ts: 22 },
+  ]} />);
+  expect(rows()).toHaveLength(0);
+  expect(screen.queryByText(/Completó \d+ lecturas/)).not.toBeInTheDocument();
+  expect(screen.getByText(final.content)).toBeVisible();
+
+  rerender(<Transcript working messages={[request, ...completed, { ...next, content: 'Ya revisé los datos. Ahora preparo el informe.' }]} />);
+  expect(screen.queryByText('Completó 3 lecturas')).not.toBeInTheDocument();
+  expect(screen.getByText('Ya revisé los datos. Ahora preparo el informe.')).toBeVisible();
+});
+
+it('muestra la compactación de emergencia como aviso desplegable sin controles de respuesta', () => {
+  const content = '⚠ Contexto compactado con un resumen de emergencia — al alcanzar el umbral del contexto. Puede faltar detalle.';
+  render(<Transcript messages={[{ id: 4, role: 'assistant', notice: true, content, ts: 5 }]} />);
+  const details = screen.getByText('El historial anterior puede estar incompleto').closest('details');
+  expect(details).not.toHaveAttribute('open');
+  expect(details).toHaveTextContent('Puede faltar detalle.');
+  expect(screen.queryByRole('button', { name: 'Opciones de la respuesta' })).not.toBeInTheDocument();
 });
 
 it('al abrir otra conversación muestra sus turnos asentados y solo anima los que llegan después', () => {

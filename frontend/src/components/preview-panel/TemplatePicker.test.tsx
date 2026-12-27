@@ -30,18 +30,6 @@ describe('TemplatePicker', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
-  it('shows the selected label on the trigger', () => {
-    render(
-      <TemplatePicker
-        value="b.html"
-        options={OPTIONS}
-        onChange={vi.fn()}
-        placeholder="-- Elegir Plantilla --"
-      />,
-    );
-    expect(screen.getByRole('button', { name: /Elegir plantilla/i })).toHaveTextContent('Plantilla B');
-  });
-
   it('mutes the placeholder so it does not read as a chosen value', () => {
     const { rerender } = render(
       <TemplatePicker value="" options={OPTIONS} onChange={vi.fn()} placeholder="-- Elegir Plantilla --" />,
@@ -49,6 +37,7 @@ describe('TemplatePicker', () => {
     expect(screen.getByText('-- Elegir Plantilla --')).toHaveClass('text-[var(--text-muted)]');
 
     rerender(<TemplatePicker value="b.html" options={OPTIONS} onChange={vi.fn()} placeholder="-- Elegir Plantilla --" />);
+    expect(screen.getByRole('button', { name: /Elegir plantilla/i })).toHaveTextContent('Plantilla B');
     expect(screen.getByText('Plantilla B')).not.toHaveClass('text-[var(--text-muted)]');
   });
 

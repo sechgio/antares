@@ -18,25 +18,6 @@ def _write_xlsx(path: Path, rows: list[list[Any]]) -> None:
     wb.close()
 
 
-def test_large_spreadsheet_uses_indexed_spill(tmp_path: Path, monkeypatch) -> None:
-    from backend.handlers import spreadsheet as ss
-
-    monkeypatch.setattr(ss, "INLINE_RESULT_MAX_BYTES", 500)
-    staged = tmp_path / "indexed.xlsx"
-    rows = [[f"H{c}" for c in range(8)]] + [
-        [str(r), "a", "b", "c", "d", "e", "f", "g"] for r in range(40)
-    ]
-    _write_xlsx(staged, rows)
-
-    parsed = spreadsheet_parse({"path": str(staged), "format_hint": "xlsx"})
-
-    assert parsed["sheets"] == []
-    assert parsed["sheet_meta"][0]["rowCount"] == 41
-    assert parsed["workbookName"]
-    spill_path = Path(parsed["result_path"])
-    assert spill_path.read_bytes()[:16] == b"SQLite format 3\x00"
-
-
 def test_indexed_spill_pages_without_reading_entire_file(tmp_path: Path, monkeypatch) -> None:
     from backend.handlers import spreadsheet as ss
 
@@ -45,6 +26,11 @@ def test_indexed_spill_pages_without_reading_entire_file(tmp_path: Path, monkeyp
     rows = [["H1", "H2"]] + [[str(r), f"value-{r}"] for r in range(40)]
     _write_xlsx(staged, rows)
     parsed = spreadsheet_parse({"path": str(staged), "format_hint": "xlsx"})
+    assert parsed["sheets"] == []
+    assert parsed["sheet_meta"][0]["rowCount"] == 41
+    assert parsed["workbookName"]
+    with Path(parsed["result_path"]).open("rb") as spill:
+        assert spill.read(16) == b"SQLite format 3\x00"
 
     def fail_read_text(_self: Path, *_args: Any, **_kwargs: Any) -> str:
         raise AssertionError("indexed pagination must not read the entire spill")

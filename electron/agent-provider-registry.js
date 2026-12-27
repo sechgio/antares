@@ -8,6 +8,7 @@ const compaction = require('./agent-compaction');
 const { turnState } = require('./agent-turn-state');
 const { apiForStyle } = require('./agent-import');
 const { authBaseUrl, modelApis } = require('./agent-model-transport');
+const { steerableStream } = require('./agent-generation-steering');
 
 const REASONING_OPENAI_MODEL = /deepseek-(r1|reasoner)|qwq|qwen3|gpt-oss|thinking/i;
 const REASONING_ANTHROPIC_MODEL = /claude-(3-7|(opus|sonnet|haiku|fable)-[4-9])/i;
@@ -374,8 +375,13 @@ function routeModelRequests(models, retry, modelRequests) {
     const request = modelRequests.get(options?.sessionId);
     modelRequests.delete(options?.sessionId);
     options = { ...options, delegated: request?.delegated };
-    if (!request?.route) return stream(primary, request?.prepare(primary, input, options) ?? input, options);
-    const { route, prepare } = request;
+    const open = (opts) => request?.route
+      ? streamWithFallbacks(primary, input, opts, request)
+      : stream(primary, request?.prepare(primary, input, opts) ?? input, opts);
+    return request?.pendingSteer && !options.deferred ? steerableStream(primary, options, request, open) : open(options);
+  };
+
+  function streamWithFallbacks(primary, input, options, { route, prepare }) {
     const { refs, first } = modelCandidates(primary, route);
     const hasImages = input.messages.some(
       (message) => Array.isArray(message.content) && message.content.some((part) => part.type === 'image'),
@@ -431,7 +437,7 @@ function routeModelRequests(models, retry, modelRequests) {
         }
       },
     };
-  };
+  }
 }
 
 async function loadModelRoute(profile, rounds, api, context) {
