@@ -106,11 +106,7 @@ export interface InspeccionRow {
   sugerencias: string;
 }
 
-export interface Reservorios2Row {
-  diametros: Record<string, number>;
-  oper: number;
-  no_op: number;
-  observaciones: string;
+export interface Reservorios2Row extends DiameterRow {
   sugerencias: string;
 }
 
@@ -152,11 +148,8 @@ export interface InformeV2 {
   last_modified: string;
 }
 
-export interface InformeV2ListItem {
-  id: string;
-  metadata: { informe_id: number };
+export interface InformeV2ListItem extends Pick<InformeV2, 'id' | 'metadata' | 'status'> {
   header: Pick<ReportHeader, 'photo_id' | 'estacion' | 'suministro' | 'distrito'>;
-  status: ReportStatus;
 }
 
 export interface PhotoAsset {

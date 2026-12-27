@@ -2,8 +2,8 @@
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { AgentDecisionTarget, AgentFilePreviewTarget, AgentInboxItem } from '../../api/agentApi';
-import { ArtifactPreviewContext, FileForwardContext, FilePreviewContext, type ArtifactPreviewTarget } from './filePreviewContext';
+import type { AgentDecisionTarget, AgentFilePreviewTarget, AgentInboxItem, AgentModelRef, AgentFileRule, AgentDecisionRule } from '../../api/agentApi';
+import { ArtifactPreviewContext, FileForwardContext, FilePreviewContext, type ArtifactPreviewTarget, type FilePreviewRequest } from './filePreviewContext';
 import { MentionablesContext } from './agentMentions';
 import { PanelLeftClose, PanelLeftOpen, Settings2, X } from 'lucide-react';
 import {
@@ -56,7 +56,7 @@ const AgentFilePreview = lazy(() => import('./AgentFilePreview'));
 const AgentBrowserPanel = lazy(() => import('./AgentBrowserPanel'));
 const ScheduledTasksPanel = lazy(() => import('./ScheduledTasksPanel'));
 const BOT_PANEL_KEY = 'antares.agent.botPanel';
-type ConversationFilePreview = { sessionId: string; target: AgentFilePreviewTarget | ArtifactPreviewTarget; page?: number };
+type ConversationFilePreview = FilePreviewRequest<AgentFilePreviewTarget | ArtifactPreviewTarget> & { page?: number };
 
 function showConversationHero(sessionId: string, messagesSessionId: string, empty: boolean, decisions: AgentInboxItem[]) {
   return (!sessionId && empty) || (messagesSessionId === sessionId && empty && decisions.length === 0);
@@ -321,7 +321,7 @@ export default function AgentView({
   const changePermissions = async (mode: AgentPermissionMode) => {
     if (sessionId) await savePermissions(() => agentApi.agentSessionPermissionsSet(sessionId, mode));
   };
-  const changeFilePermission = async (rule: 'allow' | 'ask') => {
+  const changeFilePermission = async (rule: AgentFileRule) => {
     if (session) {
       await savePermissions(() => agentApi.agentSessionRulesSet(session.id, { ...session.approval_rules, files: rule }));
     }
@@ -571,7 +571,7 @@ export default function AgentView({
       setDeciding(null);
     }
   };
-  const decideWithRule = async (approval: AgentApproval, channel: AgentChannel, rule: 'allow' | 'deny') => {
+  const decideWithRule = async (approval: AgentApproval, channel: AgentChannel, rule: AgentDecisionRule) => {
     if (!session || !channel || decisionRef.current) return;
     decisionRef.current = approval.id;
     setDeciding({ id: approval.id, approved: rule === 'allow' });
@@ -626,7 +626,7 @@ export default function AgentView({
     [],
   );
 
-  const changeModel = async (next: { provider: string; model: string }) => {
+  const changeModel = async (next: AgentModelRef) => {
     if (modelBusy || running || pending.length > 0) return;
     if (!session) {
       setProvider(next.provider);

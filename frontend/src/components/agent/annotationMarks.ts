@@ -1,12 +1,14 @@
 import type { AgentBrowserElement } from '../../api/agentApi';
 
 export type Point = { x: number; y: number };
-export type Mark =
-  | { kind: 'pen'; color: string; width: number; points: Point[] }
-  | { kind: 'line' | 'arrow' | 'rect' | 'ellipse'; color: string; width: number; from: Point; to: Point }
-  | { kind: 'step'; color: string; width: number; at: Point; n: number }
-  | { kind: 'text'; color: string; width: number; at: Point; text: string }
-  | { kind: 'pick'; color: string; width: number; from: Point; to: Point; n: number; info: AgentBrowserElement };
+type MarkStyle = { color: string; width: number };
+export type Mark = MarkStyle & (
+  | { kind: 'pen'; points: Point[] }
+  | { kind: 'line' | 'arrow' | 'rect' | 'ellipse'; from: Point; to: Point }
+  | { kind: 'step'; at: Point; n: number }
+  | { kind: 'text'; at: Point; text: string }
+  | { kind: 'pick'; from: Point; to: Point; n: number; info: AgentBrowserElement }
+);
 
 export const ink = (color: string) => (['#ffffff', '#f59e0b'].includes(color) ? '#111111' : '#ffffff');
 

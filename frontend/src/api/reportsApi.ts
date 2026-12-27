@@ -2,7 +2,26 @@ import type { FichaTecnica, FichaTecnicaListItem } from '../components/fichas-te
 import type { InformeV2, InformeV2ListItem } from '../components/informes-v2/types';
 import type { TechnicalReport, TechnicalReportListItem } from '../components/technical-reports/types';
 import { _invoke } from './core';
-import type { ReportImportEnvelope, ReportImportPreview, ReportItemEnvelope, ReportListEnvelope } from './reportApi';
+import type { ReportImportEnvelope, ReportImportPreview, ReportItemEnvelope, ReportListEnvelope, ReportImportBody, ReportImportOptions } from './reportApi';
+
+interface ReportLogos {
+  logo_left?: string | null;
+  logo_right?: string | null;
+}
+
+interface RenderBody extends ReportLogos {
+  id?: string;
+}
+
+interface ConsolidatedBody extends ReportLogos {
+  report_ids?: string[];
+}
+
+export type ReportImage = { path: string; name?: string };
+type DeleteResult = { success: boolean; deleted_id: string };
+type ClearResult = { success: boolean; deleted_count: number; message: string };
+type RenderResult = { html: string; filename: string };
+type ConsolidatedResult = RenderResult & { count: number };
 
 export interface TechnicalReportsListBody {
   cs?: string;
@@ -11,16 +30,10 @@ export interface TechnicalReportsListBody {
   summary?: boolean;
 }
 
-export interface TechnicalReportsImportBody {
-  filename: string;
-  content_b64: string;
-}
+export type TechnicalReportsImportBody = ReportImportBody;
 
-export interface TechnicalReportsRenderBody {
-  id?: string;
+export interface TechnicalReportsRenderBody extends RenderBody {
   report?: Partial<TechnicalReport>;
-  logo_left?: string | null;
-  logo_right?: string | null;
 }
 
 export interface InformesV2ListBody {
@@ -29,18 +42,11 @@ export interface InformesV2ListBody {
   summary?: boolean;
 }
 
-export interface InformesV2ImportBody {
-  filename: string;
-  content_b64: string;
-  plantilla?: string;
-}
+export type InformesV2ImportBody = ReportImportOptions;
 
-export interface InformesV2RenderBody {
-  id?: string;
+export interface InformesV2RenderBody extends RenderBody {
   report?: Partial<InformeV2>;
-  logo_left?: string | null;
-  logo_right?: string | null;
-  images?: Array<{ path: string; name?: string }>;
+  images?: Array<ReportImage>;
 }
 
 export interface FichasTecnicasListBody {
@@ -50,17 +56,11 @@ export interface FichasTecnicasListBody {
   summary?: boolean;
 }
 
-export interface FichasTecnicasImportBody {
-  filename: string;
-  content_b64: string;
-}
+export type FichasTecnicasImportBody = ReportImportBody;
 
-export interface FichasTecnicasRenderBody {
-  id?: string;
+export interface FichasTecnicasRenderBody extends RenderBody {
   ficha?: Partial<FichaTecnica>;
   template?: boolean;
-  logo_left?: string | null;
-  logo_right?: string | null;
 }
 
 export const reportsApi = {
@@ -75,15 +75,15 @@ export const reportsApi = {
   technicalReportsUpdate: (id: string, report: Partial<TechnicalReport>) =>
     _invoke<ReportItemEnvelope<TechnicalReport>>('technical_reports_update', { id, report }),
   technicalReportsDelete: (id: string) =>
-    _invoke<{ success: boolean; deleted_id: string }>('technical_reports_delete', { id }),
+    _invoke<DeleteResult>('technical_reports_delete', { id }),
   technicalReportsClear: () =>
-    _invoke<{ success: boolean; deleted_count: number; message: string }>('technical_reports_clear'),
+    _invoke<ClearResult>('technical_reports_clear'),
   technicalReportsImportFile: (body: TechnicalReportsImportBody) =>
     _invoke<ReportImportEnvelope>('technical_reports_import_file', body),
   technicalReportsRenderHtml: (body: TechnicalReportsRenderBody) =>
-    _invoke<{ html: string; filename: string }>('technical_reports_render_html', body),
-  technicalReportsRenderConsolidatedHtml: (body?: { report_ids?: string[]; logo_left?: string | null; logo_right?: string | null }) =>
-    _invoke<{ html: string; filename: string; count: number }>('technical_reports_render_consolidated_html', body),
+    _invoke<RenderResult>('technical_reports_render_html', body),
+  technicalReportsRenderConsolidatedHtml: (body?: ConsolidatedBody) =>
+    _invoke<ConsolidatedResult>('technical_reports_render_consolidated_html', body),
 
   informesV2List: (body?: InformesV2ListBody) =>
     _invoke<ReportListEnvelope<InformeV2ListItem | InformeV2>>('informes_v2_list', body),
@@ -94,9 +94,9 @@ export const reportsApi = {
   informesV2Update: (id: string, report: Partial<InformeV2>) =>
     _invoke<ReportItemEnvelope<InformeV2>>('informes_v2_update', { id, report }),
   informesV2Delete: (id: string) =>
-    _invoke<{ success: boolean; deleted_id: string }>('informes_v2_delete', { id }),
+    _invoke<DeleteResult>('informes_v2_delete', { id }),
   informesV2Clear: () =>
-    _invoke<{ success: boolean; deleted_count: number; message: string }>('informes_v2_clear'),
+    _invoke<ClearResult>('informes_v2_clear'),
   informesV2ImportFile: (body: InformesV2ImportBody) =>
     _invoke<ReportImportEnvelope>('informes_v2_import_file', body),
   informesV2DownloadTemplate: (plantilla?: string) =>
@@ -105,14 +105,9 @@ export const reportsApi = {
       plantilla ? { plantilla } : undefined,
     ),
   informesV2RenderHtml: (body: InformesV2RenderBody) =>
-    _invoke<{ html: string; filename: string }>('informes_v2_render_html', body),
-  informesV2RenderConsolidatedHtml: (body?: {
-    report_ids?: string[];
-    logo_left?: string | null;
-    logo_right?: string | null;
-    images_by_id?: Record<string, Array<{ path: string; name?: string }>>;
-  }) =>
-    _invoke<{ html: string; filename: string; count: number }>('informes_v2_render_consolidated_html', body),
+    _invoke<RenderResult>('informes_v2_render_html', body),
+  informesV2RenderConsolidatedHtml: (body?: ConsolidatedBody & { images_by_id?: Record<string, ReportImage[]> }) =>
+    _invoke<ConsolidatedResult>('informes_v2_render_consolidated_html', body),
 
   fichasTecnicasList: (body?: FichasTecnicasListBody) =>
     _invoke<ReportListEnvelope<FichaTecnicaListItem | FichaTecnica>>('fichas_tecnicas_list', body),
@@ -123,13 +118,13 @@ export const reportsApi = {
   fichasTecnicasUpdate: (id: string, ficha: Partial<FichaTecnica>) =>
     _invoke<ReportItemEnvelope<FichaTecnica>>('fichas_tecnicas_update', { id, ficha }),
   fichasTecnicasDelete: (id: string) =>
-    _invoke<{ success: boolean; deleted_id: string }>('fichas_tecnicas_delete', { id }),
+    _invoke<DeleteResult>('fichas_tecnicas_delete', { id }),
   fichasTecnicasClear: () =>
-    _invoke<{ success: boolean; deleted_count: number; message: string }>('fichas_tecnicas_clear'),
+    _invoke<ClearResult>('fichas_tecnicas_clear'),
   fichasTecnicasImportFile: (body: FichasTecnicasImportBody) =>
     _invoke<ReportImportEnvelope>('fichas_tecnicas_import_file', body),
   fichasTecnicasRenderHtml: (body: FichasTecnicasRenderBody) =>
-    _invoke<{ html: string; filename: string }>('fichas_tecnicas_render_html', body),
-  fichasTecnicasRenderConsolidatedHtml: (body?: { ficha_ids?: string[]; logo_left?: string | null; logo_right?: string | null }) =>
-    _invoke<{ html: string; filename: string; count: number }>('fichas_tecnicas_render_consolidated_html', body),
+    _invoke<RenderResult>('fichas_tecnicas_render_html', body),
+  fichasTecnicasRenderConsolidatedHtml: (body?: ReportLogos & { ficha_ids?: string[] }) =>
+    _invoke<ConsolidatedResult>('fichas_tecnicas_render_consolidated_html', body),
 };

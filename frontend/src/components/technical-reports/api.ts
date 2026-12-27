@@ -15,9 +15,9 @@ export const technicalReportsApi = {
       importFile: api.technicalReportsImportFile,
     },
   ),
-  renderHtml: (body: { id?: string; report?: TechnicalReport; logo_left?: string | null; logo_right?: string | null }) =>
+  renderHtml: (body: Omit<Parameters<typeof api.technicalReportsRenderHtml>[0], 'report'> & { report?: TechnicalReport }) =>
     api.technicalReportsRenderHtml(body),
-  renderConsolidatedHtml: (body: { report_ids?: string[]; logo_left?: string | null; logo_right?: string | null }) =>
+  renderConsolidatedHtml: (body: NonNullable<Parameters<typeof api.technicalReportsRenderConsolidatedHtml>[0]>) =>
     api.technicalReportsRenderConsolidatedHtml(body),
   htmlToPdf: api.htmlToPdf,
 };

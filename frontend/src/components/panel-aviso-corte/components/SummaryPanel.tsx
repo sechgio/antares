@@ -1,10 +1,10 @@
 import ThemedSelect from '../../ui/ThemedSelect';
-import type { MatchResult } from '../types';
+import type { MatchResult, ExportMode } from '../types';
 
 interface Props {
   result: MatchResult | null;
-  exportMode: 'skip_empty' | 'include_empty';
-  onExportModeChange: (mode: 'skip_empty' | 'include_empty') => void;
+  exportMode: ExportMode;
+  onExportModeChange: (mode: ExportMode) => void;
 }
 
 interface StatProps {
@@ -38,7 +38,7 @@ export default function SummaryPanel({ result, exportMode, onExportModeChange }:
           aria-label="Modo de exportación"
           triggerClassName="pac-summary__select"
           value={exportMode}
-          onChange={(value) => onExportModeChange(value as 'skip_empty' | 'include_empty')}
+          onChange={(value) => onExportModeChange(value as ExportMode)}
           options={[
             { value: 'skip_empty', label: 'Omitir vacíos' },
             { value: 'include_empty', label: 'Incluir vacíos' },

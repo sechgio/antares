@@ -20,6 +20,8 @@ export interface FieldDef {
     section?: 'generales' | 'localizacion' | 'trabajo';
 }
 
+interface ReportCell { label: string; valueKey: string; colSpan?: number }
+
 export interface ReportTypeConfig {
     id: ReportType;
     label: string;
@@ -29,10 +31,10 @@ export interface ReportTypeConfig {
     defaultTitulo: string;
     fields: FieldDef[];
     infoBarItems: Array<{ label: string; valueKey: string; format?: (v: string) => string }>;
-    localizacionRows: Array<Array<{ label: string; valueKey: string; colSpan?: number }>>;
+    localizacionRows: Array<Array<ReportCell>>;
     trabajoSection?: {
         title: string;
-        rows: Array<Array<{ label: string; valueKey: string; colSpan?: number }>>;
+        rows: Array<Array<ReportCell>>;
     };
     pageLabelFormat: 'hoja' | 'pagina';
     photosPerPage?: number;

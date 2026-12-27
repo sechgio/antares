@@ -1,19 +1,17 @@
 /// <reference lib="webworker" />
-import type { BatchSettings, CropOffset } from './types';
+import type { BatchSettings, CropOffset, ProcessingPlan } from './types';
 import { computeResizeDimensions, getCropRectangle, getOutputMimeType } from './utils';
 import { errorMessage } from '@/utils/errors';
 
-export type ProcessWorkerRequest = {
+export type ProcessWorkerRequest = Pick<ProcessingPlan,
+  'shouldCrop' | 'shouldResize' | 'shouldConvertFormat' | 'shouldCompress'
+> & {
   requestId: string;
   buffer: ArrayBuffer;
   sourceType: string;
   fileName: string;
   settings: BatchSettings;
   cropOffset?: CropOffset;
-  shouldCrop: boolean;
-  shouldResize: boolean;
-  shouldConvertFormat: boolean;
-  shouldCompress: boolean;
 };
 
 export type ProcessWorkerResponse =

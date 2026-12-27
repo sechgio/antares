@@ -1,3 +1,4 @@
+import type { ElectronApi } from '../api/core';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { createSupabaseAdminFetch } from '../api/supabaseAdminApi';
 import { reportFrontendError } from '../utils/observability';
@@ -23,12 +24,10 @@ if (!supabaseUrl || !supabaseAnonKey) {
 
 type SessionBlob = Record<string, string>;
 
-interface ElectronBridge {
-  invoke: (method: string, params?: Record<string, unknown> | object) => Promise<unknown>;
-}
+type ElectronBridge = Pick<ElectronApi, 'invoke'>;
 
 function electronBridge(): ElectronBridge | null {
-  const bridge = (globalThis as unknown as { window?: { electronAPI?: ElectronBridge } }).window?.electronAPI;
+  const bridge = globalThis.window?.electronAPI;
   return bridge && typeof bridge.invoke === 'function' ? bridge : null;
 }
 

@@ -14,6 +14,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Las vistas, los editores y los procesos de exportación reutilizan los tipos de sus modelos para mantener sincronizados los campos de entrada y salida.
 - Las solicitudes para escribir o editar archivos se pueden aprobar con un clic en el chat desde una tarjeta que Electron vincula a la acción pendiente.
 - La confirmación para escribir o editar archivos se alinea con la columna del chat y toma su ancho.
 

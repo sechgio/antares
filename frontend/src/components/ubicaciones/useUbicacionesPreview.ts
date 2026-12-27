@@ -5,6 +5,8 @@ import { AntaresAPIError } from '../../api/core';
 import { hasValidCoordinates } from '../../utils/coords';
 import { acquireStagedFile, type StagedFileHandle } from '../../utils/stageFile';
 import {
+  type InputMode,
+  type MapOrientation,
   resolvePreviewImageSrc,
   type CustomStyles,
   type ManualData,
@@ -14,9 +16,9 @@ import {
 
 interface UbicacionesPreviewDeps {
   excelFile: File | null;
-  inputMode: 'excel' | 'manual';
+  inputMode: InputMode;
   manualData: ManualData;
-  formato: 'vertical' | 'horizontal';
+  formato: MapOrientation;
   outputDir: string;
   outputMode: OutputMode;
   customStyles: CustomStyles;

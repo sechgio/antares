@@ -9,6 +9,7 @@ import {
   MSG_LOGO_TOO_LARGE,
 } from '../constants';
 import type {
+  ExportMode,
   ExcelSource,
   HeaderFormState,
   LocalImage,
@@ -33,7 +34,7 @@ interface PanelSession {
   excelSource: ExcelSource | null;
   matchRule: MatchRule;
   addressColumn: string;
-  exportMode: 'skip_empty' | 'include_empty';
+  exportMode: ExportMode;
   matchResult: MatchResult | null;
   currentPageIndex: number;
   isExporting: boolean;
@@ -47,7 +48,7 @@ interface PanelSession {
   setExcelSource: (src: ExcelSource | null) => void;
   setMatchRule: (rule: MatchRule) => void;
   setAddressColumn: (col: string) => void;
-  setExportMode: (mode: 'skip_empty' | 'include_empty') => void;
+  setExportMode: (mode: ExportMode) => void;
   computeMatch: () => Promise<void>;
   setCurrentPageIndex: (idx: number) => void;
   setIsExporting: (v: boolean) => void;
@@ -83,7 +84,7 @@ export function usePanelSession(): PanelSession {
     strategy: 'prefix',
   });
   const [addressColumn, setAddressColumnState] = useState('');
-  const [exportMode, setExportModeState] = useState<'skip_empty' | 'include_empty'>('skip_empty');
+  const [exportMode, setExportModeState] = useState<ExportMode>('skip_empty');
   const [matchResult, setMatchResult] = useState<MatchResult | null>(null);
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [isExporting, setIsExportingState] = useState(false);

@@ -1,3 +1,4 @@
+import type { ConversionConfig } from './ConversionPresets';
 import { useState } from 'react';
 import Card from '../ui/Card';
 import Toggle from '../ui/Toggle';
@@ -7,21 +8,16 @@ import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import Button from '@/components/ui/Button';
 import { choiceClass, SECTION_LABEL } from './choiceStyles';
 
-interface OptionsCardProps {
-  formato: string;
+interface OptionsCardProps extends Required<Pick<ConversionConfig,
+  'formato' | 'calidad' | 'resizeEnabled' | 'resizeAncho' | 'resizeAlto' | 'keepExif' | 'conversionEnabled'
+>> {
   formatos: string[];
   onFormatoChange: (f: string) => void;
-  calidad: number;
   onCalidadChange: (c: number) => void;
-  resizeEnabled: boolean;
   onToggleResize: (v: boolean) => void;
-  resizeAncho: string;
-  resizeAlto: string;
   onResizeAnchoChange: (v: string) => void;
   onResizeAltoChange: (v: string) => void;
-  keepExif: boolean;
   onToggleExif: (v: boolean) => void;
-  conversionEnabled: boolean;
   onToggleConversion: (v: boolean) => void;
   hasVideos?: boolean;
 }

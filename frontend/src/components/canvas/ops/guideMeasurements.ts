@@ -1,10 +1,11 @@
+import type { CanvasPageSize, CanvasGuide } from '@/components/canvas/types';
 import type { RectMm } from './selectionTransform';
 
 export const MIN_GUIDE_GAP_MM = 0.05;
 
 export type DistanceLabel = {
   id: string;
-  axis: 'x' | 'y';
+  axis: CanvasGuide['axis'];
   x: number;
   y: number;
   valueMm: number;
@@ -19,10 +20,10 @@ export function boxesOverlapOnAxis(a0: number, a1: number, b0: number, b1: numbe
 }
 
 export function measureGuideDistances(
-  axis: 'x' | 'y',
+  axis: CanvasGuide['axis'],
   posMm: number,
   others: RectMm[],
-  page: { widthMm: number; heightMm: number },
+  page: CanvasPageSize,
 ): DistanceLabel[] {
   const labels: DistanceLabel[] = [];
   const extent = axis === 'x' ? page.widthMm : page.heightMm;
@@ -88,7 +89,7 @@ export function measureGuideDistances(
 export function measureSelectionGaps(
   selection: RectMm,
   others: RectMm[],
-  page: { widthMm: number; heightMm: number },
+  page: CanvasPageSize,
 ): DistanceLabel[] {
   const labels: DistanceLabel[] = [];
   const centerX = selection.x + selection.w / 2;
@@ -223,7 +224,7 @@ export function measureSelectionGaps(
 export function measureHoverGap(
   selection: RectMm,
   target: RectMm | null,
-  page: { widthMm: number; heightMm: number },
+  page: CanvasPageSize,
 ): DistanceLabel[] {
   if (!target) return measureSelectionGaps(selection, [], page);
   const labels: DistanceLabel[] = [];

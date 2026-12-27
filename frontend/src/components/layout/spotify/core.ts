@@ -1,6 +1,5 @@
 import { api, onNotify, type SpotifyAuthStatus } from '../../../api';
-import { atom, useValue, openExternal } from '../radio/core';
-import type { Atom } from '../radio/core';
+import { atom, useValue, openExternal, type Atom } from '../radio/core';
 
 export { useValue, openExternal };
 
@@ -87,7 +86,7 @@ export interface PlaybackSnapshot {
 }
 
 interface RawArtist { name?: string }
-interface RawTrack {
+export interface RawTrack {
   id?: string;
   uri?: string;
   name?: string;

@@ -1,5 +1,5 @@
 import { api } from '../../../api';
-import { renderAndDeliverDocument } from '../../../utils/deliverRenderedDocument';
+import { renderAndDeliverDocument, type DocumentLogos, type DocumentFormat } from '../../../utils/deliverRenderedDocument';
 import { buildTimestampedFilename, fileToBase64 } from '../../../utils/pdfAssets';
 import { stageFileForIpc } from '../../../utils/stageFile';
 import {
@@ -72,7 +72,7 @@ export async function exportEvidenciaDocument(
   images: LocalImage[],
   logoLeft: LogoAsset | null,
   logoRight: LogoAsset | null,
-  format: 'pdf' | 'docx' = 'pdf',
+  format: DocumentFormat = 'pdf',
   cuadranteLabel: string = DEFAULT_CUADRANTE_LABEL,
   showCuadranteLabel: boolean = true,
 ): Promise<{ filename: string }> {
@@ -124,7 +124,7 @@ export async function exportEvidenciaDocument(
     for (const key of Object.keys(imageDataUris)) delete imageDataUris[key];
   }
 
-  const logos: { left_b64?: string; right_b64?: string } = {};
+  const logos: DocumentLogos = {};
   if (!html) {
     if (leftLogo.b64) logos.left_b64 = leftLogo.b64;
     if (rightLogo.b64) logos.right_b64 = rightLogo.b64;

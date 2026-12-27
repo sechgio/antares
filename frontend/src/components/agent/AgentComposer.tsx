@@ -1,5 +1,5 @@
+import type { FilePreviewRequest } from './filePreviewContext';
 import { useEffect, useId, useRef, useState } from 'react';
-import type { AgentFilePreviewTarget } from '../../api/agentApi';
 import {
   ArrowUp,
   CornerDownRight,
@@ -11,6 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  type AgentModelRef,
+  type AgentFileRule,
   agentApi,
   type AgentApprovalRules,
   type AgentPermissionMode,
@@ -108,13 +110,13 @@ export function AgentComposer({
   permissionsBusy: boolean;
   reasoningBusy: boolean;
   globalRules: AgentApprovalRules;
-  changeModel: (next: { provider: string; model: string }) => Promise<void>;
+  changeModel: (next: AgentModelRef) => Promise<void>;
   changePermissions: (mode: AgentPermissionMode) => Promise<void>;
-  changeFilePermission: (rule: 'allow' | 'ask') => Promise<void>;
+  changeFilePermission: (rule: AgentFileRule) => Promise<void>;
   changeReasoning: (effort: AgentReasoningEffort) => Promise<void>;
   selectingWorkspace: boolean;
   selectWorkspace: () => Promise<void>;
-  setFilePreview: (preview: { sessionId: string; target: AgentFilePreviewTarget } | null) => void;
+  setFilePreview: (preview: FilePreviewRequest | null) => void;
   setBrowserOpen: (open: boolean) => void;
 }) {
   const {

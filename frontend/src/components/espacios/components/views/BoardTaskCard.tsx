@@ -1,7 +1,7 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Calendar, Flag, GripVertical, User, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ReactNode, ComponentProps } from 'react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import Button from '@/components/ui/Button';
 import StatusPicker from '../StatusPicker';
@@ -173,17 +173,8 @@ export function SortableTaskCard({
   onComplete,
   onDelete,
   onAdd,
-}: {
-  tarea: Tarea;
-  members: TeamMember[];
-  columns: BoardColumn[];
-  projectName?: string | null;
-  onStatusPick: (status: TareaStatus) => void;
-  onEdit?: () => void;
-  onComplete?: () => void;
-  onDelete?: () => void;
-  onAdd?: () => void;
-}) {
+}: Omit<ComponentProps<typeof TaskCard>, 'isOverlay' | 'dragHandle' | 'showActions'> &
+  Required<Pick<ComponentProps<typeof TaskCard>, 'onStatusPick'>>) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: tarea.id,
     data: { type: 'task', status: tarea.status },

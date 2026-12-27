@@ -1,12 +1,14 @@
 import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { supabase } from '../../../lib/supabase';
 
-type RealtimeHandler = (payload: {
+export interface RealtimeChange {
   eventType: 'INSERT' | 'UPDATE' | 'DELETE';
   table: string;
   new: Record<string, unknown> | null;
   old: Record<string, unknown> | null;
-}) => void;
+}
+
+type RealtimeHandler = (payload: RealtimeChange) => void;
 
 export type RealtimeStatus = 'idle' | 'connecting' | 'live' | 'error' | 'offline';
 

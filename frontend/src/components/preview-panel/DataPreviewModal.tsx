@@ -35,6 +35,9 @@ import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { buildImagesByRecordId } from "../../utils/recordMatching";
 import {
+  type SortDirection,
+  type FilterPhotoType,
+  type PhotoInfo,
   buildCsvContent,
   buildRowPhotoMap,
   computePhotoStats,
@@ -64,8 +67,6 @@ interface DataPreviewModalProps {
   sheetName?: string;
 }
 
-type SortDirection = "asc" | "desc";
-type FilterPhotoType = "all" | "with-photos" | "without-photos";
 type RowDensity = "compact" | "normal" | "spacious";
 
 export default function DataPreviewModal({
@@ -139,7 +140,7 @@ export default function DataPreviewModal({
   const rowPhotoMap = useMemo(
     () => open
       ? buildRowPhotoMap(data, idColumn, imagesByRecordId)
-      : new Map<number, { count: number; files: File[] }>(),
+      : new Map<number, PhotoInfo>(),
     [open, data, idColumn, imagesByRecordId],
   );
 

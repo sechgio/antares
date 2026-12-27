@@ -1,10 +1,10 @@
 import { api } from '../../../api';
-import { renderAndDeliverDocument } from '../../../utils/deliverRenderedDocument';
+import { renderAndDeliverDocument, type DocumentLogos, type DocumentFormat } from '../../../utils/deliverRenderedDocument';
 import { buildTimestampedFilename, fileToBase64 } from '../../../utils/pdfAssets';
 import { stageFileForIpc } from '../../../utils/stageFile';
 import { DEFAULT_PANEL_TEMPLATE, type PanelTemplateId } from '../constants';
 import { normalizePanelDateStr } from './excelPreview';
-import type { LocalImage, PanelVM } from '../types';
+import type { LocalImage, PanelVM, ExportMode } from '../types';
 
 export async function buildImagePayload(
   images: Map<string, LocalImage>,
@@ -33,11 +33,11 @@ export async function exportPanelDocument(
   logoLeft: File | null,
   logoRight: File | null,
   images: Map<string, LocalImage>,
-  format: 'pdf' | 'docx' = 'pdf',
+  format: DocumentFormat = 'pdf',
   templateId: PanelTemplateId = DEFAULT_PANEL_TEMPLATE,
-  exportMode: 'skip_empty' | 'include_empty' = 'skip_empty',
+  exportMode: ExportMode = 'skip_empty',
 ): Promise<{ filename: string }> {
-  const logos: { left_b64?: string; right_b64?: string } = {};
+  const logos: DocumentLogos = {};
   if (logoLeft) logos.left_b64 = await fileToBase64(logoLeft);
   if (logoRight) logos.right_b64 = await fileToBase64(logoRight);
 

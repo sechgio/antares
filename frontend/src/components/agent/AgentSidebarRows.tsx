@@ -136,7 +136,7 @@ export function BotHoverCard({
   children,
 }: {
   profile: AgentProfile;
-  reply?: { text: string; at: number };
+  reply?: AgentSession['last_reply'];
   now: number;
   children: (handlers: {
     onMouseEnter: (event: MouseEvent<HTMLElement>) => void;

@@ -26,20 +26,10 @@ export interface ProcessBody {
   sequence_mode?: SequenceMode;
 }
 
-export interface PreviewBody {
-  files: string[];
-  patron: string;
-  secuencia: number;
-  use_filename_seq: boolean;
-  word_separator?: string;
-  key_column?: string;
-  mapping?: Record<string, string>;
-  mapping_path?: string;
-  id_column?: string;
-  rename_column?: string;
-  sequence_mode?: SequenceMode;
-  destino?: string;
-}
+export type PreviewBody = Pick<ProcessBody,
+  | 'files' | 'patron' | 'secuencia' | 'use_filename_seq' | 'word_separator'
+  | 'key_column' | 'mapping' | 'mapping_path' | 'id_column' | 'rename_column' | 'sequence_mode'
+> & Partial<Pick<ProcessBody, 'destino'>>;
 
 export interface PreviewResult {
   preview: PreviewItem[];

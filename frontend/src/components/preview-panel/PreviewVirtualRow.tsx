@@ -1,16 +1,12 @@
+import type { RowItem } from './utils/modalRows';
+import type { RowComponentProps } from 'react-window';
 import React from 'react';
 import { Image as ImageIcon } from 'lucide-react';
 import { getColumnWidthClass, isMonospaceColumn, HighlightMatch, renderStatusBadge } from './dataPreviewFormat';
 import { normalizePreviewValue } from './utils';
 
-interface VirtualRowItem {
-  row: Record<string, unknown>;
-  originalIndex: number;
-  photoInfo: { count: number; files: File[] };
-}
-
 export interface VirtualRowData {
-  rows: VirtualRowItem[];
+  rows: RowItem[];
   visibleHeaders: string[];
   selectedIndex: string;
   focusedRowIndex: number;
@@ -21,11 +17,7 @@ export interface VirtualRowData {
   onHandleRowClick: (idx: number) => void;
 }
 
-type VirtualRowProps = {
-  index: number;
-  style: React.CSSProperties;
-  ariaAttributes: { 'aria-posinset': number; 'aria-setsize': number; role: 'listitem' };
-} & VirtualRowData;
+type VirtualRowProps = RowComponentProps<VirtualRowData>;
 
 const PreviewVirtualRow = React.memo(function PreviewVirtualRowInner({
   ariaAttributes,

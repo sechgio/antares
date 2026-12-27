@@ -1,3 +1,4 @@
+import type { ReportImage } from '../../api/reportsApi';
 import '../technical-reports/technical-reports.css';
 import './informes-v2.css';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
@@ -210,7 +211,7 @@ export default function InformesV2App() {
         if (items.length === 0) throw new Error('No hay informes para exportar');
 
         const localImagePaths: Record<string, string> = {};
-        const imagesById: Record<string, Array<{ path: string; name?: string }>> = {};
+        const imagesById: Record<string, Array<ReportImage>> = {};
         const photosById = buildImagesByRecordId(items.map((report) => report.header), 'photo_id', photos, false);
         for (const report of items) {
           imagesById[report.id] = await preparePhotosForExport(

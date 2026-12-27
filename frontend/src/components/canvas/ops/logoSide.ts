@@ -1,6 +1,4 @@
-import type { CanvasLayer } from '../types';
-
-type LogoSide = 'left' | 'right';
+import type { CanvasLayer, LogoSide } from '../types';
 
 export function logoSideOf(layer: CanvasLayer): LogoSide {
   return layer.meta?.side === 'right' ? 'right' : 'left';

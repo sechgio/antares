@@ -1,23 +1,18 @@
-import type { MutableRefObject, RefObject } from 'react';
-import type { CanvasLayer, CanvasTool } from '../types';
-import { parseMm } from '../types';
+import type { LayerGesture, PointerDownEvent, SelectionPointerEvent } from './artboardGestureTypes';
+import type { MutableRefObject } from 'react';
+import { parseMm, type CanvasLayer, type CanvasTool } from '../types';
 import { clientToMm, isClickPlace, normalizeDrawRect, type DrawRect } from '../ops/drawHelpers';
 import { isSquareConstrainTool } from '../ops/shapePaths';
 import { replaceLayerById } from '../ops/patchLayers';
 import { createGestureRaf } from '../ops/gestureRaf';
-import type { PointerGestureOwner } from '../ops/pointerGestureSession';
 import { bendLineAt, cutLineAt } from '../ops/pathEditGestures';
 import { lineIntersectsPolygon, rectIntersectsPolygon } from '../ops/pathGeometry';
 import { createFrameRectCache } from './frameRectCache';
 
-interface ArtboardToolGestureDeps {
-  frameRef: RefObject<HTMLDivElement | null>;
-  zoomRef: MutableRefObject<number>;
-  layersRef: MutableRefObject<CanvasLayer[]>;
+interface ArtboardToolGestureDeps extends LayerGesture {
   pinchGestureRef: MutableRefObject<boolean>;
   drawStart: MutableRefObject<{ xMm: number; yMm: number } | null>;
   selectedIdsRef: MutableRefObject<string[]>;
-  pointerGestures: PointerGestureOwner;
   selectedIds: string[];
   displayLayers: CanvasLayer[];
   pathEditingLayerId?: string | null;
@@ -27,9 +22,6 @@ interface ArtboardToolGestureDeps {
   onStartPathEdit?: (id: string) => void;
   onChangeLayers: (layers: CanvasLayer[]) => void;
   onSelectIds: (ids: string[]) => void;
-  applyGestureLayers: (layers: CanvasLayer[]) => void;
-  endGesture: () => void;
-  abortGesturePreview: (restore?: { layers: CanvasLayer[]; ids: string[] }) => void;
   setDraft: (draft: DrawRect | null) => void;
   setLassoPts: (pts: Array<{ x: number; y: number }> | null) => void;
 }
@@ -59,7 +51,7 @@ export function createArtboardToolGestures(deps: ArtboardToolGestureDeps) {
     setLassoPts,
   } = deps;
 
-  const beginBend = (e: { stopPropagation: () => void; preventDefault: () => void; clientX: number; clientY: number }) => {
+  const beginBend = (e: PointerDownEvent) => {
     if (!frameRef.current) return;
     e.stopPropagation();
     e.preventDefault();
@@ -95,7 +87,7 @@ export function createArtboardToolGestures(deps: ArtboardToolGestureDeps) {
     });
   };
 
-  const beginCut = (e: { stopPropagation: () => void; preventDefault: () => void; clientX: number; clientY: number }) => {
+  const beginCut = (e: PointerDownEvent) => {
     if (!frameRef.current) return;
     e.stopPropagation();
     e.preventDefault();
@@ -116,7 +108,7 @@ export function createArtboardToolGestures(deps: ArtboardToolGestureDeps) {
     onSelectIds([left.id, right.id]);
   };
 
-  const beginLasso = (e: { stopPropagation: () => void; preventDefault: () => void; clientX: number; clientY: number; shiftKey: boolean }) => {
+  const beginLasso = (e: SelectionPointerEvent) => {
     if (!frameRef.current) return;
     e.stopPropagation();
     e.preventDefault();
@@ -161,7 +153,7 @@ export function createArtboardToolGestures(deps: ArtboardToolGestureDeps) {
     });
   };
 
-  const beginDraw = (e: { stopPropagation: () => void; preventDefault: () => void; clientX: number; clientY: number }) => {
+  const beginDraw = (e: PointerDownEvent) => {
     if (!placing || !onDrawLayer || !frameRef.current) return;
     e.stopPropagation();
     e.preventDefault();

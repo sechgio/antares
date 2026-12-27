@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { api, onNotify } from '../../api';
-import type { ArrastreEntry, AutoImgFolder, AutoImgStatus, AutoImgTab } from './types';
+import type { ArrastreEntry, AutoImgFolder, AutoImgStatus, AutoImgTab, SyncMessage } from './types';
 import GoogleAuthPanel from './components/GoogleAuthPanel';
 import GoogleDrivePanel from './components/GoogleDrivePanel';
 import BdImgTable from './components/BdImgTable';
@@ -53,7 +53,7 @@ export default function AutoIMGApp() {
   });
   const [bootstrapError, setBootstrapError] = useState('');
   const [globalError, setGlobalError] = useState('');
-  const [syncStatus, setSyncStatus] = useState<{ error?: string; result?: string }>({});
+  const [syncStatus, setSyncStatus] = useState<SyncMessage>({});
   const bootstrapRequestRef = useRef(0);
   const bootstrapPromiseRef = useRef<Promise<void> | null>(null);
 

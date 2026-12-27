@@ -1,3 +1,4 @@
+import type { CanvasPreset } from './presets/loadPresets';
 import { createCertLugoPreset, createCertSjlBlancoPreset, createCertSjlGuardaminoPreset } from './presets/certificates';
 import { createFormatEtapasPreset } from './presets/etapas';
 import { createInformeTecnicoPreset } from './presets/informeTecnico';
@@ -18,13 +19,8 @@ import {
   createReservoriosLuriganchoV2Preset,
   createReservoriosVillaSunassPreset,
 } from './presets/reservorios';
-import type { CanvasDocument } from './types';
 
-export const CANVAS_PRESETS: ReadonlyArray<{
-  id: string;
-  label: string;
-  create: (name?: string) => CanvasDocument;
-}> = [
+export const CANVAS_PRESETS: ReadonlyArray<CanvasPreset> = [
   { id: 'report', label: 'Panel fotográfico', create: createReportPreset },
   { id: 'emergencias', label: 'Emergencias', create: createEmergenciasPreset },
   { id: 'format-reservorios', label: 'Formato reservorios', create: createFormatReservoriosPreset },

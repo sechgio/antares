@@ -1,3 +1,4 @@
+import type { VistaType } from '../types';
 import { AnimatePresence } from 'framer-motion';
 import { motion } from '../../../lib/motion';
 import {
@@ -11,7 +12,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import Button from '../../ui/Button';
 
-export type PreviewView = 'list' | 'board' | 'table' | 'calendar' | 'gantt';
+export type PreviewView = VistaType;
 
 export const MOTION_EASE = [0.16, 1, 0.3, 1] as const;
 

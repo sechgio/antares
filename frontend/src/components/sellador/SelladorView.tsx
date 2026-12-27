@@ -30,7 +30,7 @@ import PositionPanel from "./PositionPanel";
 import StampPlacementEditor from "./StampPlacementEditor";
 import PdfPagePreview from "./PdfPagePreview";
 import { loadPdfDocument } from "./pdfjs";
-import { renderOtherPagesPreview } from "./previewRender";
+import { renderOtherPagesPreview, type StampPagePreview } from "./previewRender";
 import {
   buildResolvedPlacements,
   buildStampPlacement,
@@ -88,7 +88,7 @@ export default function SelladorView() {
   const [stampAspect, setStampAspect] = useState(1);
   const [seed, setSeed] = useState(() => randomSeed());
   const [pagePreviews, setPagePreviews] = useState<
-    Array<{ pageNum: number; url: string; stampCount: number }>
+    Array<StampPagePreview>
   >([]);
   const [visibleOtherPages, setVisibleOtherPages] = useState<number[]>([]);
   const [previewLoading, setPreviewLoading] = useState(false);

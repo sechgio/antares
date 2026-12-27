@@ -1,9 +1,10 @@
+import type { CanvasSyncStatus } from '../hooks/useCanvasSync';
 import { memo } from 'react';
 import { CloudCheck, RefreshCw, AlertCircle } from 'lucide-react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 
 interface SyncStatusBadgeProps {
-  status: 'idle' | 'syncing' | 'synced' | 'error';
+  status: CanvasSyncStatus;
 }
 
 export default memo(function SyncStatusBadge({ status }: SyncStatusBadgeProps) {

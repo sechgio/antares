@@ -12,6 +12,8 @@ import {
 } from './previewDpi';
 import type { PdfPageSize, StampRect } from './utils';
 
+export type StampPagePreview = { pageNum: number; url: string; stampCount: number };
+
 const WIDTH_BUCKET = 80;
 const OTHER_PAGES_CACHE_VERSION = 'disp-v1';
 const fileCacheIdentity = createObjectIdentity<File>();
@@ -140,7 +142,7 @@ export async function renderOtherPagesPreview(
     placementsByPage: Map<number, StampRect[]>;
     pageSize: PdfPageSize;
     assignmentCounts: Map<number, number>;
-    onProgress: (previews: Array<{ pageNum: number; url: string; stampCount: number }>) => void;
+    onProgress: (previews: Array<StampPagePreview>) => void;
     isCancelled: () => boolean;
   },
 ): Promise<void> {
@@ -162,7 +164,7 @@ export async function renderOtherPagesPreview(
 
   const bucketedWidth = bucketRenderWidth(containerW);
   const base64Fingerprint = !pdfPath && !pdfFile && pdfBase64 ? hashPdfBase64(pdfBase64) : undefined;
-  const previews: Array<{ pageNum: number; url: string; stampCount: number }> = [];
+  const previews: Array<StampPagePreview> = [];
   const pagesToRender = [...new Set(
     pageNumbers ?? Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) => index + 2),
   )]

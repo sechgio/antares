@@ -19,7 +19,7 @@ import {
 } from '../api/espaciosApi';
 import { pickDefaultColor } from '../utils/colors';
 import { subscribeEspaciosSync, unsubscribeEspaciosSync, type RealtimeStatus } from '../api/realtime';
-import type { BoardColumn, BoardColumnInput, Espacio, Proyecto, Tarea, TareaInput } from '../types';
+import type { BoardColumn, BoardColumnInput, Espacio, Proyecto, Tarea, TareaInput, EspacioPatch, ProyectoPatch, BoardColumnPatch } from '../types';
 import { emitDueNotificationsInvalidate } from '../utils/dueNotificationsBus';
 import { readEspaciosPrefs, writeEspaciosPrefs } from '../utils/sessionPrefs';
 import { reportFrontendError, reportFrontendEvent } from '../../../utils/observability';
@@ -629,7 +629,7 @@ export function useEspaciosSync(userId: string | undefined) {
   );
 
   const patchBoardColumn = useCallback(
-    async (id: string, patch: Partial<Pick<BoardColumn, 'name' | 'color' | 'is_done'>>) => {
+    async (id: string, patch: Omit<BoardColumnPatch, 'sort_order'>) => {
       setBoardColumns((prev) =>
         prev.map((c) => (c.id === id ? { ...c, ...patch } : c)).sort((a, b) => a.sort_order - b.sort_order),
       );
@@ -710,7 +710,7 @@ export function useEspaciosSync(userId: string | undefined) {
   );
 
   const patchEspacio = useCallback(
-    async (id: string, patch: Partial<Pick<Espacio, 'name' | 'color'>>) => {
+    async (id: string, patch: EspacioPatch) => {
       setEspacios((prev) => {
         const next = prev.map((e) => (e.id === id ? { ...e, ...patch } : e));
         return patch.name !== undefined ? [...next].sort((a, b) => a.name.localeCompare(b.name)) : next;
@@ -726,7 +726,7 @@ export function useEspaciosSync(userId: string | undefined) {
   );
 
   const patchProyecto = useCallback(
-    async (id: string, patch: Partial<Pick<Proyecto, 'name' | 'color' | 'is_favorite'>>) => {
+    async (id: string, patch: ProyectoPatch) => {
       setProyectos((prev) => {
         const next = prev.map((p) => (p.id === id ? { ...p, ...patch } : p));
         return patch.name !== undefined ? [...next].sort((a, b) => a.name.localeCompare(b.name)) : next;

@@ -1,5 +1,4 @@
-import type { CanvasDocument, CanvasLayer } from '../types';
-import { DOCUMENT_VERSION, mm, newId, pageCountFromDoc } from '../types';
+import { DOCUMENT_VERSION, mm, newId, pageCountFromDoc, type CanvasPage, type CanvasDocument, type CanvasLayer } from '../types';
 import { expandWithDescendants } from './layerTree';
 
 export const getPageCount = pageCountFromDoc;
@@ -79,7 +78,7 @@ export function removePage(doc: CanvasDocument, pageIndex: number): CanvasDocume
   return { ...doc, pages, layers, guides };
 }
 
-function ensurePages(doc: CanvasDocument): Array<{ id: string; name: string }> {
+function ensurePages(doc: CanvasDocument): Array<CanvasPage> {
   if (doc.pages?.length) return [...doc.pages];
   return Array.from({ length: getPageCount(doc) }, (_, i) => ({
     id: newId(),

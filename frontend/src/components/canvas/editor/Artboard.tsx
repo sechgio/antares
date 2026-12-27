@@ -38,7 +38,7 @@ import {
   type DistanceLabel,
 } from '../ops/guides';
 import { expandWithDescendants } from '../ops/layerTree';
-import { applyWheelBurst } from '../ops/viewportNav';
+import { applyWheelBurst, type Velocity } from '../ops/viewportNav';
 import { CULLING_MARGIN_MM, filterVisibleLayers, reuseIfSameLayers, visiblePageRectMm } from '../ops/viewportCulling';
 import { compositionHiddenLayerIds } from '../ops/booleanOps';
 import { indexComponentMasters } from '../ops/components';
@@ -58,7 +58,7 @@ import {
 import {
   layerSupportsCornerRadius,
 } from '../ops/cornerRadiusGesture';
-import { usePinchZoom } from '../hooks/usePinchZoom';
+import { usePinchZoom, type PinchNav } from '../hooks/usePinchZoom';
 import { ensureLinePath } from '../ops/pathGeometry';
 import { cornerRadiusPx, type CornerId } from '../ops/layerStyle';
 import type {
@@ -89,38 +89,7 @@ import { detectSmartSequence } from '../ops/smartSelection';
 const GUIDE_HIT_PX = 10;
 const GUIDE_LINE_PX = 2;
 
-interface ArtboardProps {
-  document: CanvasDocument;
-  selectedIds: string[];
-  zoom: number;
-  tool: CanvasTool;
-  pan: { x: number; y: number };
-  pageIndex?: number;
-  editingLayerId?: string | null;
-  pathEditingLayerId?: string | null;
-  onPan: (pan: { x: number; y: number }) => void;
-  onSelect: (id: string | null, additive?: boolean) => void;
-  onSelectIds: (ids: string[]) => void;
-  onChangeLayers: (layers: CanvasLayer[]) => void;
-  onPreviewLayers?: (layers: CanvasLayer[]) => void;
-  onCommitGesture?: () => void;
-  onCancelGesture?: () => void;
-  onZoom?: (zoom: number) => void;
-  onDrawLayer?: (tool: CanvasTool, rect: DrawRect) => void;
-  onContextMenu?: (
-    layerId: string | null,
-    clientX: number,
-    clientY: number,
-    pointMm?: { x: number; y: number },
-  ) => void;
-  onStartEdit?: (id: string, opts?: InlineEditStartOpts) => void;
-  onEditValue?: (id: string, value: string, contentHeightPx?: number) => void;
-  onFitTextHeight?: (id: string, contentHeightPx: number) => void;
-  onEditStyle?: (id: string, style: InlineTextStyle) => void;
-  onCommitEdit?: () => void;
-  editingSelectAll?: boolean;
-  editingRange?: InlineSelectionRange | null;
-  onStartPathEdit?: (id: string) => void;
+interface ArtboardGuides {
   onUpsertGuide?: (guide: CanvasGuide) => void;
   onCommitGuideCreate?: (guide: CanvasGuide) => void;
   onMoveGuide?: (id: string, posMm: number) => void;
@@ -130,13 +99,50 @@ interface ArtboardProps {
   showRulers?: boolean;
   snapToGrid?: boolean;
   gridSizeMm?: number;
-  onStartInertia?: (velocity: { vx: number; vy: number }) => void;
-  onCancelInertia?: () => void;
+}
+
+export interface ArtboardInteraction extends ArtboardGuides {
+  document: CanvasDocument;
+  selectedIds: string[];
+  tool: CanvasTool;
+  pageIndex?: number;
+  pathEditingLayerId?: string | null;
+  onSelect: (id: string | null, additive?: boolean) => void;
+  onSelectIds: (ids: string[]) => void;
+  onChangeLayers: (layers: CanvasLayer[]) => void;
+  onCancelGesture?: () => void;
+  onEditStyle?: (id: string, style: InlineTextStyle) => void;
+  editingRange?: InlineSelectionRange | null;
+  onStartPathEdit?: (id: string) => void;
   gestureAbortToken?: number;
   enteredGroupId?: string | null;
   onExitGroupEdit?: () => void;
   eyedropperActive?: boolean;
   onEyedropperPick?: (color: string) => void;
+}
+
+export interface ArtboardEditing {
+  editingLayerId: string | null;
+  onPreviewLayers: (layers: CanvasLayer[]) => void;
+  onCommitGesture: () => void;
+  onDrawLayer: (tool: CanvasTool, rect: DrawRect) => void;
+  onContextMenu: (
+    layerId: string | null,
+    clientX: number,
+    clientY: number,
+    pointMm?: { x: number; y: number },
+  ) => void;
+  onStartEdit: (id: string, opts?: InlineEditStartOpts) => void;
+  onCommitEdit: () => void;
+  editingSelectAll: boolean;
+}
+
+interface ArtboardProps extends ArtboardInteraction, Partial<ArtboardEditing>, PinchNav {
+  onPan: NonNullable<PinchNav['onPan']>;
+  onEditValue?: (id: string, value: string, contentHeightPx?: number) => void;
+  onFitTextHeight?: (id: string, contentHeightPx: number) => void;
+  onStartInertia?: (velocity: Velocity) => void;
+  onCancelInertia?: () => void;
   camera?: {
     subscribe: (listener: (zoom: number, pan: { x: number; y: number }) => void) => () => void;
     getZoom: () => number;

@@ -1,13 +1,13 @@
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import { Check, Flag } from 'lucide-react';
 import StatusPicker from '../StatusPicker';
-import type { BoardColumn, Tarea, TareaStatus, TeamMember } from '../../types';
+import type { Tarea, TeamMember } from '../../types';
 import { formatRelativeDate } from '../../utils/dates';
 import { isOverdue } from '../../utils/filters';
 import { memberName } from '../../utils/members';
 import { columnIsDone } from '../../utils/statusConfig';
 import { priorityMeta } from './taskPriority';
-import { TaskRowActions, TaskSelectCheckbox } from './TaskRowPrimitives';
+import { TaskRowActions, TaskSelectCheckbox, type TaskRowProps } from './TaskRowPrimitives';
 import Button from '@/components/ui/Button';
 
 function AssigneeCell({ members, id }: { members: TeamMember[]; id: string | null }) {
@@ -34,20 +34,7 @@ function AssigneeCell({ members, id }: { members: TeamMember[]; id: string | nul
   );
 }
 
-interface TableTaskRowContentProps {
-  variant: 'grid' | 'table';
-  tarea: Tarea;
-  index: number;
-  members: TeamMember[];
-  columns: BoardColumn[];
-  selectedIds?: Set<string>;
-  selectable: boolean;
-  onToggleSelect?: (id: string) => void;
-  onStatusChange: (id: string, status: TareaStatus) => void;
-  onComplete: (tarea: Tarea) => void;
-  onEdit?: (tarea: Tarea) => void;
-  onDelete: (id: string) => void;
-}
+type TableTaskRowContentProps = TaskRowProps & { index: number; onComplete: (tarea: Tarea) => void };
 
 export default function TableTaskRowContent({
   variant,

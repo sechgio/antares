@@ -1,5 +1,6 @@
+import type { RectMm } from './layerBounds';
 
-import type { CanvasLayer, LayerPath, PathPoint } from '../types';
+import type { CanvasLayer, LayerPath, PathPoint, StrokeCap } from '../types';
 import { mm, newId, parseMm } from '../types';
 import { lineStrokeWidthPx, pxToMm } from './layerStyle';
 
@@ -9,7 +10,7 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-export function parseStrokeCap(raw: string | undefined): 'none' | 'round' | 'square' | 'arrow' {
+export function parseStrokeCap(raw: string | undefined): StrokeCap {
   if (raw === 'round' || raw === 'square' || raw === 'arrow') return raw;
   return 'none';
 }
@@ -392,7 +393,7 @@ export function pointInPolygon(x: number, y: number, polygon: Array<{ x: number;
 }
 
 export function rectIntersectsPolygon(
-  rect: { x: number; y: number; w: number; h: number },
+  rect: RectMm,
   polygon: Array<{ x: number; y: number }>,
 ): boolean {
   const corners = [

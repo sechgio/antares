@@ -1,3 +1,4 @@
+import type { ReportWorkspaceActions } from '../../hooks/useReportWorkspace';
 import { useCallback, useState } from "react";
 import { useToast } from "../../hooks/useToast";
 import { changeLogoFile } from "../../utils/logoFile";
@@ -6,13 +7,7 @@ import { errorMessage } from "@/utils/errors";
 import { technicalReportsApi } from "./api";
 import type { TechnicalReport, TechnicalReportListItem } from "./types";
 
-interface WorkspaceSlice {
-  reports: TechnicalReportListItem[];
-  formData: TechnicalReport | null;
-  hasChanges: boolean;
-  runOperation: (op: () => Promise<void>) => Promise<void>;
-  saveCurrent: () => Promise<TechnicalReport | null>;
-}
+type WorkspaceSlice = Omit<ReportWorkspaceActions<TechnicalReport, TechnicalReportListItem>, 'setMobileTab'>;
 
 export function useTechnicalReportsActions(workspace: WorkspaceSlice) {
   const { addToast } = useToast();

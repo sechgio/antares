@@ -1,9 +1,10 @@
+import type { ReportStatus } from '../../types/reports';
 import { FileText, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import Button from '../ui/Button';
 import type { FichaTecnicaListItem } from './types';
 
-type StatusFilter = 'all' | 'draft' | 'completed';
+type StatusFilter = 'all' | ReportStatus;
 
 interface Props {
   fichas: FichaTecnicaListItem[];

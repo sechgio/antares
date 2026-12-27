@@ -13,7 +13,7 @@ import {
 import type { PdfQuality } from '../../../utils/pdfAssets';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import type { GenerateExportScope } from '../ops/generateExport';
-import type { CanvasDocumentSummary } from '../types';
+import type { CanvasDocumentSummary, ExportColorMode } from '../types';
 import { CanvasToggle } from './CanvasControls';
 import { GenerateSegmented, GenerateStep } from './GenerateWizardChrome';
 import CanvasSelect from './CanvasSelect';
@@ -66,8 +66,8 @@ export interface GenerateSidebarProps {
   onExportScope: (v: GenerateExportScope) => void;
   pdfQuality: PdfQuality;
   onPdfQuality: (v: PdfQuality) => void;
-  colorMode: 'rgb' | 'cmyk';
-  onColorMode: (v: 'rgb' | 'cmyk') => void;
+  colorMode: ExportColorMode;
+  onColorMode: (v: ExportColorMode) => void;
   colorProfile: string;
   onColorProfile: (v: string) => void;
   bleedMm: number;

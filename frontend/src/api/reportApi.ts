@@ -21,6 +21,15 @@ export interface ReportImportEnvelope {
   total_rows_in_file?: number;
 }
 
+export interface ReportImportBody {
+  filename: string;
+  content_b64: string;
+}
+
+export interface ReportImportOptions extends ReportImportBody {
+  plantilla?: string;
+}
+
 interface ReportApiSpec<TReport> {
   list: (params: { summary: boolean }) => Promise<ReportListEnvelope>;
   get: (id: string) => Promise<ReportItemEnvelope<TReport>>;
@@ -28,8 +37,8 @@ interface ReportApiSpec<TReport> {
   update: (id: string, item: Partial<TReport>) => Promise<ReportItemEnvelope<TReport>>;
   delete: (id: string) => Promise<unknown>;
   clear: () => Promise<unknown>;
-  previewImport: (params: { filename: string; content_b64: string; plantilla?: string }) => Promise<ReportImportPreview>;
-  importFile: (params: { filename: string; content_b64: string }) => Promise<ReportImportEnvelope>;
+  previewImport: (params: ReportImportOptions) => Promise<ReportImportPreview>;
+  importFile: (params: ReportImportBody) => Promise<ReportImportEnvelope>;
 }
 
 interface ReportListResult<TListItem> {

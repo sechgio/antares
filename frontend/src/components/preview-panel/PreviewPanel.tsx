@@ -3,26 +3,25 @@ import { formatDateValue, escapeHtml, normalizePreviewValue, chunkItems } from '
 import { sanitizeHtmlForPreview } from '../../../../shared/html-sanitizer.js';
 import { TEMPLATE_KEY_MAP } from './constants';
 
-interface PreviewPanelProps {
+export type CustomTemplate = { name: string; content: string };
+export type CustomColumn = { id: string; name: string; mappedTo?: string };
+
+interface PreviewContent {
   data?: Record<string, unknown> | null;
   images?: File[];
   mappings?: Record<string, string>;
   logoLeft?: string | null;
   logoRight?: string | null;
-  customTemplate?: { name: string; content: string } | null;
-  customColumns?: Array<{ id: string; name: string; mappedTo?: string }>;
+  customTemplate?: CustomTemplate | null;
+  customColumns?: CustomColumn[];
+}
+
+interface PreviewPanelProps extends PreviewContent {
   isFocusMode?: boolean;
 }
 
-interface RenderPreviewHtmlOptions {
-  data?: Record<string, unknown> | null;
-  images?: File[];
+interface RenderPreviewHtmlOptions extends PreviewContent {
   imageUrls?: string[];
-  mappings?: Record<string, string>;
-  logoLeft?: string | null;
-  logoRight?: string | null;
-  customTemplate?: { name: string; content: string } | null;
-  customColumns?: Array<{ id: string; name: string; mappedTo?: string }>;
 }
 
 const EMPTY_PIXEL = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'%3E%3C/svg%3E";
@@ -39,7 +38,7 @@ function isMaquinaBaldeTemplate(template?: { name?: string } | null): boolean {
   return normalized === KNOWN_TEMPLATES.maquinaBalde || normalized.includes('maquina-balde');
 }
 
-function isMaqBaldeTemplate(template?: { name?: string; content?: string } | null): boolean {
+function isMaqBaldeTemplate(template?: Partial<CustomTemplate> | null): boolean {
   if (!template) return false;
   if (isMaquinaBaldeTemplate(template)) return false;
   const normalized = String(template.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -48,7 +47,7 @@ function isMaqBaldeTemplate(template?: { name?: string; content?: string } | nul
   return content.includes("row.get('titulo'") || content.includes("row.get('direcciones_afectadas'") || content.includes('photo-cell-photo-3');
 }
 
-function isFixedA4TemplatePreview(template?: { name?: string; content?: string } | null): boolean {
+function isFixedA4TemplatePreview(template?: Partial<CustomTemplate> | null): boolean {
   return template?.name === KNOWN_TEMPLATES.reportVolanteo || isMaqBaldeTemplate(template) || isMaquinaBaldeTemplate(template);
 }
 
@@ -272,7 +271,7 @@ function processJinja2Template(
   logoLeft: string,
   logoRight: string,
   mappings: Record<string, string>,
-  customColumns: Array<{ id: string; name: string }>
+  customColumns: Array<Pick<CustomColumn, 'id' | 'name'>>
 ): string {
   const imageCount = images.length;
 
@@ -439,14 +438,14 @@ function processJinja2Template(
 }
 
 function renderCustomTemplate(
-  template: { name: string; content: string },
+  template: CustomTemplate,
   data: Record<string, unknown> | null | undefined,
   images: File[],
   imageUrls: string[],
   logoLeft: string,
   logoRight: string,
   mappings: Record<string, string>,
-  customColumns: Array<{ id: string; name: string }>
+  customColumns: Array<Pick<CustomColumn, 'id' | 'name'>>
 ): string {
   if (isMaquinaBaldeTemplate(template)) {
     return buildMaquinaBaldePreviewHtml(data || {}, images, imageUrls, logoLeft, logoRight);

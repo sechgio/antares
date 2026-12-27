@@ -9,9 +9,11 @@ let deleteIndex: { raw: string; ids: string[]; members: ReadonlySet<string> } = 
   raw: '[]', ids: [], members: new Set(),
 };
 
+export type CanvasPushOptions = { forceResurrect?: boolean };
+
 type PendingCanvasPush = {
   id: string;
-  options?: { forceResurrect?: boolean };
+  options?: CanvasPushOptions;
   waitingForConflict?: true;
 };
 

@@ -1,8 +1,10 @@
-import type { FillContext } from './renderHtml';
-import { mergeCanvasHtmlDocuments, renderCanvasHtml } from './renderHtml';
+import { mergeCanvasHtmlDocuments, renderCanvasHtml, type FillContext } from './renderHtml';
 import type { CanvasDocument } from '../types';
 import { getActivePageLayers, getPageCount, templateImagesPerPage } from '../ops/pages';
 import { yieldToMain } from '../../../utils/async';
+
+type PageRenderOptions = { imagesPerPage?: number; forScreen?: boolean };
+type PlannedPage = { pageDoc: CanvasDocument; pageCtx: FillContext };
 
 function chunkArray<T>(items: T[], perPage: number): T[][] {
   if (perPage <= 0) return items.length ? [items] : [[]];
@@ -20,7 +22,7 @@ export function chunkImages(images: string[], perPage: number): string[][] {
 export function renderMultiPageHtml(
   doc: CanvasDocument,
   ctx: FillContext,
-  options?: { imagesPerPage?: number; forScreen?: boolean },
+  options?: PageRenderOptions,
 ): string {
   const plan = planMultiPageRender(doc, ctx, options);
   return mergeCanvasHtmlDocuments(
@@ -31,7 +33,7 @@ export function renderMultiPageHtml(
 export async function renderMultiPageHtmlAsync(
   doc: CanvasDocument,
   ctx: FillContext,
-  options?: { imagesPerPage?: number; forScreen?: boolean },
+  options?: PageRenderOptions,
 ): Promise<string> {
   const plan = planMultiPageRender(doc, ctx, options);
   const out: string[] = [];
@@ -47,8 +49,8 @@ export async function renderMultiPageHtmlAsync(
 export function planMultiPageRender(
   doc: CanvasDocument,
   ctx: FillContext,
-  options?: { imagesPerPage?: number },
-): Array<{ pageDoc: CanvasDocument; pageCtx: FillContext }> {
+  options?: Pick<PageRenderOptions, 'imagesPerPage'>,
+): Array<PlannedPage> {
   const slotPages = new Set<number>();
   for (const layer of doc.layers) {
     if (layer.type !== 'imageSlot') continue;
@@ -75,13 +77,13 @@ export function planMultiPageRender(
     sourcePage: number,
     images: string[],
     imageMeta: FillContext['imageMeta'],
-  ): { pageDoc: CanvasDocument; pageCtx: FillContext } => ({
+  ): PlannedPage => ({
     pageDoc: { ...doc, layers: getActivePageLayers(doc, sourcePage) },
     pageCtx: { ...ctx, images, imageMeta },
   });
 
   if (hasSlots && useImagePagination) {
-    const plan: Array<{ pageDoc: CanvasDocument; pageCtx: FillContext }> = [];
+    const plan: Array<PlannedPage> = [];
     for (let i = 0; i < firstSlotPage; i += 1) {
       plan.push(slice(i, [], emptyMeta));
     }
@@ -128,8 +130,8 @@ export function planMultiPageRender(
 export function planMultiPageDocuments(
   doc: CanvasDocument,
   ctx: FillContext,
-  options?: { imagesPerPage?: number },
-): Array<{ pageDoc: CanvasDocument; pageCtx: FillContext }> {
+  options?: Pick<PageRenderOptions, 'imagesPerPage'>,
+): Array<PlannedPage> {
   return planMultiPageRender(doc, ctx, options).map(({ pageDoc, pageCtx }) => ({
     pageDoc: {
       ...pageDoc,

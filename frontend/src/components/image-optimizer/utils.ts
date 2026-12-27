@@ -1,4 +1,6 @@
+import type { OptimizerSaveFilesBody } from '../../api/toolsApi';
 import {
+  type ProcessScope,
   ASPECT_RATIO_OPTIONS,
   AspectRatio,
   BatchSettings,
@@ -344,11 +346,11 @@ export function syncStaleState(items: ImageItem[], settings: BatchSettings): Ima
   });
 }
 
-export function getEligibleItems(items: ImageItem[], scope: 'all' | 'selected' = 'all'): ImageItem[] {
+export function getEligibleItems(items: ImageItem[], scope: ProcessScope = 'all'): ImageItem[] {
   return items.filter((item) => !item.excluded && (scope === 'all' || item.selected));
 }
 
-export function getDownloadableItems(items: ImageItem[], settings: BatchSettings, scope: 'all' | 'selected' = 'all'): ImageItem[] {
+export function getDownloadableItems(items: ImageItem[], settings: BatchSettings, scope: ProcessScope = 'all'): ImageItem[] {
   return getEligibleItems(items, scope).filter((item) => {
     if (isItemDirectExport(item, settings)) {
       return true;
@@ -357,7 +359,7 @@ export function getDownloadableItems(items: ImageItem[], settings: BatchSettings
   });
 }
 
-export function getProcessableItems(items: ImageItem[], settings: BatchSettings, scope: 'all' | 'selected' = 'all'): ImageItem[] {
+export function getProcessableItems(items: ImageItem[], settings: BatchSettings, scope: ProcessScope = 'all'): ImageItem[] {
   return getEligibleItems(items, scope).filter((item) => {
     if (isItemDirectExport(item, settings)) {
       return false;
@@ -436,16 +438,9 @@ export function revokeItemUrls(item: ImageItem): void {
 export const SAVE_CHUNK_SIZE = 25;
 const SAVE_CHUNK_MAX_BYTES = 48 * 1024 * 1024;
 
-type OptimizerSaveFilePayload = {
-  filename: string;
-  file_token?: string;
-  content_b64?: string;
-};
+type OptimizerSaveFilePayload = OptimizerSaveFilesBody['files'][number];
 
-type OptimizerSaveFilesFn = (body: {
-  files: OptimizerSaveFilePayload[];
-  output_folder: string;
-}) => Promise<{ saved_count?: number; skipped_count?: number } | null | undefined>;
+type OptimizerSaveFilesFn = (body: OptimizerSaveFilesBody) => Promise<{ saved_count?: number; skipped_count?: number } | null | undefined>;
 
 type SaveEntriesInChunksResult = {
   saved_count: number;

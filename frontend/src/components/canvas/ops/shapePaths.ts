@@ -1,6 +1,5 @@
 
-import type { CanvasLayer } from '../types';
-import { parseMm } from '../types';
+import { parseMm, type CanvasLayer, type CanvasLayerType } from '../types';
 
 const SHAPE_CLIP_PATHS = {
   polygon: 'polygon(50% 0%, 0% 100%, 100% 100%)',
@@ -80,7 +79,7 @@ export function clipPathForLayer(
   return clipPathForOperandLayer(layer);
 }
 
-const SHAPE_TOOLS = new Set([
+const SHAPES = [
   'rect',
   'ellipse',
   'line',
@@ -90,18 +89,10 @@ const SHAPE_TOOLS = new Set([
   'diamond',
   'hexagon',
   'pentagon',
-]);
+] as const satisfies readonly CanvasLayerType[];
 
-export type ShapeTool =
-  | 'rect'
-  | 'ellipse'
-  | 'line'
-  | 'arrow'
-  | 'polygon'
-  | 'star'
-  | 'diamond'
-  | 'hexagon'
-  | 'pentagon';
+export type ShapeTool = typeof SHAPES[number];
+const SHAPE_TOOLS = new Set<string>(SHAPES);
 
 export function isShapeTool(tool: string): tool is ShapeTool {
   return SHAPE_TOOLS.has(tool);

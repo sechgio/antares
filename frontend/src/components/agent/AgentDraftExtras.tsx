@@ -1,5 +1,5 @@
 import { Reply, Sparkles, X } from 'lucide-react';
-import type { AgentFilePreviewTarget } from '../../api/agentApi';
+import type { FilePreviewRequest } from './filePreviewContext';
 import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import { FileCard } from './ContextChips';
@@ -22,7 +22,7 @@ export function AgentDraftExtras({
   activeSkill: Drafts['current']['skill'];
   focusInput: () => void;
   setBrowserOpen: (open: boolean) => void;
-  setFilePreview: (preview: { sessionId: string; target: AgentFilePreviewTarget } | null) => void;
+  setFilePreview: (preview: FilePreviewRequest | null) => void;
 }) {
   const { reply } = drafts.current;
   return (

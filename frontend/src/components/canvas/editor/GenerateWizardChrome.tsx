@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CheckCircle, ChevronDown } from 'lucide-react';
-import { CanvasSegmented } from './CanvasControls';
+import { CanvasSegmented, type SegmentOption } from './CanvasControls';
 import Button from '@/components/ui/Button';
 
 interface StepProps {
@@ -98,7 +98,7 @@ export function GenerateSegmented<T extends string>({
 }: {
   value: T;
   onChange: (next: T) => void;
-  options: Array<{ value: T; label: string }>;
+  options: Array<SegmentOption<T>>;
   'aria-label'?: string;
 }) {
   return (

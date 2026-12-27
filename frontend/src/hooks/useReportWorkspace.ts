@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReportImportPreview } from '../api/reportApi';
+import type { ReportImportPreview, createReportApi } from '../api/reportApi';
 import { fileToBase64 } from '../utils/pdfAssets';
 import { useDialog } from './useDialog';
 import { useToast } from './useToast';
@@ -26,16 +26,17 @@ function confirmImport(filename: string, preview: ReportImportPreview, dialog: R
   });
 }
 
-export interface ReportWorkspaceApi<TReport, TListItem> {
-  list: (summary?: boolean) => Promise<{ reports: TListItem[] }>;
-  get: (id: string) => Promise<TReport>;
-  create: () => Promise<TReport>;
-  update: (id: string, report: TReport) => Promise<TReport>;
-  delete: (id: string) => Promise<unknown>;
-  clear: () => Promise<unknown>;
-  previewImport: (filename: string, content: string, extra?: Record<string, unknown>) => Promise<ReportImportPreview>;
-  importFile: (filename: string, content_b64: string, extra?: Record<string, unknown>) => Promise<{ imported_count: number }>;
-}
+type ReportApi<TReport, TListItem> = ReturnType<typeof createReportApi<TReport, TListItem>>;
+
+export type ReportWorkspaceApi<TReport, TListItem> = Pick<
+  ReportApi<TReport, TListItem>,
+  'list' | 'get' | 'update' | 'delete' | 'clear' | 'previewImport' | 'importFile'
+> & { create: () => Promise<TReport> };
+
+export type ReportWorkspaceActions<TReport extends { id: string }, TListItem> = Pick<
+  ReturnType<typeof useReportWorkspace<TReport, TListItem>>,
+  'reports' | 'formData' | 'hasChanges' | 'runOperation' | 'saveCurrent' | 'setMobileTab'
+>;
 
 export type ReportWorkspaceMobileTab = 'db' | 'preview' | 'form';
 

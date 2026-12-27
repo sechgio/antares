@@ -35,11 +35,11 @@ export interface BoardColumn {
   updated_at: string;
 }
 
-export interface BoardColumnInput {
-  name: string;
-  color?: string;
-  is_done?: boolean;
-}
+export type EspacioPatch = Partial<Pick<Espacio, 'name' | 'color'>>;
+export type ProyectoPatch = Partial<Pick<Proyecto, 'name' | 'color' | 'is_favorite'>>;
+export type BoardColumnPatch = Partial<Pick<BoardColumn, 'name' | 'color' | 'is_done' | 'sort_order'>>;
+
+export type BoardColumnInput = Pick<BoardColumn, 'name'> & Partial<Pick<BoardColumn, 'color' | 'is_done'>>;
 
 export interface Tarea {
   id: string;
@@ -97,14 +97,16 @@ export interface MyTask extends Tarea {
   status_is_done: boolean;
 }
 
-export interface MyTaskOrigin {
-  proyecto_id: string;
-  proyecto_name: string;
-  espacio_id: string;
-  espacio_name: string;
-}
+export type MyTaskOrigin = Pick<MyTask, 'proyecto_id' | 'proyecto_name' | 'espacio_id' | 'espacio_name'>;
 
 type MyTasksCompletionFilter = 'open' | 'completed' | 'all';
+
+export type DueSoonTareaRow = Pick<Tarea, 'id' | 'title' | 'status' | 'proyecto_id'> &
+  Pick<MyTask, 'proyecto_name' | 'status_is_done'> & {
+    due_date: string;
+    espacio_id: string | null;
+    espacio_name: string | null;
+  };
 
 export interface MyTasksFilters {
   search: string;
@@ -127,16 +129,9 @@ export interface TeamMember {
   display_name: string;
 }
 
-export interface TareaInput {
-  title: string;
-  description?: string | null;
-  status?: TareaStatus;
-  priority?: TareaPriority;
-  assignee_id?: string | null;
-  start_date?: string | null;
-  due_date?: string | null;
-  sort_order?: number;
-}
+export type TareaInput = Pick<Tarea, 'title'> & Partial<Pick<Tarea,
+  'description' | 'status' | 'priority' | 'assignee_id' | 'start_date' | 'due_date' | 'sort_order'
+>>;
 
 export interface TareaFilters {
   search: string;

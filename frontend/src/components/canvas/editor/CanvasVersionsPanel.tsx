@@ -1,15 +1,9 @@
+import type { CanvasVersionEntry } from '../sync/canvasCloudSync';
 import { memo, useEffect, useState } from 'react';
 import { History, RotateCcw, RefreshCw, AlertCircle, Clock, User } from 'lucide-react';
 import type { CanvasDocument } from '../types';
 import Button from '@/components/ui/Button';
 import { errorMessage } from '@/utils/errors';
-
-type CanvasVersionEntry = {
-  id: string;
-  created_at: string;
-  created_by: string | null;
-  label?: string | null;
-};
 
 interface CanvasVersionsPanelProps {
   documentId: string;

@@ -7,7 +7,7 @@ import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import type { AnnotationPage, AnnotationSource } from './annotationSource';
 import { annotationNotes, bounds, drawMark, ink, moved, type Mark, type Point } from './annotationMarks';
 
-type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'step';
+type ShapeKind = Exclude<Mark['kind'], 'pen' | 'text' | 'pick'>;
 type Tool = 'select' | 'pen' | 'text' | ShapeKind;
 
 const SHAPES: { id: ShapeKind; label: string; icon: ReactElement }[] = [

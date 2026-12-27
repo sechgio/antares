@@ -1,7 +1,8 @@
+import type { DocumentFormat } from '@/utils/deliverRenderedDocument';
 import Button from '@/components/ui/Button';
 interface Props {
-  format: 'pdf' | 'docx';
-  onFormatChange: (format: 'pdf' | 'docx') => void;
+  format: DocumentFormat;
+  onFormatChange: (format: DocumentFormat) => void;
 }
 
 export default function ExportBar({ format, onFormatChange }: Props) {

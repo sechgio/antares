@@ -1,3 +1,4 @@
+import type { TelemetryMetric } from '../api/toolsApi';
 import { api } from '../api';
 
 let inited = false;
@@ -9,14 +10,7 @@ function shouldSample(): boolean {
   return Math.random() < 0.1;
 }
 
-type RumMetric = {
-  name: string;
-  value: number;
-  rating: string;
-  delta: number;
-  id: string;
-  navigationType?: string;
-};
+type RumMetric = TelemetryMetric & Required<Pick<TelemetryMetric, 'rating' | 'delta' | 'id'>>;
 
 function buildTelemetryPayload(metric: RumMetric) {
   return {

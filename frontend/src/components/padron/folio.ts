@@ -68,11 +68,21 @@ export function createDefaultFolioConfig(): FolioConfig {
   };
 }
 
+export interface PageFolioProps {
+  pageNumber: number;
+  totalPages: number;
+  pageNumberStyle?: PageNumberStyle;
+  pageNumberSize?: PageNumberSize;
+  pageNumberFontStyle?: PageNumberFontStyle;
+}
+
+type FolioAppearance = { fontSize?: string; fontWeight?: number; fontStyle?: Extract<PageNumberFontStyle, 'normal' | 'italic'> };
+
 export function getPageNumberAppearanceStyle(
   size: PageNumberSize = 'auto',
   fontStyle: PageNumberFontStyle = 'auto',
-): { fontSize?: string; fontWeight?: number; fontStyle?: 'normal' | 'italic' } {
-  const style: { fontSize?: string; fontWeight?: number; fontStyle?: 'normal' | 'italic' } = {};
+): FolioAppearance {
+  const style: FolioAppearance = {};
   if (size !== 'auto') {
     style.fontSize = `${PAGE_NUMBER_SIZE_PX[size]}px`;
   }

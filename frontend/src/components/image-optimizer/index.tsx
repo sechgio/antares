@@ -17,7 +17,7 @@ import {
   throwIfAborted,
 } from './concurrency';
 import { DEFAULT_BATCH_SETTINGS, IMAGE_OPTIMIZER_PRESETS, cloneSettings } from './presets';
-import { BatchSettings, CropOffset, ImageItem, PresetId } from './types';
+import { BatchSettings, CropOffset, ImageItem, PresetId, type ViewMode, type ProcessScope, type PreviewTab } from './types';
 import {
   buildExportNameMap,
   buildZipFilename,
@@ -52,13 +52,13 @@ export default function ImageOptimizer() {
   const [settings, setSettings] = useState<BatchSettings>(DEFAULT_BATCH_SETTINGS);
   const [activePresetId, setActivePresetId] = useState<PresetId | null>(null);
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
-  const [previewTab, setPreviewTab] = useState<'original' | 'crop' | 'result' | 'compare'>('original');
+  const [previewTab, setPreviewTab] = useState<PreviewTab>('original');
   const [isDragActive, setIsDragActive] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingProgress, setProcessingProgress] = useState({ current: 0, total: 0 });
   const [processingMessage, setProcessingMessage] = useState('');
   const [cropEditorItemId, setCropEditorItemId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'grid' | 'single'>('grid');
+  const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef<ImageItem[]>([]);
@@ -258,7 +258,7 @@ export default function ImageOptimizer() {
 
   const stats = useMemo(() => getStats(items, settings), [items, settings]);
   const selectedCount = stats.selectedCount;
-  const activeScope: 'all' | 'selected' = selectedCount > 0 ? 'selected' : 'all';
+  const activeScope: ProcessScope = selectedCount > 0 ? 'selected' : 'all';
   const scopedItems = useMemo(() => getEligibleItems(items, activeScope), [activeScope, items]);
   const downloadableItems = useMemo(() => getDownloadableItems(items, settings, activeScope), [activeScope, items, settings]);
   const processableItems = useMemo(() => getProcessableItems(items, settings, activeScope), [activeScope, items, settings]);
@@ -542,7 +542,7 @@ export default function ImageOptimizer() {
     await downloadItems([item]);
   }, [addToast, collectDownloadEntries, downloadItems, t, writeEntriesToFolder]);
 
-  const handleProcessScope = useCallback(async (scope: 'all' | 'selected') => {
+  const handleProcessScope = useCallback(async (scope: ProcessScope) => {
     const targets = getProcessableItems(itemsRef.current, settingsRef.current, scope);
     if (targets.length === 0) {
       await downloadItems(getDownloadableItems(itemsRef.current, settingsRef.current, scope));

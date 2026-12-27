@@ -1,3 +1,4 @@
+import type { MascotMovement } from '../layout/PetMascot';
 import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Search, Check, RefreshCw, ChevronLeft, ChevronRight, PawPrint } from 'lucide-react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
@@ -143,7 +144,7 @@ export default function PetdexView() {
   const [activePet, setActivePet] = useState(() => localStorage.getItem('petdex_active_pet') || 'belayer-cat');
   const [scale, setScale] = useState(() => Number(localStorage.getItem('petdex_scale')) || 1.0);
   const [opacity, setOpacity] = useState(() => Number(localStorage.getItem('petdex_opacity')) || 100);
-  const [movement, setMovement] = useState<'static' | 'walk'>(() => (localStorage.getItem('petdex_movement') as 'static' | 'walk') || 'walk');
+  const [movement, setMovement] = useState<MascotMovement>(() => (localStorage.getItem('petdex_movement') as MascotMovement) || 'walk');
 
   const initialCache = readManifestCache();
   const [pets, setPets] = useState<Pet[]>(() => initialCache?.pets ?? []);
@@ -229,7 +230,7 @@ export default function PetdexView() {
     window.dispatchEvent(new Event('petdex-config-changed'));
   };
 
-  const handleChangeMovement = (val: 'static' | 'walk') => {
+  const handleChangeMovement = (val: MascotMovement) => {
     setMovement(val);
     saveSetting('petdex_movement', val);
     window.dispatchEvent(new Event('petdex-config-changed'));

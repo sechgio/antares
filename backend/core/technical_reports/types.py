@@ -72,39 +72,33 @@ class TechnicalInspection(TypedDict):
 TechnicalDiameterMap = dict[str, int]
 
 
-class TechnicalValvulas(TypedDict):
+class _EquipmentData(TypedDict):
     diametros: TechnicalDiameterMap
-    impulsion: TechnicalDiameterMap
     aduccion: TechnicalDiameterMap
-    bypass: TechnicalDiameterMap
     desague: TechnicalDiameterMap
     operativas: int
     no_operativas: int
+    observaciones_aduccion: str
+    sugerencias_aduccion: str
+    observaciones_desague: str
+    sugerencias_desague: str
+
+
+class TechnicalValvulas(_EquipmentData):
+    impulsion: TechnicalDiameterMap
+    bypass: TechnicalDiameterMap
     observaciones_conduccion: str
     sugerencias_conduccion: str
     observaciones_impulsion: str
     sugerencias_impulsion: str
-    observaciones_aduccion: str
-    sugerencias_aduccion: str
     observaciones_bypass: str
     sugerencias_bypass: str
-    observaciones_desague: str
-    sugerencias_desague: str
 
 
-class TechnicalCanastillas(TypedDict):
-    diametros: TechnicalDiameterMap
-    aduccion: TechnicalDiameterMap
+class TechnicalCanastillas(_EquipmentData):
     succion: TechnicalDiameterMap
-    desague: TechnicalDiameterMap
-    operativas: int
-    no_operativas: int
-    observaciones_aduccion: str
-    sugerencias_aduccion: str
     observaciones_succion: str
     sugerencias_succion: str
-    observaciones_desague: str
-    sugerencias_desague: str
 
 
 class TechnicalMedidas(TypedDict):

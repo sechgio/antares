@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import Button from '../ui/Button';
-import type { PreviewData, Result } from './ubicacionesTypes';
+import type { PreviewData, Result, ManualData, InputMode } from './ubicacionesTypes';
 
 export const EmptyPreviewPanel: React.FC<{ formato: string }> = ({ formato }) => (
   <div className="flex-1 flex flex-col overflow-hidden">
@@ -63,13 +63,8 @@ export const RealPreviewPanel: React.FC<{
   onPrev: () => void;
   onNext: () => void;
   onRefresh: () => void;
-  inputMode?: 'excel' | 'manual';
-  manualData?: {
-    cod_componente: string;
-    direccion: string;
-    localidad: string;
-    distrito: string;
-  };
+  inputMode?: InputMode;
+  manualData?: Pick<ManualData, 'cod_componente' | 'direccion' | 'localidad' | 'distrito'>;
 }> = ({
   preview: activePreview,
   loading,

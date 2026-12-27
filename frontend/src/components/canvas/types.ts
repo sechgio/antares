@@ -166,7 +166,7 @@ interface VariantDataBinding {
 export interface LayerMeta {
   key?: string;
   fallback?: string;
-  side?: 'left' | 'right';
+  side?: LogoSide;
   index?: number;
   cols?: number;
   rows?: number;
@@ -235,15 +235,20 @@ export interface CanvasSharedStyle {
   cssVars: Partial<LayerCssVars>;
 }
 
+export type CanvasPageSize = { widthMm: number; heightMm: number };
+export type CanvasPage = { id: string; name: string };
+export type ExportColorMode = 'rgb' | 'cmyk';
+export type LogoSide = 'left' | 'right';
+
 export interface CanvasDocument {
   version: 1 | typeof DOCUMENT_VERSION;
   id: string;
   name: string;
   updatedAt?: string;
-  page: { widthMm: number; heightMm: number };
+  page: CanvasPageSize;
   layers: CanvasLayer[];
   fields: CanvasFieldDef[];
-  pages?: Array<{ id: string; name: string }>;
+  pages?: Array<CanvasPage>;
   settings?: {
     imagesPerPage?: number;
     gridRules?: GridRule[];
@@ -263,11 +268,7 @@ export function resolvePageMarginMm(settings?: CanvasDocument['settings']): numb
   return n;
 }
 
-export interface CanvasDocumentSummary {
-  id: string;
-  name: string;
-  updatedAt?: string;
-}
+export type CanvasDocumentSummary = Pick<CanvasDocument, 'id' | 'name' | 'updatedAt'>;
 
 export function newId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {

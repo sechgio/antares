@@ -1,5 +1,5 @@
 import { isSafeDataUrl } from '../../../../../shared/html-sanitizer.js';
-import type { CanvasDocument, CanvasLayer } from '../types';
+import type { CanvasDocument, CanvasLayer, ExportColorMode } from '../types';
 import type { CanvasDiff, HistoryStep } from './canvasDiff';
 import { isHistoryStepDiff } from './canvasDiff';
 import { reportFrontendEvent } from '../../../utils/observability';
@@ -461,7 +461,7 @@ export async function embedManagedBlobsAsDataUrls(doc: CanvasDocument): Promise<
 
 export async function prepareDocumentImagesForExport(
   doc: CanvasDocument,
-  options?: { mode?: 'rgb' | 'cmyk' },
+  options?: { mode?: ExportColorMode },
 ): Promise<CanvasDocument> {
   if (options?.mode === 'cmyk') {
     return prepareDocumentImagesForCmykExport(doc);

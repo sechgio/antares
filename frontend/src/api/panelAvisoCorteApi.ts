@@ -1,3 +1,4 @@
+import type { DocumentLogos, RenderedDocumentResponse } from '../utils/deliverRenderedDocument';
 import type { PanelMatchResponse, PanelVM } from '../components/panel-aviso-corte/types';
 import { _invoke } from './core';
 
@@ -16,13 +17,13 @@ export const panelAvisoCorteApi = {
   }) => _invoke<PanelMatchResponse | { sourceMissing: true }>('panel_aviso_corte_compute_match', body),
   panelAvisoCorteRenderPdf: (body: {
     panels: Array<Record<string, unknown>> | PanelVM[];
-    logos: { left_b64?: string; right_b64?: string };
+    logos: DocumentLogos;
     images: Record<string, string>;
     image_paths?: Record<string, string>;
     format?: string;
     template_id?: string;
     output_path?: string;
     export_mode?: string;
-  }) => _invoke<{ content_base64: string; saved_path?: string; filename: string; format?: string; mime_type?: string }>('panel_aviso_corte_render_pdf', body),
+  }) => _invoke<RenderedDocumentResponse>('panel_aviso_corte_render_pdf', body),
   panelAvisoCorteTemplate: (body: { output_path: string; overwrite?: boolean }) => _invoke<{ path: string }>('panel_aviso_corte_template', body),
 };

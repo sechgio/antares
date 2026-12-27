@@ -1,3 +1,4 @@
+import type { DocumentFormat } from '@/utils/deliverRenderedDocument';
 import { useCallback, useMemo, useState } from 'react';
 import { AlertTriangle, Download, Loader2 } from 'lucide-react';
 import { useToast } from '../../hooks/useToast';
@@ -31,7 +32,7 @@ export default function PanelAvisoCorteApp() {
   const session = usePanelSession();
   const { addToast } = useToast();
   const { confirm } = useDialog();
-  const [exportFormat, setExportFormat] = useState<'pdf' | 'docx'>('pdf');
+  const [exportFormat, setExportFormat] = useState<DocumentFormat>('pdf');
   const templateId: PanelTemplateId = DEFAULT_PANEL_TEMPLATE;
 
   const imagesMap = useMemo(() => {
@@ -130,7 +131,7 @@ export default function PanelAvisoCorteApp() {
             <ThemedSelect
               aria-label="Formato de exportación"
               value={exportFormat}
-              onChange={(value) => setExportFormat(value as 'pdf' | 'docx')}
+              onChange={(value) => setExportFormat(value as DocumentFormat)}
               options={[
                 { value: 'pdf', label: 'PDF' },
                 { value: 'docx', label: 'Word' },

@@ -1,3 +1,4 @@
+import type { ZOrderCallbacks } from './types';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   AlignCenterHorizontal,
@@ -99,12 +100,7 @@ export function ZOrderButtons({
   onBringForward,
   onSendBackward,
   onSendBack,
-}: {
-  onBringFront: () => void;
-  onBringForward: () => void;
-  onSendBackward: () => void;
-  onSendBack: () => void;
-}) {
+}: ZOrderCallbacks) {
   return (
     <>
       <WithHoverTooltip label="Al frente" placement="bottom">

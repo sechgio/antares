@@ -1,3 +1,5 @@
+import type { RenameRequest } from '@/components/canvas/hooks/canvasCommandTypes';
+import type { LayerTreeDropPosition } from '@/components/canvas/ops/layerOps';
 import {
   memo,
   useCallback,
@@ -29,7 +31,7 @@ import {
 import { sidebarWidthFromKey } from '../../ui/sidebarWidthFromKey';
 import { clampLeftPanelWidth, LEFT_PANEL_WIDTH_MIN, LEFT_PANEL_WIDTH_MAX } from '../ops/panelChrome';
 import { createGestureRaf } from '../ops/gestureRaf';
-import type { CanvasDocumentSummary, CanvasLayer } from '../types';
+import type { CanvasDocumentSummary, CanvasLayer, CanvasPage } from '../types';
 import PageContextMenu, { type PageContextMenuState } from './PageContextMenu';
 import CanvasSelect from './CanvasSelect';
 import { LayerRow, type CapasDropPosition } from './LayerRow';
@@ -43,7 +45,7 @@ interface LeftSidebarProps {
   selectedIds: string[];
   pageIndex: number;
   pageCount: number;
-  pages?: Array<{ id: string; name: string }>;
+  pages?: Array<CanvasPage>;
   onSelect: (id: string, additive?: boolean) => void;
   onOpenDoc: (id: string) => void;
   onNew: () => void;
@@ -55,13 +57,13 @@ interface LeftSidebarProps {
   onDuplicatePage: (index: number) => void;
   onRenamePage: (index: number, name: string) => void;
   onReorderPage?: (fromIndex: number, toIndex: number) => void;
-  onMoveLayer: (draggedId: string, targetId: string, position: 'before' | 'after' | 'inside') => void;
+  onMoveLayer: (draggedId: string, targetId: string, position: LayerTreeDropPosition) => void;
   onGroupSelected: () => void;
   onUngroupSelected: () => void;
   onToggleVisible: (id: string, visible: boolean) => void;
   onToggleLocked: (id: string, locked: boolean) => void;
   onRenameLayer: (id: string, name: string) => void;
-  renameRequest?: { layerId: string; nonce: number } | null;
+  renameRequest?: RenameRequest | null;
   open?: boolean;
   onHidePanel?: () => void;
   hidePanelDisabled?: boolean;

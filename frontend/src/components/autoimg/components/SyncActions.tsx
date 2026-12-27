@@ -1,3 +1,4 @@
+import type { SyncMessage } from '../types';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, Loader2, RefreshCw, Square } from 'lucide-react';
 import { api, onNotify } from '../../../api';
@@ -9,7 +10,7 @@ type SyncAction = 'scan-sync' | 'to' | 'from' | null;
 
 interface SyncActionsProps {
   onSynced?: () => void;
-  onStatus?: (status: { error?: string; result?: string }) => void;
+  onStatus?: (status: SyncMessage) => void;
 }
 
 export default function SyncActions({ onSynced, onStatus }: SyncActionsProps) {

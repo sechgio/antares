@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 
+export type MascotMovement = 'static' | 'walk';
 type MascotState = 'idle' | 'walking' | 'reacting' | 'clicked';
 type Position = { x: number; y: number };
 type Direction = 1 | -1;
@@ -75,7 +76,7 @@ export default function PetMascot() {
     spritesheetUrl: '',
     scale: 1.0,
     opacity: 100,
-    movement: 'walk' as 'static' | 'walk',
+    movement: 'walk' as MascotMovement,
   });
 
   const [direction, setDirection] = useState<Direction>(-1);
@@ -193,7 +194,7 @@ export default function PetMascot() {
     const spritesheetUrl = localStorage.getItem('petdex_pet_spritesheet') || 'https://assets.petdex.dev/pets/belayer-cat-7fa042c8b542/sprite.webp';
     const scale = Number(localStorage.getItem('petdex_scale')) || 1.0;
     const opacity = Number(localStorage.getItem('petdex_opacity')) || 100;
-    const movement = (localStorage.getItem('petdex_movement') as 'static' | 'walk') || 'walk';
+    const movement = (localStorage.getItem('petdex_movement') as MascotMovement) || 'walk';
 
     const next = { enabled, spritesheetUrl, scale, opacity, movement };
     configRef.current = next;

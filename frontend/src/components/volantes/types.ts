@@ -1,5 +1,6 @@
 export type LayoutMode = "2-up" | "3-up";
-export type BulletStyle = "none" | "disc" | "dash" | "arrow" | "check" | "number";
+export const BULLET_STYLES = ["none", "disc", "dash", "arrow", "check", "number"] as const;
+export type BulletStyle = typeof BULLET_STYLES[number];
 
 export interface FlyerRecord {
   id: string;

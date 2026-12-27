@@ -17,7 +17,7 @@ import {
   snapThresholdMm,
 } from '../ops/selectionTransform';
 import { clientToMm } from '../ops/drawHelpers';
-import type { CanvasGuide, CanvasLayer } from '../types';
+import type { CanvasGuide, CanvasLayer, CanvasPageSize } from '../types';
 import { createFrameRectCache } from './frameRectCache';
 import { RULER_SIZE } from './CanvasRulers';
 import type { GuideContextMenuState } from './GuideContextMenu';
@@ -37,7 +37,7 @@ interface ArtboardGuideInteractionParams {
   viewportRef: MutableRefObject<HTMLDivElement | null>;
   zoomRef: MutableRefObject<number>;
   layersRef: MutableRefObject<CanvasLayer[]>;
-  pageSizeRef: MutableRefObject<{ widthMm: number; heightMm: number }>;
+  pageSizeRef: MutableRefObject<CanvasPageSize>;
   pageMarginRef: MutableRefObject<number>;
   onSelectIdsRef: MutableRefObject<((ids: string[]) => void) | undefined>;
   pointerGestures: PointerGestureOwner;

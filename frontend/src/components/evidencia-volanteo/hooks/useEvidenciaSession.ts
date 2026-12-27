@@ -23,19 +23,12 @@ import {
 import { loadSession, saveSession, storedToSession } from '../utils/storage';
 import { reportFrontendError } from '../../../utils/observability';
 
-interface EvidenciaSessionHookResult {
+interface EvidenciaSessionHookResult extends Omit<EvidenciaSession, 'updatedAt'> {
   isExporting: boolean;
   persistenceStatus: EvidenciaPersistenceStatus;
   restoreFailed: boolean;
 
-  title: string;
-  cuadranteLabel: string;
-  showCuadranteLabel: boolean;
-  cuadranteRanges: CuadranteRange[];
   currentCuadrante: string;
-  logoLeft: LogoAsset | null;
-  logoRight: LogoAsset | null;
-  images: LocalImage[];
   pages: LocalImage[][];
   currentPageIndex: number;
   currentPageImages: LocalImage[];

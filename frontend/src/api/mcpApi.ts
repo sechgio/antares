@@ -27,14 +27,10 @@ export interface McpTool {
 export const mcpApi = {
   mcpServersList: () => _invoke<{ servers: McpServer[] }>('mcp_servers_list'),
 
-  mcpServerAdd: (p: {
-    name: string;
-    transport: 'http' | 'stdio';
-    url?: string;
-    command?: string;
-    args?: string[];
+  mcpServerAdd: (p: Pick<McpServer, 'name' | 'transport'> &
+    Partial<Pick<McpServer, 'url' | 'command' | 'args'>> & {
     secrets?: { headers?: Record<string, string>; env?: Record<string, string> };
-    oauth?: { token_url: string; client_id: string; client_secret?: string; scopes?: string[] };
+    oauth?: Pick<NonNullable<McpServer['oauth']>, 'token_url' | 'client_id'> & { client_secret?: string; scopes?: string[] };
   }) => _invoke<{ server: McpServer }>('mcp_server_add', p),
 
   mcpServerDelete: (server: string) =>

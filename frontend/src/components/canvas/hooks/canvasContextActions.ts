@@ -1,4 +1,5 @@
-import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import type { DocumentActions, ClipboardActions } from './canvasCommandTypes';
+import type { Dispatch, SetStateAction } from 'react';
 import type { CanvasContextAction, CanvasContextMenuState } from '../editor/ContextMenu';
 import { childIdsOf, expandWithDescendants } from '../ops/layerTree';
 import {
@@ -19,24 +20,12 @@ import { moveLayersToPage, syncImagesPerPage } from '../ops/pages';
 import { matchGridSlotsToSourceSize } from '../ops/gridLayout';
 import { sameLayerIds, type SelectSameCriterion } from '../ops/selectSame';
 import type { InlineEditStartOpts } from '../ops/inlineEdit';
-import type { CanvasDocument, CanvasLayer, LayerCssVars } from '../types';
 
-export interface CanvasContextActionsInput {
+export interface CanvasContextActionsInput extends DocumentActions, ClipboardActions {
   contextMenu: CanvasContextMenuState | null;
-  selectedIds: string[];
-  pageLayers: CanvasLayer[];
-  document: CanvasDocument;
-  setDocument: (doc: CanvasDocument) => void;
-  pasteClipboard: (offsetMm?: number) => unknown;
   pasteReplaceClipboard: (targetIds?: string[]) => unknown;
-  copyLayersToClipboard: (layers: CanvasLayer[]) => unknown;
-  cutLayersToClipboard: (rootIds: string[]) => string[];
-  sealPanelAndAbortGesture: () => void;
   startContainerOrInlineEdit: (id: string, opts?: InlineEditStartOpts) => void;
   setSelectedIds: Dispatch<SetStateAction<string[]>>;
-  setEyedropperActive: Dispatch<SetStateAction<boolean>>;
-  setAllLayers: (layers: CanvasLayer[]) => void;
-  propsClipboardRef: MutableRefObject<Partial<LayerCssVars> | null>;
 }
 
 export function createCanvasContextActionHandler(

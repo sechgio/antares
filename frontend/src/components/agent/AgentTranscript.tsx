@@ -2,6 +2,7 @@ import { OpenUiEditHistory, editHistoryFor } from './openUiEditHistory';
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowDown } from 'lucide-react';
 import {
+  type AgentDecisionRule,
   agentApi,
   type AgentChannel,
   type AgentContext,
@@ -29,7 +30,6 @@ import {
 } from './AgentTimeline';
 import AgentHandoffs from './AgentHandoffs';
 import ActivityLabel from './ActivityLabel';
-import type { AgentProfileProposal } from './AgentProfileProposalCard';
 import { AgentChatIdeas } from './AgentProactive';
 import AgentOnboarding, { AgentWelcome } from './AgentOnboarding';
 import { profileNeedsOnboarding } from './onboardingCatalog';
@@ -191,7 +191,7 @@ export function AgentTranscript({
   decisions,
   onContinue,
   onOnboarded,
-}: {
+}: TurnActions & {
   transcript: ReturnType<typeof useAgentTranscript>;
   admitting: boolean;
   session: AgentSession | null;
@@ -201,21 +201,17 @@ export function AgentTranscript({
   readyProviders: AiProviderSpec[];
   onConfigureProvider: (() => void) | undefined;
   sessions: AgentSession[];
-  selectSession: (id: string) => void;
   undoEffect: (callId: string) => Promise<void>;
   respondPanelStable: (panel: AgentPanel, response: AgentPanelResponse) => Promise<void>;
   deciding: { id: string; approved: boolean } | null;
   decide: (id: string, ok: boolean, opts?: Parameters<typeof agentApi.agentApprove>[1]) => Promise<void>;
-  decideWithRule: (approval: AgentApproval, channel: AgentChannel, rule: 'allow' | 'deny') => Promise<void>;
+  decideWithRule: (approval: AgentApproval, channel: AgentChannel, rule: AgentDecisionRule) => Promise<void>;
   refreshAfterFileApproval?: () => void;
   activeProfile: AgentProfile | null;
   onOpenModule: ((module: string, id?: string) => void) | undefined;
   profiles: AgentProfile[];
   acceptedProposals: Record<string, string>;
-  onReviewProfile: (proposal: AgentProfileProposal) => void;
-  onOpenProfile: (profile: AgentProfile) => Promise<void>;
   decisions: ReactNode;
-  onContinue?: (text: string) => void;
   onOnboarded?: (profile: AgentProfile) => void;
 }) {
   const {

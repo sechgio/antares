@@ -1,4 +1,4 @@
-import type { CanvasFieldDef, CanvasLayer, CanvasSharedStyle } from '../types';
+import type { CanvasDocument } from '@/components/canvas/types';
 import type { PdfImportLimits } from './pdfImportLimits';
 
 export type PdfUnsupportedReason =
@@ -125,11 +125,8 @@ export interface PdfImportReport {
   warnings: string[];
 }
 
-export interface PdfCanvasFragment {
-  pages: Array<{ id: string; name: string }>;
-  layers: CanvasLayer[];
-  fields: CanvasFieldDef[];
-  styles?: CanvasSharedStyle[];
+export interface PdfCanvasFragment extends Pick<CanvasDocument, 'layers' | 'fields' | 'styles'>,
+  Required<Pick<CanvasDocument, 'pages'>> {
   firstPageIndex: number;
   importedLayerIds: string[];
   report: PdfImportReport;
@@ -153,10 +150,7 @@ export interface PdfImportOptionsValue {
   mixedPagePolicy: 'reject' | 'scale-to-first';
 }
 
-export interface PdfImportOptions {
-  pageStart?: number;
-  pageEnd?: number;
-  mixedPagePolicy?: 'reject' | 'scale-to-first';
+export interface PdfImportOptions extends Partial<PdfImportOptionsValue> {
   limits?: Partial<PdfImportLimits>;
   signal?: AbortSignal;
   onProgress?: (progress: PdfImportProgress) => void;

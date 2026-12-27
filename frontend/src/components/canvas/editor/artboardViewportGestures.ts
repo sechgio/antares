@@ -1,10 +1,12 @@
-import type { MutableRefObject, RefObject } from 'react';
-import type { CanvasLayer } from '../types';
+import type { Velocity } from '../ops/viewportNav';
+import type { PinchNav } from '../hooks/usePinchZoom';
+import type { GestureRefs, PointerDownEvent, SelectionPointerEvent } from './artboardGestureTypes';
+import type { MutableRefObject } from 'react';
 import { clientToMm } from '../ops/drawHelpers';
 import { layersInMarquee, type RectMm } from '../ops/selectionTransform';
 import { buildSpatialIndex } from '../ops/spatialIndex';
 import { createGestureRaf } from '../ops/gestureRaf';
-import type { PointerGestureOwner, PointerGestureSession } from '../ops/pointerGestureSession';
+import type { PointerGestureSession } from '../ops/pointerGestureSession';
 import { createFrameRectCache } from './frameRectCache';
 
 const PAN_INERTIA_FRESH_MS = 80;
@@ -41,24 +43,15 @@ export function modifierReplay(schedule: (ev: PointerEvent) => void) {
   };
 }
 
-interface ArtboardViewportGestureDeps {
-  frameRef: RefObject<HTMLDivElement | null>;
-  zoomRef: MutableRefObject<number>;
-  layersRef: MutableRefObject<CanvasLayer[]>;
-  navRef: MutableRefObject<{
-    zoom: number;
-    pan: { x: number; y: number };
-    onZoom?: (zoom: number) => void;
-    onPan: (pan: { x: number; y: number }) => void;
-  }>;
+interface ArtboardViewportGestureDeps extends GestureRefs {
+  navRef: MutableRefObject<PinchNav & Required<Pick<PinchNav, 'onPan'>>>;
   pinchGestureRef: MutableRefObject<boolean>;
   selectedIdsRef: MutableRefObject<string[]>;
   onExitGroupEditRef: MutableRefObject<(() => void) | undefined>;
-  pointerGestures: PointerGestureOwner;
   editingLayerId?: string | null;
   onCommitEdit?: () => void;
   onCancelInertia?: () => void;
-  onStartInertia?: (velocity: { vx: number; vy: number }) => void;
+  onStartInertia?: (velocity: Velocity) => void;
   onSelect: (id: string | null, additive?: boolean) => void;
   onSelectIds: (ids: string[]) => void;
   enteredDescendants: () => Set<string> | null;
@@ -66,11 +59,7 @@ interface ArtboardViewportGestureDeps {
   setMarquee: (marquee: RectMm | null) => void;
 }
 
-interface PanPointerEvent {
-  preventDefault: () => void;
-  stopPropagation: () => void;
-  clientX: number;
-  clientY: number;
+interface PanPointerEvent extends PointerDownEvent {
   pointerId: number;
   currentTarget: EventTarget | null;
 }
@@ -166,13 +155,7 @@ export function createArtboardViewportGestures(deps: ArtboardViewportGestureDeps
     });
   };
 
-  const beginMarquee = (e: {
-    stopPropagation: () => void;
-    preventDefault: () => void;
-    clientX: number;
-    clientY: number;
-    shiftKey: boolean;
-  }) => {
+  const beginMarquee = (e: SelectionPointerEvent) => {
     if (!frameRef.current) return;
     if (editingLayerId) {
       onCommitEdit?.();

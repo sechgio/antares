@@ -1,14 +1,11 @@
-import type { CanvasBoard, CanvasNote, DesignCanvas } from '@/api/designApi';
+import type { CanvasBoard, DesignCanvas } from '@/api/designApi';
 
 export const norm = (value: unknown) => JSON.stringify(value, null, 1);
 
 export type BoardGeometry = Omit<CanvasBoard, 'html'>;
 
-export interface CanvasIndex {
-  title: string;
+export interface CanvasIndex extends Pick<DesignCanvas, 'title' | 'order' | 'notes'> {
   boards: Record<string, BoardGeometry>;
-  order: string[];
-  notes: Record<string, CanvasNote>;
 }
 
 export function indexFromCanvas(canvas: DesignCanvas): CanvasIndex {

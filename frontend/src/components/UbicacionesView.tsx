@@ -26,6 +26,8 @@ import { useUbicacionesBatch } from './ubicaciones/useUbicacionesBatch';
 import { useUbicacionesApiKeys } from './ubicaciones/useUbicacionesApiKeys';
 import { hasManualAddress, useUbicacionesPreview } from './ubicaciones/useUbicacionesPreview';
 import {
+  type InputMode,
+  type MapOrientation,
   DEFAULT_MANUAL_DATA,
   DEFAULT_STYLES,
   LS_FORMATO,
@@ -49,17 +51,17 @@ import {
 export { ResultPanel, loadCustomStylesFromStorage };
 
 function canStartUbicaciones(
-  mode: 'excel' | 'manual', excel: File | null, batchBusy: boolean,
+  mode: InputMode, excel: File | null, batchBusy: boolean,
   valid: boolean, geocode: boolean, output: string, processing: boolean,
 ) {
   return mode === 'excel' ? Boolean(excel) && !batchBusy : (valid || geocode) && !!output && !processing;
 }
 
-function shouldShowBatch(mode: 'excel' | 'manual', report: unknown) {
+function shouldShowBatch(mode: InputMode, report: unknown) {
   return mode === 'excel' && Boolean(report);
 }
 
-function generateLabel(mode: 'excel' | 'manual', output: OutputMode) {
+function generateLabel(mode: InputMode, output: OutputMode) {
   if (mode === 'excel') return 'Revisar lote';
   return output === 'consolidado' ? 'Generar PDF Consolidado' : 'Generar PDFs';
 }
@@ -74,7 +76,7 @@ export const UbicacionesView: React.FC = () => {
   const { addToast } = useToast();
   const batch = useUbicacionesBatch();
   const clearBatch = batch.clear;
-  const [inputMode, setInputMode] = useLocalStorageState<'excel' | 'manual'>(LS_INPUT_MODE, {
+  const [inputMode, setInputMode] = useLocalStorageState<InputMode>(LS_INPUT_MODE, {
     parse: (s) => (s === 'manual' ? 'manual' : 'excel'),
     fallback: 'excel',
     serialize: (v) => v,
@@ -90,7 +92,7 @@ export const UbicacionesView: React.FC = () => {
     fallback: '',
     serialize: (v) => v || null,
   });
-  const [formato, setFormato] = useLocalStorageState<'vertical' | 'horizontal'>(LS_FORMATO, {
+  const [formato, setFormato] = useLocalStorageState<MapOrientation>(LS_FORMATO, {
     parse: (s) => (s === 'horizontal' ? 'horizontal' : 'vertical'),
     fallback: 'vertical',
     serialize: (v) => v,
@@ -419,7 +421,7 @@ export const UbicacionesView: React.FC = () => {
               <SegmentedControl
                 value={inputMode}
                 onChange={(v) => {
-                  const nextMode = v as 'excel' | 'manual';
+                  const nextMode = v as InputMode;
                   clearBatch();
                   setInputMode(nextMode);
                   syncParams({ inputMode: nextMode });
@@ -566,7 +568,7 @@ export const UbicacionesView: React.FC = () => {
                 </label>
                 <SegmentedControl
                   value={formato}
-                  onChange={(v) => setFormato(v as 'vertical' | 'horizontal')}
+                  onChange={(v) => setFormato(v as MapOrientation)}
                   options={[
                     { value: 'vertical', label: <>↕ Vertical</> },
                     { value: 'horizontal', label: <>↔ Horizontal</> },

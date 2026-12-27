@@ -1,9 +1,10 @@
+import type { EditorCommands } from './canvasCommandTypes';
 import { useMemo } from 'react';
-import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import type { CanvasCommand } from '../editor/CommandPalette';
-import type { ViewportNavApi } from '../editor/DesignStage';
 import { expandWithDescendants } from '../ops/layerTree';
 import {
+  type AlignMode,
   alignLayers,
   bringForward,
   bringToFront,
@@ -26,13 +27,7 @@ import { errorMessage } from '@/utils/errors';
 import { invertSelectableIds } from '../ops/selectSame';
 import { getPageCount } from '../ops/pages';
 import { nextZoomPreset } from '../ops/viewportNav';
-import type {
-  CanvasDocument,
-  CanvasLayer,
-  CanvasMode,
-  CanvasTool,
-  LayerCssVars,
-} from '../types';
+import type { CanvasMode, CanvasTool } from '../types';
 
 function reportExportError(err: unknown): void {
   reportFrontendError({
@@ -43,32 +38,14 @@ function reportExportError(err: unknown): void {
   });
 }
 
-export interface CanvasPaletteInput {
-  paletteOpen: boolean;
-  document: CanvasDocument;
+export interface CanvasPaletteInput extends EditorCommands {
   canUndo: boolean;
   canRedo: boolean;
-  setDocument: (doc: CanvasDocument) => void;
-  selectedIds: string[];
-  pageIndex: number;
-  pageLayers: CanvasLayer[];
   uiLocked: boolean;
-  runUndo: () => void;
-  runRedo: () => void;
-  pasteClipboard: (offsetMm?: number) => unknown;
-  pasteReplaceClipboard: () => unknown;
-  copyLayersToClipboard: (layers: CanvasLayer[]) => unknown;
-  cutLayersToClipboard: (rootIds: string[]) => string[];
-  setAllLayers: (layers: CanvasLayer[]) => void;
-  sealPanelAndAbortGesture: () => void;
   onAddPage: () => void;
   onDuplicatePage: (index: number) => void;
   onRemovePage: (index: number) => void;
   onRenamePage: (index: number, name: string) => void;
-  zoomToFit: () => void;
-  openFind: () => void;
-  zoomToSelection: () => void;
-  toggleBothPanels: () => void;
   togglePreview: () => void;
   handleSave: () => void;
   onNew: () => unknown;
@@ -76,14 +53,8 @@ export interface CanvasPaletteInput {
   onOpenTemplates: () => void;
   pdfImport: { pdfImporting: boolean; onImportPdf: () => void };
   setTool: (t: CanvasTool) => void;
-  setSelectedIds: (ids: string[]) => void;
-  setRenameRequest: Dispatch<SetStateAction<{ layerId: string; nonce: number } | null>>;
   setUiLocked: Dispatch<SetStateAction<boolean>>;
-  setShowShortcuts: Dispatch<SetStateAction<boolean>>;
-  setEyedropperActive: Dispatch<SetStateAction<boolean>>;
   setMode: Dispatch<SetStateAction<CanvasMode>>;
-  propsClipboardRef: MutableRefObject<Partial<LayerCssVars> | null>;
-  viewportNavRef: RefObject<ViewportNavApi | null>;
 }
 
 export function useCanvasCommandPalette(
@@ -377,7 +348,7 @@ export function useCanvasCommandPalette(
       },
     );
 
-    const align = (a: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => () =>
+    const align = (a: AlignMode) => () =>
       setAllLayers(alignLayers(doc.layers, editableIds, a, { pageIndex }));
     items.push(
       { id: 'align:left', label: 'Alinear a la izquierda', hint: 'Alt+A', group: 'Alinear', disabled: editableIds.length < 2, run: align('left') },

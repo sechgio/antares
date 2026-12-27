@@ -1,11 +1,9 @@
+import type { RectMm } from './layerBounds';
 
-import type { CanvasLayer, FrameConstraint } from '../types';
-import { mm, parseMm } from '../types';
+import { mm, parseMm, type CanvasLayer, type FrameConstraint } from '../types';
 import { resizeWithAspectLock } from './layerStyle';
 
-export type ResizeAnchor = 'tl' | 'tc' | 'tr' | 'cl' | 'cc' | 'cr' | 'bl' | 'bc' | 'br';
-
-export const RESIZE_ANCHORS: readonly ResizeAnchor[] = [
+export const RESIZE_ANCHORS = [
   'tl',
   'tc',
   'tr',
@@ -15,7 +13,9 @@ export const RESIZE_ANCHORS: readonly ResizeAnchor[] = [
   'bl',
   'bc',
   'br',
-];
+] as const;
+
+export type ResizeAnchor = typeof RESIZE_ANCHORS[number];
 
 const DEFAULT_RESIZE_ANCHOR: ResizeAnchor = 'tl';
 
@@ -81,7 +81,7 @@ export function applyParentConstraint(
   parentDelta: ParentResizeDelta,
   cH: FrameConstraint | undefined,
   cV: FrameConstraint | undefined,
-  parentBefore?: { x: number; y: number; w: number; h: number },
+  parentBefore?: RectMm,
 ): CanvasLayer {
   const { dx, dy, dw, dh } = parentDelta;
   const x = parseMm(child.cssVars['--translate-x']);

@@ -15,6 +15,7 @@ import type { CanvasHistoryHandle } from './useCanvasHistory';
 import { reportFrontendEvent } from '../../../utils/observability';
 import { TimerScheduler } from '../sync/timerScheduler';
 
+export type CanvasSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 export type SyncConflictChoice = 'use-remote' | 'keep-local';
 
 const REALTIME_PULL_DEBOUNCE_MS = 350;
@@ -72,7 +73,7 @@ export function useCanvasSync({
   onRemoteDocumentApplied,
 }: UseCanvasSyncOptions) {
   const [syncing, setSyncing] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [syncStatus, setSyncStatus] = useState<CanvasSyncStatus>('idle');
   const [realtimeStatus, setRealtimeStatus] = useState<CanvasRealtimeStatus>('idle');
   const [collaborators, setCollaborators] = useState<CanvasCollaborator[]>([]);
 

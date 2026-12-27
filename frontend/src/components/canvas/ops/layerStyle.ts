@@ -1,5 +1,5 @@
-import type { CanvasLayer, CanvasLayerType, LayerCssVars } from '../types';
-import { mm, parseMm } from '../types';
+import { isShapeTool } from './shapePaths';
+import { mm, parseMm, type CanvasLayer, type CanvasLayerType, type LayerCssVars } from '../types';
 import { MM_TO_PX } from './drawHelpers';
 import {
   DEFAULT_LINE_STROKE_PX,
@@ -87,18 +87,6 @@ export function resolveLineFillColor(vars: LayerCssVars): string {
   return hexToRgba(normalizeHex(hex, '#000000'), Number.isFinite(opacity) ? opacity : 100);
 }
 
-const SHAPE_TYPES = new Set<CanvasLayerType>([
-  'rect',
-  'ellipse',
-  'line',
-  'arrow',
-  'polygon',
-  'star',
-  'diamond',
-  'hexagon',
-  'pentagon',
-]);
-
 const LAYER_TYPE_LABELS: Record<CanvasLayerType, string> = {
   text: 'Texto',
   image: 'Imagen',
@@ -125,7 +113,7 @@ const LAYER_TYPE_LABELS: Record<CanvasLayerType, string> = {
 };
 
 export function isShapeLayer(layer: CanvasLayer): boolean {
-  return SHAPE_TYPES.has(layer.type);
+  return isShapeTool(layer.type);
 }
 
 export function layerPanelTitle(layer: CanvasLayer): string {

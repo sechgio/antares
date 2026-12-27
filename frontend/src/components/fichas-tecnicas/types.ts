@@ -1,3 +1,4 @@
+import type { ReportStatus } from '../../types/reports';
 export interface ProductoQuimico {
   producto: string;
   composicion: string;
@@ -54,7 +55,7 @@ export interface FichaTecnica {
   numero_certificado: string;
   obs_rec: ObservacionesRecomendaciones;
   satisfaccion: SatisfaccionType;
-  status: 'draft' | 'completed';
+  status: ReportStatus;
   last_modified: string;
 }
 

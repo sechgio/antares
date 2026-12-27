@@ -21,16 +21,15 @@ export interface EvidenciaSession {
   updatedAt: number;
 }
 
-export interface StoredLogo {
+interface StoredAsset {
   name: string;
   type: string;
   blob: Blob;
 }
 
-export interface StoredImage {
-  name: string;
-  type: string;
-  blob: Blob;
+export type StoredLogo = StoredAsset;
+
+export interface StoredImage extends StoredAsset {
   localPath?: string;
 }
 

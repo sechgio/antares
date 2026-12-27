@@ -1,4 +1,3 @@
-import type { BatchSettings, CropOffset } from './types';
 import type { ProcessWorkerRequest, ProcessWorkerResponse } from './imageProcess.worker';
 import { availableCores, createAbortError, throwIfAborted } from './concurrency';
 import { reportFrontendError, reportFrontendEvent } from '../../utils/observability';
@@ -203,25 +202,11 @@ function acquireWorker(signal?: AbortSignal): Promise<PooledWorker> {
 
 let requestSeq = 0;
 
-type WorkerProcessInput = {
-  buffer: ArrayBuffer;
-  sourceType: string;
-  fileName: string;
-  settings: BatchSettings;
-  cropOffset?: CropOffset;
-  shouldCrop: boolean;
-  shouldResize: boolean;
-  shouldConvertFormat: boolean;
-  shouldCompress: boolean;
-  signal?: AbortSignal;
-};
+type WorkerProcessInput = Omit<ProcessWorkerRequest, 'requestId'> & { signal?: AbortSignal };
 
-export async function runProcessInWorker(input: WorkerProcessInput): Promise<{
-  buffer: ArrayBuffer;
-  mimeType: string;
-  width: number;
-  height: number;
-}> {
+export async function runProcessInWorker(input: WorkerProcessInput): Promise<
+  Omit<Extract<ProcessWorkerResponse, { ok: true }>, 'requestId' | 'ok'>
+> {
   if (!canUseProcessWorker()) {
     throw new Error('Process worker not available');
   }

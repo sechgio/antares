@@ -1,7 +1,41 @@
 import { Pencil, Trash2 } from 'lucide-react';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import Button from '@/components/ui/Button';
-import type { Tarea } from '../../types';
+import type { Tarea, BoardColumn, TeamMember } from '../../types';
+
+export interface ScheduleProps {
+  tareas: Tarea[];
+  columns?: BoardColumn[];
+  onDatesChange?: (id: string, startDate: string | null, dueDate: string | null) => void;
+  onAddTask?: () => void;
+  onAddTaskOnDate?: (dueDate: string) => void;
+  onEditTask?: (tarea: Tarea) => void;
+}
+
+export type TaskStatusProps = { status: Tarea['status']; color: string; isDone?: boolean };
+
+export interface TaskListProps {
+  loadingRows?: React.ReactNode;
+  tareas: Tarea[];
+  members: TeamMember[];
+  columns?: BoardColumn[];
+  selectedIds?: Set<string>;
+  onToggleSelect?: (id: string) => void;
+  onToggleSelectAll?: () => void;
+  onStatusChange: (id: string, status: Tarea['status']) => void;
+  onEdit?: (tarea: Tarea) => void;
+  onDelete: (id: string) => void;
+  onAddTask?: () => void;
+}
+
+export type TaskRowData = Pick<TaskListProps,
+  'members' | 'selectedIds' | 'onToggleSelect' | 'onStatusChange' | 'onEdit' | 'onDelete'
+> & { columns: BoardColumn[]; selectable: boolean };
+
+export interface TaskRowProps extends TaskRowData {
+  variant: 'grid' | 'table';
+  tarea: Tarea;
+}
 
 export function TaskSelectCheckbox({
   tarea,

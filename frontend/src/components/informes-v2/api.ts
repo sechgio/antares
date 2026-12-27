@@ -16,18 +16,7 @@ export const informesV2Api = {
     },
   ),
   downloadTemplate: (plantilla: PlantillaId) => api.informesV2DownloadTemplate(plantilla),
-  renderHtml: (body: {
-    id?: string;
-    report?: InformeV2;
-    logo_left?: string | null;
-    logo_right?: string | null;
-    images?: Array<{ path: string; name?: string }>;
-  }) => api.informesV2RenderHtml(body),
-  renderConsolidatedHtml: (body: {
-    report_ids?: string[];
-    logo_left?: string | null;
-    logo_right?: string | null;
-    images_by_id?: Record<string, Array<{ path: string; name?: string }>>;
-  }) => api.informesV2RenderConsolidatedHtml(body),
+  renderHtml: (body: Omit<Parameters<typeof api.informesV2RenderHtml>[0], 'report'> & { report?: InformeV2 }) => api.informesV2RenderHtml(body),
+  renderConsolidatedHtml: (body: NonNullable<Parameters<typeof api.informesV2RenderConsolidatedHtml>[0]>) => api.informesV2RenderConsolidatedHtml(body),
   htmlToPdf: api.htmlToPdf,
 };

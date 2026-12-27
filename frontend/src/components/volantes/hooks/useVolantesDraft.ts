@@ -19,20 +19,13 @@ type VolantesPersistenceStatus = "loading" | "saving" | "saved" | "error" | "res
 
 type PersistedSetter<T> = (value: SetStateAction<T>) => void;
 
-interface UseVolantesDraftResult {
-  records: FlyerRecord[];
+interface UseVolantesDraftResult extends VolantesDraft {
   setRecords: PersistedSetter<FlyerRecord[]>;
-  brand: BrandConfig;
   setBrand: PersistedSetter<BrandConfig>;
-  footer: FooterConfig;
   setFooter: PersistedSetter<FooterConfig>;
-  heading: FlyerHeading;
   setHeading: PersistedSetter<FlyerHeading>;
-  encabezados: FlyerEncabezados;
   setEncabezados: PersistedSetter<FlyerEncabezados>;
-  layoutMode: LayoutMode;
   setLayoutMode: PersistedSetter<LayoutMode>;
-  selectedRecordId: string | null;
   setSelectedRecordId: PersistedSetter<string | null>;
   persistenceStatus: VolantesPersistenceStatus;
   clearDraft: () => Promise<boolean>;

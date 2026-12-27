@@ -1,22 +1,11 @@
 import type { WaterCutData, WaterCutItem } from './data';
-import {
-  formatPageNumberLabel,
-  getPageNumberAppearanceStyle,
-  type PageNumberFontStyle,
-  type PageNumberSize,
-  type PageNumberStyle,
-} from './folio';
+import { formatPageNumberLabel, getPageNumberAppearanceStyle, type PageFolioProps } from './folio';
 
-interface WaterCutNoticePageProps {
+interface WaterCutNoticePageProps extends PageFolioProps {
   headerData: WaterCutData;
   items: WaterCutItem[];
   sedapalLogo: string;
-  pageNumber: number;
-  totalPages: number;
   rowsPerPage?: number;
-  pageNumberStyle?: PageNumberStyle;
-  pageNumberSize?: PageNumberSize;
-  pageNumberFontStyle?: PageNumberFontStyle;
 }
 
 function FieldRow({ label, value }: { label: string; value: string }) {

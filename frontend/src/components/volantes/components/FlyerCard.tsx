@@ -1,13 +1,10 @@
-import type { BrandConfig, FooterConfig, FlyerEncabezados, FlyerHeading, FlyerRecord } from "../types";
+import type { FlyerRecord, VolantesDraft } from '../types';
 import { DEFAULT_ENCABEZADOS, DEFAULT_FOOTER, DEFAULT_HEADING, FLYER_ASSETS } from "../constants";
 import { formatFlyerDateLine, formatZonesText } from "../utils/format";
 
-interface FlyerCardProps {
+interface FlyerCardProps extends Pick<VolantesDraft, 'brand'>,
+  Partial<Pick<VolantesDraft, 'footer' | 'heading' | 'encabezados'>> {
   record: FlyerRecord;
-  brand: BrandConfig;
-  footer?: FooterConfig;
-  heading?: FlyerHeading;
-  encabezados?: FlyerEncabezados;
   scale?: number;
 }
 

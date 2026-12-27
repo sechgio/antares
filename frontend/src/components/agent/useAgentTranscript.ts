@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  type AgentMessagePage,
+  type CompactionThresholds,
+  type TokenBudget,
   agentApi,
   type AgentContext,
   type AgentDelegation,
@@ -81,7 +84,7 @@ export function useAgentTranscript({
   const [storedMessages, setMessages] = useState<AgentMessage[]>([]);
   const { messages, optimisticHere, showOptimistic, admitOptimistic, dropOptimistic, clearAdmitted } =
     useOptimisticMessages(sessionId, storedMessages);
-  const [earlier, setEarlier] = useState<{ messages: AgentMessage[]; before: number | null } | null>(null);
+  const [earlier, setEarlier] = useState<AgentMessagePage | null>(null);
   const [before, setBefore] = useState<number | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyTarget, setHistoryTarget] = useState<number | null>(null);
@@ -110,7 +113,7 @@ export function useAgentTranscript({
   const [context, setContext] = useState<AgentContext | null>(null);
   const [usage, setUsage] = useState<AgentUsage | null>(null);
   const [contextWindow, setContextWindow] = useState<number | null>(null);
-  const [compactionThresholds, setCompactionThresholds] = useState<{ warn: number; compact: number } | null>(null);
+  const [compactionThresholds, setCompactionThresholds] = useState<CompactionThresholds | null>(null);
   const [compacting, setCompacting] = useState(false);
   const [pending, setPending] = useState<AgentApproval[]>([]);
   const [running, setRunning] = useState(false);
@@ -119,7 +122,7 @@ export function useAgentTranscript({
   const [rooms, setRooms] = useState<AgentRoom[]>([]);
   const [canResume, setCanResume] = useState(false);
   const [canResumeSummary, setCanResumeSummary] = useState(false);
-  const [tokenBudget, setTokenBudget] = useState<{ limit: number; used: number } | null>(null);
+  const [tokenBudget, setTokenBudget] = useState<TokenBudget | null>(null);
   const [messagesStale, setMessagesStale] = useState(false);
 
   const messageRequestsRef = useRef(new Map<string, MessageRequest>());
@@ -398,7 +401,7 @@ export function useAgentTranscript({
     }
   };
 
-  const jumpToOrigin = async (kind: 'artifact' | 'task' | 'decision', ref: string) => {
+  const jumpToOrigin = async (kind: Parameters<typeof agentApi.agentMessageOrigin>[1], ref: string) => {
     try {
       const { id } = await agentApi.agentMessageOrigin(sessionId, kind, ref);
       if (sessionId !== sessionIdRef.current) return;

@@ -15,17 +15,7 @@ export const fichasTecnicasApi = {
       importFile: api.fichasTecnicasImportFile,
     },
   ),
-  renderHtml: (body: {
-    id?: string;
-    ficha?: FichaTecnica;
-    template?: boolean;
-    logo_left?: string | null;
-    logo_right?: string | null;
-  }) => api.fichasTecnicasRenderHtml(body),
-  renderConsolidatedHtml: (body?: {
-    ficha_ids?: string[];
-    logo_left?: string | null;
-    logo_right?: string | null;
-  }) => api.fichasTecnicasRenderConsolidatedHtml(body),
+  renderHtml: (body: Omit<Parameters<typeof api.fichasTecnicasRenderHtml>[0], 'ficha'> & { ficha?: FichaTecnica }) => api.fichasTecnicasRenderHtml(body),
+  renderConsolidatedHtml: (body?: Parameters<typeof api.fichasTecnicasRenderConsolidatedHtml>[0]) => api.fichasTecnicasRenderConsolidatedHtml(body),
   htmlToPdf: api.htmlToPdf,
 };

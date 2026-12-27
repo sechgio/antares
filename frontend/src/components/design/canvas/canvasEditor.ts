@@ -1,4 +1,4 @@
-import type { CanvasBoard, DesignCanvas } from '@/api/designApi';
+import type { CanvasBoard, DesignCanvas, designApi } from '@/api/designApi';
 import { type CanvasIndex, freshName, indexFromCanvas, mergeCanvas, norm } from './canvasModel';
 import { stepHistory, type UndoEntry } from './canvasHistory';
 import { handleCanvasKey } from './canvasKeys';
@@ -12,11 +12,11 @@ import { CanvasActivity } from './canvasActivity';
 import { layoutBoardsAndNotes, mountBoard, type Board } from './canvasBoardDom';
 
 export interface CanvasEditorHost {
-  save: (canvas: DesignCanvas, baseRevision?: number) => Promise<{ canvas: DesignCanvas; conflict?: boolean }>;
+  save: typeof designApi.designCanvasSave;
   status: (text: string) => void;
   confirmRemoveBoard: (name: string) => Promise<boolean>;
   ask?: (board: string, path: string, label: string, text: string) => Promise<void>;
-  view?: (selection: { board: string; path: string; label: string } | null) => void;
+  view?: (selection: Parameters<typeof designApi.designCanvasView>[1]) => void;
 }
 
 const VIEW_DELAY_MS = 500;

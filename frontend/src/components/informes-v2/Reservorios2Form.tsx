@@ -1,3 +1,4 @@
+import type { CheckState } from '../../types/reports';
 import Button from '../ui/Button';
 import { Field, Section } from '../technical-reports/trFormControls';
 import {
@@ -16,7 +17,6 @@ import {
   type Reservorios2Row,
 } from './types';
 
-type CheckState = 'unchecked' | 'normal' | 'critico';
 
 const MEDIDA_FIELDS = [
   ['etiqueta_diametro', 'diametro', 'Texto de diámetro', 'DIAMETRO'],

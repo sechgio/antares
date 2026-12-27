@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Clock } from "lucide-react";
-import { useAnchoredPopover } from "../../../hooks/useAnchoredPopover";
+import { useAnchoredPopover, type UseAnchoredPopoverOptions } from "../../../hooks/useAnchoredPopover";
 import {
   formatTimeParts,
   MINUTE_STEP,
@@ -15,7 +15,7 @@ interface TimePickerProps {
   onChange: (value: string) => void;
   label?: string;
   className?: string;
-  align?: "start" | "end" | "center";
+  align?: NonNullable<UseAnchoredPopoverOptions['align']>;
 }
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);

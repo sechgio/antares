@@ -12,7 +12,7 @@ export interface PopoverPosition {
   maxHeight?: number;
 }
 
-interface UseAnchoredPopoverOptions {
+export interface UseAnchoredPopoverOptions {
   estimatedHeight?: number;
   estimatedWidth?: number;
   align?: "start" | "end" | "center";

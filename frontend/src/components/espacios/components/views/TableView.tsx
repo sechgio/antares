@@ -1,8 +1,9 @@
+import type { TaskListProps, TaskRowData } from './TaskRowPrimitives';
 import { Plus, Table2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
-import { List } from 'react-window';
+import { List, type RowComponentProps } from 'react-window';
 import EmptyState, { isEmptyAfterLoad } from '../EmptyState';
-import type { BoardColumn, Tarea, TareaStatus, TeamMember } from '../../types';
+import type { Tarea } from '../../types';
 import { isOverdue } from '../../utils/filters';
 import { memberName } from '../../utils/members';
 import { columnIsDone } from '../../utils/statusConfig';
@@ -13,20 +14,7 @@ import { useViewportHeight } from './useViewportHeight';
 import { ESPACIOS_VIRTUALIZE_THRESHOLD, TABLE_ROW_HEIGHT } from './virtualizeConfig';
 import Button from '@/components/ui/Button';
 
-interface TableViewProps {
-  loadingRows?: React.ReactNode;
-  tareas: Tarea[];
-  members: TeamMember[];
-  columns?: BoardColumn[];
-  selectedIds?: Set<string>;
-  onToggleSelect?: (id: string) => void;
-  onToggleSelectAll?: () => void;
-  onStatusChange: (id: string, status: TareaStatus) => void;
-  onComplete: (tarea: Tarea) => void;
-  onEdit?: (tarea: Tarea) => void;
-  onDelete: (id: string) => void;
-  onAddTask?: () => void;
-}
+type TableViewProps = TaskListProps & { onComplete: (tarea: Tarea) => void };
 
 type SortKey = 'title' | 'assignee' | 'status' | 'due_date' | 'priority';
 type SortDir = 'asc' | 'desc';
@@ -110,21 +98,7 @@ export default function TableView({
         onComplete: complete,
         onEdit: edit,
         onDelete: remove,
-      }: {
-        ariaAttributes: { 'aria-posinset': number; 'aria-setsize': number; role: 'listitem' };
-        index: number;
-        style: React.CSSProperties;
-        sorted: Tarea[];
-        members: TeamMember[];
-        columns: BoardColumn[];
-        selectedIds?: Set<string>;
-        selectable: boolean;
-        onToggleSelect?: (id: string) => void;
-        onStatusChange: (id: string, status: TareaStatus) => void;
-        onComplete: (tarea: Tarea) => void;
-        onEdit?: (tarea: Tarea) => void;
-        onDelete: (id: string) => void;
-      }) {
+      }: RowComponentProps<TaskRowData & Pick<TableViewProps, 'onComplete'> & { sorted: Tarea[] }>) {
         const tarea = rows[index];
         if (!tarea) return <div style={style} />;
         const overdue = isOverdue(tarea, cols);

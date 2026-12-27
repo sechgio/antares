@@ -1,3 +1,5 @@
+import type { CanvasPageSize } from '@/components/canvas/types';
+import type { RectMm } from './layerBounds';
 
 export const MIN_ZOOM = 0.02;
 export const MAX_ZOOM = 256;
@@ -37,7 +39,7 @@ export function zoomAtCursor(
   pan: { x: number; y: number },
   cursorOffset: { x: number; y: number },
   nextZoom: number,
-): { zoom: number; pan: { x: number; y: number } } {
+): ViewportState {
   const z = clampZoom(nextZoom);
   if (z === zoom) return { zoom, pan };
   const ratio = z / zoom;
@@ -53,11 +55,11 @@ export function zoomAtCursor(
 export function zoomToFitRectMm(
   viewportWidth: number,
   viewportHeight: number,
-  rect: { x: number; y: number; w: number; h: number },
-  page: { widthMm: number; heightMm: number },
+  rect: RectMm,
+  page: CanvasPageSize,
   mmToPx: number,
   pad = 48,
-): { zoom: number; pan: { x: number; y: number } } {
+): ViewportState {
   const w = Math.max(1, rect.w);
   const h = Math.max(1, rect.h);
   if (viewportWidth < 40 || viewportHeight < 40) {

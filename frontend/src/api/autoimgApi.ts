@@ -9,7 +9,25 @@ import type {
   DriveVerifyResult,
 } from '../components/autoimg/types';
 
-type IpcInvoke = <T>(method: string, params?: Record<string, unknown> | object) => Promise<T>;
+import type { IpcInvoke } from './core';
+
+export interface FolderMutationResult {
+  success: boolean;
+  folders?: AutoImgFolder[];
+}
+
+interface SheetSyncResult {
+  success: boolean;
+  updated: number;
+  matched?: number;
+  unmatched_scan?: number;
+  new_rows: number;
+  duplicate_nis?: number;
+  logs: string[];
+  partial?: boolean;
+  config_persisted?: boolean;
+  warning?: string;
+}
 
 export function createAutoimgApi(invoke: IpcInvoke) {
   return {
@@ -39,22 +57,12 @@ export function createAutoimgApi(invoke: IpcInvoke) {
     autoimgFoldersList: (force = false) =>
       invoke<AutoImgFoldersResponse>('autoimg_folders_list', { force }),
     autoimgFoldersAdd: (body: { name: string; folder_id: string; activo: boolean }) =>
-      invoke<{ success: boolean; folder_id?: string; drive_name?: string; folders?: AutoImgFolder[] }>('autoimg_folders_add', body),
+      invoke<FolderMutationResult & { folder_id?: string; drive_name?: string }>('autoimg_folders_add', body),
     autoimgFoldersRemove: (body: { folder_id: string }) =>
-      invoke<{ success: boolean; folders?: AutoImgFolder[] }>('autoimg_folders_remove', body),
+      invoke<FolderMutationResult>('autoimg_folders_remove', body),
     autoimgFoldersToggle: (body: { folder_id: string; activo: boolean }) =>
-      invoke<{ success: boolean; folders?: AutoImgFolder[] }>('autoimg_folders_toggle', body),
-    autoimgScanAndSync: () => invoke<{
-      success: boolean;
-      updated: number;
-      matched?: number;
-      unmatched_scan?: number;
-      new_rows: number;
-      duplicate_nis?: number;
-      logs: string[];
-      partial?: boolean;
-      config_persisted?: boolean;
-      warning?: string;
+      invoke<FolderMutationResult>('autoimg_folders_toggle', body),
+    autoimgScanAndSync: () => invoke<SheetSyncResult & {
       folder_errors: number;
       scan: {
         summary: {
@@ -68,18 +76,7 @@ export function createAutoimgApi(invoke: IpcInvoke) {
         folders_failed: number;
       };
     }>('autoimg_scan_and_sync'),
-    autoimgSyncToSheet: () => invoke<{
-      success: boolean;
-      updated: number;
-      matched?: number;
-      unmatched_scan?: number;
-      new_rows: number;
-      duplicate_nis?: number;
-      logs: string[];
-      partial?: boolean;
-      config_persisted?: boolean;
-      warning?: string;
-    }>('autoimg_sync_to_sheet'),
+    autoimgSyncToSheet: () => invoke<SheetSyncResult>('autoimg_sync_to_sheet'),
     autoimgSyncFromSheet: () =>
       invoke<AutoImgSyncFromSheetResponse>('autoimg_sync_from_sheet'),
     autoimgRenameExport: (body: { dest_folder_id: string; only_completos?: boolean }) => invoke<{

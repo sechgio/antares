@@ -18,11 +18,13 @@ export function isTareaPriority(value: unknown): value is TareaPriority {
   return value === 'low' || value === 'normal' || value === 'high' || value === 'urgent';
 }
 
-export function tareaPriority(tarea: Pick<Tarea, 'status' | 'priority'>): TareaPriority {
+type PriorityFields = Pick<Tarea, 'status' | 'priority'>;
+
+export function tareaPriority(tarea: PriorityFields): TareaPriority {
   if (isTareaPriority(tarea.priority)) return tarea.priority;
   return tarea.status === 'urgent' ? 'urgent' : 'normal';
 }
 
-export function priorityDetails(tarea: Pick<Tarea, 'status' | 'priority'>) {
+export function priorityDetails(tarea: PriorityFields) {
   return PRIORITY_META[tareaPriority(tarea)];
 }

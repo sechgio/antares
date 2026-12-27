@@ -1,30 +1,16 @@
+import type { RealtimeChange } from '../api/realtime';
+import type { DueSoonTareaRow } from '../types';
 import { daysBetweenIsoDates, localTodayString } from './dates';
 
 export const DUE_SOON_DAYS = 3;
 
 export type DueUrgency = 'overdue' | 'today' | 'soon';
 
-interface DueTaskInput {
-  id: string;
-  title: string;
-  due_date: string | null;
-  status: string;
-  status_is_done?: boolean;
-  proyecto_id: string;
-  proyecto_name?: string;
-  espacio_id?: string | null;
-  espacio_name?: string | null;
-}
+type DueTaskInput = Pick<DueSoonTareaRow, 'id' | 'title' | 'status' | 'proyecto_id'> &
+  Partial<Pick<DueSoonTareaRow, 'status_is_done' | 'proyecto_name' | 'espacio_id' | 'espacio_name'>> &
+  { due_date: string | null };
 
-export interface DueNotification {
-  id: string;
-  title: string;
-  due_date: string;
-  status: string;
-  proyecto_id: string;
-  proyecto_name: string;
-  espacio_id: string | null;
-  espacio_name: string | null;
+export interface DueNotification extends Omit<DueSoonTareaRow, 'status_is_done'> {
   daysUntil: number;
   urgency: DueUrgency;
 }
@@ -83,11 +69,8 @@ export function collectDueNotifications(
   return items;
 }
 
-interface DueRealtimePayload {
+interface DueRealtimePayload extends Omit<RealtimeChange, 'eventType'> {
   eventType: string;
-  table: string;
-  new: Record<string, unknown> | null;
-  old: Record<string, unknown> | null;
 }
 
 export function shouldRefreshForDueChange(

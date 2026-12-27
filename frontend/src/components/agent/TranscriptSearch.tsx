@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { agentApi, type AgentTranscriptMatch } from '../../api/agentApi';
+import { agentApi } from '../../api/agentApi';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import { countLabel } from '@/utils/format';
@@ -15,7 +15,7 @@ export default function TranscriptSearch({
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const [result, setResult] = useState<{ matches: AgentTranscriptMatch[]; truncated: boolean } | null>(null);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof agentApi.agentMessagesSearch>> | null>(null);
   const [error, setError] = useState(false);
   const term = query.trim();
 
