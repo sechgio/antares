@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { expect, it, vi } from 'vitest';
 
 vi.mock('html-to-image', () => ({ toBlob: vi.fn(async () => new Blob(['png'], { type: 'image/png' })) }));
-import MessageMarkdown, { tableClipboard, tableColumnsIn } from './MessageMarkdown';
+import MessageMarkdown, { tableColumnsIn } from './MessageMarkdown';
 import { cachedBlocks, closeTrailingInline, parseBlocks, splitMarkdownBlocks } from './markdownBlocks';
 import { stubClipboard } from './__tests__/fixtures';
 import { FilePreviewContext, localPreviewResource } from './filePreviewContext';
@@ -186,35 +186,25 @@ it('conserva el estado de los bloques cuando termina el streaming', () => {
   expect(container.textContent).not.toContain('▍');
 });
 
-it('renderiza listas anidadas conservando su jerarquía', () => {
-  const { container } = render(<MessageMarkdown text={'- Padre\n  - Hijo\n    - Nieto\n- Hermano'} />);
+it('conserva la jerarquía de las listas anidadas con viñetas y números', () => {
+  const text = '- Padre\n  - Hijo\n    - Nieto\n- Otro padre\n  1. Primero\n  2. Segundo\n- Hermano';
+  const { container } = render(<MessageMarkdown text={text} />);
   const root = container.querySelector('ul')!;
   const top = [...root.children] as HTMLElement[];
 
-  expect(top).toHaveLength(2);
+  expect(top).toHaveLength(3);
   expect(top[0]).toHaveTextContent('Padre');
-  expect(top[1]).toHaveTextContent('Hermano');
+  expect(top[2]).toHaveTextContent('Hermano');
 
   const childList = top[0].querySelector(':scope > ul');
 
   expect(childList).not.toBeNull();
   expect(childList).toHaveTextContent('Hijo');
   expect(childList!.querySelector(':scope > li > ul > li')).toHaveTextContent('Nieto');
-  expect(top[1].querySelector(':scope > ul')).toBeNull();
-});
-
-it('mezcla listas numeradas dentro de viñetas sin perder la jerarquía', () => {
-  const { container } = render(<MessageMarkdown text={'- Padre\n  1. Primero\n  2. Segundo\n- Hermano'} />);
-  const root = container.querySelector('ul')!;
-  const top = [...root.children] as HTMLElement[];
-
-  expect(top).toHaveLength(2);
-
-  const childList = top[0].querySelector(':scope > ol');
-
-  expect(childList).not.toBeNull();
-  expect([...childList!.children].map((item) => item.textContent)).toEqual(['Primero', 'Segundo']);
-  expect(top[1]).toHaveTextContent('Hermano');
+  const numbered = top[1].querySelector(':scope > ol');
+  expect(numbered).not.toBeNull();
+  expect([...numbered!.children].map((item) => item.textContent)).toEqual(['Primero', 'Segundo']);
+  expect(top[2].querySelector(':scope > ul, :scope > ol')).toBeNull();
 });
 
 it('reutiliza los bloques de un mensaje terminado y no cachea el que sigue llegando', () => {
@@ -250,18 +240,10 @@ it('dibuja separadores, tachado, tareas, numeración inicial y citas de varias l
   expect(container.querySelector('ol')).toHaveAttribute('start', '2');
 });
 
-it('prepara una tabla para Excel como HTML y texto sin marcas de markdown', () => {
-  const { text, html } = tableClipboard(['Partida', 'Metrado'], [['**Excavación** <zanja>', '1250'], ['[Relleno](C:/a.xlsx)', '`830`']]);
-
-  expect(text).toBe('Partida\tMetrado\nExcavación <zanja>\t1250\nRelleno\t830');
-  expect(html).toBe('<table><thead><tr><th>Partida</th><th>Metrado</th></tr></thead><tbody>'
-    + '<tr><td>Excavación &lt;zanja&gt;</td><td>1250</td></tr><tr><td>Relleno</td><td>830</td></tr></tbody></table>');
-});
-
-it('copia una tabla terminada con su estructura y no ofrece copiarla mientras llega', async () => {
+it('copia una tabla terminada para Excel como HTML y texto sin marcas de Markdown', async () => {
   const write = stubClipboard();
   try {
-    const table = '| Partida | Metrado |\n| --- | ---: |\n| Excavación | 1250 |';
+    const table = '| Partida | Metrado |\n| --- | ---: |\n| **Excavación** <zanja> | 1250 |\n| [Relleno](C:/a.xlsx) | `830` |';
     const { rerender } = render(<MessageMarkdown text={table} streaming />);
 
     expect(screen.queryByRole('button', { name: 'Copiar tabla' })).toBeNull();
@@ -272,7 +254,9 @@ it('copia una tabla terminada con su estructura y no ofrece copiarla mientras ll
     const item = write.mock.calls[0][0][0];
 
     expect(Object.keys(item.items)).toEqual(['text/html', 'text/plain']);
-    expect(await item.items['text/plain'].text()).toBe('Partida\tMetrado\nExcavación\t1250');
+    expect(await item.items['text/plain'].text()).toBe('Partida\tMetrado\nExcavación <zanja>\t1250\nRelleno\t830');
+    expect(await item.items['text/html'].text()).toBe('<table><thead><tr><th>Partida</th><th>Metrado</th></tr></thead><tbody>'
+      + '<tr><td>Excavación &lt;zanja&gt;</td><td>1250</td></tr><tr><td>Relleno</td><td>830</td></tr></tbody></table>');
     expect(await screen.findByRole('button', { name: 'Copiado' })).toBeInTheDocument();
   } finally {
     vi.unstubAllGlobals();

@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TaskComment } from '../types';
+import type { TaskActivity, TaskComment } from '../types';
 
 const mocks = vi.hoisted(() => ({
   fetchComments: vi.fn(), fetchActivity: vi.fn(), createComment: vi.fn(),
@@ -36,16 +36,32 @@ beforeEach(() => {
 });
 
 describe('useTaskActivity', () => {
-  it('adds a realtime comment once even when the insert is echoed twice', async () => {
+  it('orders the task timeline and shows each comment once after realtime echoes', async () => {
+    const change: TaskActivity = {
+      id: 'change', tarea_id: 'task-1', actor_id: 'user-1', actor_name: 'Enzo',
+      event_type: 'field_changed', field_name: 'status', old_value: 'todo', new_value: 'review',
+      created_at: '2026-09-15T09:59:00Z',
+    };
+    const commentEvent: TaskActivity = {
+      ...change, id: 'comment-event', event_type: 'comment_created', field_name: null,
+      old_value: null, new_value: { comment_id: 'comment-task-1' }, created_at: '2026-09-15T10:00:00Z',
+    };
+    mocks.fetchActivity.mockResolvedValueOnce([commentEvent, change]);
+
     const { result } = renderHook(() => useTaskActivity('task-1', 'user-1'));
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    const incoming = comment('realtime');
+    await waitFor(() => expect(result.current.timeline.map(({ kind, id }) => `${kind}:${id}`)).toEqual([
+      'activity:change', 'comment:comment-task-1',
+    ]));
+    const incoming = { ...comment('realtime'), created_at: '2026-09-15T10:05:00Z', updated_at: '2026-09-15T10:05:00Z' };
     act(() => {
       const handler = mocks.handlers.get('task-1')!;
       handler({ eventType: 'INSERT', table: 'tarea_comments', new: incoming, old: null });
       handler({ eventType: 'INSERT', table: 'tarea_comments', new: incoming, old: null });
     });
     expect(result.current.comments.filter((item) => item.id === 'realtime')).toHaveLength(1);
+    expect(result.current.timeline.map(({ kind, id }) => `${kind}:${id}`)).toEqual([
+      'activity:change', 'comment:comment-task-1', 'comment:realtime',
+    ]);
   });
 
   it('unsubscribes and clears the previous task when selection changes', async () => {

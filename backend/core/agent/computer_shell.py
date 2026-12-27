@@ -9,6 +9,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ _DEFAULT_TIMEOUT_S = 120
 _MAX_TIMEOUT_S = 600
 _MAX_OUTPUT_CHARS = 2_400
 _MAX_COMMAND_CHARS = 8_000
+_OUTPUT_IO_LOCK = threading.Lock()
 _PRELUDE = (
     "$ProgressPreference='SilentlyContinue';"
     "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;$OutputEncoding=[System.Text.Encoding]::UTF8;"
@@ -70,15 +72,23 @@ def read_output(params: JsonObject, root: Path) -> JsonObject:
     if (not isinstance(offset, int) or isinstance(offset, bool) or offset < 0
             or not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 2400):
         raise ValueError("Indica una posición y un tamaño de página válidos")
-    path = computer_files.resolve(f"shell-{output_id}.json", {}, root)
-    if not path.is_file():
-        raise ValueError("La salida no existe en esta conversación")
-    content = json.loads(path.read_text(encoding="utf-8"))[stream]
+    with _OUTPUT_IO_LOCK:
+        path = computer_files.resolve(f"shell-{output_id}.json", {}, root)
+        if not path.is_file():
+            raise ValueError("La salida no existe en esta conversación")
+        snapshot = path.read_text(encoding="utf-8")
+    content = json.loads(snapshot)[stream]
     page = computer_files.fit({"output_id": output_id, "stream": stream, "offset": offset,
                                "total_chars": len(content), "content": content[offset:offset + limit]}, 5400)
     following = offset + len(page["content"])
     page["next_offset"] = following if following < len(content) else None
     return page
+
+
+def write_output(root: Path, output_id: str, output: JsonObject) -> None:
+    # @external(Windows) Opening a file for reading can conflict with os.replace on that path.
+    with _OUTPUT_IO_LOCK:
+        atomic_write_json(root / f"shell-{output_id}.json", output)
 
 
 def kill_tree(process: subprocess.Popen[bytes]) -> None:
@@ -148,7 +158,8 @@ def run(params: JsonObject, grants: dict[str, JsonObject], root: Path, token: An
             kill_tree(process)
             cancelled = True
             break
-        if time.monotonic() - started > timeout:
+        remaining = started + timeout - time.monotonic()
+        if remaining <= 0:
             timed_out = True
             if adopt is not None:
                 with sink_lock:
@@ -159,7 +170,8 @@ def run(params: JsonObject, grants: dict[str, JsonObject], root: Path, token: An
             if job_id is None:
                 kill_tree(process)
             break
-        time.sleep(0.1)
+        with suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=min(0.1, remaining))
     if job_id is not None:
         partial = {name: b"".join(chunks[name]).decode("utf-8", errors="replace").replace("\r\n", "\n")
                    for name in ("stdout", "stderr")}
@@ -177,7 +189,7 @@ def run(params: JsonObject, grants: dict[str, JsonObject], root: Path, token: An
     output = {name: b"".join(chunks[name]).decode("utf-8", errors="replace").replace("\r\n", "\n")
               for name in ("stdout", "stderr")}
     output_id = uuid.uuid4().hex
-    atomic_write_json(root / f"shell-{output_id}.json", output)
+    write_output(root, output_id, output)
     if cancelled:
         raise RunCancelled()
 

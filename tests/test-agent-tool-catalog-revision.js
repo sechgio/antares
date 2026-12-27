@@ -56,6 +56,10 @@ async function main() {
       'la caché no comparte objetos con el registro',
     );
 
+    requests.length = 0;
+    await Promise.all([agentLoop.refreshTools(), agentLoop.refreshTools()]);
+    assert.deepEqual(requests, [{ revision: 'rev-1' }], 'las consultas concurrentes comparten una validación');
+
     catalog = { revision: 'rev-2', tools: [{ name: 'db_export', kind: 'backend', gated: true }] };
     await agentLoop.refreshTools();
     assert.ok(

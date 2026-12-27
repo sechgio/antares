@@ -45,13 +45,12 @@ describe('Artboard smart-selection handles', () => {
   };
 
   const setup = (layers: CanvasLayer[], selectedIds: string[]) => {
-    const document = createEmptyDocument('Test');
-    document.layers.push(...layers);
+    const base = createEmptyDocument('Test');
     const onChangeLayers = vi.fn();
-    const utils = render(
+    const artboard = (next: CanvasLayer[], ids: string[]) => (
       <Artboard
-        document={document}
-        selectedIds={selectedIds}
+        document={{ ...base, layers: [...base.layers, ...next] }}
+        selectedIds={ids}
         zoom={1}
         tool="select"
         pan={{ x: 0, y: 0 }}
@@ -59,54 +58,53 @@ describe('Artboard smart-selection handles', () => {
         onSelect={() => {}}
         onSelectIds={() => {}}
         onChangeLayers={onChangeLayers}
-      />,
+      />
     );
-    return { ...utils, onChangeLayers };
+    const { rerender } = render(artboard(layers, selectedIds));
+    return { onChangeLayers, show: (next: CanvasLayer[], ids: string[]) => rerender(artboard(next, ids)) };
   };
 
-  it('renders a gap handle per gap for a selected row', () => {
+  it('muestra la separación en el eje correcto y ofrece uniformarla solo cuando hace falta', () => {
+    const selection = ['right', 'left', 'middle'];
+    const row = [rectAt('right', 40, 10), rectAt('left', 10, 12), rectAt('middle', 25, 11)];
+    const { show } = setup(row, selection);
+    const gaps = () => screen.queryAllByLabelText(/^Separación \d+$/);
+    const tidy = () => screen.queryByLabelText('Espaciado uniforme');
+
+    expect(gaps().map((handle) => handle.title)).toEqual(['5.0 mm', '5.0 mm']);
+    expect(gaps()[0]).toHaveStyle({ cursor: 'ew-resize' });
+    expect(tidy()).not.toBeInTheDocument();
+
+    show([rectAt('right', 60, 10), row[1], row[2]], selection);
+    expect(gaps().map((handle) => handle.title)).toEqual(['5.0 mm', '25.0 mm']);
+    expect(tidy()).toBeInTheDocument();
+
+    const column = [rectAt('right', 11, 50), rectAt('left', 10, 10), rectAt('middle', 12, 30)];
+    show(column, selection);
+    expect(gaps().map((handle) => handle.title)).toEqual(['10.0 mm', '10.0 mm']);
+    expect(gaps()[0]).toHaveStyle({ cursor: 'ns-resize' });
+    expect(tidy()).not.toBeInTheDocument();
+
+    show([rectAt('right', 70, 80), row[1], rectAt('middle', 40, 40)], selection);
+    expect(gaps()).toHaveLength(0);
+    expect(tidy()).not.toBeInTheDocument();
+    show(row, ['left']);
+    expect(gaps()).toHaveLength(0);
+  });
+
+  it('mueve solo las capas siguientes y sus descendientes, con un solo cambio al soltar', () => {
     const a = rectAt('a', 10, 10);
-    const b = rectAt('b', 30, 10);
+    const b = createLayer('group', { id: 'b', cssVars: rectAt('box', 30, 10).cssVars });
+    const child = { ...rectAt('child', 32, 12, 4, 4), parentId: b.id };
     const c = rectAt('c', 50, 10);
-    setup([a, b, c], ['a', 'b', 'c']);
-    expect(screen.getByTestId('canvas-gap-handle-0')).toBeTruthy();
-    expect(screen.getByTestId('canvas-gap-handle-1')).toBeTruthy();
-  });
-
-  it('hides handles for scattered selections', () => {
-    const a = rectAt('a', 10, 10);
-    const b = rectAt('b', 50, 60);
-    setup([a, b], ['a', 'b']);
-    expect(screen.queryByTestId('canvas-gap-handle-0')).toBeNull();
-  });
-
-  it('shows the tidy handle only when gaps are uneven', () => {
-    const a = rectAt('a', 10, 10);
-    const b = rectAt('b', 25, 10);
-    const c = rectAt('c', 60, 10);
-    setup([a, b, c], ['a', 'b', 'c']);
-    expect(screen.getByTestId('canvas-tidy-handle')).toBeTruthy();
-  });
-
-  it('hides the tidy handle for a uniform row', () => {
-    const a = rectAt('a', 10, 10);
-    const b = rectAt('b', 30, 10);
-    const c = rectAt('c', 50, 10);
-    setup([a, b, c], ['a', 'b', 'c']);
-    expect(screen.queryByTestId('canvas-tidy-handle')).toBeNull();
-  });
-
-  it('dragging a gap handle moves only the following layers, committed once', () => {
-    const a = rectAt('a', 10, 10);
-    const b = rectAt('b', 30, 10);
-    const c = rectAt('c', 50, 10);
-    const { onChangeLayers } = setup([a, b, c], ['a', 'b', 'c']);
+    const { onChangeLayers } = setup([c, a, child, b], ['c', 'a', 'b']);
     const handle = screen.getByTestId('canvas-gap-handle-0');
     const mm = 96 / 25.4;
 
     fireEvent.pointerDown(handle, { button: 0, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(window, { clientX: 100 + 5 * mm, clientY: 100 });
     act(() => tick());
+    expect(onChangeLayers).not.toHaveBeenCalled();
     fireEvent.pointerUp(window, { clientX: 100 + 5 * mm, clientY: 100 });
 
     expect(onChangeLayers).toHaveBeenCalledTimes(1);
@@ -115,6 +113,7 @@ describe('Artboard smart-selection handles', () => {
     expect(x(committed.find((l) => l.id === 'a')!)).toBe(10);
     expect(x(committed.find((l) => l.id === 'b')!)).toBe(35);
     expect(x(committed.find((l) => l.id === 'c')!)).toBe(55);
+    expect(x(committed.find((l) => l.id === 'child')!)).toBe(37);
   });
 
   it('clicking the tidy handle equalizes gaps in one commit', () => {

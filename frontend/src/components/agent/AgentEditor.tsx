@@ -433,8 +433,9 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
           if (pickingLook) setPickingLook(false); else onClose();
         }
       }}
-      className={`flex max-h-full w-full animate-scale-in flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg ${
-        profile ? 'h-[640px] max-w-[600px]' : 'max-w-[520px]'}`}
+      className={`flex w-full animate-scale-in flex-col overflow-hidden border border-[var(--border-subtle)] ${
+        browsingTemplates ? 'h-[700px] max-h-full max-w-[1150px] rounded-2xl bg-[var(--bg-base)]' :
+        `max-h-full rounded-xl bg-[var(--bg-surface)] ${profile ? 'h-[640px] max-w-[600px]' : 'max-w-[520px]'}`}`}
     >
       <header className="relative shrink-0 px-4 pb-3 pt-5 sm:px-6">
         <h2 className="pr-8 text-lg font-semibold leading-snug text-[var(--text-primary)]">{profile ? 'Configurar bot' : browsingTemplates ? 'Plantillas de agentes' : 'Nuevo agente'}</h2>

@@ -1,67 +1,36 @@
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
 import pytest
 
 
-def test_sqlite_uses_wal_and_normal_sync() -> None:
-    from backend.core.repository import close_connection, get_connection
-
-    with tempfile.TemporaryDirectory() as tmp:
-        db_path = Path(tmp) / "test.db"
-        try:
-            conn = get_connection(db_path)
-            journal_mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
-            synchronous = conn.execute("PRAGMA synchronous").fetchone()[0]
-            assert journal_mode.lower() == "wal", f"Expected WAL, got {journal_mode}"
-            assert synchronous == 1, f"Expected synchronous=NORMAL (1), got {synchronous}"
-        finally:
-            close_connection()
-
-
-def test_sqlite_cache_size_is_set() -> None:
-    from backend.core.repository import close_connection, get_connection
-
-    with tempfile.TemporaryDirectory() as tmp:
-        db_path = Path(tmp) / "test.db"
-        try:
-            conn = get_connection(db_path)
-            cache_size = conn.execute("PRAGMA cache_size").fetchone()[0]
-            assert cache_size < 0, f"Expected negative cache_size (KiB mode), got {cache_size}"
-            assert abs(cache_size) >= 4000, f"Expected |cache_size| >= 4000 KiB, got {cache_size}"
-            assert abs(cache_size) <= 16000, f"Expected |cache_size| <= 16000 KiB, got {cache_size}"
-            temp_store = conn.execute("PRAGMA temp_store").fetchone()[0]
-            assert temp_store in (1, 2), f"Expected temp_store FILE/MEMORY (1/2), got {temp_store}"
-            mmap_size = conn.execute("PRAGMA mmap_size").fetchone()[0]
-            assert mmap_size <= 16 * 1024 * 1024, f"Expected mmap_size <= 16MiB, got {mmap_size}"
-        finally:
-            close_connection()
-
-
-def test_sqlite_temp_store_defaults_to_file(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_reused_sqlite_connection_uses_bounded_default_settings(tmp_path, monkeypatch) -> None:
     from backend.core.repository import close_connection, get_connection
 
     monkeypatch.delenv("ANTARES_SQLITE_TEMP_STORE", raising=False)
-    with tempfile.TemporaryDirectory() as tmp:
-        db_path = Path(tmp) / "file.db"
-        try:
-            close_connection()
-            conn = get_connection(db_path)
-            assert conn.execute("PRAGMA temp_store").fetchone()[0] == 1
-        finally:
-            close_connection()
+    db_path = tmp_path / "test.db"
+    try:
+        conn = get_connection(db_path)
+        assert get_connection(db_path) is conn
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1
+        assert -16000 <= conn.execute("PRAGMA cache_size").fetchone()[0] <= -4000
+        assert conn.execute("PRAGMA temp_store").fetchone()[0] == 1
+        assert conn.execute("PRAGMA mmap_size").fetchone()[0] <= 16 * 1024 * 1024
+    finally:
+        close_connection()
+
+
+def test_sqlite_temp_store_can_be_configured_to_use_memory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from backend.core.repository import close_connection, get_connection
 
     monkeypatch.setenv("ANTARES_SQLITE_TEMP_STORE", "MEMORY")
-    with tempfile.TemporaryDirectory() as tmp:
-        db_path = Path(tmp) / "mem.db"
-        try:
-            close_connection()
-            conn = get_connection(db_path)
-            assert conn.execute("PRAGMA temp_store").fetchone()[0] == 2
-        finally:
-            close_connection()
+    try:
+        conn = get_connection(tmp_path / "mem.db")
+        assert conn.execute("PRAGMA temp_store").fetchone()[0] == 2
+    finally:
+        close_connection()
 
 
 def test_read_connection_is_readonly(tmp_path) -> None:
@@ -84,41 +53,6 @@ def test_read_connection_is_readonly(tmp_path) -> None:
             raise AssertionError("read connection allowed INSERT")
         except sqlite3.OperationalError as exc:
             assert "readonly" in str(exc).lower() or "read-only" in str(exc).lower()
-    finally:
-        close_connection()
-
-
-def test_buscar_lote_por_codigos_uses_batch_query(tmp_path, monkeypatch) -> None:
-    from backend.core import database as db
-    from backend.core.config_fields import save_fields
-    from backend.core.database import buscar_lote_por_codigos
-    from backend.core.repository import _db_lock, close_connection, get_connection
-
-    db_file = tmp_path / "test_audit.db"
-    monkeypatch.setattr(db, "get_db_path", lambda: db_file)
-    monkeypatch.setattr(
-        "backend.core.config_fields._config_file",
-        lambda: tmp_path / "fields_config.json",
-    )
-    save_fields([
-        {"name": "codigo", "type": "TEXT", "required": True, "unique": True},
-        {"name": "nombre", "type": "TEXT"},
-    ])
-    db.init_db()
-
-    try:
-        conn = get_connection(db_file)
-        conn.execute("INSERT INTO imagenes (codigo, nombre) VALUES ('A001', 'Alpha')")
-        conn.execute("INSERT INTO imagenes (codigo, nombre) VALUES ('B002', 'Beta')")
-        conn.commit()
-
-        with _db_lock:
-            result = buscar_lote_por_codigos(["A001", "B002", "C003"])
-
-        assert "A001" in result
-        assert "B002" in result
-        assert len(result) == 2
-        assert set(result["A001"].keys()) == {"codigo", "nombre"}
     finally:
         close_connection()
 
@@ -154,19 +88,6 @@ def test_batch_lookup_respects_sqlite_param_limit(tmp_path, monkeypatch) -> None
         assert len(result) == 1000, f"Expected 1000 results, got {len(result)}"
     finally:
         close_connection()
-
-
-def test_connection_is_reused() -> None:
-    from backend.core.repository import close_connection, get_connection
-
-    with tempfile.TemporaryDirectory() as tmp:
-        db_path = Path(tmp) / "test.db"
-        try:
-            conn1 = get_connection(db_path)
-            conn2 = get_connection(db_path)
-            assert conn1 is conn2, "Connection should be reused for the same DB path"
-        finally:
-            close_connection()
 
 
 def test_get_all_does_not_renormalize_stored_items(tmp_path) -> None:

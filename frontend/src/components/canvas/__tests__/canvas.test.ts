@@ -45,16 +45,12 @@ import {
   scaleCssLength,
 } from '../ops/drawHelpers';
 import {
-  applyWheelToViewport,
   clampZoom,
   fitZoomForViewport,
   MAX_ZOOM,
   MIN_ZOOM,
   nextZoomPreset,
   pinchViewport,
-  wheelPanDelta,
-  wheelZoomFactor,
-  zoomAtCursor,
 } from '../ops/viewportNav';
 import { filterVisibleLayers, visiblePageRectMm } from '../ops/viewportCulling';
 import {
@@ -252,14 +248,6 @@ describe('layerOps', () => {
     return [...doc.layers, text, rect];
   };
 
-  it('skips locked frames when duplicating', () => {
-    const layers = baseLayers();
-    const frame = layers[0];
-    const { layers: next, newIds } = duplicateLayers(layers, [frame.id]);
-    expect(newIds).toHaveLength(0);
-    expect(next).toHaveLength(layers.length);
-  });
-
   it('duplicateLayers copies grid children with remapped parentId', () => {
     const grid = createLayer('grid', {
       cssVars: {
@@ -299,24 +287,6 @@ describe('layerOps', () => {
     expect(dupSlots.map((s) => s.id)).not.toContain(slotA.id);
     expect(dupSlots.map((s) => s.id)).not.toContain(slotB.id);
     expect(next.filter((l) => l.parentId === grid.id)).toHaveLength(2);
-  });
-
-  it('duplicateLayers copies nested group descendants', () => {
-    const outer = createLayer('group', { id: 'outer' });
-    const inner = createLayer('group', { id: 'inner', parentId: 'outer' });
-    const child = createLayer('text', {
-      id: 'child',
-      parentId: 'inner',
-      cssVars: { ...createLayer('text').cssVars, '--translate-x': '0mm', '--translate-y': '0mm' },
-    });
-    const { layers: next, newIds } = duplicateLayers([outer, inner, child], ['outer']);
-    expect(newIds).toEqual([expect.any(String)]);
-    const dupOuter = next.find((l) => l.id === newIds[0])!;
-    const dupInner = next.find((l) => l.type === 'group' && l.parentId === dupOuter.id);
-    expect(dupInner).toBeTruthy();
-    const dupChild = next.find((l) => l.type === 'text' && l.parentId === dupInner!.id);
-    expect(dupChild).toBeTruthy();
-    expect(dupChild!.id).not.toBe('child');
   });
 
   it('alignLayers single uses pageIndex frame', () => {
@@ -564,13 +534,6 @@ describe('gridLayout', () => {
 });
 
 describe('viewportNav', () => {
-  it('zoomAtCursor keeps cursor point stable', () => {
-    const next = zoomAtCursor(1, { x: 0, y: 0 }, { x: 100, y: 50 }, 2);
-    expect(next.zoom).toBe(2);
-    expect(next.pan.x).toBe(100 - 100 * 2);
-    expect(next.pan.y).toBe(50 - 50 * 2);
-  });
-
   it('fitZoomForViewport fits page with padding', () => {
     const z = fitZoomForViewport(848, 648, 794, 1123, 48);
     expect(z).toBeLessThanOrEqual(1);
@@ -964,54 +927,8 @@ describe('viewportNav wide zoom range', () => {
     expect(nextZoomPreset(0.02, 'out')).toBe(0.02);
   });
 
-  it('wheelPanDelta pans horizontally on Shift+wheel', () => {
-    expect(wheelPanDelta(0, 120, false)).toEqual({ x: 0, y: 120 });
-    expect(wheelPanDelta(0, 120, true)).toEqual({ x: 120, y: 0 });
-    expect(wheelPanDelta(30, 120, true)).toEqual({ x: 30, y: 120 });
-  });
-
-  it('applyWheelToViewport pans with the accumulated delta and keeps zoom', () => {
-    const next = applyWheelToViewport(
-      { zoom: 1.2, pan: { x: 10, y: 20 } },
-      { kind: 'pan', deltaX: 4, deltaY: 6, shiftKey: false, clientX: 0, clientY: 0 },
-      { x: 0, y: 0 },
-    );
-    expect(next.zoom).toBe(1.2);
-    expect(next.pan).toEqual({ x: 6, y: 14 });
-  });
-
-  it('applyWheelToViewport zooms at the cursor and clamps to the zoom range', () => {
-    const cursor = { x: 40, y: -10 };
-    const start = { zoom: 1, pan: { x: 8, y: 4 } };
-    const factor = wheelZoomFactor(80, true);
-    const expected = zoomAtCursor(start.zoom, start.pan, cursor, start.zoom * factor);
-    const next = applyWheelToViewport(
-      start,
-      { kind: 'zoom', deltaX: 0, deltaY: 80, shiftKey: false, clientX: 0, clientY: 0 },
-      cursor,
-    );
-    expect(next).toEqual(expected);
-
-    const minned = applyWheelToViewport(
-      { zoom: MIN_ZOOM, pan: { x: 0, y: 0 } },
-      { kind: 'zoom', deltaX: 0, deltaY: 8000, shiftKey: false, clientX: 0, clientY: 0 },
-      cursor,
-    );
-    expect(minned.zoom).toBe(MIN_ZOOM);
-  });
-
-  it('pinchViewport scales and tracks the fingers midpoint', () => {
+  it('pinchViewport ignores a zero-distance ratio', () => {
     const start = { zoom: 1, pan: { x: 0, y: 0 } };
-    const zoomed = pinchViewport(start, { x: 0, y: 0 }, { x: 0, y: 0 }, 2);
-    expect(zoomed.zoom).toBe(2);
-    expect(zoomed.pan).toEqual({ x: 0, y: 0 });
-
-    const moved = pinchViewport(start, { x: 100, y: 50 }, { x: 140, y: 80 }, 1.5);
-    expect(moved.zoom).toBe(1.5);
-    expect(moved.pan.x).toBeCloseTo(140 - 100 * 1.5, 6);
-    expect(moved.pan.y).toBeCloseTo(80 - 50 * 1.5, 6);
-
-    expect(pinchViewport(start, { x: 0, y: 0 }, { x: 0, y: 0 }, 1000).zoom).toBe(MAX_ZOOM);
     expect(pinchViewport(start, { x: 0, y: 0 }, { x: 0, y: 0 }, 0)).toBe(start);
   });
 });

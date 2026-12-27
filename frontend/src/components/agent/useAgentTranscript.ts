@@ -4,7 +4,6 @@ import {
   type AgentContext,
   type AgentDelegation,
   type AgentRoom,
-  type AgentPlan,
   type AgentArtifact,
   type AgentQuestion,
   type AgentPanel,
@@ -20,7 +19,7 @@ import { useToast } from '../../hooks/useToast';
 import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { groupTurns, placeArtifacts, placePanels, type TranscriptView } from './AgentTimeline';
 import { useConversationAttention } from './useConversationAttention';
-import { reuseMessages, isPartialMessage, visiblePlan } from './agentMessageSnapshot';
+import { accumulatePartial, replayLiveMessages, replacePartial, reuseMessages, transcriptChange, type LiveMessages } from './agentMessageSnapshot';
 import { transcriptHasPendingHandoff, useTranscriptPolling } from './useTranscriptPolling';
 import { useOptimisticMessages } from './useOptimisticMessages';
 import { useAgentProgress } from './useAgentProgress';
@@ -36,7 +35,7 @@ import {
 } from './transcriptCache';
 
 const EMPTY_TRANSCRIPT: TranscriptSnapshot = { messages: [], running: false, pending_approvals: [] };
-type MessageRequest = ReturnType<typeof beginTranscriptRead> & { queuedSilent?: boolean };
+type MessageRequest = ReturnType<typeof beginTranscriptRead> & { queuedSilent?: boolean; live?: LiveMessages };
 export const SESSION_KEY = 'antares-agent-session';
 const VIEW_KEY = 'antares-agent-transcript-view';
 const parseView = (raw: string): TranscriptView => (raw === 'verbose' ? raw : 'normal');
@@ -57,6 +56,17 @@ function firstVisibleMessage(list: HTMLElement | null) {
   return Array.from(list.querySelectorAll<HTMLElement>('[data-entry-ids]')).find(
     (row) => row.getBoundingClientRect().bottom > top,
   );
+}
+
+function pendingPanelReplies(panels: AgentPanel[], placed: ReturnType<typeof placePanels>, viewingHistory: boolean) {
+  const pending = panels.filter((panel) => panel.delivery_pending);
+  const unplaced = viewingHistory ? [] : pending.filter((panel) =>
+    !Array.from(placed.values()).some((items) => items.includes(panel)));
+  return { pendingPanel: pending[0], unplacedPanelReplies: unplaced };
+}
+
+function requiresUserInput(questions: AgentQuestion[], openPanel: AgentPanel | undefined, pendingPanel: AgentPanel | undefined) {
+  return questions.length > 0 || openPanel !== undefined || pendingPanel !== undefined;
 }
 
 export function useAgentTranscript({
@@ -107,7 +117,6 @@ export function useAgentTranscript({
   const [delegations, setDelegations] = useState<AgentDelegation[]>([]);
   const [handoffs, setHandoffs] = useState<AgentHandoff[]>([]);
   const [rooms, setRooms] = useState<AgentRoom[]>([]);
-  const [plan, setPlan] = useState<AgentPlan | null>(null);
   const [canResume, setCanResume] = useState(false);
   const [canResumeSummary, setCanResumeSummary] = useState(false);
   const [tokenBudget, setTokenBudget] = useState<{ limit: number; used: number } | null>(null);
@@ -154,6 +163,8 @@ export function useAgentTranscript({
           .get(lastTurn.key)
           ?.find((panel) => panel.status === 'open' && (panel.type === 'choice' || panel.type === 'form'))
       : undefined;
+  const { pendingPanel, unplacedPanelReplies } = pendingPanelReplies(panels, turnPanels, Boolean(earlier));
+  const awaitingResponse = requiresUserInput(questions, openPanel, pendingPanel);
 
   const compactTranscript = transcriptView === 'normal';
   const { attention, attentionKey, announcement } = useConversationAttention({
@@ -165,7 +176,7 @@ export function useAgentTranscript({
     running,
     messages,
     compactTranscript,
-    openPanel,
+    openPanel: pendingPanel ?? openPanel,
   });
 
   const applyTranscript = useCallback((res: TranscriptSnapshot) => {
@@ -180,7 +191,6 @@ export function useAgentTranscript({
     setContextWindow(details.contextWindow);
     setCompactionThresholds(details.compactionThresholds);
     setCompacting(details.compacting);
-    setPlan(details.plan);
     setCanResume(details.canResume);
     setCanResumeSummary(details.canResumeSummary);
     setTokenBudget(details.tokenBudget);
@@ -201,7 +211,9 @@ export function useAgentTranscript({
         if (!request.isCurrent()) return;
         const current = messagesVersionRef.current.get(id);
         if (id === sessionIdRef.current && version === (current?.version ?? 0) && !current?.pending) {
-          storeTranscript(id, res);
+          const { replay, refresh } = replayLiveMessages(request.live, res.revision);
+          if (refresh) request.queuedSilent ??= true;
+          if (!replay && !refresh) storeTranscript(id, res);
           setMessagesSessionId(id);
           setMessagesStale(false);
           const first = res.messages.find((message) => message.id !== undefined)?.id;
@@ -210,17 +222,19 @@ export function useAgentTranscript({
               first !== undefined && loadedEarlier.current
                 ? previous.filter((message) => message.id !== undefined && message.id < first)
                 : [];
-            return reuseMessages(previous, [...historical, ...res.messages]);
+            const latest = replay ? replacePartial(res.messages, replay.message) : res.messages;
+            return reuseMessages(previous, [...historical, ...latest]);
           });
           if (!loadedEarlier.current) setBefore(res.before ?? null);
-          transcriptRevision.current = res.revision ?? null;
+          transcriptRevision.current = replay?.revision ?? res.revision ?? null;
+          if (replay) lastLiveUpdate.current = Date.now();
           applyTranscript(res);
           loadTranscriptRooms(id, (rooms) => {
             if (id === sessionIdRef.current) setRooms(rooms);
           });
           setPending(res.pending_approvals);
-          setRunning(res.running);
-          clearAdmitted(id);
+          setRunning(Boolean(replay) || res.running);
+          clearAdmitted(id, res.messages, Boolean(replay) || res.running);
         }
       } catch (err) {
         if (request.isCurrent() && id === sessionIdRef.current) {
@@ -276,31 +290,22 @@ export function useAgentTranscript({
   useEffect(() => {
     if (!sessionId) return undefined;
     return onNotify((method, params) => {
-      if (
-        method !== 'agent.changed' ||
-        !params ||
-        typeof params !== 'object' ||
-        !('session_id' in params) ||
-        params.session_id !== sessionId
-      )
-        return;
-      if ('revision' in params && typeof params.revision === 'number' && transcriptRevision.current !== null) {
-        if (params.revision <= transcriptRevision.current) return;
-        if (
-          params.revision === transcriptRevision.current + 1 &&
-          !messageRequestsRef.current.has(sessionId) &&
-          'partial' in params &&
-          isPartialMessage(params.partial)
-        ) {
-          transcriptRevision.current = params.revision;
-          lastLiveUpdate.current = Date.now();
-          const partial = params.partial;
-          setMessages((previous) => [
-            ...(previous[previous.length - 1]?.partial ? previous.slice(0, -1) : previous),
-            partial,
-          ]);
-          setRunning(true);
-          return;
+      const change = transcriptChange(method, params, sessionId);
+      if (!change) return;
+      const { revision, partial } = change;
+      if (revision !== undefined) {
+        const applied = transcriptRevision.current;
+        if (applied !== null && revision <= applied) return;
+        if (partial) {
+          const retained = accumulatePartial(messageRequestsRef.current.get(sessionId), revision, partial);
+          if (applied !== null && revision === applied + 1 && !messagesVersionRef.current.get(sessionId)?.pending) {
+            transcriptRevision.current = revision;
+            lastLiveUpdate.current = Date.now();
+            setMessages((previous) => replacePartial(previous, partial));
+            setRunning(true);
+            return;
+          }
+          if (retained) return;
         }
       }
       lastLiveUpdate.current = 0;
@@ -310,7 +315,7 @@ export function useAgentTranscript({
 
   const handoffPending = transcriptHasPendingHandoff(messages);
   const trackingDelegations = hasActiveDelegations(delegations, handoffs);
-  useTranscriptPolling(sessionId, running, pending.length, trackingDelegations, handoffPending, lastLiveUpdate, loadMessages);
+  useTranscriptPolling(sessionId, running || awaitingResponse, pending.length, trackingDelegations, handoffPending, lastLiveUpdate, loadMessages);
 
   useLayoutEffect(() => {
     if (atBottomRef.current && !earlier) listRef.current?.scrollTo?.({ top: listRef.current.scrollHeight });
@@ -441,12 +446,12 @@ export function useAgentTranscript({
     compactionThresholds,
     compacting,
     pending,
+    awaitingResponse,
     running,
     setRunning,
     delegations,
     handoffs,
     rooms,
-    plan: visiblePlan(plan, messages),
     canResume,
     canResumeSummary,
     tokenBudget,
@@ -463,6 +468,7 @@ export function useAgentTranscript({
     turns,
     turnArtifacts,
     turnPanels,
+    unplacedPanelReplies,
     questionTurn,
     compactTranscript,
     attention,

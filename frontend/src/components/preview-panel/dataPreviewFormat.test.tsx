@@ -8,32 +8,18 @@ import {
 
 describe("getColumnWidthClass", () => {
   it.each([
-    ["ID", "min-w-[96px]"],
-    ["NIS", "min-w-[96px]"],
-    ["OT", "min-w-[96px]"],
-    ["NRO SUMINISTRO", "min-w-[96px]"],
-    ["SECTOR", "min-w-[96px]"],
-    ["CUADRILLA", "min-w-[96px]"],
-    ["OBSERVACIONES", "min-w-[200px] max-w-[360px]"],
-    ["DETALLE", "min-w-[200px] max-w-[360px]"],
-    ["DESCRIPCION", "min-w-[200px] max-w-[360px]"],
-    ["DIRECCION", "min-w-[180px] max-w-[300px]"],
-    ["UBICACION", "min-w-[180px] max-w-[300px]"],
-    ["ACTIVIDAD", "min-w-[180px] max-w-[280px]"],
-    ["TRABAJO", "min-w-[180px] max-w-[280px]"],
-    ["ESTADO", "min-w-[120px]"],
-    ["STATUS", "min-w-[120px]"],
-    ["CONTRATA", "min-w-[120px]"],
-    ["LOCALIDAD", "min-w-[120px]"],
-    ["DISTRITO", "min-w-[120px]"],
-    ["CENTRO", "min-w-[120px]"],
-    ["TIPO RED", "min-w-[120px]"],
-    ["FECHA CORTE", "min-w-[104px]"],
-    ["DATE", "min-w-[104px]"],
-    ["UNA_COLUMNA_MUY_LARGA", "min-w-[150px]"],
-    ["MED", "min-w-[110px]"],
-  ])("%s → %s", (header, expected) => {
-    expect(getColumnWidthClass(header)).toBe(expected);
+    { headers: ["ID", "NIS", "OT", "NRO SUMINISTRO", "SECTOR", "CUADRILLA"], width: "min-w-[96px]" },
+    { headers: ["OBSERVACIONES", "DETALLE", "DESCRIPCION"], width: "min-w-[200px] max-w-[360px]" },
+    { headers: ["DIRECCION", "UBICACION"], width: "min-w-[180px] max-w-[300px]" },
+    { headers: ["ACTIVIDAD", "TRABAJO"], width: "min-w-[180px] max-w-[280px]" },
+    { headers: ["ESTADO", "STATUS", "CONTRATA", "LOCALIDAD", "DISTRITO", "CENTRO", "TIPO RED"], width: "min-w-[120px]" },
+    { headers: ["FECHA CORTE", "DATE"], width: "min-w-[104px]" },
+    { headers: ["UNA_COLUMNA_MUY_LARGA"], width: "min-w-[150px]" },
+    { headers: ["MED"], width: "min-w-[110px]" },
+  ])("applies $width to $headers", ({ headers, width }) => {
+    for (const header of headers) {
+      expect(getColumnWidthClass(header), header).toBe(width);
+    }
   });
 });
 
@@ -56,16 +42,17 @@ describe("isMonospaceColumn", () => {
 
 describe("renderStatusBadge", () => {
   it.each([
-    ["ATENDIDO", "accent-green"],
-    ["EJECUTADO", "accent-green"],
-    ["PENDIENTE", "accent-yellow"],
-    ["EN CURSO", "accent-yellow"],
-    ["CANCELADO", "accent-red"],
-    ["URGENTE", "accent-red"],
-    ["OTRO", "bg-elevated"],
-  ])("%s → badge %s", (value, cls) => {
-    const { container } = render(<>{renderStatusBadge(value)}</>);
-    expect(container.innerHTML).toContain(cls);
+    { statuses: ["ATENDIDO", "EJECUTADO"], color: "accent-green" },
+    { statuses: ["PENDIENTE", "EN CURSO"], color: "accent-yellow" },
+    { statuses: ["CANCELADO", "URGENTE"], color: "accent-red" },
+    { statuses: ["OTRO"], color: "bg-elevated" },
+  ])("uses $color for $statuses", ({ statuses, color }) => {
+    const { container } = render(<>{statuses.map(value => <div key={value}>{renderStatusBadge(value)}</div>)}</>);
+    const badges = Array.from(container.children);
+    expect(badges).toHaveLength(statuses.length);
+    for (const [index, badge] of badges.entries()) {
+      expect(badge.innerHTML, statuses[index]).toContain(color);
+    }
   });
 
   it("resalta el query dentro del badge", () => {

@@ -13,9 +13,9 @@ function status(id: string, models: string[], error: string | null = null): { pr
   return { provider: { ...spec, reachable: error === null, models_count: models.length, models, error } };
 }
 
-function mockStatus(local: string[], error: string | null = null) {
+function mockStatus(local: string[]) {
   return vi.spyOn(aiProvidersApi, 'aiProviderStatus').mockImplementation(async (id: string) => (
-    id === 'openai' ? status('openai', ['gpt-4o', 'gpt-4.1']) : status('local', local, error)
+    id === 'openai' ? status('openai', ['gpt-4o', 'gpt-4.1']) : status('local', local)
   ));
 }
 
@@ -39,67 +39,30 @@ it('reserva filas con la misma tipografía y espaciado que las opciones de cada 
   expect(skeletons[0]).not.toBeInTheDocument();
 });
 
-it('lista los modelos reales del proveedor y elige uno', async () => {
-  const list = mockStatus(['llama3.1', 'llama3.2', 'qwen2.5']);
+it('permite introducir un modelo manual con el catálogo disponible o caído', async () => {
+  const list = mockStatus(['llama3.1', 'qwen2.5']);
   const change = vi.fn();
   render(<ModelPicker providers={providers} value={{ provider: 'local', model: 'llama3.1' }} onChange={change} />);
-  fireEvent.click(screen.getByLabelText('Elegir proveedor y modelo'));
-
+  const trigger = screen.getByLabelText('Elegir proveedor y modelo');
+  fireEvent.click(trigger);
   const dialog = screen.getByRole('dialog', { name: 'Modelos disponibles' });
-  await waitFor(() => expect(within(dialog).getByText('qwen2.5')).toBeInTheDocument());
-  expect(list).toHaveBeenCalledWith('local');
-  fireEvent.click(within(dialog).getByText('llama3.2'));
-  expect(change).toHaveBeenCalledWith({ provider: 'local', model: 'llama3.2' });
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
+  await within(dialog).findByRole('option', { name: 'qwen2.5' });
+  fireEvent.change(within(dialog).getByLabelText('Buscar modelo'), { target: { value: 'modelo-propio' } });
+  fireEvent.click(within(dialog).getByRole('option', { name: 'Usar «modelo-propio»' }));
 
-it('filtra por nombre y permite escribir un modelo que no aparece', async () => {
-  mockStatus(['llama3.1', 'qwen2.5']);
-  const change = vi.fn();
-  render(<ModelPicker providers={providers} value={{ provider: 'local', model: 'llama3.1' }} onChange={change} />);
-  fireEvent.click(screen.getByLabelText('Elegir proveedor y modelo'));
-  const dialog = screen.getByRole('dialog', { name: 'Modelos disponibles' });
-  await waitFor(() => expect(within(dialog).getByText('qwen2.5')).toBeInTheDocument());
-
-  fireEvent.change(within(dialog).getByLabelText('Buscar modelo'), { target: { value: 'qwen' } });
-  expect(within(dialog).queryByText('llama3.1')).toBeNull();
-  fireEvent.click(within(dialog).getByText('qwen2.5'));
-  expect(change).toHaveBeenCalledWith({ provider: 'local', model: 'qwen2.5' });
-
-  fireEvent.click(screen.getByLabelText('Elegir proveedor y modelo'));
-  const again = screen.getByRole('dialog', { name: 'Modelos disponibles' });
-  await waitFor(() => expect(within(again).getByRole('option', { name: 'llama3.1' })).toBeInTheDocument());
-  fireEvent.change(within(again).getByLabelText('Buscar modelo'), { target: { value: 'modelo-propio' } });
-  fireEvent.click(within(again).getByText('Usar «modelo-propio»'));
-  expect(change).toHaveBeenLastCalledWith({ provider: 'local', model: 'modelo-propio' });
-});
-
-it('agrupa los modelos de todos los proveedores y elige uno de otro proveedor', async () => {
-  const list = mockStatus(['llama3.1', 'llama3.2']);
-  const change = vi.fn();
-  render(<ModelPicker providers={providers} value={{ provider: 'local', model: 'llama3.1' }} onChange={change} />);
-  fireEvent.click(screen.getByLabelText('Elegir proveedor y modelo'));
-  const dialog = screen.getByRole('dialog', { name: 'Modelos disponibles' });
-  const openai = await within(dialog).findByRole('group', { name: 'OpenAI' });
-  await waitFor(() => expect(within(openai).getByText('gpt-4.1')).toBeInTheDocument());
-  expect(within(within(dialog).getByRole('group', { name: 'Local' })).getByText('llama3.2')).toBeInTheDocument();
-  expect(list).toHaveBeenCalledWith('local');
-  expect(list).toHaveBeenCalledWith('openai');
-  fireEvent.click(within(openai).getByText('gpt-4.1'));
-  expect(change).toHaveBeenCalledWith({ provider: 'openai', model: 'gpt-4.1' });
-});
-
-it('explica el fallo y aun así acepta un modelo manual', async () => {
-  mockStatus([], 'El proveedor no responde');
-  const change = vi.fn();
-  render(<ModelPicker providers={providers} value={{ provider: 'local', model: 'llama3.1' }} onChange={change} />);
-  fireEvent.click(screen.getByLabelText('Elegir proveedor y modelo'));
-  const dialog = screen.getByRole('dialog', { name: 'Modelos disponibles' });
-  await waitFor(() => expect(within(dialog).getByText('El proveedor no responde')).toBeInTheDocument());
-  expect(within(dialog).getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
-  fireEvent.change(within(dialog).getByLabelText('Buscar modelo'), { target: { value: 'manual-1' } });
-  fireEvent.click(within(dialog).getByText('Usar «manual-1»'));
-  expect(change).toHaveBeenCalledWith({ provider: 'local', model: 'manual-1' });
+  list.mockImplementation(async (id) => id === 'local'
+    ? status(id, [], 'El proveedor no responde')
+    : status(id, ['gpt-4o', 'gpt-4.1']));
+  fireEvent.click(trigger);
+  const offline = within(screen.getByRole('dialog', { name: 'Modelos disponibles' }));
+  expect(await offline.findByText('El proveedor no responde')).toBeInTheDocument();
+  expect(offline.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+  fireEvent.change(offline.getByLabelText('Buscar modelo'), { target: { value: 'manual-1' } });
+  fireEvent.click(offline.getByRole('option', { name: 'Usar «manual-1»' }));
+  expect(change.mock.calls).toEqual([
+    [{ provider: 'local', model: 'modelo-propio' }],
+    [{ provider: 'local', model: 'manual-1' }],
+  ]);
 });
 
 it('permite recorrer la lista con teclado y señala la selección actual', async () => {
@@ -122,43 +85,66 @@ it('permite recorrer la lista con teclado y señala la selección actual', async
   expect(trigger).toHaveFocus();
 });
 
-it('agrupa los modelos personalizados y muestra su nombre y modelo', async () => {
-  const custom: AiProviderSpec = {
-    ...providers[1], id: 'custom-mi-gateway-1a2b3c', label: 'Mi gateway', default_model: 'mi-modelo', custom: true, api: 'openai',
-  };
-  mockStatus(['llama3.1']);
-  const change = vi.fn();
-  render(<ModelPicker providers={[...providers, custom]} value={{ provider: custom.id, model: 'mi-modelo' }} onChange={change} />);
-  const trigger = screen.getByLabelText('Elegir proveedor y modelo');
-  expect(trigger).toHaveTextContent('Mi gateway');
-  fireEvent.click(trigger);
-
-  const dialog = screen.getByRole('dialog', { name: 'Modelos disponibles' });
-  const option = within(within(dialog).getByRole('group', { name: 'Personalizados' })).getByRole('option', { name: /Mi gateway/ });
-  expect(option).toHaveAttribute('aria-selected', 'true');
-  expect(option).toHaveTextContent('mi-modelo');
-  fireEvent.click(option);
-  expect(change).toHaveBeenCalledWith({ provider: custom.id, model: 'mi-modelo' });
-});
-
-it('muestra solo los modelos personalizados configurados sin consultar su servicio', async () => {
+it('muestra el nombre y modelo configurados de los proveedores personalizados sin consultar su servicio', async () => {
   const base = { ...providers[1], custom: true, api: 'openai', base_url: 'https://api.inferencia.test/v1' };
   const first: AiProviderSpec = { ...base, id: 'custom-glm', label: 'zai-org/GLM-5.3-Flash', default_model: 'zai-org/GLM-5.3-Flash' };
   const second: AiProviderSpec = { ...base, id: 'custom-qwen', label: 'Qwen', default_model: 'qwen/qwen3' };
   const list = mockStatus(['llama3.1']);
   const change = vi.fn();
-  render(<ModelPicker providers={[...providers, first, second]} value={{ provider: first.id, model: first.default_model }} onChange={change} />);
-  fireEvent.click(screen.getByLabelText('Elegir proveedor y modelo'));
+  const configuredProviders = [...providers, first, second];
+  const { rerender } = render(<ModelPicker providers={configuredProviders} value={{ provider: first.id, model: first.default_model }} onChange={change} />);
+  const trigger = screen.getByLabelText('Elegir proveedor y modelo');
+  fireEvent.click(trigger);
   const dialog = screen.getByRole('dialog', { name: 'Modelos disponibles' });
   const configured = within(within(dialog).getByRole('group', { name: 'Personalizados' })).getAllByRole('option');
   expect(configured).toHaveLength(2);
   expect(configured[0]).toHaveTextContent(/^zai-org\/GLM-5.3-Flash$/);
+  expect(configured[0]).toHaveAttribute('aria-selected', 'true');
+  expect(configured[1]).toHaveTextContent('qwen/qwen3');
   await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   expect(list).not.toHaveBeenCalledWith(first.id);
   expect(list).not.toHaveBeenCalledWith(second.id);
   expect(within(dialog).queryByRole('group', { name: 'api.inferencia.test' })).toBeNull();
   fireEvent.click(configured[1]);
   expect(change).toHaveBeenCalledWith({ provider: second.id, model: 'qwen/qwen3' });
+  rerender(<ModelPicker providers={configuredProviders} value={{ provider: second.id, model: second.default_model }} onChange={change} />);
+  expect(trigger).toHaveTextContent(/^Qwen$/);
+});
+
+it('acorta el identificador en el botón compacto y conserva el identificador completo al elegir', async () => {
+  const id = 'equipo/modelo-largo';
+  const custom = { ...providers[1], id: 'custom', custom: true, label: id, default_model: id };
+  mockStatus(['llama3.1']);
+  const change = vi.fn();
+  render(<ModelPicker compact providers={[...providers, custom]} value={{ provider: custom.id, model: id }} onChange={change} />);
+  const trigger = screen.getByRole('button', { name: 'Elegir proveedor y modelo' });
+  expect(trigger).toHaveTextContent(/^modelo-largo$/);
+  expect(trigger).toHaveAttribute('title', id);
+  expect(trigger).toHaveAccessibleDescription(id);
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole('option', { name: id }));
+  expect(change).toHaveBeenCalledWith({ provider: custom.id, model: id });
+});
+
+it('permite borrar la búsqueda del compositor y seguir usando el teclado', async () => {
+  mockStatus(['llama3.1', 'qwen2.5']);
+  const change = vi.fn();
+  render(<ModelPicker compact providers={providers} value={{ provider: 'local', model: 'llama3.1' }} onChange={change} />);
+  const trigger = screen.getByRole('button', { name: 'Elegir proveedor y modelo' });
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: 'Modelos disponibles' });
+  expect(trigger).toHaveAttribute('aria-controls', dialog.id);
+  const search = within(dialog).getByRole('combobox', { name: 'Buscar modelo' });
+  await within(dialog).findByRole('option', { name: 'qwen2.5' });
+  fireEvent.change(search, { target: { value: 'qwen' } });
+  expect(within(dialog).queryByRole('option', { name: 'llama3.1' })).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Borrar búsqueda' }));
+  expect(search).toHaveValue('');
+  expect(search).toHaveFocus();
+  expect(within(dialog).getByRole('option', { name: 'llama3.1' })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(change).toHaveBeenCalledExactlyOnceWith({ provider: 'local', model: 'qwen2.5' });
 });
 
 it('restablece el modelo predeterminado del proveedor seleccionado', async () => {

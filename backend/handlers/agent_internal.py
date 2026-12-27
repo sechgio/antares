@@ -1159,6 +1159,28 @@ def _panel_respond(params: JsonObject) -> JsonObject:
 
 
 @with_locale
+@validate_params("session_id", "panel_id", "response")
+def _panel_prepare_delivery(params: JsonObject) -> JsonObject:
+    try:
+        panel, message = _store().respond_panel(
+            str(params["session_id"]), str(params["panel_id"]), params["response"], deliver=True
+        )
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
+    return {"panel": panel, "message": message}
+
+
+@with_locale
+@validate_params("session_id", "panel_id")
+def _panel_complete_delivery(params: JsonObject) -> JsonObject:
+    try:
+        panel = _store().complete_panel_delivery(str(params["session_id"]), str(params["panel_id"]))
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
+    return {"panel": panel}
+
+
+@with_locale
 @validate_params("session_id", "artifact_id", "action")
 def _artifact_action(params: JsonObject) -> JsonObject:
     try:
@@ -1274,6 +1296,8 @@ HANDLERS = {
     "agent_internal_activity": _activity,
     "agent_question_answer": _question_answer,
     "agent_panel_respond": _panel_respond,
+    "agent_internal_panel_prepare_delivery": _panel_prepare_delivery,
+    "agent_internal_panel_complete_delivery": _panel_complete_delivery,
     "agent_internal_memory_context": _memory_context,
     "agent_internal_memory_consulted": _memory_consulted,
     "agent_internal_memory_revision": _memory_revision,

@@ -1,13 +1,38 @@
-import type { AgentMessage, AgentPlan } from '../../api/agentApi';
+import type { AgentMessage } from '../../api/agentApi';
 
-export function visiblePlan(plan: AgentPlan | null, messages: AgentMessage[]): AgentPlan | null {
-  if (!plan?.steps.every((step) => step.status === 'done')) return plan;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.tool_calls?.some((call) => call.name === 'task_plan' && call.status === 'done')) return plan;
-    if (message.role === 'user') return null;
+export type LiveMessages = { first: number; revision: number; message: AgentMessage };
+
+export function accumulatePartial(
+  request: { live?: LiveMessages; isCurrent: () => boolean } | undefined,
+  revision: number,
+  message: AgentMessage,
+) {
+  if (!request?.isCurrent()) return false;
+  const previous = request.live;
+  if (!previous || revision > previous.revision) {
+    const first = previous && revision === previous.revision + 1 ? previous.first : revision;
+    request.live = { first, revision, message };
   }
-  return plan;
+  return true;
+}
+
+export function transcriptChange(method: string, params: unknown, sessionId: string) {
+  if (method !== 'agent.changed' || !params || typeof params !== 'object' ||
+      !('session_id' in params) || params.session_id !== sessionId) return null;
+  return {
+    revision: 'revision' in params && typeof params.revision === 'number' ? params.revision : undefined,
+    partial: 'partial' in params && isPartialMessage(params.partial) ? params.partial : undefined,
+  };
+}
+
+export function replayLiveMessages(live: LiveMessages | undefined, revision: number | undefined) {
+  if (!live || (revision !== undefined && live.revision <= revision)) return {};
+  if (revision === undefined || live.first > revision + 1) return { refresh: true };
+  return { replay: live };
+}
+
+export function replacePartial(messages: AgentMessage[], partial: AgentMessage) {
+  return [...(messages[messages.length - 1]?.partial ? messages.slice(0, -1) : messages), partial];
 }
 
 function sameJsonValue(left: unknown, right: unknown): boolean {
@@ -38,6 +63,7 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
 function sameMessage(left: AgentMessage, right: AgentMessage): boolean {
   return (
     left.id === right.id &&
+    left.submission_id === right.submission_id &&
     left.role === right.role &&
     left.content === right.content &&
     left.reasoning === right.reasoning &&
@@ -46,11 +72,16 @@ function sameMessage(left: AgentMessage, right: AgentMessage): boolean {
     left.name === right.name &&
     left.ts === right.ts &&
     left.partial === right.partial &&
+    left.received === right.received &&
     left.notice === right.notice &&
-    sameJsonValue(left.attachments, right.attachments) &&
-    sameJsonValue(left.tool_calls, right.tool_calls) &&
-    sameJsonValue(left.handoff, right.handoff)
+    sameMessageDetails(left, right)
   );
+}
+
+function sameMessageDetails(left: AgentMessage, right: AgentMessage) {
+  return sameJsonValue(left.attachments, right.attachments) &&
+    sameJsonValue(left.tool_calls, right.tool_calls) &&
+    sameJsonValue(left.handoff, right.handoff);
 }
 
 export function reuseMessages(previous: AgentMessage[], next: AgentMessage[]): AgentMessage[] {

@@ -297,15 +297,25 @@ describe('useCanvasKeyboard', () => {
     expect(newLayers.find((l) => l.id === child.id)?.parentId).toBeUndefined();
   });
 
-  it('Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y disparan undo/redo', () => {
+  it('aplica deshacer y rehacer con modificador y deja libre Z sin modificador', () => {
     const doc = makeDoc([]);
     const input = makeInput(doc);
     renderHook(() => useCanvasKeyboard(input));
-    press(input, { key: 'z', code: 'KeyZ', ctrlKey: true });
-    press(input, { key: 'Z', code: 'KeyZ', ctrlKey: true, shiftKey: true });
-    press(input, { key: 'y', code: 'KeyY', ctrlKey: true });
+    press(input, { key: 'z', code: 'KeyZ' });
+    press(input, { key: 'Z', code: 'KeyZ', shiftKey: true });
+    expect(input.runUndo).not.toHaveBeenCalled();
+    expect(input.runRedo).not.toHaveBeenCalled();
+
+    press(input, { key: 'Z', code: 'KeyZ', ctrlKey: true });
     expect(input.runUndo).toHaveBeenCalledTimes(1);
+    press(input, { key: 'z', code: 'KeyZ', metaKey: true });
+    expect(input.runUndo).toHaveBeenCalledTimes(2);
+
+    press(input, { key: 'Z', code: 'KeyZ', ctrlKey: true, shiftKey: true });
+    expect(input.runRedo).toHaveBeenCalledTimes(1);
+    press(input, { key: 'y', code: 'KeyY', ctrlKey: true });
     expect(input.runRedo).toHaveBeenCalledTimes(2);
+    expect(input.runUndo).toHaveBeenCalledTimes(2);
   });
 
   it('Ctrl+K alterna la paleta de comandos', () => {
@@ -355,16 +365,6 @@ describe('useCanvasKeyboard', () => {
       [[a.id], 0, 10],
       [[a.id], -0.1, 0],
     ]);
-  });
-
-  it('teclas de herramienta cambian la herramienta activa', () => {
-    const doc = makeDoc([]);
-    const input = makeInput(doc);
-    renderHook(() => useCanvasKeyboard(input));
-    press(input, { key: 't' });
-    press(input, { key: 'r' });
-    press(input, { key: 'h' });
-    expect(vi.mocked(input.setTool).mock.calls.map((c) => c[0])).toEqual(['text', 'rect', 'hand']);
   });
 
   it('ignora teclas de herramienta cuando el target es editable', () => {
@@ -440,18 +440,6 @@ describe('useCanvasKeyboard', () => {
     press(input, { key: 'Escape' });
     expect(input.setSelectedIds).toHaveBeenCalledWith([]);
     expect(input.setContextMenu).toHaveBeenCalledWith(null);
-  });
-
-  it('F2 solicita renombrar la única capa editable seleccionada', () => {
-    const a = createLayer('rect');
-    const doc = makeDoc([a]);
-    const input = makeInput(doc, { selectedIds: [a.id] });
-    renderHook(() => useCanvasKeyboard(input));
-    press(input, { key: 'F2' });
-    const updater = vi.mocked(input.setRenameRequest).mock.calls[0][0] as (
-      prev: { layerId: string; nonce: number } | null,
-    ) => { layerId: string; nonce: number };
-    expect(updater(null)).toEqual({ layerId: a.id, nonce: 1 });
   });
 
   it('Shift+1 y Shift+2 activan zoomToFit / zoomToSelection', () => {
@@ -543,6 +531,9 @@ describe('useCanvasKeyboard', () => {
       renderHook(() => useCanvasKeyboard(input));
       const cases: Array<[string, boolean, string]> = [
         ['v', false, 'select'],
+        ['t', false, 'text'],
+        ['r', false, 'rect'],
+        ['h', false, 'hand'],
         ['o', false, 'ellipse'],
         ['f', false, 'field'],
         ['l', false, 'line'],
@@ -631,32 +622,6 @@ describe('useCanvasKeyboard', () => {
       renderHook(() => useCanvasKeyboard(input));
       const e = press(input, { key: '=', ctrlKey: true });
       expect(e.defaultPrevented).toBe(true);
-    });
-
-    it('Ctrl+Shift+L bloquea y desbloquea las capas seleccionadas', () => {
-      const a = createLayer('rect');
-      const doc = makeDoc([a]);
-      const input = makeInput(doc, { selectedIds: [a.id] });
-      renderHook(() => useCanvasKeyboard(input));
-      press(input, { key: 'L', ctrlKey: true, shiftKey: true });
-      let layers = vi.mocked(input.setAllLayers).mock.calls[0][0] as CanvasLayer[];
-      expect(layers.find((l) => l.id === a.id)?.locked).toBe(true);
-      const docLocked = makeDoc([{ ...a, locked: true }]);
-      const inputLocked = makeInput(docLocked, { selectedIds: [a.id] });
-      renderHook(() => useCanvasKeyboard(inputLocked));
-      press(inputLocked, { key: 'L', ctrlKey: true, shiftKey: true });
-      layers = vi.mocked(inputLocked.setAllLayers).mock.calls[0][0] as CanvasLayer[];
-      expect(layers.find((l) => l.id === a.id)?.locked).toBe(false);
-    });
-
-    it('Ctrl+Shift+H alterna visibilidad de las capas seleccionadas', () => {
-      const a = createLayer('rect');
-      const doc = makeDoc([a]);
-      const input = makeInput(doc, { selectedIds: [a.id] });
-      renderHook(() => useCanvasKeyboard(input));
-      press(input, { key: 'H', ctrlKey: true, shiftKey: true });
-      const layers = vi.mocked(input.setAllLayers).mock.calls[0][0] as CanvasLayer[];
-      expect(layers.find((l) => l.id === a.id)?.visible).toBe(false);
     });
 
     it('Ctrl+Shift+L/H sin capas elegibles no toca las capas', () => {

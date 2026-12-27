@@ -1,3 +1,5 @@
+import type { AgentMessage, AgentToolCall } from '../../api/agentApi';
+
 const THINKING_PHRASES = ['Pensándolo bien', 'Dándole vueltas', 'Juntando las piezas'] as const;
 const WORKING_PHRASES = [
   'Sacándolo adelante',
@@ -51,18 +53,46 @@ export function toolStatus(name: string): string | null {
   return null;
 }
 
-export function planStepText(calls: { name: string; status: string; params?: Record<string, unknown> }[]): string | null {
-  const plan = [...calls].reverse().find((call) => call.name === 'task_plan' && !['denied', 'failed', 'interrupted'].includes(call.status));
-  const steps = plan?.params?.steps;
-  if (!Array.isArray(steps)) return null;
-  for (const step of steps) {
-    if (step?.status === 'in_progress' && typeof step.title === 'string' && step.title.trim()) return step.title.replace(/\s+/g, ' ').trim();
-  }
-  return null;
-}
-
 const MAX_STATUS_CHARS = 60;
 const SETTLED_FAILURES = ['denied', 'failed', 'interrupted'];
+const WEB_PROGRESS = ['consulta web', 'consultas web'] as const;
+const PROGRESS_TOOLS = new Map<string, readonly [string, string]>([
+  ['fs_read', ['lectura', 'lecturas']],
+  ['fs_list', ['listado', 'listados']],
+  ['fs_search', ['búsqueda', 'búsquedas']],
+  ['fs_write', ['escritura', 'escrituras']],
+  ['fs_edit', ['edición', 'ediciones']],
+  ['web_read', WEB_PROGRESS],
+  ['web_text', WEB_PROGRESS],
+]);
+const PROGRESS_BATCH_SIZE = 3;
+
+export function joinActivityLabels(labels: string[]): string {
+  return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}` : labels[0];
+}
+
+function compactProgress(messages: AgentMessage[], start: number): string | null {
+  const completed = new Map<readonly [string, string], number>();
+  let total = 0;
+  for (let index = messages.length - 1; index >= start; index -= 1) {
+    const message = messages[index];
+    if (!message.notice && message.content?.trim()) break;
+    for (const call of message.tool_calls ?? []) {
+      const labels = PROGRESS_TOOLS.get(call.name);
+      if (!labels || call.status !== 'done') continue;
+      completed.set(labels, (completed.get(labels) ?? 0) + 1);
+      total += 1;
+    }
+  }
+  if (total < PROGRESS_BATCH_SIZE) return null;
+  return `Completó ${joinActivityLabels([...completed].map(([terms, quantity]) => `${quantity} ${terms[quantity === 1 ? 0 : 1]}`))}`;
+}
+
+export function conversationWorkLabel(messages: AgentMessage[], start: number, calls: AgentToolCall[],
+  active: AgentToolCall | undefined, compact: boolean): string {
+  const status = liveStatus(activityText(active, compact), modelStatus(calls));
+  return compact && !awaitsSomeone(status) ? compactProgress(messages, start) ?? status : status;
+}
 
 export function modelStatus(calls: { name: string; status: string; params?: Record<string, unknown> }[]): string | null {
   const call = [...calls]
@@ -78,9 +108,8 @@ function awaitsSomeone(label: string): boolean {
   return label === 'Necesita tu respuesta' || label === 'Esperando un evento' || [...WAIT_LABELS.values()].includes(label);
 }
 
-export function liveStatus(toolLabel: string, planStep: string | null, status: string | null = null): string {
-  if (status && !awaitsSomeone(toolLabel)) return status;
-  return planStep && phraseCycle(toolLabel) ? planStep : toolLabel;
+export function liveStatus(toolLabel: string, status: string | null): string {
+  return status && !awaitsSomeone(toolLabel) ? status : toolLabel;
 }
 
 const FILE_VERBS: Record<string, string> = { fs_read: 'Leyendo', fs_write: 'Escribiendo', fs_edit: 'Editando' };

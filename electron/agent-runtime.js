@@ -1309,12 +1309,21 @@ async function latestPlan(sessionId) {
   return _latestPlan(messages, saved);
 }
 
+function removalPath(requestedPath) {
+  if (typeof requestedPath !== 'string' || !requestedPath.trim() || requestedPath.includes('\0')) {
+    throw validation('Indica el archivo que quieres retirar');
+  }
+  return requestedPath;
+}
+
 async function contextRemoveFile(params) {
   const sessionId = String((params && params.session_id) || '');
   await requireSession(sessionId);
-  const filePath = String(params.path || '');
-  if (!filePath) throw validation('Indica el archivo que quieres retirar');
-  const result = await bridge('agent_internal_grant_remove', { session_id: sessionId, path: filePath });
+  const requestedPath = removalPath(params?.path);
+  const { context } = await bridge('agent_internal_artifacts', { session_id: sessionId });
+  const grant = context?.files?.find((file) => file.path === requestedPath);
+  if (!grant) return { removed: 0 };
+  const result = await bridge('agent_internal_grant_remove', { session_id: sessionId, path: grant.path });
   void require('./agent-file-watcher').syncWatchers().catch(() => console.warn('No se pudo sincronizar la vigilancia de archivos.'));
   return result;
 }
@@ -1464,12 +1473,35 @@ async function messageSend(params) {
     typeof params.request_id === 'string' && params.request_id
       ? params.request_id.slice(0, MAX_REQUEST_ID_CHARS)
       : undefined;
+  if (requestId?.startsWith('panel-reply:')) throw validation('El identificador está reservado para respuestas de panel');
   const delivery = chatDelivery(params);
   return messageAdmission.sendOrReplay(
     session,
     requestId,
     () => sendNewMessage(session, content, requestId, params, delivery),
   );
+}
+
+async function panelReply({ session_id, panel_id, response }) {
+  const session = await requireChatInput(session_id);
+  const address = { session_id, panel_id };
+  const requestId = `panel-reply:${panel_id}`;
+  const { message } = await bridge('agent_internal_panel_prepare_delivery', { ...address, response });
+  try {
+    await messageAdmission.sendOrReplay(session, requestId, () =>
+      sendNewMessage(session, message, requestId, {}, { correction: false, whenBusy: 'followUp' }),
+    );
+    return await bridge('agent_internal_panel_complete_delivery', address);
+  } finally {
+    projection.notifyChanged(session.conversationId);
+  }
+}
+
+async function messageStatus(params) {
+  const { session_id: sessionId, request_id: requestId } = params;
+  if (typeof requestId !== 'string' || !requestId || requestId.length > MAX_REQUEST_ID_CHARS)
+    throw validation('Indica un identificador de envío válido');
+  return messageAdmission.readMessageStatus(await requireSession(sessionId), requestId);
 }
 
 async function prepareChatSubmission(session, content, requestId, params, { correction, whenBusy }) {
@@ -1588,7 +1620,7 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
     mentions.context,
     designNote,
     attachedNote,
-    require('./agent-turn-input').deliveryHint(mentionText, agentConfig.tools),
+    require('./agent-turn-input').deliveryHint(mentionText, agentConfig.tools, paths.some((file) => files.granted.includes(file))),
     excelReconciliationHint(mentionText, files.granted, agentConfig.tools, shared.toolSpecs.get('file_read')?.inputSchema),
     skillIndex?.note,
     ...delegatedGuidance,
@@ -1639,7 +1671,7 @@ async function sendNewMessage(session, content, requestId, params, delivery) {
       ctx(),
     );
   }
-  await messageAdmission.admitPreparedMessage(
+  const receipt = await messageAdmission.admitPreparedMessage(
     session,
     requestId,
     {
@@ -1652,12 +1684,15 @@ async function sendNewMessage(session, content, requestId, params, delivery) {
     },
     (admissionId) => submitChatInput(session, conv, { type: 'input', content: input, whenBusy, requestId: admissionId }, skill, skillIndex),
   );
+  if (whenBusy === 'steer' && receipt.status === 'queued')
+    require('./agent-generation-steering').interruptGeneration(session.conversationId);
   if (correction) shared.turns.get(session.conversationId)?.calls.clear();
   try {
     require('./agent-browser').resetUserActivity(session.id);
   } catch { console.warn('No se pudo reiniciar el control del navegador.'); }
   return {
     accepted: true,
+    receipt,
     files,
     mentions: { modules: mentions.modules, unknown: mentions.unknown, ambiguous: mentions.ambiguous },
   };
@@ -2475,6 +2510,8 @@ module.exports = {
     agent_memory_share: memoryShare,
     agent_memory_consulted: require('./agent-memory-trace').consultedMemory,
     agent_message_send: messageSend,
+    agent_message_status: messageStatus,
+    agent_panel_reply: panelReply,
     agent_handoff: (params) => require('./agent-handoff').action(params),
     agent_summary_resume: (params) => compactionPolicy.resumeSummary(params && params.session_id),
     agent_tools_list: toolsList,

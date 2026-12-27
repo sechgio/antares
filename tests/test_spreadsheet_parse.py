@@ -208,15 +208,6 @@ def test_parse_xlsx_recovers_values_outside_declared_sheet_dimensions(tmp_path: 
     ]
 
 
-def test_parse_csv_via_hint_with_tmp_suffix(tmp_path: Path) -> None:
-    staged = tmp_path / "datos.csv.tmp"
-    staged.write_text("A,B\n1,2\n", encoding="utf-8-sig")
-
-    result = spreadsheet_parse({"path": str(staged), "format_hint": "csv"})
-
-    assert result["sheets"][0]["rows"] == [["A", "B"], ["1", "2"]]
-
-
 def test_parse_csv_names_sheet_after_the_original_file(tmp_path: Path) -> None:
     staged = tmp_path / "antares-staged_582036a6ee22484c89d120462dcb27ae_ordenes.csv"
     staged.write_text("A,B\n1,2\n", encoding="utf-8")
@@ -226,7 +217,7 @@ def test_parse_csv_names_sheet_after_the_original_file(tmp_path: Path) -> None:
     assert result["sheets"][0]["name"] == "ordenes"
 
 
-def test_parse_csv_reads_semicolon_delimited_file(tmp_path: Path) -> None:
+def test_parse_csv_uses_hint_for_staged_semicolon_file_with_bom(tmp_path: Path) -> None:
     staged = tmp_path / "datos-semi.csv.tmp"
     staged.write_text("A;B\n1;2\n", encoding="utf-8-sig")
 
@@ -330,22 +321,23 @@ def test_user_file_with_temp_prefix_not_deleted() -> None:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-def test_b64_inline_temp_file_removed_after_parse() -> None:
-    from backend.handlers.spreadsheet import _INLINE_TEMP_PREFIX, spreadsheet_parse
+def test_b64_inline_temp_file_removed_after_parse(tmp_path: Path, monkeypatch) -> None:
+    from backend.handlers.spreadsheet import _INLINE_TEMP_PREFIX
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
 
     b64 = _xlsx_b64([["A", "B"]])
 
-    before = set(Path(tempfile.gettempdir()).glob(f"{_INLINE_TEMP_PREFIX}*"))
     result = spreadsheet_parse({"xlsx_b64": b64})
-    after = set(Path(tempfile.gettempdir()).glob(f"{_INLINE_TEMP_PREFIX}*"))
 
     assert result["sheets"][0]["rows"][0] == ["A", "B"]
-    assert after == before, f"b64 inline temp files leaked: {after - before}"
+    assert list(tmp_path.glob(f"{_INLINE_TEMP_PREFIX}*")) == []
 
 
-def test_b64_inline_parse_succeeds_even_if_temp_unlink_locked(monkeypatch) -> None:
+def test_b64_inline_parse_succeeds_even_if_temp_unlink_locked(tmp_path: Path, monkeypatch) -> None:
     from backend.handlers import spreadsheet as ss
 
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     b64 = _xlsx_b64([["A", "B"]])
 
     def locked_unlink(_self, *_a, **_kw) -> None:
@@ -358,9 +350,10 @@ def test_b64_inline_parse_succeeds_even_if_temp_unlink_locked(monkeypatch) -> No
     assert result["sheets"][0]["rows"][0] == ["A", "B"]
 
 
-def test_b64_inline_write_failure_removes_temp_file(monkeypatch) -> None:
+def test_b64_inline_write_failure_removes_temp_file(tmp_path: Path, monkeypatch) -> None:
     from backend.handlers import spreadsheet as ss
 
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     b64 = base64.b64encode(b"x" * 64).decode("ascii")
 
     def failing_write(_fd: int, _data: bytes) -> int:
@@ -368,12 +361,10 @@ def test_b64_inline_write_failure_removes_temp_file(monkeypatch) -> None:
 
     monkeypatch.setattr(ss.os, "write", failing_write)
 
-    before = set(Path(tempfile.gettempdir()).glob(f"{ss._INLINE_TEMP_PREFIX}*"))
     with pytest.raises(OSError, match="No space"):
         ss._resolve_input_path({"xlsx_b64": b64})
-    after = set(Path(tempfile.gettempdir()).glob(f"{ss._INLINE_TEMP_PREFIX}*"))
 
-    assert after == before, f"temp file leaked after write failure: {after - before}"
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_b64_inline_rejects_oversized_payload(monkeypatch) -> None:

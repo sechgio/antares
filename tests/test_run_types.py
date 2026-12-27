@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from backend.core.run_types import validate_run_payload
@@ -12,13 +14,6 @@ class TestValidateRunPayload:
 
     def test_known_type_with_empty_payload_does_not_raise(self) -> None:
         validate_run_payload("padron", {}, [])
-
-    def test_known_type_with_typical_conversion_payload(self) -> None:
-        validate_run_payload(
-            "conversion",
-            {"formato": "JPEG", "calidad": 90, "keep_exif": True},
-            ["file1.jpg", "file2.jpg"],
-        )
 
     def test_files_must_be_non_empty_for_conversion(self) -> None:
         from jsonschema.exceptions import ValidationError
@@ -49,14 +44,16 @@ class TestSaveRunMetadata:
         monkeypatch.setattr("backend.core.history.get_db_path", lambda: db_file)
 
         _ensure_table()
+        files = ["file1.jpg", "file2.jpg"]
+        options = {"formato": "JPEG", "calidad": 90, "keep_exif": True}
         run_id = save_run(
-            files=["photo.jpg"],
-            options={"formato": "JPEG", "calidad": 90},
+            files=files,
+            options=options,
             patron="test",
             formato="JPEG",
             calidad=90,
             resize=None,
-            ok_count=1,
+            ok_count=2,
             err_count=0,
             run_type="conversion",
             duration_ms=1200,
@@ -64,6 +61,8 @@ class TestSaveRunMetadata:
 
         row = get_run(run_id)
         assert row is not None
+        assert json.loads(row["files_json"]) == files
+        assert json.loads(row["options_json"]) == options
         assert row["app_version"] == __version__
         assert row["schema_version"] == 1
         assert row["duration_ms"] == 1200

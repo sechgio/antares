@@ -43,3 +43,22 @@ it('mide una vez la primera herramienta y el primer texto de la respuesta actual
     vi.unstubAllGlobals();
   }
 });
+
+it('retira la copia optimista solo al ver la entrada o la admisión que corresponde', () => {
+  const { result, rerender } = renderHook((messages: AgentMessage[]) => useOptimisticMessages('s', messages), {
+    initialProps: [] as AgentMessage[],
+  });
+  act(() => result.current.showOptimistic('s', 'placed', 'Texto repetido'));
+  act(() => result.current.admitOptimistic('placed', { status: 'placed', entry_id: 2 }));
+  const earlier: AgentMessage = { role: 'user', id: 1, content: 'Texto repetido', ts: 1 };
+  rerender([earlier]);
+  expect(result.current.optimisticHere).toHaveLength(1);
+  rerender([earlier, { ...earlier, id: 2 }]);
+  expect(result.current.optimisticHere).toHaveLength(0);
+  act(() => result.current.clearAdmitted('s', [earlier, { ...earlier, id: 2 }], true));
+
+  act(() => result.current.showOptimistic('s', 'queued', 'Texto repetido'));
+  act(() => result.current.admitOptimistic('queued', { status: 'queued', submission_id: 4 }));
+  rerender([earlier, { role: 'user', received: true, submission_id: 4, content: 'Texto repetido', ts: 1 }]);
+  expect(result.current.optimisticHere).toHaveLength(0);
+});

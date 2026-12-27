@@ -16,6 +16,21 @@ import { toggleId } from './SidebarItemMenu';
 import type { useAgentMessageQueue } from './useAgentMessageQueue';
 import type { useAgentTranscript } from './useAgentTranscript';
 import { ATTACHMENT_ONLY_LABEL } from './useAgentMessageQueue';
+import type { SendReceipt } from './agentSendIntent';
+
+function queueStatus(paused: boolean, awaitingResponse: boolean) {
+  if (paused) return 'En pausa';
+  return awaitingResponse ? 'Espera tu respuesta' : 'Pendientes de envío';
+}
+
+function receiptLabel(receipt: SendReceipt) {
+  if (receipt.phase === 'received') {
+    if (receipt.status === 'unanswered') return 'El turno terminó sin respuesta.';
+    return receipt.intent.correction ? 'Indicación recibida.' : 'Mensaje recibido.';
+  }
+  if (receipt.phase === 'sending') return receipt.intent.correction ? 'Enviando indicación…' : 'Enviando mensaje…';
+  return receipt.intent.correction ? 'Indicación sin confirmar.' : 'Recepción sin confirmar.';
+}
 
 export function AgentMessageQueue({
   queue,
@@ -46,7 +61,7 @@ export function AgentMessageQueue({
     sendCorrection,
     setQueued,
   } = queue;
-  const { running, pending } = transcript;
+  const { running, pending, awaitingResponse } = transcript;
   return (
     <>
       {(queuedForSession.length > 0 || pausedQueues.includes(sessionId)) && (
@@ -64,7 +79,7 @@ export function AgentMessageQueue({
               {queuedForSession.length}
             </span>
             <span className="ml-auto text-xs text-[var(--text-muted)]">
-              {queuePaused ? 'En pausa' : 'Pendientes de envío'}
+              {queueStatus(queuePaused, awaitingResponse)}
             </span>
             <Button
               variant="ghost"
@@ -126,6 +141,7 @@ export function AgentMessageQueue({
                             attachments: item.attachments ?? [],
                             correction: item.correction === true,
                             delivery: item.delivery,
+                            skillId: item.skillId,
                           });
                       }}
                     >
@@ -259,17 +275,7 @@ export function AgentSendReceipts({
               className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm leading-relaxed text-[var(--text-secondary)]"
             >
               <p role="status" aria-live="polite" aria-atomic="true" className="min-w-0 flex-1">
-                {receipt.phase === 'sending'
-                  ? receipt.intent.correction
-                    ? 'Enviando indicación…'
-                    : 'Enviando mensaje…'
-                  : receipt.phase === 'received'
-                    ? receipt.intent.correction
-                      ? 'Indicación recibida.'
-                      : 'Mensaje recibido.'
-                    : receipt.intent.correction
-                      ? 'Indicación sin confirmar.'
-                      : 'Recepción sin confirmar.'}
+                {receiptLabel(receipt)}
                 <span className="ml-1 break-words text-[var(--text-muted)]">
                   «{receipt.intent.text.slice(0, 100) || ATTACHMENT_ONLY_LABEL}
                   {receipt.intent.text.length > 100 ? '…' : ''}»

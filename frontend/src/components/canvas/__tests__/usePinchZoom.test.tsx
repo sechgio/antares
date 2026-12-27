@@ -67,7 +67,7 @@ describe('usePinchZoom', () => {
     );
   };
 
-  it('coalesces two-finger moves to one zoom/pan apply per frame and clears activeRef on lift', () => {
+  it('anchors a coalesced pinch at the moving midpoint, caps zoom and clears activeRef on lift', () => {
     const onZoom = vi.fn();
     const onPan = vi.fn();
     const onStart = vi.fn();
@@ -95,13 +95,13 @@ describe('usePinchZoom', () => {
     });
 
     act(() => {
-      touch('pointerdown', 1, 150, 150, el);
+      touch('pointerdown', 1, 130, 110, el);
     });
     expect(onStart).not.toHaveBeenCalled();
     expect(activeRef.current).toBe(false);
 
     act(() => {
-      touch('pointerdown', 2, 250, 150, el);
+      touch('pointerdown', 2, 230, 110, el);
     });
     expect(onStart).toHaveBeenCalledTimes(1);
     expect(activeRef.current).toBe(true);
@@ -114,14 +114,21 @@ describe('usePinchZoom', () => {
     act(() => tick());
     expect(onZoom).toHaveBeenCalledTimes(1);
     expect(onZoom.mock.calls[0]![0]).toBeCloseTo(2, 5);
-    expect(onPan).toHaveBeenCalledWith({ x: 20, y: 10 });
+    expect(onPan).toHaveBeenCalledWith({ x: 60, y: 90 });
+
+    act(() => {
+      touch('pointermove', 2, 30_120, 160, el);
+    });
+    act(() => tick());
+    expect(onZoom).toHaveBeenCalledTimes(2);
+    expect(onZoom).toHaveBeenLastCalledWith(256);
 
     act(() => {
       touch('pointerup', 1, 120, 160, el);
     });
     expect(activeRef.current).toBe(true);
     act(() => {
-      touch('pointerup', 2, 320, 160, el);
+      touch('pointerup', 2, 30_120, 160, el);
     });
     expect(activeRef.current).toBe(false);
   });

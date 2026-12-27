@@ -315,6 +315,8 @@ async function main() {
       fauxAssistantMessage('hecho'),
       fauxAssistantMessage([fauxToolCall('fs_write', { path: 'quick-rule-2.txt', content: 'y' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('hecho otra vez'),
+      fauxAssistantMessage([fauxToolCall('fs_write', { path: 'quick-rule-3.txt', content: 'z' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('omitido'),
     ]);
     const session = await createSession();
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'primero' });
@@ -335,6 +337,13 @@ async function main() {
       'la regla rápida permite la siguiente acción del canal');
     assert([...state.approvals.values()].filter((a) => a.status === 'pending').length === 0,
       'la segunda acción no vuelve a pedir aprobación');
+    await runtime.handlers.agent_session_rules_set({ id: session.id, rules: { files: 'ask' } });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'tercero' });
+    const pendingFile = () => [...state.approvals.values()].find((a) => a.status === 'pending');
+    assert(await waitFor(pendingFile), 'volver a preguntar detiene la siguiente escritura');
+    assert(state.dispatches.length === 2, 'la tercera escritura espera la decisión');
+    await runtime.handlers.agent_deny({ approval_id: pendingFile().id });
+    assert(await waitIdle(session.id), 'rechazar la escritura reanuda el turno');
     await runtime.shutdown();
   }
 

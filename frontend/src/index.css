@@ -91,6 +91,7 @@
   --z-tooltip: 11000;
   --z-drag: 12000;
   --z-max: 99999;
+  --z-confirmation: 100000;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -340,8 +341,6 @@ html.theme-light {
     border-radius: var(--radius-xl);
     background: var(--bg-elevated);
     color: var(--text-primary);
-    box-shadow:
-      var(--shadow-md);
     animation: appDatePickerIn 160ms var(--ease-out) forwards;
     transform-origin: top center;
   }

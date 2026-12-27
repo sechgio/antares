@@ -10,7 +10,7 @@ from tests.conversion_fixtures import RecordingScheduler as _RecordingScheduler
 
 
 def test_preview_with_mapping(tmp_path) -> None:
-    files = [str(tmp_path / "IMG_0001.jpg"), str(tmp_path / "IMG_0002.jpg")]
+    files = [str(tmp_path / name) for name in ("IMG_0001.jpg", "IMG_0002.jpg", "IMG_0003.jpg")]
     for f in files:
         Path(f).write_text("x")
 
@@ -18,7 +18,7 @@ def test_preview_with_mapping(tmp_path) -> None:
         "files": files,
         "patron": "",
         "mapping": {
-            "IMG_0001.jpg": "fachada_norte",
+            "img_0001.jpg": "fachada_norte",
             "IMG_0002.jpg": "fachada_sur",
         },
     })
@@ -26,6 +26,7 @@ def test_preview_with_mapping(tmp_path) -> None:
     preview = {item["origen"]: item for item in result["preview"]}
     assert preview["IMG_0001.jpg"]["nuevo"] == "fachada_norte.jpg"
     assert preview["IMG_0002.jpg"]["nuevo"] == "fachada_sur.jpg"
+    assert preview["IMG_0003.jpg"] == {"origen": "IMG_0003.jpg", "nuevo": "IMG_0003.jpg", "en_bd": False}
     assert "truncated" not in result
 
 
@@ -66,6 +67,7 @@ def test_preview_reports_collisions(tmp_path) -> None:
 
     assert len(result["collisions"]) == 1
     assert result["collisions"][0]["output"] == "mismo.jpg"
+    assert set(result["collisions"][0]["sources"]) == {"A.jpg", "B.jpg"}
 
 
 def test_run_conversion_job_aborts_on_collision(monkeypatch, tmp_path) -> None:

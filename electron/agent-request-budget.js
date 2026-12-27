@@ -4,6 +4,7 @@ const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/a
 const { catalogForWindow } = require('./agent-openai-tools');
 const { trimWindowResult } = require('./agent-computer-evidence');
 const { clipMiddle, fitSummaryTranscript } = require('./agent-summary-transcript');
+const { shared } = require('./agent-shared');
 
 const KEEP_RECENT_MESSAGES = 8;
 const KEEP_RECENT_TOOL_RESULTS = 3;
@@ -258,16 +259,17 @@ function pruneOldToolResults(messages, cut) {
   return changed ? next : null;
 }
 
-function canTrim(message, index, cutoff, activeUser) {
-  return index < cutoff && index !== activeUser && message.role !== 'system' && !isCheckpoint(message);
+function canTrim(message, index, cutoff, activeStart) {
+  if (index >= cutoff || message.role === 'system' || isCheckpoint(message)) return false;
+  return message.role !== 'user' || index < activeStart;
 }
 
 function trimHistory(messages, cutoff, max) {
   if (cutoff <= 0) return null;
-  const activeUser = messages.findLastIndex((message) => message.role === 'user');
+  const activeStart = userTurnStarts(messages).at(-1) ?? messages.findLastIndex((message) => message.role === 'user');
   let changed = false;
   const next = messages.map((message, index) => {
-    if (!canTrim(message, index, cutoff, activeUser)) return message;
+    if (!canTrim(message, index, cutoff, activeStart)) return message;
     const trimmed =
       message.role === 'user'
         ? trimUser(message, max)
@@ -328,8 +330,15 @@ function summaryOf(dropped) {
 
 function userTurnStarts(messages) {
   const starts = [];
-  for (let index = 0; index < messages.length; index++) {
-    if (messages[index].role === 'user' && !isCheckpoint(messages[index])) starts.push(index);
+  let answered = true;
+  for (const [index, message] of messages.entries()) {
+    if (message.role === 'assistant' && message.stopReason !== 'toolUse' &&
+        !(Array.isArray(message.content) && message.content.some((block) => block?.type === 'toolCall'))) {
+      answered = true;
+    } else if (message.role === 'user' && !isCheckpoint(message)) {
+      if (!starts.length || (answered && !textOf(message.content).startsWith(shared.CHECK_MARKER))) starts.push(index);
+      answered = false;
+    }
   }
   return starts;
 }

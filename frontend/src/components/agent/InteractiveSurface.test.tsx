@@ -37,6 +37,8 @@ it('ignora atajos con modificadores y bloquea otras respuestas hasta terminar el
   render(<PanelRenderer panel={choice} sessionId="s" onRespond={respond} />);
   const pdf = screen.getByRole('button', { name: 'PDF' });
   fireEvent.keyDown(pdf, { key: '1', ctrlKey: true });
+  fireEvent.keyDown(pdf, { key: '1', repeat: true });
+  fireEvent.keyDown(pdf, { key: '1', isComposing: true });
   expect(respond).not.toHaveBeenCalled();
   fireEvent.keyDown(pdf, { key: '2' });
   fireEvent.keyDown(pdf, { key: '1' });
@@ -46,6 +48,20 @@ it('ignora atajos con modificadores y bloquea otras respuestas hasta terminar el
   await act(async () => finish());
   expect(pdf).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Omitir Formato' })).toBeEnabled();
+});
+
+it('conserva los campos del formulario al fallar la entrega y permite enviarlos de nuevo', async () => {
+  const respond = vi.fn().mockRejectedValueOnce(new Error('La respuesta no llegó')).mockResolvedValueOnce(undefined);
+  const form = panel('form', { title: 'Datos del informe', fields: [{ name: 'zona', label: 'Zona', type: 'text', required: true }] });
+  render(<PanelRenderer panel={form} sessionId="s" onRespond={respond} />);
+  const zona = screen.getByRole('textbox', { name: /Zona/ });
+  fireEvent.change(zona, { target: { value: 'Norte' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('La respuesta no llegó');
+  expect(zona).toHaveValue('Norte');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Enviar' })));
+  expect(respond.mock.calls).toEqual([[form, { values: { zona: 'Norte' } }], [form, { values: { zona: 'Norte' } }]]);
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('ignora la carga de una revisión anterior y permite volver a abrir una página tras un fallo', async () => {

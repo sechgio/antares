@@ -403,6 +403,10 @@ async function run() {
     });
     const { dispatchAndWait } = require('../electron/agent-tool-dispatch');
     const { shared } = require('../electron/agent-shared');
+    const logs = [];
+    const observe = mock.method(require('../electron/app-log'), 'appendLogEvent', (_level, event, fields) => {
+      if (event.startsWith('agent.dispatch_')) logs.push([event, fields]);
+    });
     const previousDeps = shared.deps;
     shared.deps = { bridge: _sendRequest };
     const requests = [];
@@ -416,8 +420,9 @@ async function run() {
     _ensureListeners();
     mock.timers.enable({ apis: ['setTimeout'] });
     try {
-      const params = { session_id: 'session', call_id: 'tool', name: 'canvas_list' };
+      const params = { session_id: 'session', call_id: 'tool', name: 'shell_run', params: { command: 'private text' } };
       for (const phase of ['before', 'after', 'during']) {
+        logs.length = 0;
         const waiting = dispatchAndWait(params, {});
         await flushIpc();
         const request = requests.shift();
@@ -425,6 +430,7 @@ async function run() {
         if (phase === 'before') finished(params);
         reply(request, { result: null });
         await flushIpc();
+        assert(logs.length === 1 && logs[0][0] === 'agent.dispatch_ack', 'mide la recepción antes del resultado');
         if (phase === 'after') {
           finished({ ...params, session_id: 'otra' });
           await flushIpc();
@@ -446,6 +452,10 @@ async function run() {
         assertOrExit(read?.method === 'agent_internal_dispatch_result', 'consulta el resultado sin esperar el sondeo');
         reply(read, { result: '{"ok":true}' });
         assert((await waiting) === '{"ok":true}', 'entrega el resultado de la consulta durable');
+        const end = logs[1]?.[1];
+        assert(logs[1]?.[0] === 'agent.dispatch_end' && end.operation_id === logs[0][1].operation_id &&
+          end.duration_ms >= logs[0][1].duration_ms && end.lane === 'shell', 'correlaciona ambos tiempos del comando');
+        assert(!JSON.stringify(logs).includes('private text'), 'la telemetría omite argumentos y resultados');
         finished(params);
         mock.timers.tick(400);
         await flushIpc();
@@ -453,6 +463,7 @@ async function run() {
       }
       assert(rendererMessages.length === 0, 'el aviso de despacho es interno al proceso principal');
     } finally {
+      observe.mock.restore();
       mock.timers.reset();
       shared.deps = previousDeps;
     }

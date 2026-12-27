@@ -472,11 +472,6 @@ describe('CanvasView lifecycle', () => {
     expect(restoreHistory).not.toHaveBeenCalled();
   });
 
-  it('smoke: renders without throwing', async () => {
-    await renderReady();
-    expect(screen.getByTestId('mock-design-stage')).toBeInTheDocument();
-  });
-
   it('clears selection from the previous page when navigating between pages', async () => {
     const doc = makeDoc('doc-pages', 'Pages');
     doc.pages = [
@@ -1204,12 +1199,22 @@ describe('CanvasView shortcuts (F2, Ctrl+Shift+L/H) y punto dirty', () => {
     await waitFor(() => expect(screen.getByText('Caja')).toBeTruthy());
   }
 
-  it('F2 con una capa seleccionada abre el rename inline de la sidebar', async () => {
+  it('F2 renombra una capa desde la sidebar y permite volver a editarla', async () => {
     await renderReadyWithRect();
     fireEvent.click(screen.getByText('Caja'));
     fireEvent.keyDown(window, { key: 'F2' });
     const input = await screen.findByLabelText('Nombre de capa');
-    expect(input.value).toBe('Caja');
+    expect(input).toHaveValue('Caja');
+    fireEvent.change(input, { target: { value: 'Caja nueva' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await screen.findByText('Caja nueva');
+
+    fireEvent.keyDown(window, { key: 'F2' });
+    const reopened = await screen.findByLabelText('Nombre de capa');
+    expect(reopened).toHaveValue('Caja nueva');
+    fireEvent.change(reopened, { target: { value: 'Descartar' } });
+    fireEvent.keyDown(reopened, { key: 'Escape' });
+    expect(await screen.findByText('Caja nueva')).toBeVisible();
   });
 
   it('agrupa una repetición de flecha en una sola entrada de undo', async () => {
@@ -1231,11 +1236,13 @@ describe('CanvasView shortcuts (F2, Ctrl+Shift+L/H) y punto dirty', () => {
 
   it('Ctrl+Shift+L bloquea/desbloquea y Ctrl+Shift+H oculta/muestra la selección', async () => {
     await renderReadyWithRect();
+    expect(screen.queryByTestId('canvas-save-dirty')).toBeNull();
     fireEvent.click(screen.getByText('Caja'));
     const row = () => document.querySelector('[data-layer-id="r1"]');
 
     fireEvent.keyDown(window, { key: 'L', ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(row()?.getAttribute('data-locked')).toBe('true'));
+    expect(screen.getByTestId('canvas-save-dirty')).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: 'L', ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(row()?.getAttribute('data-locked')).toBe('false'));
@@ -1245,14 +1252,6 @@ describe('CanvasView shortcuts (F2, Ctrl+Shift+L/H) y punto dirty', () => {
 
     fireEvent.keyDown(window, { key: 'H', ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(row()?.getAttribute('data-dimmed')).toBe('false'));
-  });
-
-  it('el punto de "sin guardar" aparece al editar y no existe en limpio', async () => {
-    await renderReadyWithRect();
-    expect(screen.queryByTestId('canvas-save-dirty')).toBeNull();
-    fireEvent.click(screen.getByText('Caja'));
-    fireEvent.keyDown(window, { key: 'L', ctrlKey: true, shiftKey: true });
-    await waitFor(() => expect(screen.queryByTestId('canvas-save-dirty')).toBeTruthy());
   });
 
   it('los atajos globales no alternan la paleta mientras está abierta', async () => {

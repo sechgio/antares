@@ -12,7 +12,7 @@ import { writeClipboard } from './CopyButton';
 const VIEWS: { value: TranscriptView; label: string; hint: string }[] = [
   { value: 'normal', label: 'Normal', hint: 'Mensajes y archivos' },
   { value: 'thinking', label: 'Pensamiento', hint: 'Razonamiento abierto' },
-  { value: 'verbose', label: 'Detallado', hint: 'Todos los pasos abiertos' },
+  { value: 'verbose', label: 'Detallado', hint: 'Actividad y pasos' },
 ];
 
 const ITEM = 'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-base text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-input)]';

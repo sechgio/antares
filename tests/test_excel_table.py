@@ -5,7 +5,6 @@ import math
 from pathlib import Path
 
 import openpyxl
-import pytest
 
 from backend.core.excel_table import ExcelTable, read_table, write_table
 
@@ -22,29 +21,31 @@ def _plain(table: ExcelTable) -> list[list[object]]:
     return [[None if isinstance(v, float) and math.isnan(v) else v for v in row] for row in table.rows]
 
 
-@pytest.mark.parametrize(
-    ("values", "expected"),
-    [
-        ([1, 2], [1, 2]),
-        ([1, None], [1.0, None]),
-        (["007", 12], [7, 12]),
-        ([" 5 ", "12"], [5, 12]),
-        (["007", "N/A"], [7.0, None]),
-        (["-77.04", 3], [-77.04, 3.0]),
-        (["A-1", 2], ["A-1", 2]),
-        (["1,5", "2"], ["1,5", "2"]),
-        ([True, False], [True, False]),
-        ([True, None], [1.0, None]),
-        (["true", "FALSE"], [True, False]),
-        (["99999999999999999999", "1"], ["99999999999999999999", "1"]),
-        ([None, "null"], [None, None]),
-    ],
-)
-def test_una_columna_toma_un_unico_tipo(tmp_path: Path, values: list[object], expected: list[object]) -> None:
-    path = _save(tmp_path / "t.xlsx", [["texto", "valor"], *[["x", value] for value in values]])
-    got = [row[1] for row in _plain(read_table(path))]
-    assert got == expected
-    assert [type(v) for v in got] == [type(v) for v in expected]
+def test_each_column_infers_its_own_type(tmp_path: Path) -> None:
+    columns = {
+        "integers": ([1, 2], [1, 2]),
+        "integer with blank": ([1, None], [1.0, None]),
+        "padded integer": (["007", 12], [7, 12]),
+        "numeric text": ([" 5 ", "12"], [5, 12]),
+        "integer with NA": (["007", "N/A"], [7.0, None]),
+        "decimal and integer": (["-77.04", 3], [-77.04, 3.0]),
+        "identifier and integer": (["A-1", 2], ["A-1", 2]),
+        "comma decimal": (["1,5", "2"], ["1,5", "2"]),
+        "booleans": ([True, False], [True, False]),
+        "boolean with blank": ([True, None], [1.0, None]),
+        "boolean text": (["true", "FALSE"], [True, False]),
+        "oversized integer": (["99999999999999999999", "1"], ["99999999999999999999", "1"]),
+        "missing values": ([None, "null"], [None, None]),
+    }
+    inputs = [values for values, _ in columns.values()]
+    rows = [list(columns), *[list(row) for row in zip(*inputs, strict=True)]]
+    table = read_table(_save(tmp_path / "t.xlsx", rows))
+
+    assert table.columns == list(columns)
+    for name, actual in zip(columns, zip(*_plain(table), strict=True), strict=True):
+        _, expected = columns[name]
+        assert list(actual) == expected, name
+        assert [type(value) for value in actual] == [type(value) for value in expected], name
 
 
 def test_tabla_solo_numerica_con_decimales_vuelve_decimal_el_codigo(tmp_path: Path) -> None:

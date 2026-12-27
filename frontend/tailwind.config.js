@@ -119,6 +119,7 @@ export default {
         tooltip: 'var(--z-tooltip)',
         drag: 'var(--z-drag)',
         max: 'var(--z-max)',
+        confirmation: 'var(--z-confirmation)',
       },
       transitionTimingFunction: {
         spring: 'cubic-bezier(0.34, 1.56, 0.64, 1)',

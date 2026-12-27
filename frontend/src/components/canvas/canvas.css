@@ -2891,7 +2891,6 @@ select.canvas-input option {
   border: 1px solid var(--cv-border-strong);
   border-radius: var(--radius-xl);
   background: var(--cv-panel-elevated);
-  box-shadow: var(--cv-shadow-float);
   color: var(--cv-text);
   overflow: hidden;
   animation: canvas-context-menu-in 0.12s ease-out;

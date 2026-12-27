@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
-import { activityText, liveStatus, modelStatus, planStepText } from './statusPhrase';
+import { activityText, liveStatus, modelStatus } from './statusPhrase';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -60,25 +60,6 @@ it('cuenta el tiempo del turno a partir de unos segundos', () => {
   expect(screen.getByText('· 1 min 05 s')).toBeInTheDocument();
 });
 
-it('usa el paso en curso del plan en vez de una frase genérica', () => {
-  const plan = (status: string) => ({
-    name: 'task_plan',
-    status,
-    params: {
-      steps: [
-        { title: 'Leer el Excel', status: 'done' },
-        { title: 'Revisar  los totales', status: 'in_progress' },
-      ],
-    },
-  });
-  const step = planStepText([plan('done'), { name: 'fs_read', status: 'running' }]);
-  expect(step).toBe('Revisar los totales');
-  expect(planStepText([plan('denied')])).toBeNull();
-  expect(liveStatus('Trabajando en ello', step)).toBe('Revisar los totales');
-  expect(liveStatus('Leyendo informe.xlsx', step)).toBe('Leyendo informe.xlsx');
-  expect(liveStatus('Trabajando en ello', null)).toBe('Trabajando en ello');
-});
-
 it('muestra la frase que el agente escribe con status_set por encima de las genéricas', () => {
   const status = (text: string, state = 'done') => ({ name: 'status_set', status: state, params: { status: text } });
   const calls = [status('moviendo las fotos.'), { name: 'shell_run', status: 'running' }];
@@ -89,9 +70,9 @@ it('muestra la frase que el agente escribe con status_set por encima de las gen�
   const plan = { name: 'task_plan', status: 'done', params: { steps: [{ title: 'Revisar los totales', status: 'in_progress' }] } };
   expect(modelStatus([status('Moviendo las fotos'), plan])).toBeNull();
   expect(modelStatus([plan, status('Moviendo las fotos')])).toBe('Moviendo las fotos');
-  expect(liveStatus('Ejecutando algunos comandos', 'Revisar los totales', 'Moviendo las fotos')).toBe('Moviendo las fotos');
-  expect(liveStatus('Necesita tu respuesta', null, 'Moviendo las fotos')).toBe('Necesita tu respuesta');
-  expect(liveStatus('Esperando un correo', null, 'Moviendo las fotos')).toBe('Esperando un correo');
+  expect(liveStatus('Ejecutando algunos comandos', 'Moviendo las fotos')).toBe('Moviendo las fotos');
+  expect(liveStatus('Necesita tu respuesta', 'Moviendo las fotos')).toBe('Necesita tu respuesta');
+  expect(liveStatus('Esperando un correo', 'Moviendo las fotos')).toBe('Esperando un correo');
 });
 
 it('nombra al Bot con el que se colabora en vez de un agente genérico', () => {

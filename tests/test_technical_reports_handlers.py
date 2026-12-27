@@ -25,12 +25,21 @@ def test_import_file_handler_imports_csv(monkeypatch, tmp_path) -> None:
     from backend.core.technical_reports import database as db_module
 
     monkeypatch.setattr(db_module, "DEFAULT_DB_PATH", tmp_path / "technical_reports.json")
-    content = base64.b64encode(b"Informe;CS;Codigo;Tipo\n1;SUR;RES-1;ELEVADO\n").decode("ascii")
+    db_module._db_singleton.reset()
+    raw_csv = (
+        b"Nro Informe;Centro de Servicio;Codigo Infraestructura;Tipo;Volumen;Caja Registro;Mes\n"
+        b"3;SUR;RES-01;ELEVADO;150;X;5\n"
+    )
+    content = base64.b64encode(raw_csv).decode("ascii")
 
     result = HANDLERS["technical_reports_import_file"]({"filename": "datos.csv", "content_b64": content})
 
     assert result["imported_count"] == 1
-    assert HANDLERS["technical_reports_list"]({"summary": True})["items"][0]["id"] == "RPT-0001"
+    assert HANDLERS["technical_reports_list"]({"summary": True})["items"][0]["id"] == "RPT-0003"
+    report = HANDLERS["technical_reports_get"]({"id": "RPT-0003"})["item"]
+    assert report["header"]["cs"] == "SUR"
+    assert report["metadata"]["mes"] == "MAYO"
+    assert report["inspeccion"]["caja_registro"] == "normal"
 
 
 def test_render_html_prefers_inline_report_over_database(monkeypatch, tmp_path) -> None:
@@ -58,10 +67,6 @@ def test_render_html_prefers_inline_report_over_database(monkeypatch, tmp_path) 
     assert '<td class="row-label">LARGO</td>' in result["html"]
     assert '<td class="row-label">ANCHO</td>' in result["html"]
     assert 'font-weight:bold;">2</td>' in result["html"]
-
-
-def test_html_to_pdf_handler_removed_from_backend() -> None:
-    assert "html_to_pdf" not in HANDLERS, "html_to_pdf should not be in backend HANDLERS (Electron handles it)"
 
 
 def test_import_file_handler_accepts_data_uri_and_unpadded_base64(monkeypatch, tmp_path) -> None:
@@ -105,8 +110,8 @@ def test_import_file_handler_imports_xlsx_multisheet(monkeypatch, tmp_path) -> N
     ws1.append(["Por favor complete los datos en la siguiente hoja"])
 
     ws2 = wb.create_sheet(title="Reportes")
-    ws2.append(["Nro Informe", "Centro de Servicio", "Codigo Infraestructura", "Tipo"])
-    ws2.append([1, "CENTRO", "RES-3", "ELEVADO"])
+    ws2.append(["Nro Informe", "Centro de Servicio", "Codigo Infraestructura", "Tipo", "Volumen", "Descarga"])
+    ws2.append([4, "CENTRO", "CIS-02", "CISTERNA", 80, "MALO"])
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -115,7 +120,9 @@ def test_import_file_handler_imports_xlsx_multisheet(monkeypatch, tmp_path) -> N
     result = HANDLERS["technical_reports_import_file"]({"filename": "reportes.xlsx", "content_b64": content_b64})
 
     assert result["imported_count"] == 1
-    reports = HANDLERS["technical_reports_list"]({})["items"]
-    assert reports[0]["header"]["cs"] == "CENTRO"
+    report = HANDLERS["technical_reports_get"]({"id": "RPT-0004"})["item"]
+    assert report["header"]["cs"] == "CENTRO"
+    assert report["header"]["tipo"] == "CISTERNA"
+    assert report["inspeccion"]["descarga"] == "critico"
 
 

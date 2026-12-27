@@ -33,6 +33,7 @@ const PUBLIC_METHODS = [
   'agent_session_delete',
   'agent_messages_list',
   'agent_message_send',
+  'agent_message_status',
   'agent_summary_resume',
   'agent_tools_list',
   'agent_tools_set',
@@ -121,7 +122,10 @@ function makeBridge() {
           artifacts: [],
           questions: [],
           context: {
-            files: state.grants.flatMap((g) => g.paths.map((p) => ({ path: p, folder: false }))),
+            files: state.grants.flatMap((g) => g.session_id === params.session_id ? [
+              ...g.paths.map((p) => ({ path: p, folder: false })),
+              ...(g.folders ?? []).map((p) => ({ path: p, folder: true })),
+            ] : []),
             accounts: ['ana@example.com'],
             workspace: state.workspaceBySession.get(params.session_id) || null,
             design_project: state.designBySession.get(params.session_id) || null,
@@ -839,8 +843,9 @@ async function main() {
     unplanned.sincePlan = 10;
     const nudged = planReminder([user, result], unplanned, 10);
     assert(
-      /10 pasos de herramienta sin plan/.test(nudged[1].content[1].text) && result.content.length === 1,
-      'tras diez pasos sin plan pide publicarlo con task_plan',
+      /10 pasos de herramienta sin plan/.test(nudged[1].content[1].text) &&
+        /registra el plan interno con task_plan/.test(nudged[1].content[1].text) && result.content.length === 1,
+      'tras diez pasos sin plan pide registrarlo internamente con task_plan',
     );
     unplanned.sincePlan = 30;
     assert(planReminder([user, result], unplanned, 30) === undefined, 'el aviso de plan ausente sale una sola vez');
@@ -2326,8 +2331,9 @@ async function main() {
       '<tool_output origin=',
       'verifica el estado antes de repetir la acción',
       'verifica el resultado final',
-      'Evita repetir avisos o lo que ya muestra el plan, la actividad o una tarjeta',
-      'Cierra con el resultado, la evidencia y los pendientes relevantes',
+      'Evita narrar cada herramienta o repetir lo que ya dice un aviso, el indicador de actividad o una tarjeta',
+      'Cierra con el resultado. Añade evidencia o pendientes solo cuando cambien la entrega',
+      'una diferencia puntual o un dato, responde a eso en un párrafo de hasta 45 palabras',
     ]) {
       assert(
         seen.split(directive).length === 2,
@@ -2483,7 +2489,7 @@ async function main() {
       ),
       'la política nueva conserva el freno de las acciones irreversibles',
     );
-    assert(seen.includes('Da primero el resultado') && seen.includes('una a tres frases'),
+    assert(seen.includes('Empieza con la respuesta o la entrega') && seen.includes('una o dos frases'),
       'la política nueva indica dónde va el resultado y qué tan breve es una consulta simple');
     assert(seen.includes('conserva el tono del perfil'), 'la migración conserva las indicaciones propias');
     assert(
@@ -3847,12 +3853,15 @@ async function main() {
     const { bridge } = makeBridge();
     await openFaux([fauxAssistantMessage('una vez')], bridge);
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const status = (id = session.id) => runtime.handlers.agent_message_status({ session_id: id, request_id: 'req-1' });
+    deepStrictEqual(await status(), { status: 'missing' });
     const first = await runtime.handlers.agent_message_send({
       session_id: session.id,
       content: 'hola',
       request_id: 'req-1',
     });
     assert(first.accepted === true && !first.duplicate, 'el primer envío se admite');
+    assert(first.receipt?.entry_id > 0, 'el acuse identifica la entrada de usuario');
     const again = await runtime.handlers.agent_message_send({
       session_id: session.id,
       content: 'hola',
@@ -3866,6 +3875,13 @@ async function main() {
       request_id: 'req-1',
     });
     assert(afterIdle.duplicate === true, 'el duplicado se reconoce también tras terminar el turno');
+    const settled = await status();
+    assert(settled.status === 'done' && settled.answer_id > settled.entry_id, 'distingue la admisión de la respuesta final');
+    deepStrictEqual(afterIdle.receipt, settled);
+    const { session: other } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    deepStrictEqual(await status(other.id), { status: 'missing' });
+    const page = await runtime.handlers.agent_messages_page({ session_id: session.id });
+    assert(page.messages.find((message) => message.role === 'user')?.id === settled.entry_id, 'el recibo coincide con la transcripción');
     const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
     assert(messages.filter((m) => m.role === 'user').length === 1, 'un solo mensaje de usuario en la conversación');
     assert(messages.filter((m) => m.role === 'assistant').length === 1, 'una sola respuesta del modelo');
@@ -4770,7 +4786,7 @@ async function main() {
       'las instrucciones guían el uso de cua_ y la lectura de su effect',
     );
     assert(
-      ['Da primero el resultado', 'una a tres frases', 'listas cortas', 'Pregunta solo lo imprescindible'].every((rule) =>
+      ['Empieza con la respuesta o la entrega', 'una o dos frases', 'tres viñetas', 'Pregunta solo lo imprescindible'].every((rule) =>
         String(instructions).includes(rule),
       ),
       'las instrucciones incluyen las reglas de estilo de respuesta',
@@ -5034,6 +5050,14 @@ async function main() {
       state.removed[0].session_id === session.id && state.removed[0].path === 'C:\\docs\\a.pdf',
       'retirar un archivo revoca solo ese acceso',
     );
+    const folder = String.raw`C:\docs\carpeta-autorizada`;
+    await bridge('agent_internal_grants_add', { session_id: session.id, paths: [], folders: [folder] });
+    const { session: other } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    deepStrictEqual(await runtime.handlers.agent_context_remove_file({ session_id: other.id, path: folder }), { removed: 0 });
+    deepStrictEqual(await runtime.handlers.agent_context_remove_file({ session_id: session.id, path: `${folder}-otra` }), { removed: 0 });
+    assert(state.removed.length === 1, 'una ruta ajena a la conversación no llega a la revocación');
+    deepStrictEqual(await runtime.handlers.agent_context_remove_file({ session_id: session.id, path: folder }), { removed: 1 });
+    deepStrictEqual(state.removed[1], { session_id: session.id, path: folder });
     let error;
     try {
       await runtime.handlers.agent_context_remove_file({ session_id: session.id, path: '' });
@@ -5073,9 +5097,12 @@ async function main() {
     assert(await waitFor(() => state.approvals.size === 1), 'la herramienta espera la decisión del usuario');
     const [approval] = state.approvals.values();
     const updates = ['¿Cómo vas?', 'Incluye los anexos'];
+    const submissions = [];
     for (const [index, content] of updates.entries()) {
       const requestId = 'update-' + index;
-      assert((await send(content, requestId)).accepted, 'acepta el mensaje durante la aprobación');
+      const admitted = await send(content, requestId);
+      assert(admitted.accepted && admitted.receipt.status === 'queued', 'acepta el mensaje sin cerrar la aprobación');
+      submissions.push(admitted.receipt.submission_id);
       assert((await send(content, requestId)).duplicate, 'el mismo envío solo se registra una vez');
     }
     const visible = await runtime.handlers.agent_messages_page({ session_id: session.id });
@@ -5084,6 +5111,7 @@ async function main() {
         JSON.stringify(updates),
       'la vista reciente muestra las dos indicaciones recibidas antes de que el modelo las procese',
     );
+    deepStrictEqual(visible.messages.filter((message) => message.received).map((message) => message.submission_id), submissions);
     assert(state.approvals.get(approval.id).status === 'pending', 'los mensajes mantienen la aprobación');
     assert(state.dispatches.length === 0, 'la herramienta sigue esperando la decisión');
     await runtime.handlers.agent_deny({ approval_id: approval.id });
@@ -5105,6 +5133,8 @@ async function main() {
       'al reabrir SQLite el historial conserva las indicaciones',
     );
     assert(!reopened.messages.some((message) => message.received), 'el historial consolidado no repite las indicaciones');
+    const restoredReceipt = await runtime.handlers.agent_message_status({ session_id: session.id, request_id: 'update-1' });
+    assert(restoredReceipt.status === 'done' && restoredReceipt.submission_id === submissions[1], 'SQLite conserva el cierre del envío tras reiniciar');
     await runtime.shutdown();
   }
 

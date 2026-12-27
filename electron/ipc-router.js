@@ -951,8 +951,12 @@ function registerIpcHandlers() {
           const { _assertNoRawAbsolutePaths } = require('./file-capabilities');
           const catalog = _ipcCatalog();
           const entry = catalog.METHODS[method];
-          if (entry.validateNativeInput) require('./ipc-native-input').assertNativeInput(entry.inputSchema, params);
-          _assertNoRawAbsolutePaths(nativeParams, {
+          const revokesAgentGrant = method === 'agent_context_remove_file';
+          if (entry.validateNativeInput || revokesAgentGrant) {
+            require('./ipc-native-input').assertNativeInput(entry.inputSchema, params);
+          }
+          const fileParams = revokesAgentGrant ? { ...nativeParams, path: undefined } : nativeParams;
+          _assertNoRawAbsolutePaths(fileParams, {
             allowRegisteredReadPaths: true,
             allowRawAbsolutePathKeys: catalog.RAW_OUTPUT_PATH_METHODS.has(method) ? new Set(['path']) : undefined,
             writePathKeys: catalog.METHOD_OUTPUT_PATH_KEYS.get(method),

@@ -35,6 +35,8 @@ def test_rejects_prose_and_incomplete_exceptions(name: str, text: str) -> None:
         ("view.py", " SPDX-License-Identifier: MIT"),
         ("view.ts", "/ <reference types=\"vite/client\" />"),
         ("view.ts", "@ts-expect-error invalid test input"),
+        ("view.tsx", "@refresh reset"),
+        ("view.test.ts", "@vitest-environment node"),
         ("view.js", "oxlint-disable-next-line no-console"),
         ("view.js", "eslint-disable no-alert"),
         ("view.css", "stylelint-disable-next-line color-no-hex"),
@@ -46,6 +48,11 @@ def test_rejects_prose_and_incomplete_exceptions(name: str, text: str) -> None:
 )
 def test_allows_external_facts_headers_and_directives(name: str, text: str) -> None:
     assert allowed(Path(name), 1, text)
+
+
+@pytest.mark.parametrize("text", ["@refresh reset todo", "@vitest-environment node workaround", "@refresh note"])
+def test_file_directives_do_not_allow_trailing_comments(text: str) -> None:
+    assert not allowed(Path("view.test.ts"), 1, text)
 
 
 def test_tokenizes_python_instead_of_matching_hashes_in_data() -> None:

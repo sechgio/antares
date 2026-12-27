@@ -19,52 +19,44 @@ describe('scaleCssVarsForZoom', () => {
     expect(scaleCssVarsForZoom(v, 1)).toBe(v);
   });
 
-  it('scales px lengths in --font-size, --border-width, --filter-blur', () => {
-    const v = vars({ '--font-size': '11px', '--border-width': '1px', '--filter-blur': '4px' });
-    const out = scaleCssVarsForZoom(v, 2);
-    expect(out['--font-size']).toBe('22px');
-    expect(out['--border-width']).toBe('2px');
-    expect(out['--filter-blur']).toBe('8px');
-  });
-
-  it('scales --border-radius and per-corner radii', () => {
+  it('scales paint lengths while preserving colors, opacity and geometry', () => {
     const v = vars({
+      '--font-size': '11px',
+      '--border-width': '1px',
+      '--filter-blur': '4px',
       '--border-radius': '10px',
       '--radius-tl': '2px',
       '--radius-tr': '3px',
       '--radius-br': '4px',
       '--radius-bl': '5px',
+      '--border': '2px solid #000',
+      '--box-shadow': '4px 4px 2px rgba(0,0,0,0.5)',
+      '--background-color': '#ff0000',
+      '--opacity': '50',
     });
-    const out = scaleCssVarsForZoom(v, 2);
-    expect(out['--border-radius']).toBe('20px');
-    expect(out['--radius-tl']).toBe('4px');
-    expect(out['--radius-tr']).toBe('6px');
-    expect(out['--radius-br']).toBe('8px');
-    expect(out['--radius-bl']).toBe('10px');
-  });
-
-  it('scales px values inside --border and --box-shadow', () => {
-    const v = vars({ '--border': '2px solid #000', '--box-shadow': '4px 4px 2px rgba(0,0,0,0.5)' });
-    const out = scaleCssVarsForZoom(v, 2);
-    expect(out['--border']).toBe('4px solid #000');
-    expect(out['--box-shadow']).toBe('8px 8px 4px rgba(0,0,0,0.5)');
-  });
-
-  it('leaves non-length cssVars untouched', () => {
-    const v = vars({ '--background-color': '#ff0000', '--opacity': '50' });
-    const out = scaleCssVarsForZoom(v, 2);
-    expect(out['--background-color']).toBe('#ff0000');
-    expect(out['--opacity']).toBe('50');
+    expect(scaleCssVarsForZoom(v, 2)).toEqual(vars({
+      '--font-size': '22px',
+      '--border-width': '2px',
+      '--filter-blur': '8px',
+      '--border-radius': '20px',
+      '--radius-tl': '4px',
+      '--radius-tr': '6px',
+      '--radius-br': '8px',
+      '--radius-bl': '10px',
+      '--border': '4px solid #000',
+      '--box-shadow': '8px 8px 4px rgba(0,0,0,0.5)',
+      '--background-color': '#ff0000',
+      '--opacity': '50',
+    }));
   });
 });
 
 describe('cssDeclarationsToStyle', () => {
-  it('parses "prop:value" into a camelCase style map', () => {
-    expect(cssDeclarationsToStyle(['color:red', 'font-size:12px'])).toEqual({ color: 'red', fontSize: '12px' });
-  });
-
-  it('skips malformed parts (no colon, empty value, empty prop)', () => {
-    expect(cssDeclarationsToStyle(['nope', 'color:', ':red', 'color:red'])).toEqual({ color: 'red' });
+  it('converts valid declarations to camelCase and skips malformed entries', () => {
+    expect(cssDeclarationsToStyle(['color:red', 'font-size:12px', 'nope', 'color:', ':red'])).toEqual({
+      color: 'red',
+      fontSize: '12px',
+    });
   });
 });
 
@@ -98,9 +90,9 @@ describe('buildLayerPaintStyle', () => {
 });
 
 describe('keepSpreadOnlyShadows', () => {
-  it('keeps a spread-only shadow (frame/stroke) and drops blurred/offset ones', () => {
-    const combined = '0 10px 20px rgba(0,0,0,0.5), 0 0 0 2px #000000';
-    expect(keepSpreadOnlyShadows(combined)).toBe('0 0 0 2px #000000');
+  it('keeps spread-only shadows and preserves the commas inside rgba()', () => {
+    const combined = '0 10px 20px rgba(0,0,0,0.5), 0 0 0 2px #000000, 0 0 0 1px rgba(255,255,255,0.8)';
+    expect(keepSpreadOnlyShadows(combined)).toBe('0 0 0 2px #000000, 0 0 0 1px rgba(255,255,255,0.8)');
   });
 
   it('returns empty when all shadows are blurred/offset', () => {
@@ -109,11 +101,6 @@ describe('keepSpreadOnlyShadows', () => {
 
   it('returns the shadow unchanged when it is already spread-only', () => {
     expect(keepSpreadOnlyShadows('0 0 0 3px rgba(255,0,0,1)')).toBe('0 0 0 3px rgba(255,0,0,1)');
-  });
-
-  it('handles rgba() commas without splitting inside parens', () => {
-    const combined = '0 5px 10px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255,255,255,0.8)';
-    expect(keepSpreadOnlyShadows(combined)).toBe('0 0 0 1px rgba(255,255,255,0.8)');
   });
 
   it('returns empty for an empty string', () => {

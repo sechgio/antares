@@ -1,5 +1,5 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { DialogProvider, useDialog } from './useDialog';
 import Dialog from '../components/ui/Dialog';
@@ -80,5 +80,21 @@ describe('ui/Dialog promise resolution', () => {
     expect(overlay).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await waitFor(() => expect(screen.queryByTestId('app-dialog-overlay')).not.toBeInTheDocument());
+  });
+
+  it('keeps a new confirmation open when it interrupts the previous exit animation', () => {
+    vi.useFakeTimers();
+    try {
+      setup(() => {});
+      const trigger = screen.getByRole('button', { name: 'abrir' });
+      fireEvent.click(trigger);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+      fireEvent.click(trigger);
+
+      act(() => vi.advanceTimersByTime(200));
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

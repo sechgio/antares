@@ -245,7 +245,7 @@ async function guardWorkAdmission(session, call, spec, context) {
   if (session.delegation?.handoff && !['file_read', 'task_report'].includes(call.name))
     return gateBlock({ block: 'El traspaso solo admite leer el PDF asignado y entregar el resultado.' });
   if (['agent_delegate', 'subagent_run'].includes(call.name) && await require('./agent-handoff').passiveMention(session.id))
-    return gateBlock({ block: 'La mención identifica un Bot. Para asignarle un paso usa el selector del plan.' });
+    return gateBlock({ block: 'La mención solo identifica al Bot.' });
   const trialRead =
     (spec.kind === 'backend' && spec.delegable === true && !spec.gated) ||
     ['task_plan', 'status_set', 'task_reflect', 'task_report'].includes(call.name);

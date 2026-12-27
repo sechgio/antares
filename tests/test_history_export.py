@@ -119,24 +119,14 @@ def test_history_export_csv_with_filter(seeded_db) -> None:
         assert required in columns
 
 
-def test_history_export_csv_by_ids(seeded_db) -> None:
-    db_file = seeded_db
-    import sqlite3
-    with sqlite3.connect(str(db_file)) as conn:
-        ids = [row[0] for row in conn.execute("SELECT id FROM historial ORDER BY id LIMIT 2").fetchall()]
-
-    result = HANDLERS["history_export"]({"ids": ids})
+def test_history_export_csv_by_ids_skips_missing_ids(seeded_db) -> None:
+    result = HANDLERS["history_export"]({"ids": [1, 999, 2]})
     assert result["count"] == 2
     text = base64.b64decode(result["csv"]).decode("utf-8")
     reader = csv.DictReader(io.StringIO(text))
     rows = list(reader)
     exported_ids = {int(r["id"]) for r in rows}
-    assert exported_ids == set(ids)
-
-
-def test_history_export_csv_skips_missing_ids(seeded_db) -> None:
-    result = HANDLERS["history_export"]({"ids": [1, 999, 2]})
-    assert result["count"] == 2
+    assert exported_ids == {1, 2}
 
 
 def test_history_delete_many(seeded_db) -> None:

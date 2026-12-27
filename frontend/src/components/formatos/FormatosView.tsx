@@ -302,7 +302,7 @@ function UploadModal({
       onClick={onClose}
     >
       <div
-        className="w-[min(380px,calc(100vw-2rem))] space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-lg animate-scale-in"
+        className="w-[min(380px,calc(100vw-2rem))] space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">

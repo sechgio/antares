@@ -126,10 +126,6 @@ def _job_id(value: object) -> str:
     return value
 
 
-def _output_path(root: Path, job_id: str) -> Path:
-    return root / f"shell-{job_id}.json"
-
-
 def _meta_path(root: Path, job_id: str) -> Path:
     return root / f"shell-job-{job_id}.json"
 
@@ -176,13 +172,17 @@ def _notify(session_id: str, job_id: str, event: str, **fields: object) -> None:
     agent_progress.emit(session_id, "shell_job", event, id=job_id, job_id=job_id, **fields)
 
 
+def _output_tail(snapshot: JsonObject) -> dict[str, str]:
+    return {stream: str(snapshot.get(stream) or "")[-_MAX_NOTIFY_OUTPUT_CHARS:] for stream in ("stdout", "stderr")}
+
+
 def _flush(job: _Job) -> JsonObject:
     with job.lock:
         job.dirty = False
         job.written_at = time.monotonic()
     snapshot = _snapshot(job)
     try:
-        atomic_write_json(_output_path(job.root, job.id), snapshot)
+        computer_shell.write_output(job.root, job.id, snapshot)
     except OSError:
         with job.lock:
             job.dirty = True
@@ -226,13 +226,19 @@ def _pump(job: _Job, stream: str, handle: BufferedReader) -> None:
         handle.close()
 
 
-def _finish(job: _Job, status: str) -> None:
-    job.ended_at = time.time()
+def _persist_terminal(job: _Job, status: str) -> JsonObject:
+    snapshot: JsonObject | None = None
     try:
-        _flush(job)
+        snapshot = _flush(job)
         _write_meta(job, status)
     except OSError:
         logger.warning("No se pudo persistir el job %s", job.id, exc_info=True)
+    return snapshot if snapshot is not None else _snapshot(job)
+
+
+def _finish(job: _Job, status: str) -> None:
+    job.ended_at = time.time()
+    snapshot = _persist_terminal(job, status)
     duration = (job.ended_at or time.time()) - job.started_at
     with _LOCK:
         job.status = status
@@ -246,6 +252,7 @@ def _finish(job: _Job, status: str) -> None:
         exit_code=job.exit_code,
         duration_s=round(duration, 2),
         cancellable=False,
+        **_output_tail(snapshot),
     )
     logger.info("Shell job %s terminó con estado %s en %.1f s", job.id, status, duration)
 
@@ -274,9 +281,8 @@ def _monitor(job: _Job) -> None:
                     "step",
                     name=_command_name(job.command),
                     status="running",
-                    stdout=str(snapshot.get("stdout") or "")[-_MAX_NOTIFY_OUTPUT_CHARS:],
-                    stderr=str(snapshot.get("stderr") or "")[-_MAX_NOTIFY_OUTPUT_CHARS:],
                     cancellable=True,
+                    **_output_tail(snapshot),
                 )
         time.sleep(0.1)
     process.wait()
@@ -383,7 +389,8 @@ def adopt(process: subprocess.Popen[bytes], command: str, output: dict[str, byte
         _write_meta(job, "running")
     except OSError:
         logger.warning("No se pudo registrar el job %s", job.id, exc_info=True)
-    _notify(job.session_id, job.id, "start", name=_command_name(job.command), status="running", cancellable=True)
+    _notify(job.session_id, job.id, "start", name=_command_name(job.command), status="running", cancellable=True,
+            **_output_tail(_snapshot(job)))
     threading.Thread(target=_monitor, args=(job,), daemon=True, name=f"shell-job-{job_id}").start()
 
     def sink(stream: str, chunk: bytes) -> None:

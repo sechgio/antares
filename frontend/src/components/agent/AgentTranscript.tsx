@@ -19,13 +19,14 @@ import AgentAvatar from './AgentAvatar';
 import { AgentCredentials } from './AgentCredentialsCard';
 import { ArtifactList } from './ArtifactCard';
 import QuestionCard from './QuestionCard';
+import PanelRenderer from './PanelRenderer';
+import AgentApprovalPrompt from './AgentApprovalPrompt';
+import DirectFileApprovalCard, { supportsDirectFileApproval } from './DirectFileApprovalCard';
 import {
-  ApprovalCard,
   AssistantTurn,
   dayLabel,
   type TimelineTurn,
 } from './AgentTimeline';
-import { PlanCard } from './AgentPlanCard';
 import AgentHandoffs from './AgentHandoffs';
 import ActivityLabel from './ActivityLabel';
 import type { AgentProfileProposal } from './AgentProfileProposalCard';
@@ -37,6 +38,16 @@ import { useUnreadDivider } from './unreadDivider';
 import type { useAgentTranscript } from './useAgentTranscript';
 
 const FIRST_PAINT_TURNS = 4;
+const TRANSCRIPT_PAUSE_MS = 30 * 60 * 1000;
+const TRANSCRIPT_CLOCK = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+function transcriptTimeLabel(ts: number, previous?: number): string | null {
+  if (!ts) return null;
+  const date = new Date(ts);
+  const newDay = !previous || date.toDateString() !== new Date(previous).toDateString();
+  if (newDay) return `${dayLabel(ts)} · ${TRANSCRIPT_CLOCK.format(date)}`;
+  return ts - previous >= TRANSCRIPT_PAUSE_MS ? TRANSCRIPT_CLOCK.format(date) : null;
+}
 
 function useFirstShownTurn(sessionId: string, transcript: ReturnType<typeof useAgentTranscript>, showsContent: boolean) {
   const { earlier, historyTarget, listRef, turns } = transcript;
@@ -101,13 +112,9 @@ function UnreadDivider() {
   );
 }
 
-function showChatPlan(transcript: ReturnType<typeof useAgentTranscript>, profiles: AgentProfile[], showHero: boolean) {
-  if (showHero || transcript.changingSession) return false;
-  return transcript.handoffs.length > 0 || (transcript.plan && (!transcript.compactTranscript || profiles.length > 0));
-}
-
-function assignableProfiles(session: AgentSession | null, profiles: AgentProfile[]) {
-  return session?.incognito ? [] : profiles;
+function showHandoffs({ changingSession, handoffs }: ReturnType<typeof useAgentTranscript>, showHero: boolean) {
+  if (showHero || changingSession) return false;
+  return handoffs.length > 0;
 }
 
 function TranscriptCredentials({
@@ -171,10 +178,10 @@ export function AgentTranscript({
   selectSession,
   undoEffect,
   respondPanelStable,
-  planEvidenceAction,
   deciding,
   decide,
   decideWithRule,
+  refreshAfterFileApproval,
   activeProfile,
   onOpenModule,
   profiles,
@@ -197,10 +204,10 @@ export function AgentTranscript({
   selectSession: (id: string) => void;
   undoEffect: (callId: string) => Promise<void>;
   respondPanelStable: (panel: AgentPanel, response: AgentPanelResponse) => Promise<void>;
-  planEvidenceAction: NonNullable<ComponentProps<typeof PlanCard>['evidenceAction']>;
   deciding: { id: string; approved: boolean } | null;
   decide: (id: string, ok: boolean, opts?: Parameters<typeof agentApi.agentApprove>[1]) => Promise<void>;
   decideWithRule: (approval: AgentApproval, channel: AgentChannel, rule: 'allow' | 'deny') => Promise<void>;
+  refreshAfterFileApproval?: () => void;
   activeProfile: AgentProfile | null;
   onOpenModule: ((module: string, id?: string) => void) | undefined;
   profiles: AgentProfile[];
@@ -231,6 +238,7 @@ export function AgentTranscript({
     turns,
     turnArtifacts,
     turnPanels,
+    unplacedPanelReplies,
     messagesSessionId,
     transcriptView,
     compactTranscript,
@@ -238,21 +246,18 @@ export function AgentTranscript({
     questions,
     reloadVisibleMessages,
     attention,
-    plan,
     handoffs,
-    running,
-    messagesStale,
     pending,
     context,
     showJump,
     announcement,
   } = transcript;
+  const directApproval = refreshAfterFileApproval ? pending.find(supportsDirectFileApproval) : undefined;
   const showsContent = transcriptReady(loadingMessages, changingSession, messages.length);
   const firstShown = useFirstShownTurn(sessionId, transcript, showsContent);
   const maybeLoadOlder = useAutoLoadOlder(transcript, firstShown);
   const { dividerTurn, progressFailed } = useUnreadDivider(sessionId, transcript, firstShown);
 
-  const recipients = assignableProfiles(session, profiles);
   const actions = useRef<TurnActions>({ selectSession, onReviewProfile, onOpenProfile, onContinue });
   useLayoutEffect(() => {
     actions.current = { selectSession, onReviewProfile, onOpenProfile, onContinue };
@@ -283,7 +288,7 @@ export function AgentTranscript({
     <OpenUiEditHistory.Provider value={editHistoryFor(loaded, earlier?.messages, messages)}>
       {progressFailed && <p role="alert">No se pudo actualizar la última lectura de este chat.</p>}
       {session && earlier && (
-        <div className="agent-return-latest mx-auto flex w-full justify-end px-4">
+        <div className="agent-return-latest mx-auto flex w-full justify-end">
           <Button size="sm" variant="ghost" onClick={jumpToEnd}>
             Volver a mensajes recientes
           </Button>
@@ -316,7 +321,7 @@ export function AgentTranscript({
         role="region"
         aria-label="Mensajes"
         tabIndex={-1}
-        className="agent-reading-column custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] px-4 pb-[calc(var(--agent-dock-h,0px)+0.75rem)] pt-3"
+        className="agent-reading-column custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto [scrollbar-gutter:stable_both-edges] pb-[calc(var(--agent-dock-h,0px)+1rem)] pt-4"
       >
         {!showsContent ? (
           <p role="status" className="agent-transcript-loading py-8 text-center text-base text-[var(--text-secondary)]">
@@ -366,11 +371,9 @@ export function AgentTranscript({
           turns.slice(firstShown).flatMap((turn, shown) => {
             const i = firstShown + shown;
             const first = turn.role === 'user' ? turn.message : turn.messages[0];
-            const label = first.ts ? dayLabel(first.ts) : '';
             const before = turns[i - 1];
             const previous =
               before && (before.role === 'user' ? before.message : before.messages[before.messages.length - 1]);
-            const newDay = !!label && (!previous?.ts || dayLabel(previous.ts) !== label);
             const stableKey =
               turn.role === 'assistant' && before?.role === 'user' && before.message.id !== undefined
                 ? `after-${before.message.id}`
@@ -379,7 +382,7 @@ export function AgentTranscript({
               <TranscriptTurn
                 key={`${sessionId}-${turn.role}-${stableKey}`}
                 turn={turn}
-                day={newDay ? label : null}
+                timeLabel={transcriptTimeLabel(first.ts, previous?.ts)}
                 peerOpen={!!first.handoff && sessions.some((item) => item.id === first.handoff?.peer_session_id)}
                 current={messagesSessionId === sessionId}
                 sessionId={sessionId}
@@ -417,23 +420,33 @@ export function AgentTranscript({
             <ActivityLabel text={admitting ? 'Enviando tu mensaje' : attention.text} />
           </div>
         )}
-        {showChatPlan(transcript, recipients, showHero) && (
-          <AgentHandoffs key={`handoffs:${sessionId}`} origin={sessionId} plan={plan} running={running && !messagesStale}
-            evidenceAction={planEvidenceAction} profiles={recipients} sessions={sessions}
-            files={context?.files} items={handoffs} refresh={() => void reloadVisibleMessages()} />
+        {showHandoffs(transcript, showHero) && (
+          <AgentHandoffs key={`handoffs:${sessionId}`} origin={sessionId} items={handoffs}
+            refresh={() => void reloadVisibleMessages()} />
         )}
         {decisions}
-        {pending.map((a) => (
-          <div key={a.id} id={`agent-approval-${a.id}`}>
-            <ApprovalCard
+        {unplacedPanelReplies.map((panel) => (
+          <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={respondPanelStable} />
+        ))}
+        {pending.map((a) => {
+          const waitingForFile = directApproval && a !== directApproval && supportsDirectFileApproval(a);
+          const prompt = (
+            <AgentApprovalPrompt
               approval={a}
-              busy={!!deciding}
+              busy={!!deciding || !!waitingForFile}
               decision={deciding?.id === a.id ? (deciding.approved ? 'approve' : 'deny') : undefined}
               onDecide={(id, ok, opts) => void decide(id, ok, opts)}
               onRule={(channel, rule) => void decideWithRule(a, channel, rule)}
             />
-          </div>
-        ))}
+          );
+          return (
+            <div key={a.id} id={`agent-approval-${a.id}`}>
+              {a === directApproval && refreshAfterFileApproval
+                ? <DirectFileApprovalCard key={a.id} approval={a} onDecision={refreshAfterFileApproval} fallback={prompt} />
+                : prompt}
+            </div>
+          );
+        })}
         {turnArtifacts.has(-1) && (
           <div id="agent-turn--1" tabIndex={-1}>
             <ArtifactList

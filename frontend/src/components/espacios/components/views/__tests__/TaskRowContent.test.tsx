@@ -236,7 +236,7 @@ describe('view-level virtual row parity', () => {
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'tarea-1' }));
   });
 
-  it('TableView virtual rows expose the same callbacks', () => {
+  it('TableView virtual rows preserve priority when overdue and expose the same callbacks', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
       height: 600, width: 800, top: 0, left: 0, bottom: 600, right: 800, x: 0, y: 0,
       toJSON: () => ({}),
@@ -244,9 +244,11 @@ describe('view-level virtual row parity', () => {
 
     const onDelete = vi.fn();
     const onComplete = vi.fn();
+    const tasks = createMockTareas(60);
+    tasks[0] = { ...tasks[0], priority: 'normal', due_date: '2000-01-01' };
     const { container } = render(
       <TableView
-        tareas={createMockTareas(60)}
+        tareas={tasks}
         members={mockMembers}
         onStatusChange={vi.fn()}
         onComplete={onComplete}
@@ -257,7 +259,11 @@ describe('view-level virtual row parity', () => {
     const rows = container.querySelectorAll('[data-virtual-row]');
     expect(rows.length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByLabelText('Completar «Tarea 1»'));
+    const complete = screen.getByLabelText('Completar «Tarea 1»');
+    const row = within(complete.closest<HTMLElement>('[data-virtual-row]')!);
+    expect(row.getByText(/^Hace \d+ días$/)).toBeInTheDocument();
+    expect(row.getByText('Normal')).toBeInTheDocument();
+    fireEvent.click(complete);
     expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ id: 'tarea-1' }));
 
     fireEvent.click(screen.getByLabelText('Eliminar Tarea 1'));

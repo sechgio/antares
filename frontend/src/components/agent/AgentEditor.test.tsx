@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { agentApi, type AgentProfile } from '../../api/agentApi';
 import AgentEditor from './AgentEditor';
@@ -293,6 +293,28 @@ it('permite explorar plantillas y volver al borrador antes de aplicar una', asyn
   expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     name: 'Analista de datos', instructions: 'Verifica los totales.', starter: 'Explora los datos que te voy a adjuntar.',
   }));
+});
+
+it('ordena las categorías y conserva la selección al quitar el filtro', async () => {
+  await act(async () => { render(<AgentEditor profile={null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  fireEvent.click(screen.getByRole('button', { name: 'Plantillas' }));
+  const categories = screen.getAllByRole('region');
+  expect(categories.map((group) => group.getAttribute('aria-label'))).toEqual([
+    'Análisis', 'Comunicación', 'Coordinación', 'Documentos', 'Operaciones',
+  ]);
+  const documentos = screen.getByRole('region', { name: 'Documentos' });
+  const control = within(documentos).getByRole('button', { name: 'Control de expedientes' });
+  expect(within(documentos).getByRole('button', { name: 'Revisor de informes' })).toBeVisible();
+  fireEvent.click(control);
+  expect(control).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('heading', { name: 'Control de expedientes' })).toBeVisible();
+
+  const search = screen.getByRole('textbox', { name: 'Buscar plantillas' });
+  fireEvent.change(search, { target: { value: 'Operaciones' } });
+  expect(screen.getAllByRole('region')).toEqual([screen.getByRole('region', { name: 'Operaciones' })]);
+  expect(screen.getByRole('button', { name: 'Seguimiento de órdenes de trabajo' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.change(search, { target: { value: '' } });
+  expect(screen.getByRole('button', { name: 'Control de expedientes' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 it.each([

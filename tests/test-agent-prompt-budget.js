@@ -225,6 +225,21 @@ const cases = {
     assert.match(deliveryHint('Borrador de informe en el chat', []), /salvo petición expresa/);
     assert.equal(deliveryHint('Hola', tools), '');
   },
+  'una lectura local simple usa herramientas de archivos sin reconducir un pedido de terminal': async () => {
+    const tools = ['fs_read', 'fs_list', 'tools_load', 'shell_run'].map((name) => ({ name }));
+    for (const prompt of ['Lee notas_del_dia.txt', 'Indica el total de datos.json', 'Revisa resultados.csv']) {
+      assert.match(deliveryHint(prompt, tools), /Usa fs_read directamente/);
+    }
+    assert.match(deliveryHint('Dime el total del archivo adjunto', tools, true), /Usa fs_read directamente/);
+    assert.equal(deliveryHint('Dime el total del archivo', tools), '');
+    assert.match(deliveryHint('Enumera los archivos de la carpeta', tools), /Usa fs_list directamente/);
+    assert.match(deliveryHint('Lee datos.txt', tools.slice(2)), /Carga fs_read con tools_load por nombre/);
+    assert.equal(deliveryHint('Lee datos.txt', tools.slice(3)), '');
+    for (const prompt of ['Lee datos.txt con PowerShell', 'Lee datos.txt con cat', 'Lee datos.txt con shell_run',
+      'Lee datos.txt y guarda una copia', 'No me leas datos.txt', 'No me listes los archivos de la carpeta']) {
+      assert.equal(deliveryHint(prompt, tools), '');
+    }
+  },
   'las herramientas de interfaz se difieren solo cuando se pueden recuperar': async () => {
     const ui = ['desktop_click', 'cua_list_apps', 'computer_use_action', 'web_open'];
     const specs = fixtureSpecs({ extraCore: ui.map((name) => TOOL(name, 'computer')) });

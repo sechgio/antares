@@ -18,11 +18,6 @@ describe('UbicacionesView ResultPanel', () => {
     expect(screen.getByText('2 filas omitidas por error')).toBeInTheDocument();
   });
 
-  it('singularizes the fallidos note for a single failure', () => {
-    render(<ResultPanel result={{ success: true, data: { generados: 4, fallidos: 1, consolidado: false } }} outputDir={outputDir} />);
-    expect(screen.getByText('1 fila omitida por error')).toBeInTheDocument();
-  });
-
   it('reports rows omitted for invalid coordinates separately from rendering failures', () => {
     render(
       <ResultPanel

@@ -6,6 +6,7 @@ import Toggle from '../ui/Toggle';
 import { PagePanel } from './PageFrame';
 import { TablePanel } from './TablePanel';
 import { parsePanel, type ChoicePanelProps, type FormPanelProps } from './panelSchemas';
+import { errorMessage } from '../../utils/errors';
 
 export { TablePanel, tableTsv } from './TablePanel';
 export type PanelRespond = (panel: AgentPanel, response: AgentPanelResponse) => Promise<void>;
@@ -16,13 +17,17 @@ const formDrafts = new Map<string, Values>();
 
 function useReply({ panel, onRespond }: ReplyProps, title: string, form?: boolean) {
   const [pending, setPending] = useState<AgentPanelResponse | null>(null);
+  const [error, setError] = useState('');
   const sending = useRef(false);
   const closed = panel.status !== 'open';
+  const retryResponse = panel.delivery_pending ? panel.response : null;
   async function send(response: AgentPanelResponse) {
-    if (closed || sending.current) return;
+    if ((closed && response !== retryResponse) || sending.current) return;
     sending.current = true;
     setPending(response);
+    setError('');
     try { await onRespond(panel, response); }
+    catch (err) { setError(errorMessage(err, 'No se pudo enviar tu respuesta')); }
     finally { sending.current = false; setPending(null); }
   }
   const disabled = closed || pending !== null;
@@ -31,8 +36,14 @@ function useReply({ panel, onRespond }: ReplyProps, title: string, form?: boolea
     const onSubmit = (event: FormEvent) => { event.preventDefault(); if (!blocked) void send(response); };
     return { blocked, onSubmit };
   }
-  const frame = (children: ReactNode) => <PanelFrame title={title} status={panel.status} form={form}
-    onDismiss={disabled ? undefined : () => void send({ dismissed: true })}>{children}</PanelFrame>;
+  const frame = (children: ReactNode) => <PanelFrame title={title} status={panel.status} deliveryPending={Boolean(retryResponse)} form={form}
+    onDismiss={disabled ? undefined : () => void send({ dismissed: true })}>
+    {children}
+    {pending && <p role="status" className="agent-panel__note">Enviando respuesta…</p>}
+    {error && (!closed || retryResponse) && <p role="alert" className="agent-panel__note">{error}</p>}
+    {retryResponse && <button type="button" className="agent-panel__more" disabled={pending !== null}
+      onClick={() => void send(retryResponse)}>Reintentar entrega</button>}
+  </PanelFrame>;
   return { send, formAction, disabled, closed, response: panel.response ?? pending, frame };
 }
 
@@ -42,13 +53,13 @@ const statusLabel = {
   dismissed: <span className="agent-panel__meta">Omitido</span>,
 };
 
-function PanelFrame({ title, status = 'open', onDismiss, form, children }: {
-  title: string; status?: AgentPanel['status']; onDismiss?: () => void; form?: boolean; children: ReactNode;
+function PanelFrame({ title, status = 'open', deliveryPending, onDismiss, form, children }: {
+  title: string; status?: AgentPanel['status']; deliveryPending?: boolean; onDismiss?: () => void; form?: boolean; children: ReactNode;
 }) {
   return <section aria-label={title} data-panel-state={status} data-panel-form={form} className="agent-panel">
     <p className="agent-panel__title">
       {form ? <><ListChecks size={17} aria-hidden="true" /><span>{title}</span></> : title}
-      {statusLabel[status]}
+      {deliveryPending ? <span className="agent-panel__meta">Entrega pendiente</span> : statusLabel[status]}
       {onDismiss && <button type="button" className="agent-panel__dismiss" aria-label={`Omitir ${title}`} title="Seguir sin responder" onClick={onDismiss}>Omitir</button>}
     </p>
     {children}
@@ -63,8 +74,9 @@ function ChoicePanel({ props: { options, prompt }, ...reply }: ReplyProps & { pr
   const shortcuts = !closed && options.length <= 9;
   const choose = (choice: string) => void send({ choice });
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.repeat || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const option = options[Number(event.key) - 1];
-    if (!option || [event.altKey, event.ctrlKey, event.metaKey].some(Boolean)) return;
+    if (!option) return;
     event.preventDefault();
     choose(option);
   }

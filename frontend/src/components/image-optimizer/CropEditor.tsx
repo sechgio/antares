@@ -158,7 +158,7 @@ export default function CropEditor({ image, aspectRatio, cropOrigin, onClose, on
       }}
     >
       <div className="flex max-h-[95vh] w-full max-w-6xl flex-col" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-4 flex items-center justify-between rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] px-5 py-4 shadow-sm">
+        <div className="mb-4 flex items-center justify-between rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] px-5 py-4">
           <div className="flex items-center gap-3">
             <Crop size={16} className="text-[var(--text-primary)]" />
             <h3
@@ -195,7 +195,7 @@ export default function CropEditor({ image, aspectRatio, cropOrigin, onClose, on
 
         <div
           ref={containerRef}
-          className="relative flex flex-1 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] shadow-sm"
+          className="relative flex flex-1 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)]"
           style={{ cursor: isDragging ? 'grabbing' : 'default' }}
         >
           <div className="relative inline-block">
@@ -248,7 +248,7 @@ export default function CropEditor({ image, aspectRatio, cropOrigin, onClose, on
           </div>
         </div>
 
-        <div className="mt-4 flex flex-col gap-5 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] p-4 shadow-sm md:flex-row md:items-center md:justify-between">
+        <div className="mt-4 flex flex-col gap-5 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] p-4 md:flex-row md:items-center md:justify-between">
           <div className="flex flex-wrap gap-5 text-2xs uppercase font-mono tracking-eyebrow text-[var(--text-muted)] font-semibold">
             <span className="flex items-center gap-2">
               Original{' '}

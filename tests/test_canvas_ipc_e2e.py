@@ -100,7 +100,10 @@ class TestCanvasIpcE2E:
         proc, _stderr = backend
         base = _rpc_call(proc, "canvas_create", {"name": "Base"})["result"]["document"]
         local = {**base, "name": "Local", "updatedAt": "2099-01-01T00:00:00Z"}
-        assert "result" in _rpc_call(proc, "canvas_save", {"document": local, "touch": False})
+        saved = _rpc_call(proc, "canvas_save", {"document": local, "touch": False})["result"]["document"]
+        assert saved == local
+        listed = _rpc_call(proc, "canvas_list", {})["result"]["documents"]
+        assert listed[0]["updatedAt"] == local["updatedAt"]
         stale = _rpc_call(proc, "canvas_save", {
             "document": {**base, "name": "Remote"},
             "touch": False,
@@ -108,7 +111,8 @@ class TestCanvasIpcE2E:
         })
         assert stale.get("error", {}).get("category") == "RESOURCE_LOCKED", stale
         current = _rpc_call(proc, "canvas_get", {"id": base["id"]})["result"]["document"]
-        assert current["name"] == "Local"
+        assert "cambió" in stale["error"]["message"]
+        assert current == local
         accepted = _rpc_call(proc, "canvas_save", {
             "document": {**current, "name": "Remote"}, "touch": False, "slim": True,
             "expected_updated_at": current["updatedAt"],
@@ -118,12 +122,17 @@ class TestCanvasIpcE2E:
     def test_canvas_full_crud_roundtrip(self, backend) -> None:
         proc, _stderr = backend
 
+        assert _rpc_call(proc, "canvas_bootstrap", {})["result"] == {"documents": [], "document": None}
+
         resp = _rpc_call(proc, "canvas_create", {"name": "E2E"})
         assert "result" in resp, resp
         doc = resp["result"]["document"]
         doc_id = doc["id"]
         assert doc["name"] == "E2E"
         assert doc["version"] == 2
+        assert doc["updatedAt"]
+        assert doc["page"] == {"widthMm": 210, "heightMm": 297}
+        assert [layer["type"] for layer in doc["layers"]] == ["frame"]
 
         doc["layers"].append(_text_layer("e2e-layer-1", "Hola", "Hola mundo"))
         resp = _rpc_call(proc, "canvas_save", {"document": doc})
@@ -131,6 +140,16 @@ class TestCanvasIpcE2E:
         saved = resp["result"]["document"]
         assert saved["id"] == doc_id
         assert any(lyr["id"] == "e2e-layer-1" for lyr in saved["layers"])
+
+        large_text = "x" * 200_000
+        saved["layers"].append(_text_layer("e2e-layer-large", "Big", large_text))
+        slim_save = _rpc_call(proc, "canvas_save", {"document": saved, "slim": True})["result"]
+        assert slim_save["slim"] is True
+        meta = slim_save["document"]
+        assert meta["id"] == doc_id
+        assert meta["name"] == "E2E"
+        assert meta["updatedAt"]
+        assert set(meta) <= {"id", "name", "updatedAt", "version", "page", "pages"}
 
         resp = _rpc_call(proc, "canvas_list", {})
         assert "result" in resp, resp
@@ -143,7 +162,12 @@ class TestCanvasIpcE2E:
         assert "result" in resp, resp
         fetched = resp["result"]["document"]
         assert fetched["id"] == doc_id
-        assert any(lyr["id"] == "e2e-layer-1" for lyr in fetched["layers"])
+        assert any(
+            lyr["id"] == "e2e-layer-1" and lyr["type"] == "text" and lyr["value"] == "Hola mundo"
+            for lyr in fetched["layers"]
+        )
+        assert next(lyr for lyr in fetched["layers"] if lyr["id"] == "e2e-layer-large")["value"] == large_text
+        assert _rpc_call(proc, "canvas_bootstrap", {})["result"] == {"documents": items, "document": fetched}
 
         resp = _rpc_call(proc, "canvas_duplicate", {"id": doc_id})
         assert "result" in resp, resp
@@ -165,7 +189,12 @@ class TestCanvasIpcE2E:
 
         resp = _rpc_call(proc, "canvas_get", {"id": doc_id})
         assert resp["error"]["category"] == "NOT_FOUND"
+        assert "Documento no encontrado" in resp["error"]["message"]
         assert resp["error"]["details"] == {"local_absence_confirmed": True}
+
+        resp = _rpc_call(proc, "canvas_delete", {"id": doc_id})
+        assert resp["error"]["category"] == "NOT_FOUND"
+        assert "Documento no encontrado" in resp["error"]["message"]
 
         resp = _rpc_call(proc, "canvas_list", {})
         assert "result" in resp, resp

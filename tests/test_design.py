@@ -12,6 +12,7 @@ from backend.core.design.prompt import SYSTEM_PROMPT, tool_spec
 from backend.core.design.qa import check_layout_monotony, contrast_ratio, run_preflight
 from backend.core.design.render import render_html
 from backend.core.design.store import DesignStore
+from backend.core.exceptions import NotFoundError
 from backend.handlers import design as design_handlers
 
 
@@ -127,17 +128,6 @@ def test_tool_spec_describes_only_known_layouts_and_presets() -> None:
     assert "create_design" in SYSTEM_PROMPT
 
 
-def test_store_roundtrip_lists_and_deletes(tmp_path: Path) -> None:
-    store = DesignStore(tmp_path)
-    created = store.create_empty("Demo")
-    assert store.get_document(created["id"]) is not None
-    assert [item["id"] for item in store.list_documents()] == [created["id"]]
-    assert store.list_documents()[0]["slideCount"] == len(created["slides"])
-    assert store.delete_document(created["id"]) is True
-    assert store.get_document(created["id"]) is None
-    assert store.delete_document(created["id"]) is False
-
-
 def test_store_id_cannot_escape_the_documents_root(tmp_path: Path) -> None:
     store = DesignStore(tmp_path)
     document = create_empty_document()
@@ -161,20 +151,27 @@ def test_store_reports_corrupt_files(tmp_path: Path) -> None:
     assert (tmp_path / "roto.json").read_text(encoding="utf-8") == "{no es json"
 
 
-def test_handlers_get_and_delete_raise_not_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_handlers_create_list_render_and_delete_persisted_design(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(design_handlers, "get_design_store", lambda: DesignStore(tmp_path))
-    with pytest.raises(Exception) as excinfo:
-        design_handlers.design_get({"id": "nope"})
-    assert "No existe" in str(excinfo.value)
+    created = design_handlers.design_create_empty({"name": "Desde disco"})["document"]
+    params = {"id": created["id"]}
+    fetched = design_handlers.design_get(params)["document"]
+    assert fetched["id"] == created["id"]
+    assert fetched["name"] == "Desde disco"
+    assert fetched["slides"] == created["slides"]
+    listed = design_handlers.design_list({})["designs"]
+    assert [item["id"] for item in listed] == [created["id"]]
+    assert listed[0]["slideCount"] == len(created["slides"])
 
-
-def test_handler_render_html_uses_the_persisted_document(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    store = DesignStore(tmp_path)
-    monkeypatch.setattr(design_handlers, "get_design_store", lambda: store)
-    created = store.create_empty("Desde disco")
-    result = design_handlers.design_render_html({"id": created["id"]})
+    result = design_handlers.design_render_html(params)
     assert "Desde disco" in result["html"]
     assert result["slideCount"] == 1
+
+    assert design_handlers.design_delete(params) == {"deleted": True, **params}
+    assert design_handlers.design_list({})["designs"] == []
+    for handler in (design_handlers.design_get, design_handlers.design_delete):
+        with pytest.raises(NotFoundError, match="No existe el diseño"):
+            handler(params)
 
 
 def test_handler_export_pdf_writes_the_chosen_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -287,37 +284,6 @@ def test_normalize_memory_drops_blanks_duplicates_and_oversized() -> None:
     assert [n["text"] for n in memory["notes"]] == ["vale", "x" * 600]
 
 
-def test_memory_add_is_idempotent_case_insensitive(tmp_path):
-    memory = DesignMemory(tmp_path / "memory.json")
-    first = memory.add("Paletas claras")
-    assert len(first["notes"]) == 1
-    again = memory.add("paletas   CLARAS")
-    assert len(again["notes"]) == 1
-    assert memory.load()["notes"][0]["text"] == "Paletas claras"
-
-
-def test_memory_update_delete_and_clear(tmp_path):
-    memory = DesignMemory(tmp_path / "memory.json")
-    added = memory.add("Español formal")
-    note_id = added["notes"][0]["id"]
-
-    memory.update(note_id, "Español formal, sin jerga")
-    assert memory.load()["notes"][0]["text"] == "Español formal, sin jerga"
-
-    memory.delete(note_id)
-    assert memory.load()["notes"] == []
-
-    memory.add("Otra cosa")
-    assert len(memory.clear()["notes"]) == 0
-
-
-def test_memory_rejects_missing_ids(tmp_path):
-    memory = DesignMemory(tmp_path / "memory.json")
-    for call in (lambda: memory.update("nope", "x"), lambda: memory.delete("nope")):
-        with pytest.raises(LookupError):
-            call()
-
-
 def test_memory_survives_corrupt_file(tmp_path):
     path = tmp_path / "memory.json"
     path.write_text("{roto", encoding="utf-8")
@@ -332,31 +298,26 @@ def test_memory_caps_notes(tmp_path):
 
 
 def test_memory_handlers_roundtrip(tmp_path, monkeypatch):
-    import backend.handlers.design as handlers
-
-    monkeypatch.setattr(handlers, "get_design_memory", lambda: DesignMemory(tmp_path / "m.json"))
-    handlers.design_memory_add({"text": "Nada de emojis"})
-    stored = handlers.design_memory_get({})["memory"]
+    monkeypatch.setattr(design_handlers, "get_design_memory", lambda: DesignMemory(tmp_path / "m.json"))
+    added = design_handlers.design_memory_add({"text": "Nada de emojis"})
+    again = design_handlers.design_memory_add({"text": "NADA   DE EMOJIS"})
+    assert added["noteCount"] == again["noteCount"] == 1
+    stored = design_handlers.design_memory_get({})["memory"]
+    assert stored["notes"] == added["memory"]["notes"]
     assert stored["notes"][0]["text"] == "Nada de emojis"
 
     note_id = stored["notes"][0]["id"]
-    handlers.design_memory_update({"id": note_id, "text": "Nada de emojis ni iconos"})
-    assert handlers.design_memory_get({})["memory"]["notes"][0]["text"] == "Nada de emojis ni iconos"
+    design_handlers.design_memory_update({"id": note_id, "text": "Nada de emojis ni iconos"})
+    assert design_handlers.design_memory_get({})["memory"]["notes"][0]["text"] == "Nada de emojis ni iconos"
 
-    handlers.design_memory_delete({"id": note_id})
-    assert handlers.design_memory_get({})["memory"]["notes"] == []
-    handlers.design_memory_add({"text": "x"})
-    handlers.design_memory_clear({})
-    assert handlers.design_memory_get({})["memory"]["notes"] == []
-
-
-def test_memory_handler_rejects_unknown_note(tmp_path, monkeypatch):
-    import backend.handlers.design as handlers
-
-    monkeypatch.setattr(handlers, "get_design_memory", lambda: DesignMemory(tmp_path / "m.json"))
-    with pytest.raises(Exception) as excinfo:
-        handlers.design_memory_delete({"id": "nope"})
-    assert "No existe" in str(excinfo.value)
+    design_handlers.design_memory_delete({"id": note_id})
+    for handler in (design_handlers.design_memory_update, design_handlers.design_memory_delete):
+        with pytest.raises(NotFoundError, match="No existe la nota"):
+            handler({"id": note_id, "text": "Revisión"})
+    assert design_handlers.design_memory_get({})["memory"]["notes"] == []
+    design_handlers.design_memory_add({"text": "Otra cosa"})
+    assert design_handlers.design_memory_clear({})["memory"]["notes"] == []
+    assert design_handlers.design_memory_get({})["memory"]["notes"] == []
 
 
 def test_review_turn_returns_empty_without_critique(monkeypatch):

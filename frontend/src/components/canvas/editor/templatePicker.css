@@ -24,7 +24,6 @@
   border-radius: var(--radius-xl);
   background: var(--cv-panel);
   color: var(--cv-text);
-  box-shadow: var(--cv-shadow-float);
   animation: scaleIn 0.18s ease-out;
 }
 
@@ -527,7 +526,6 @@
   border: 1px solid var(--cv-border-strong);
   border-radius: var(--radius-xl);
   background: var(--cv-panel);
-  box-shadow: var(--cv-shadow-float);
   animation: scaleIn 0.18s ease-out;
 }
 

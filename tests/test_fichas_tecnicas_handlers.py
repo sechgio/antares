@@ -5,13 +5,6 @@ import pytest
 from backend.handlers import HANDLERS
 
 
-def test_fichas_tecnicas_handlers_are_registered() -> None:
-    assert "fichas_tecnicas_list" in HANDLERS
-    assert "fichas_tecnicas_import_file" in HANDLERS
-    assert "fichas_tecnicas_render_html" in HANDLERS
-    assert "fichas_tecnicas_render_consolidated_html" in HANDLERS
-
-
 def test_create_list_update_delete_clear(monkeypatch, tmp_path) -> None:
     from backend.core.fichas_tecnicas import database as db_module
 
@@ -92,15 +85,19 @@ def test_import_csv_semicolon_with_few_columns(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(db_module, "DEFAULT_DB_PATH", tmp_path / "fichas_tecnicas.json")
     db_module._db_singleton.reset()
 
-    csv_body = "os_numero;cliente;servicio_desinfeccion\nN1;Importado;SI\n"
-    content = base64.b64encode(csv_body.encode("utf-8")).decode("ascii")
+    csv_body = b"os_numero;cliente;servicio_desinfeccion\nN1;Importado;SI\n;Otro;no\n"
+    content = base64.b64encode(csv_body).decode("ascii")
     result = HANDLERS["fichas_tecnicas_import_file"](
         {"filename": "min.csv", "content_b64": content}
     )
-    assert result["imported_count"] == 1
+    assert result["imported_count"] == 2
     full = HANDLERS["fichas_tecnicas_get"]({"id": "FT-00001"})["item"]
     assert full["cliente"] == "Importado"
+    assert full["status"] == "draft"
     assert full["servicio"]["desinfeccion"] is True
+    other = HANDLERS["fichas_tecnicas_get"]({"id": "FT-00002"})["item"]
+    assert other["cliente"] == "Otro"
+    assert other["servicio"]["desinfeccion"] is False
 
 
 def test_render_html_template_and_inline(monkeypatch, tmp_path) -> None:

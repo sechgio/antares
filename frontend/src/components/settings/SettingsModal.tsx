@@ -98,16 +98,24 @@ function sectionActivity(selected: boolean): 'visible' | 'hidden' {
   return selected ? 'visible' : 'hidden';
 }
 
+function settingsReceivesKey(event: KeyboardEvent, dialog: HTMLDivElement | null) {
+  if (event.defaultPrevented) return false;
+  const target = event.target instanceof Element ? event.target : document.activeElement;
+  if (target !== document.body && target?.closest('[aria-modal="true"]') !== dialog) return false;
+  return event.key === 'Escape' || !target?.closest('input, textarea, select, [contenteditable="true"]');
+}
+
 export default function SettingsModal({ isOpen, animateEntry, section, onSectionChange, onClose }: SettingsModalProps) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const overlayRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const { mounted, closingAttr, inert, overlayAnimation, panelAnimation } = useSettingsModalPresence(
     isOpen,
     animateEntry !== false,
   );
 
-  useFocusTrap(overlayRef, isOpen);
+  useFocusTrap(dialogRef, isOpen);
 
   const visited = useVisitedSections(section);
 
@@ -130,13 +138,11 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      if (!settingsReceivesKey(e, dialogRef.current)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        e.stopPropagation();
         onClose();
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        const target = e.target as HTMLElement | null;
-        if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
         const ids = visibleSectionDefs.map((s) => s.id);
         const currentIndex = Math.max(0, ids.indexOf(section));
         const nextIndex = e.key === 'ArrowDown'
@@ -146,8 +152,8 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
         onSectionChange(ids[nextIndex]);
       }
     };
-    window.addEventListener('keydown', onKey, { capture: true });
-    return () => window.removeEventListener('keydown', onKey, { capture: true });
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose, section, onSectionChange, visibleSectionDefs]);
 
   const sections = useMemo(
@@ -184,6 +190,7 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
       onClick={handleOverlayClick}
     >
       <div
+        ref={dialogRef}
         data-testid="settings-modal"
         role="dialog"
         aria-modal="true"

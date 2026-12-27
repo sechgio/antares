@@ -811,16 +811,39 @@ async function main() {
       user('primer encargo ' + 'p'.repeat(2000), 1),
       assistant('llamo', 2, [call]),
       toolResult('c1', 'canvas_list', 'resultado', 3),
-      user('segundo encargo', 4),
-      assistant('respuesta', 5),
-      user('tercer encargo', 6),
-      assistant('respuesta', 7),
+      assistant('primera respuesta', 4),
+      user('segundo encargo', 5),
+      assistant('respuesta', 6),
+      user('tercer encargo', 7),
+      assistant('respuesta', 8),
     ];
     const compacted = compactMessages(messages, { budget: 300, estimate });
     assert(
       compacted && String(compacted[1].content).includes('Herramientas usadas: canvas_list'),
       'el resumen conserva las herramientas usadas en el tramo omitido',
     );
+  }
+
+  {
+    const { shared } = require('../electron/agent-shared');
+    const original = { ...user('Prepara el informe', 3), content: [
+      { type: 'text', text: 'Prepara el informe con el adjunto' },
+      { type: 'image', data: 'abc', mimeType: 'image/jpeg' },
+    ] };
+    const first = user(`Usa esta plantilla ${'p'.repeat(650)} y conserva los encabezados`, 6);
+    const second = user('Solo incluye resultados validados', 7);
+    const check = user(`${shared.CHECK_MARKER} Verifica el resultado.`, 9);
+    const messages = [
+      system('sys'), user('encargo cerrado ' + 'h'.repeat(6000), 1), assistant('Terminado', 2),
+      original, assistant('', 4, [toolCall('review', 'canvas_list')]),
+      toolResult('review', 'canvas_list', 'dato '.repeat(1200), 5), first, second, assistant('', 8), check,
+    ];
+    const compacted = compactMessages(messages, { budget: 1800, estimate });
+    assert(compacted && estimate(compacted) <= 1800 && !compacted.includes(messages[1]),
+      'el ajuste reduce el historial cerrado hasta que el encargo cabe');
+    assert([original, first, second, check].every((message) => compacted.includes(message)),
+      'el ajuste conserva el encargo activo, su adjunto y todas las indicaciones incluso después de una comprobación');
+    assert(compacted.some((message) => message.toolCallId === 'review'), 'la lectura del encargo activo conserva su par');
   }
 
   {

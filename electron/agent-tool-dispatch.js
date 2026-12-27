@@ -31,15 +31,11 @@ const {
   toolEnabled,
 } = require('./agent-tool-registry');
 const { callKey, waitResource, waitForDecision } = require('./agent-tool-gating');
+const { dispatchAndWait, notifyDispatchFinished, pollDispatch } = require('./agent-dispatch-wait');
 
-const dispatchPollIntervalMs = () => Math.max(5, Number.parseInt(process.env.ANTARES_DISPATCH_POLL_MS || '', 10) || 400);
-const DISPATCH_POLL_MAX_FAILURES = 8;
-const DISPATCH_POLL_ERROR_BACKOFF_MAX_MS = 4000;
-const DISPATCH_POLL_DEADLINE_MS = require('../shared/ipc-method-catalog').TIMEOUTS.heavy;
 const SESSION_HISTORY_SLICE_MS = 8;
 
 const INTERRUPTED_RESULT = shared.INTERRUPTED_RESULT;
-const dispatchWaiters = new Map();
 
 function dispatchCatalogTool(name, args, sessionId, api, context) {
   if (name === 'profile_propose') return require('./agent-profiles').profileProposal(args, sessionId, api);
@@ -206,43 +202,6 @@ async function searchSessions(args, currentSessionId, context, automatic = false
     searched_sessions: searched,
     truncated: wasTruncated,
   };
-}
-
-function notifyDispatchFinished(params) {
-  if (typeof params?.session_id !== 'string' || typeof params.call_id !== 'string') return;
-  for (const completion of dispatchWaiters.get(callKey(params.session_id, params.call_id)) || []) {
-    completion.ready = true;
-    completion.wake?.();
-  }
-}
-
-async function dispatchAndWait(request, context, api) {
-  const signal = context?.abortSignal;
-  if (signal?.aborted) throw aborted();
-  const { session_id: sessionId, call_id: callId } = request;
-  const key = callKey(sessionId, callId);
-  const waiters = dispatchWaiters.get(key) || new Set();
-  const completion = { ready: false, wake: null };
-  waiters.add(completion);
-  dispatchWaiters.set(key, waiters);
-  try {
-    const first = await bridge('agent_internal_dispatch', request);
-    if (signal?.aborted) {
-      bridge('agent_internal_dispatch_cancel', { session_id: sessionId, call_id: callId }).catch(() => console.warn('No se pudo confirmar la cancelación de la herramienta.'));
-      throw aborted();
-    }
-    if (first.result != null) return String(first.result);
-    let shown = 0;
-    const onOutput = (output) => {
-      if (!api || output.length <= shown) return;
-      api.output(output.slice(shown));
-      shown = output.length;
-    };
-    return String(await pollDispatch(sessionId, callId, context, onOutput, completion));
-  } finally {
-    waiters.delete(completion);
-    if (!waiters.size) dispatchWaiters.delete(key);
-  }
 }
 
 async function dispatchMeta(spec, args, sessionId, api, context, options = {}) {
@@ -424,67 +383,6 @@ async function dispatchApproved(approval, context) {
   } catch (err) {
     return connectionErrorResult(err) || JSON.stringify({ error: String((err && err.message) || err).slice(0, 500) });
   }
-}
-
-function dispatchLost(err) {
-  return !!err && (err.code === -32004 || err.category === 'NOT_FOUND');
-}
-
-function pollDispatch(sessionId, callId, context, onOutput, completion = {}) {
-  const signal = context?.abortSignal;
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(aborted());
-    let settled = false;
-    let timer;
-    let failures = 0;
-    const deadline = Date.now() + DISPATCH_POLL_DEADLINE_MS;
-    const done = (error, result) => {
-      if (settled) return false;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-      if (error) reject(error);
-      else resolve(result);
-      return true;
-    };
-    const onAbort = () => {
-      if (done(aborted())) {
-        bridge('agent_internal_dispatch_cancel', { session_id: sessionId, call_id: callId }).catch(() => console.warn('No se pudo confirmar la cancelación de la herramienta.'));
-      }
-    };
-    const poll = async () => {
-      timer = undefined;
-      if (settled) return;
-      completion.ready = false;
-      try {
-        const next = await bridge('agent_internal_dispatch_result', { session_id: sessionId, call_id: callId });
-        if (settled) return;
-        failures = 0;
-        if (onOutput && typeof next.output === 'string') onOutput(next.output);
-        if (settled) return;
-        if (next.result != null) return void done(null, next.result);
-        if (Date.now() >= deadline) return void done(null, INTERRUPTED_RESULT);
-        if (completion.ready) return void poll();
-        timer = setTimeout(poll, dispatchPollIntervalMs());
-      } catch (err) {
-        failures += 1;
-        if (dispatchLost(err) || failures >= DISPATCH_POLL_MAX_FAILURES || Date.now() >= deadline) {
-          done(null, INTERRUPTED_RESULT);
-        } else {
-          const backoff = Math.min(dispatchPollIntervalMs() * 2 ** failures, DISPATCH_POLL_ERROR_BACKOFF_MAX_MS);
-          timer = setTimeout(poll, backoff);
-        }
-      }
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-    completion.wake = () => {
-      if (timer === undefined || failures || settled) return;
-      clearTimeout(timer);
-      void poll();
-    };
-    if (completion.ready) void poll();
-    else timer = setTimeout(poll, dispatchPollIntervalMs());
-  });
 }
 
 module.exports = {

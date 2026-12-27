@@ -1,6 +1,8 @@
 import { X } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
 import Button from '../ui/Button';
 import { statusLabel } from './agentStatus';
+import CopyButton from './CopyButton';
 
 export type AgentProgressItem = {
   key: string;
@@ -11,6 +13,9 @@ export type AgentProgressItem = {
   status: string;
   detail: string;
   output: string;
+  stdout?: string;
+  stderr?: string;
+  exitCode?: number;
   cancellable: boolean;
 };
 
@@ -18,6 +23,14 @@ export const PROGRESS_LIMIT = 6;
 
 export function isActiveProgress(item: AgentProgressItem): boolean {
   return item.event === 'start' || item.event === 'step';
+}
+
+function progressOutput(raw: Record<string, unknown>) {
+  return {
+    stdout: typeof raw.stdout === 'string' ? raw.stdout : undefined,
+    stderr: typeof raw.stderr === 'string' ? raw.stderr : undefined,
+    exitCode: typeof raw.exit_code === 'number' ? raw.exit_code : undefined,
+  };
 }
 
 export function parseAgentProgress(session: string, params: unknown): AgentProgressItem | null {
@@ -42,20 +55,38 @@ export function parseAgentProgress(session: string, params: unknown): AgentProgr
     status: typeof raw.status === 'string' ? raw.status : event,
     detail,
     output,
+    ...progressOutput(raw),
     cancellable: raw.cancellable !== false && (event === 'start' || event === 'step'),
   };
 }
 
 export function mergeAgentProgress(current: AgentProgressItem[], next: AgentProgressItem): AgentProgressItem[] {
   const index = current.findIndex((item) => item.key === next.key);
-  const merged = index < 0 ? next : {
-    ...current[index],
+  const previous = current[index];
+  if (previous && ignoresProgress(previous, next)) return current;
+  const merged = previous ? combineProgress(previous, next) : next;
+  const items = previous ? current.map((item, at) => at === index ? merged : item) : [...current, merged];
+  return retainProgress(items);
+}
+
+function ignoresProgress(previous: AgentProgressItem, next: AgentProgressItem) {
+  return isActiveProgress(next) && (!isActiveProgress(previous) || previous.status === 'cancelling');
+}
+
+function combineProgress(previous: AgentProgressItem, next: AgentProgressItem) {
+  return {
+    ...previous,
     ...next,
-    name: next.name || current[index].name,
-    detail: next.detail || current[index].detail,
-    output: next.output || current[index].output,
+    name: next.name || previous.name,
+    detail: next.detail || previous.detail,
+    output: next.output || previous.output,
+    stdout: next.stdout ?? previous.stdout,
+    stderr: next.stderr ?? previous.stderr,
+    exitCode: next.exitCode ?? previous.exitCode,
   };
-  const items = index < 0 ? [...current, merged] : current.map((item, at) => at === index ? merged : item);
+}
+
+function retainProgress(items: AgentProgressItem[]) {
   if (items.length <= PROGRESS_LIMIT) return items;
   const active = items.filter(isActiveProgress);
   const allowance = PROGRESS_LIMIT - active.length;
@@ -74,6 +105,47 @@ export function progressLabel(item: AgentProgressItem): string {
   if (item.event === 'step') return item.detail ? `paso · ${item.detail}` : 'paso';
   const phase = item.event === 'error' ? 'error' : 'fin';
   return `${phase} · ${statusLabel(item.status)}${item.detail ? ` · ${item.detail}` : ''}`;
+}
+
+function ProgressDetails({ item }: { item: AgentProgressItem }) {
+  const name = progressName(item);
+  const label = progressLabel(item);
+  return (
+    <>
+      <p className="truncate text-sm font-medium text-[var(--text-primary)]" title={name}>{name}</p>
+      <p className="truncate text-xs text-[var(--text-muted)]" title={label}>{label}</p>
+      {item.source === 'shell_job' ? <ShellOutput item={item} /> : item.output && (
+        <pre className="mt-0.5 max-h-16 overflow-hidden whitespace-pre-wrap break-words font-mono text-2xs leading-relaxed text-[var(--text-muted)]">{item.output.slice(-400)}</pre>
+      )}
+    </>
+  );
+}
+
+function ShellOutput({ item }: { item: AgentProgressItem }) {
+  const settled = !isActiveProgress(item);
+  return <>
+    {item.exitCode !== undefined && <p className="text-xs text-[var(--text-secondary)]">Código de salida {item.exitCode}</p>}
+    {item.stdout && <ShellOutputStream label="Salida estándar" text={item.stdout} settled={settled} />}
+    {item.stderr && <ShellOutputStream label="Salida de error" text={item.stderr} settled={settled} />}
+  </>;
+}
+
+function ShellOutputStream({ label, text, settled }: { label: string; text: string; settled: boolean }) {
+  const logRef = useRef<HTMLPreElement>(null);
+  const follow = useRef(true);
+  useLayoutEffect(() => {
+    const log = logRef.current;
+    if (log && follow.current) log.scrollTop = log.scrollHeight;
+  }, [text]);
+  return <div className="group mt-1 rounded-md bg-[var(--bg-elevated)] p-2">
+    <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+      <span>{label}</span>
+      {settled && <CopyButton text={text} label={`Copiar ${label.toLowerCase()}`} />}
+    </div>
+    <pre ref={logRef} role="region" aria-label={label} tabIndex={0}
+      onScroll={({ currentTarget: log }) => { follow.current = log.scrollHeight - log.scrollTop - log.clientHeight < 24; }}
+      className="custom-scrollbar max-h-24 overflow-auto whitespace-pre-wrap break-words text-2xs leading-relaxed">{text}</pre>
+  </div>;
 }
 
 export default function AgentProgress({ items, cancelling, onCancel }: {
@@ -97,13 +169,14 @@ export default function AgentProgress({ items, cancelling, onCancel }: {
               <span className="mt-0.5 shrink-0 rounded-sm bg-[var(--bg-elevated)] px-1.5 py-0.5 text-2xs font-medium text-[var(--text-muted)]">
                 {item.source === 'shell_job' ? 'Job' : 'Subagente'}
               </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-[var(--text-primary)]" title={progressName(item)}>{progressName(item)}</p>
-                <p className="truncate text-xs text-[var(--text-muted)]" title={progressLabel(item)}>{progressLabel(item)}</p>
-                {item.output && (
-                  <pre className="mt-0.5 max-h-16 overflow-hidden whitespace-pre-wrap break-words font-mono text-2xs leading-relaxed text-[var(--text-muted)]">{item.output.slice(-400)}</pre>
-                )}
-              </div>
+              {item.source === 'shell_job' ? (
+                <details className="min-w-0 flex-1">
+                  <summary className="cursor-pointer truncate text-sm font-medium text-[var(--text-primary)]">
+                    Comando en segundo plano · {statusLabel(item.status)}
+                  </summary>
+                  <ProgressDetails item={item} />
+                </details>
+              ) : <div className="min-w-0 flex-1"><ProgressDetails item={item} /></div>}
               {item.cancellable && (
                 <Button
                   variant="ghost"

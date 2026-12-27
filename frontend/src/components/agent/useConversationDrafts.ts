@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentAttachment, AgentSession, AgentSkill } from '../../api/agentApi';
 import type { useToast } from '../../hooks/useToast';
+import type { MessageReply } from './messageReply';
 
 type Draft = {
   text: string;
   attachments: (AgentAttachment & { preview?: string })[];
   skill: AgentSkill | null;
+  reply: MessageReply | null;
   version: number;
 };
 
-const EMPTY: Draft = { text: '', attachments: [], skill: null, version: 0 };
+const EMPTY: Draft = { text: '', attachments: [], skill: null, reply: null, version: 0 };
 const storageKey = (id: string) => `antares-agent-draft:${id}`;
 
 function storedText(id: string) {

@@ -84,6 +84,46 @@ it('permite reintentar y descarta respuestas después de desmontar', async () =>
   expect(screen.queryByText('Respuesta tardía')).toBeNull();
 });
 
+it('reabre el PDF elegido desde el mismo enlace mientras la selección siga vigente', async () => {
+  const link = { kind: 'resource', resource: 'consolidado.pdf' } as const;
+  const attach = vi.spyOn(agentApi, 'agentAttach').mockResolvedValueOnce({ attachments: [] })
+    .mockResolvedValueOnce({ attachments: [{ id: 'elegido', name: link.resource, kind: 'files' }] });
+  const preview = vi.spyOn(agentApi, 'agentFilePreview').mockImplementation(async (_session, requested, page = 0) => {
+    if (requested.kind === 'resource') throw new Error('El archivo ya no está disponible');
+    return { kind: 'pdf', name: requested.name, size: 1024, page, pages: 2, png_base64: 'cG5n' };
+  });
+  const original = render(<AgentFilePreview sessionId="s1" target={link} initialPage={1} onClose={vi.fn()} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('El archivo ya no está disponible');
+  const pick = screen.getByRole('button', { name: 'Seleccionar archivo…' });
+  await act(async () => { fireEvent.click(pick); });
+  expect(attach).toHaveBeenCalledWith('files');
+  expect(preview).toHaveBeenCalledExactlyOnceWith('s1', link, 1, 0);
+  await act(async () => { fireEvent.click(pick); });
+  expect(await screen.findByAltText('Página 1 de consolidado.pdf')).toBeVisible();
+  const selected = { kind: 'attachment', id: 'elegido', name: link.resource };
+  expect(preview).toHaveBeenLastCalledWith('s1', selected, 0, 0);
+  fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+  expect(await screen.findByAltText('Página 2 de consolidado.pdf')).toBeVisible();
+  expect(preview).toHaveBeenLastCalledWith('s1', selected, 1, 0);
+  original.unmount();
+
+  const other = render(<AgentFilePreview sessionId="s2" target={link} onClose={vi.fn()} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('El archivo ya no está disponible');
+  expect(preview).toHaveBeenLastCalledWith('s2', link, 0, 0);
+  other.unmount();
+
+  const reopened = render(<AgentFilePreview sessionId="s1" target={link} onClose={vi.fn()} />);
+  expect(await screen.findByAltText('Página 1 de consolidado.pdf')).toBeVisible();
+  expect(preview).toHaveBeenLastCalledWith('s1', selected, 0, 0);
+  expect(attach).toHaveBeenCalledTimes(2);
+  reopened.unmount();
+
+  preview.mockRejectedValueOnce(new Error('Un adjunto ya no está disponible; vuelve a adjuntarlo'));
+  render(<AgentFilePreview sessionId="s1" target={link} onClose={vi.fn()} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('El archivo ya no está disponible');
+  expect(preview).toHaveBeenLastCalledWith('s1', link, 0, 0);
+});
+
 it('previsualiza un PDF del agente por su hash y registra la revisión desde el panel', async () => {
   const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async (params) =>
     params.action === 'review' ? { reviewed: true, sha256: 'hash' } : { png_base64: 'cG5n', pages: 2, sha256: 'hash' });

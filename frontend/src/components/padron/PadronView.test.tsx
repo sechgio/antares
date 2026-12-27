@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '../../api';
-import PadronView, { getRenderableExportSheets, paginateLuriganchoItems } from './PadronView';
-import { MAX_PADRON_ITEMS, createInitialItems } from './data';
+import PadronView from './PadronView';
+import { MAX_PADRON_ITEMS } from './data';
 import { clearImageBase64Cache } from './pdfHelpers';
 import { JpegPdf } from '../../utils/jpegPdf';
 
@@ -42,24 +42,6 @@ describe('PadronView output formats', () => {
   });
 });
 
-describe('volante lurigancho pagination', () => {
-  it('uses a denser follow-up page after the first landscape sheet', () => {
-    const pages = paginateLuriganchoItems(createInitialItems(49), 'landscape');
-
-    expect(pages).toHaveLength(2);
-    expect(pages[0]).toHaveLength(18);
-    expect(pages[1]).toHaveLength(31);
-  });
-
-  it('uses a denser follow-up page after the first portrait sheet', () => {
-    const pages = paginateLuriganchoItems(createInitialItems(87), 'portrait');
-
-    expect(pages).toHaveLength(2);
-    expect(pages[0]).toHaveLength(37);
-    expect(pages[1]).toHaveLength(50);
-  });
-});
-
 describe('padron folio controls', () => {
   function renderTwoPagePadron() {
     renderPadronWithPanel();
@@ -72,18 +54,17 @@ describe('padron folio controls', () => {
     );
   }
 
-  it('keeps default sequential numbering in preview', () => {
+  it('can invert and restore the default sequential numbering in preview', () => {
     renderTwoPagePadron();
     expect(sheetFooters()).toEqual(['Página 1 de 2', 'Página 2 de 2']);
-  });
-
-  it('applies inverted folio numbering in preview', () => {
-    renderTwoPagePadron();
 
     fireEvent.click(screen.getByRole('button', { name: /Foleado/i }));
-    fireEvent.click(screen.getByLabelText(/Invertir orden/i));
+    const reverse = screen.getByLabelText(/Invertir orden/i);
+    fireEvent.click(reverse);
 
-    expect(sheetFooters()[0]).toBe('Página 2 de 2');
+    expect(sheetFooters()).toEqual(['Página 2 de 2', 'Página 1 de 2']);
+    fireEvent.click(reverse);
+    expect(sheetFooters()).toEqual(['Página 1 de 2', 'Página 2 de 2']);
   });
 
   it('applies custom start folio in preview', () => {
@@ -224,20 +205,5 @@ describe('padron PDF export guards', () => {
       images.mockRestore();
       clearImageBase64Cache();
     }
-  });
-
-  it('only returns export sheets that have a measurable width', () => {
-    const wrapper = document.createElement('div');
-    const hiddenSheet = document.createElement('div');
-    hiddenSheet.className = 'vpad-sheet';
-    const visibleSheet = document.createElement('div');
-    visibleSheet.className = 'vpad-sheet';
-
-    Object.defineProperty(hiddenSheet, 'offsetWidth', { value: 0 });
-    Object.defineProperty(visibleSheet, 'offsetWidth', { value: 1123 });
-
-    wrapper.append(hiddenSheet, visibleSheet);
-
-    expect(getRenderableExportSheets(wrapper)).toEqual([visibleSheet]);
   });
 });

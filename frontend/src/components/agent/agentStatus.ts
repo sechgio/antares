@@ -14,6 +14,7 @@ export const STATUS_LABEL: Record<string, string> = {
   submitted: 'enviada',
   working: 'trabajando',
   delivered: 'entregado',
+  cancelling: 'cancelando',
   cancelled: 'cancelado',
   exited: 'completado',
   timed_out: 'tiempo agotado',

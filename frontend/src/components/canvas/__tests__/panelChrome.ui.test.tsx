@@ -37,19 +37,16 @@ const rightPanelBase = {
 };
 
 describe('TopBar UI lock', () => {
-  it('toggles UI lock', () => {
+  it('toggles the UI lock in either direction', () => {
     const onToggleUiLock = vi.fn();
-    render(<TopBar {...baseProps} uiLocked={false} onToggleUiLock={onToggleUiLock} />);
+    const { rerender } = render(<TopBar {...baseProps} uiLocked={false} onToggleUiLock={onToggleUiLock} />);
     fireEvent.click(screen.getByTestId('canvas-ui-lock'));
     expect(onToggleUiLock).toHaveBeenCalledTimes(1);
-  });
 
-  it('keeps lock button clickable while locked', () => {
-    const onToggleUiLock = vi.fn();
-    render(<TopBar {...baseProps} uiLocked onToggleUiLock={onToggleUiLock} />);
+    rerender(<TopBar {...baseProps} uiLocked onToggleUiLock={onToggleUiLock} />);
     expect(screen.getByTestId('canvas-ui-lock')).not.toBeDisabled();
     fireEvent.click(screen.getByTestId('canvas-ui-lock'));
-    expect(onToggleUiLock).toHaveBeenCalledTimes(1);
+    expect(onToggleUiLock).toHaveBeenCalledTimes(2);
   });
 
   it('does not render panel toggles in TopBar', () => {

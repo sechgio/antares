@@ -1,5 +1,4 @@
-import { useEffect, useId, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useId, useState, type CSSProperties } from 'react';
 import { ChevronDown, RotateCcw, Zap } from 'lucide-react';
 import type { AgentReasoningEffort } from '../../api/agentApi';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
@@ -20,6 +19,12 @@ function effective(levels: AgentReasoningEffort[], value: AgentReasoningEffort) 
   return below[below.length - 1] ?? levels[0];
 }
 
+function focusReasoningControl(panel: HTMLDivElement | null) {
+  if (!panel) return;
+  const target = panel.querySelector<HTMLInputElement>('input:enabled') ?? panel;
+  target.focus();
+}
+
 export default function ReasoningPicker({ levels, value, model, onChange, disabled }: {
   levels: AgentReasoningEffort[];
   value: AgentReasoningEffort;
@@ -28,17 +33,13 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
   disabled: boolean;
 }) {
   const id = useId();
-  const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
-    estimatedWidth: 260,
-    estimatedHeight: 100,
-    direction: 'up',
-    align: 'end',
-  });
+  const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({ floating: false });
   const { isOpen, close, popupRef } = menu;
   const current = levels.indexOf(effective(levels, value));
   const [index, setIndex] = useState(current);
   const defaultLevel = effective(levels, 'low');
-  const progress = levels.length > 1 ? index / (levels.length - 1) * 100 : 0;
+  const adjustable = levels.length > 1;
+  const progress = adjustable ? index / (levels.length - 1) * 100 : 0;
 
   useEffect(() => { setIndex(current); }, [current, isOpen]);
 
@@ -47,7 +48,7 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
   }, [disabled, close]);
 
   useEffect(() => {
-    if (isOpen) popupRef.current?.querySelector<HTMLInputElement>('input')?.focus();
+    if (isOpen) focusReasoningControl(popupRef.current);
   }, [isOpen, popupRef]);
 
   const commit = () => {
@@ -60,7 +61,7 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
       ref={menu.triggerRef}
       variant="none"
       size="none"
-      className={`flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-sm transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50 ${isOpen ? 'bg-[var(--bg-input)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}
+      className="agent-composer-option"
       aria-label={`Razonamiento: ${LABELS[levels[current]]}`}
       aria-haspopup="dialog"
       aria-expanded={isOpen}
@@ -69,17 +70,19 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
       title={disabled ? 'Espera a que termine el turno para cambiar el razonamiento' : 'Nivel de razonamiento del modelo'}
       onClick={menu.toggle}
     >
-      <span className="truncate">{LABELS[levels[current]]}</span>
-      <ChevronDown size={12} className="shrink-0" aria-hidden="true" />
+      <Zap size={16} aria-hidden="true" />
+      <span className="agent-composer-option-name">Razonamiento</span>
+      <span className="agent-composer-option-detail" aria-hidden="true">{LABELS[levels[current]]}</span>
+      <ChevronDown size={12} className="agent-composer-option-chevron" aria-hidden="true" />
     </Button>
-    {isOpen && createPortal(
+    {isOpen && (
       <div
         ref={popupRef}
         id={id}
         role="dialog"
         aria-label="Nivel de razonamiento"
-        className="agent-popover-in agent-effort-menu fixed z-menu-raised rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-3 shadow-md"
-        style={{ top: menu.position?.top ?? -9999, left: menu.position?.left ?? -9999, width: menu.position?.width ?? 260, visibility: menu.position ? 'visible' : 'hidden', transformOrigin: 'bottom right' }}
+        tabIndex={-1}
+        className="agent-effort-panel min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;
           event.preventDefault();
@@ -92,30 +95,16 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
             && !menu.triggerRef.current?.contains(event.relatedTarget)) close();
         }}
       >
-        <div className="mb-2 flex items-start gap-2">
-          <Zap size={14} className="mt-1 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-          <div className="min-w-0 flex-1 text-center">
-            <p className="text-base font-medium text-[var(--accent-blue)]" aria-hidden="true">{LABELS[levels[index]]}</p>
-            <p className="truncate text-sm text-[var(--text-secondary)]" title={model}>{model}</p>
-          </div>
-          <Button
-            variant="none"
-            size="none"
-            className="flex size-6 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
-            aria-label={`Restablecer razonamiento a ${LABELS[defaultLevel]}`}
-            title={`Restablecer a ${LABELS[defaultLevel]}`}
-            disabled={levels[current] === defaultLevel && levels[index] === defaultLevel}
-            onClick={() => {
-              setIndex(levels.indexOf(defaultLevel));
-              if (levels[current] !== defaultLevel) onChange(defaultLevel);
-            }}
-          >
-            <RotateCcw size={14} aria-hidden="true" />
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <p className="text-base font-medium text-[var(--text-primary)]">Razonamiento</p>
+          <span className="rounded-full bg-[var(--bg-input)] px-2 py-0.5 text-sm font-medium text-[var(--text-primary)]" aria-hidden="true">
+            {LABELS[levels[index]]}
+          </span>
         </div>
-        <div className="agent-effort-track" style={{ background: `linear-gradient(to right, var(--accent-blue) ${progress}%, var(--bg-input) ${progress}%)` }}>
-          <div className="agent-effort-steps" aria-hidden="true">
-            {levels.map((level) => <span key={level} />)}
+        <p dir="auto" className="mt-1 text-sm break-words text-[var(--text-secondary)]">{model}</p>
+        <div className="relative mt-1" style={{ '--agent-effort-progress': `${progress}%` } as CSSProperties}>
+          <div className="agent-effort-track" aria-hidden="true">
+            {adjustable && levels.map((level) => <span key={level} />)}
           </div>
           <input
             type="range"
@@ -123,7 +112,7 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
             max={levels.length - 1}
             step={1}
             value={index}
-            disabled={levels.length < 2}
+            disabled={!adjustable}
             aria-label="Nivel de razonamiento"
             aria-valuetext={LABELS[levels[index]]}
             aria-describedby={`${id}-hint`}
@@ -133,8 +122,30 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
             onKeyUp={commit}
           />
         </div>
+        {adjustable && (
+          <div className="flex justify-between gap-2 text-sm text-[var(--text-secondary)]" aria-hidden="true">
+            <span>{LABELS[levels[0]]}</span>
+            <span>{LABELS[levels[levels.length - 1]]}</span>
+          </div>
+        )}
         <p id={`${id}-hint`} className="sr-only">Más razonamiento puede tardar y consumir más.</p>
-      </div>, document.body,
+        <div className="mt-2 border-t border-[var(--border-subtle)] pt-1">
+          <Button
+            variant="none"
+            size="none"
+            className="flex min-h-7 items-center gap-1.5 rounded-md px-1.5 text-sm text-[var(--text-secondary)] enabled:hover:bg-[var(--bg-input)] enabled:hover:text-[var(--text-primary)] focus-visible:ring-offset-0"
+            aria-label={`Restablecer razonamiento a ${LABELS[defaultLevel]}`}
+            disabled={levels[current] === defaultLevel && levels[index] === defaultLevel}
+            onClick={() => {
+              setIndex(levels.indexOf(defaultLevel));
+              if (levels[current] !== defaultLevel) onChange(defaultLevel);
+            }}
+          >
+            <RotateCcw size={13} aria-hidden="true" />
+            Restablecer
+          </Button>
+        </div>
+      </div>
     )}
   </>;
 }

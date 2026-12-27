@@ -30,27 +30,6 @@ describe("FlyerCard - Footer Images", () => {
     expect(servicioAgua.src).toContain(DEFAULT_FOOTER.servicioAgua);
   });
 
-  it("renders custom footer logos when custom footer config is passed", () => {
-    const customFooter = {
-      logoOperativo: "data:image/png;base64,customOperativoLogo",
-      servicioAgua: "data:image/png;base64,customServicioAgua",
-    };
-
-    render(
-      <FlyerCard
-        record={mockRecord}
-        brand={DEFAULT_BRAND}
-        footer={customFooter}
-      />
-    );
-
-    const logoOperativo = screen.getByAltText("Logo operativo") as HTMLImageElement;
-    const servicioAgua = screen.getByAltText("Servicio de agua") as HTMLImageElement;
-
-    expect(logoOperativo.src).toBe(customFooter.logoOperativo);
-    expect(servicioAgua.src).toBe(customFooter.servicioAgua);
-  });
-
   it("propagates custom footer configuration through SheetPreview", () => {
     const customFooter = {
       logoOperativo: "data:image/png;base64,customOperativoSheet",
@@ -75,9 +54,8 @@ describe("FlyerCard - Footer Images", () => {
     const logosOperativos = screen.getAllByAltText("Logo operativo") as HTMLImageElement[];
     const serviciosAgua = screen.getAllByAltText("Servicio de agua") as HTMLImageElement[];
 
-    expect(logosOperativos.length).toBe(2);
-    expect(logosOperativos[0].src).toBe(customFooter.logoOperativo);
-    expect(serviciosAgua[0].src).toBe(customFooter.servicioAgua);
+    expect(logosOperativos.map((logo) => logo.src)).toEqual(Array(2).fill(customFooter.logoOperativo));
+    expect(serviciosAgua.map((logo) => logo.src)).toEqual(Array(2).fill(customFooter.servicioAgua));
   });
 });
 
@@ -87,65 +65,22 @@ describe("FlyerCard - Bullet Styles", () => {
     zonasAfectadas: "Urb. Los Olivos\nAv. Marañón\nJr. Las Palmeras",
   };
 
-  it("renders plain text when bulletStyle is none or undefined", () => {
-    render(<FlyerCard record={multiLineRecord} brand={DEFAULT_BRAND} />);
-    const container = screen.getByText(/Urb\. Los Olivos/);
-    expect(container.textContent).toBe("Urb. Los Olivos\nAv. Marañón\nJr. Las Palmeras");
-  });
+  it("updates the affected zones as the bullet style changes", () => {
+    const { rerender } = render(<FlyerCard record={multiLineRecord} brand={DEFAULT_BRAND} />);
+    expect(screen.getByText(/Urb\. Los Olivos/).textContent).toBe(multiLineRecord.zonasAfectadas);
 
-  it("renders disc bullets (•) when bulletStyle is disc", () => {
-    render(
-      <FlyerCard
-        record={{ ...multiLineRecord, bulletStyle: "disc" }}
-        brand={DEFAULT_BRAND}
-      />
-    );
-    const container = screen.getByText(/• Urb\. Los Olivos/);
-    expect(container.textContent).toBe("• Urb. Los Olivos\n• Av. Marañón\n• Jr. Las Palmeras");
-  });
-
-  it("renders dash bullets (–) when bulletStyle is dash", () => {
-    render(
-      <FlyerCard
-        record={{ ...multiLineRecord, bulletStyle: "dash" }}
-        brand={DEFAULT_BRAND}
-      />
-    );
-    const container = screen.getByText(/– Urb\. Los Olivos/);
-    expect(container.textContent).toBe("– Urb. Los Olivos\n– Av. Marañón\n– Jr. Las Palmeras");
-  });
-
-  it("renders arrow bullets (▸) when bulletStyle is arrow", () => {
-    render(
-      <FlyerCard
-        record={{ ...multiLineRecord, bulletStyle: "arrow" }}
-        brand={DEFAULT_BRAND}
-      />
-    );
-    const container = screen.getByText(/▸ Urb\. Los Olivos/);
-    expect(container.textContent).toBe("▸ Urb. Los Olivos\n▸ Av. Marañón\n▸ Jr. Las Palmeras");
-  });
-
-  it("renders check bullets (✓) when bulletStyle is check", () => {
-    render(
-      <FlyerCard
-        record={{ ...multiLineRecord, bulletStyle: "check" }}
-        brand={DEFAULT_BRAND}
-      />
-    );
-    const container = screen.getByText(/✓ Urb\. Los Olivos/);
-    expect(container.textContent).toBe("✓ Urb. Los Olivos\n✓ Av. Marañón\n✓ Jr. Las Palmeras");
-  });
-
-  it("renders numbered bullets (1., 2., 3.) when bulletStyle is number", () => {
-    render(
-      <FlyerCard
-        record={{ ...multiLineRecord, bulletStyle: "number" }}
-        brand={DEFAULT_BRAND}
-      />
-    );
-    const container = screen.getByText(/1\. Urb\. Los Olivos/);
-    expect(container.textContent).toBe("1. Urb. Los Olivos\n2. Av. Marañón\n3. Jr. Las Palmeras");
+    const styles = [
+      ["disc", "• Urb. Los Olivos\n• Av. Marañón\n• Jr. Las Palmeras"],
+      ["dash", "– Urb. Los Olivos\n– Av. Marañón\n– Jr. Las Palmeras"],
+      ["arrow", "▸ Urb. Los Olivos\n▸ Av. Marañón\n▸ Jr. Las Palmeras"],
+      ["check", "✓ Urb. Los Olivos\n✓ Av. Marañón\n✓ Jr. Las Palmeras"],
+      ["number", "1. Urb. Los Olivos\n2. Av. Marañón\n3. Jr. Las Palmeras"],
+      ["none", multiLineRecord.zonasAfectadas],
+    ] as const;
+    for (const [bulletStyle, expected] of styles) {
+      rerender(<FlyerCard record={{ ...multiLineRecord, bulletStyle }} brand={DEFAULT_BRAND} />);
+      expect(screen.getByText(/Urb\. Los Olivos/).textContent, bulletStyle).toBe(expected);
+    }
   });
 });
 

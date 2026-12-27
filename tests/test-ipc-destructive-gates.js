@@ -230,6 +230,13 @@ async function main() {
       stubModule('electron', {
         dialog: { showMessageBox: async (win, opts) => { dialogs.push(opts); return { response: dialogResponse }; } },
       });
+      stubModule('electron/agent-file-confirmation', {
+        confirmAgentFile: async (_win, id, opts) => {
+          assert.equal(id, 'pending-1');
+          dialogs.push({ ...opts, alignedWithChat: true });
+          return { response: dialogResponse };
+        },
+      });
       stubModule('electron/window-manager', { getMainWindow: () => ({}) });
       stubModule('electron/agent-runtime', {
         open: async () => {},
@@ -277,6 +284,22 @@ async function main() {
     assert.strictEqual(dialogs.length, 0, 'una regla para un canal ajeno no abre diálogo');
     await handlers.handleAgentCall('agent_approve', request);
     assert.deepStrictEqual(calls, [['approval', request]]);
+
+    Object.assign(approval, { method: 'fs_write', resources: [{ path: 'C:\\Trabajo\\fixture.txt' }] });
+    handlers = loadAgentHandlers(1);
+    await assert.rejects(() => handlers.handleAgentCall('agent_approve', request), /cancelada/);
+    assert.equal(calls.length, 0);
+    assert.match(dialogs[0].message, /escriba este archivo/);
+    assert.match(dialogs[0].detail, /ubicaciones autorizadas/);
+    assert.match(dialogs[0].detail, /Trabajo/);
+    assert.deepEqual(dialogs[0].buttons, ['Permitir archivos en este chat', 'Cancelar']);
+    assert.equal(Boolean(dialogs[0].alignedWithChat), process.platform === 'win32');
+    handlers = loadAgentHandlers(0);
+    const once = { approval_id: 'pending-1' };
+    await handlers.handleAgentCall('agent_approve', once);
+    assert.deepEqual(dialogs[0].buttons, ['Permitir una vez', 'Cancelar']);
+    await handlers.handleAgentCall('agent_approve', request);
+    assert.deepEqual(calls, [['approval', once], ['approval', request]]);
 
     const draft = { session_id: 's1', content: 'Revisar documentos' };
     await assert.rejects(() => handlers.handleAgentCall('agent_tasks_save', { ...draft, apps: ['editor'] }), /requiere/);

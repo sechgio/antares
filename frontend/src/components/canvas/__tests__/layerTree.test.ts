@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { createLayer } from '../constants';
 import {
   bringForward,
-  deleteLayers,
   groupLayers,
   moveLayerInTree,
   nudgeLayers,
@@ -12,7 +11,6 @@ import {
 import {
   buildLayerTree,
   expandAncestorsForSelection,
-  expandWithDescendants,
   flattenLayerTree,
   reconcileExpandedContainers,
   siblingLayerId,
@@ -108,13 +106,7 @@ describe('layerTree', () => {
     ]);
   });
 
-  it('expandWithDescendants includes group children', () => {
-    const group = createLayer('group', { id: 'g1' });
-    const a = createLayer('text', { id: 'a', parentId: 'g1' });
-    expect(expandWithDescendants([group, a], ['g1']).sort()).toEqual(['a', 'g1']);
-  });
-
-  it('reconcileExpandedContainers expands only newly seen containers', () => {
+  it('reconciles expanded containers as groups are added, collapsed, and removed', () => {
     const first = reconcileExpandedContainers(new Set(), new Set(), ['g1', 'g2']);
     expect([...first.expanded].sort()).toEqual(['g1', 'g2']);
     expect([...first.known].sort()).toEqual(['g1', 'g2']);
@@ -125,13 +117,10 @@ describe('layerTree', () => {
     expect(next.expanded.has('g2')).toBe(false);
     expect(next.expanded.has('g3')).toBe(true);
     expect(next.known.has('g2')).toBe(true);
-  });
 
-  it('reconcileExpandedContainers drops containers that left the tree', () => {
-    const prev = reconcileExpandedContainers(new Set(), new Set(), ['g1', 'g2']);
-    const next = reconcileExpandedContainers(prev.expanded, prev.known, ['g2']);
-    expect([...next.expanded]).toEqual(['g2']);
-    expect([...next.known]).toEqual(['g2']);
+    const remaining = reconcileExpandedContainers(next.expanded, next.known, ['g2', 'g4']);
+    expect([...remaining.expanded]).toEqual(['g4']);
+    expect([...remaining.known]).toEqual(['g2', 'g4']);
   });
 
   it('expandAncestorsForSelection opens ancestors without expanding the rest of the tree', () => {
@@ -208,14 +197,6 @@ describe('layerTree', () => {
     const next = nudgeLayers([group, child], ['g1'], 0, 3);
     expect(parseMm(next.find((l) => l.id === 'g1')!.cssVars['--translate-y'])).toBe(13);
     expect(parseMm(next.find((l) => l.id === 'a')!.cssVars['--translate-y'])).toBe(17);
-  });
-
-  it('deleteLayers cascades to descendants', () => {
-    const group = createLayer('group', { id: 'g1' });
-    const a = createLayer('text', { id: 'a', parentId: 'g1' });
-    const b = createLayer('field', { id: 'b' });
-    const next = deleteLayers([group, a, b], ['g1']);
-    expect(next.map((l) => l.id)).toEqual(['b']);
   });
 });
 

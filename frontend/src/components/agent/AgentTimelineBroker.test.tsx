@@ -21,6 +21,24 @@ it('ofrece reglas rápidas del canal desde la aprobación', () => {
   expect(screen.getByRole('button', { name: 'Bloquear este canal en esta conversación' })).toBeDisabled();
 });
 
+it('distingue una sola escritura de la regla para archivos del chat', () => {
+  const onDecide = vi.fn();
+  const onRule = vi.fn();
+  render(<ApprovalCard busy={false} onDecide={onDecide} onRule={onRule} approval={{
+    id: 'a1', session_id: 's', call_id: 'c', method: 'fs_write',
+    params: { path: 'progreso.txt', content: 'Borrador' },
+    resources: [{ path: 'C:\\Trabajo\\progreso.txt' }],
+    status: 'pending', created_at: 1, decided_at: null, channel: 'files',
+  }} />);
+  expect(screen.getByText('Archivo: C:\\Trabajo\\progreso.txt')).toBeVisible();
+  expect(screen.queryByText('Ruta: progreso.txt')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Permitir una vez' }));
+  expect(onDecide).toHaveBeenCalledExactlyOnceWith('a1', true);
+  expect(onRule).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Permitir archivos en este chat' }));
+  expect(onRule).toHaveBeenCalledExactlyOnceWith('files', 'allow');
+});
+
 it.each(['terminal', 'other'] as const)('no ofrece permitir siempre en el canal %s', (channel) => {
   render(<ApprovalCard busy={false} onDecide={vi.fn()} onRule={vi.fn()} approval={{
     id: 'a1', session_id: 's', call_id: 'c', method: 'shell_run', params: { command: 'npm test' },

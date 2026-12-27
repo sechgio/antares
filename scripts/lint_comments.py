@@ -35,6 +35,7 @@ WEB_DIRECTIVE = re.compile(
     r"(?:eslint|oxlint)-(?:disable|enable)\b|(?:prettier|oxfmt)-ignore\b|"
     r"eslint\s+\S+:|globals?\s+[\w$]+(?:[,:]|$)|[@#]__PURE__\b|@jsx(?:ImportSource|Runtime|Frag)?\b)"
 )
+WEB_FILE_DIRECTIVE = re.compile(r"@refresh reset|@vitest-environment node")
 CSS_DIRECTIVE = re.compile(r"(?:stylelint-(?:disable|enable)|(?:prettier|oxfmt)-ignore)\b")
 PY_DIRECTIVE = re.compile(r"(?:allowlist(?:$|:)|noqa\b|(?:type|pyright|mypy|ruff|fmt|isort):\s*\S|pragma: no cover\b)")
 SQL_TOKEN = re.compile(r"""'(?:''|[^'])*'|"(?:""|[^"])*"|--([^\n]*)|/\*(.*?)\*/""", re.DOTALL)
@@ -89,7 +90,7 @@ def allowed(file: Path, line: int, raw: str) -> bool:
     if file.suffix == ".css":
         return bool(CSS_DIRECTIVE.match(text))
     if file.suffix in WEB:
-        return bool(WEB_DIRECTIVE.match(text))
+        return bool(WEB_DIRECTIVE.match(text) or (line == 1 and WEB_FILE_DIRECTIVE.fullmatch(text)))
     if file.suffix in PYTHON:
         return bool(PY_DIRECTIVE.match(text) or (line <= 2 and re.match(r".*?coding[:=]\s*[-\w.]+", text)))
     if file.parent == Path("supabase/migrations"):

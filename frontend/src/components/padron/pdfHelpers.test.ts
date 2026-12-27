@@ -7,7 +7,7 @@ import {
   paginateLuriganchoItems,
   getRenderableExportSheets,
 } from './pdfHelpers';
-import type { PadronItem } from './data';
+import { createInitialItems } from './data';
 
 describe('pdfHelpers', () => {
   beforeEach(() => {
@@ -37,36 +37,15 @@ describe('pdfHelpers', () => {
 
   describe('paginateLuriganchoItems', () => {
     it('paginates landscape orientation with 18 items on first page', () => {
-      const items: PadronItem[] = Array.from({ length: 50 }, (_, i) => ({
-        item: i + 1,
-        orden: i + 1,
-        suministro: `SUM-${i}`,
-        codigoCatastral: '',
-        direccion: '',
-        actividadComercial: '',
-        firma: '',
-        observaciones: '',
-      }));
-      const pages = paginateLuriganchoItems(items, 'landscape');
-      expect(pages[0].length).toBe(18);
-      expect(pages[1].length).toBe(31);
-      expect(pages[2].length).toBe(1);
+      const items = createInitialItems(50);
+      expect(paginateLuriganchoItems(items.slice(0, 49), 'landscape').map(page => page.length)).toEqual([18, 31]);
+      expect(paginateLuriganchoItems(items, 'landscape').map(page => page.length)).toEqual([18, 31, 1]);
     });
 
     it('paginates portrait orientation with 37 items on first page', () => {
-      const items: PadronItem[] = Array.from({ length: 60 }, (_, i) => ({
-        item: i + 1,
-        orden: i + 1,
-        suministro: `SUM-${i}`,
-        codigoCatastral: '',
-        direccion: '',
-        actividadComercial: '',
-        firma: '',
-        observaciones: '',
-      }));
-      const pages = paginateLuriganchoItems(items, 'portrait');
-      expect(pages[0].length).toBe(37);
-      expect(pages[1].length).toBe(23);
+      const items = createInitialItems(87);
+      expect(paginateLuriganchoItems(items.slice(0, 60), 'portrait').map(page => page.length)).toEqual([37, 23]);
+      expect(paginateLuriganchoItems(items, 'portrait').map(page => page.length)).toEqual([37, 50]);
     });
   });
 

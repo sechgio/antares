@@ -5,7 +5,6 @@ import { agentApi, type AgentMessage, type AgentPanel, type MailDraftPreview } f
 import { AGENT_PLAN_STATUSES } from '../../api/agentPlan';
 import { ApprovalCard, AssistantTurn, MessageRow, groupTurns, placeArtifacts, placePanels, stepsSummary } from './AgentTimeline';
 import { thinkingPhrase } from './statusPhrase';
-import { PlanCard } from './AgentPlanCard';
 import { FilePreviewContext } from './filePreviewContext';
 import { MentionablesContext } from './agentMentions';
 
@@ -283,7 +282,7 @@ it('mantiene el último avance visible al empezar la respuesta sin duplicarlo al
   expect(screen.queryByText('Primero reviso los archivos.')).not.toBeInTheDocument();
   expect(screen.getByText('Encontré dos ajustes.')).toBeVisible();
   expect(screen.getByText(/Aquí está/)).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { expanded: false }));
+  fireEvent.click(screen.getByRole('button', { name: /Leyó informe\.txt/, expanded: false }));
   expect(screen.getByText('Primero reviso los archivos.')).toBeVisible();
   expect(screen.getAllByText('Encontré dos ajustes.')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { expanded: true }));
@@ -373,55 +372,27 @@ it('nombra la skill leída en su paso y en el resumen del grupo', () => {
   expect(screen.getByText('id-1')).toBeVisible();
 });
 
-it('anima la salida de la terminal solo mientras se ejecuta y conserva la salida al cerrarla', () => {
-  const call = (status: 'running' | 'done') => ({ id: 't', name: 'shell_run', params: { command: 'dir' }, status, gated: false,
-    ...(status === 'done' ? { result: JSON.stringify({ exit_code: 0, stdout: 'a\nb' }) } : { output: 'a\n' }) });
-  const { rerender } = render(<MessageRow msg={{ role: 'assistant', content: '', ts: 1, tool_calls: [call('running')] }} />);
-  expect(screen.getByRole('log', { name: 'Salida de dir' })).toHaveAttribute('data-live');
-  rerender(<MessageRow msg={{ role: 'assistant', content: '', ts: 1, tool_calls: [call('done')] }} />);
-  expect(screen.getByRole('log', { name: 'Salida de dir' })).not.toHaveAttribute('data-live');
-  expect(screen.getByText('salida 0')).toHaveClass('agent-terminal-exit');
-  fireEvent.click(screen.getByRole('button', { name: /Ejecutó dir/ }));
-  expect(screen.getByRole('button', { name: /Ejecutó dir/ })).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.getByRole('log', { hidden: true, name: 'Salida de dir' }).closest('[inert]')).not.toBeNull();
-});
-
-it('muestra el avance del plan en el anillo, tacha lo hecho y lo da por completado', () => {
-  const plan = (status: 'in_progress' | 'done') => ({ goal: 'Cerrar el mes', steps: [
-    { title: 'Leer', status: 'done' as const }, { title: 'Revisar', status }] });
-  const { container, rerender } = render(<PlanCard plan={plan('in_progress')} running />);
-  const ring = container.querySelector('.agent-plan-progress');
-  expect(Number(ring?.getAttribute('stroke-dashoffset'))).toBeCloseTo(Math.PI * 5);
-  fireEvent.click(screen.getByRole('button', { name: /Revisar/ }));
-  expect(screen.getByText('Leer')).toHaveAttribute('data-done');
-  expect(container.querySelector('.agent-plan-title:not([data-done])')).toHaveTextContent('Revisar');
-  expect(container.querySelector('.agent-plan-icon[data-animate]')).not.toBeNull();
-  rerender(<PlanCard plan={plan('done')} running={false} />);
-  expect(container.querySelector('.agent-plan-progress')).toBeNull();
-  expect(screen.getByText('Plan completado')).toBeVisible();
-  expect(screen.getByLabelText('2 de 2 hechos')).toHaveTextContent('2/2');
-  expect(screen.getByText('Revisar')).toHaveAttribute('data-done');
-});
-
-it('pone el plan en pausa cuando el turno termina con pasos abiertos', () => {
-  const plan = { goal: 'Cerrar el mes', steps: [
-    { title: 'Leer', status: 'done' as const }, { title: 'Revisar', status: 'in_progress' as const }] };
-  const { container, rerender } = render(<PlanCard plan={plan} running />);
-  expect(screen.getByText('Plan')).toBeVisible();
-  rerender(<PlanCard plan={plan} running={false} />);
-  expect(screen.getByText('Plan en pausa')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: /Revisar/ }));
-  expect(screen.queryByText('En curso.')).not.toBeInTheDocument();
-  expect(screen.getAllByText('Pendiente.')).toHaveLength(1);
-  expect(container.querySelector('.agent-shimmer')).toBeNull();
-});
-
-it('copia el mensaje del usuario', () => {
+it('copia el mensaje del usuario desde sus tres puntos', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   render(<MessageRow msg={{ role: 'user', content: 'Revisa el informe', ts: 1 }} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Copiar mensaje' }));
+  const trigger = within(screen.getByRole('group', { name: 'Tú' })).getByRole('button', { name: 'Opciones de tu mensaje' });
+  expect(trigger.closest('.agent-message-row')).toHaveAttribute('data-message-side', 'user');
+  fireEvent.click(trigger);
+  expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Copiar' }));
   expect(writeText).toHaveBeenCalledWith('Revisa el informe');
+  expect(trigger).toHaveFocus();
+  await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Mensaje copiado' })));
+});
+
+it('muestra la cita encima del texto en una respuesta enviada', () => {
+  render(<MessageRow msg={{
+    role: 'user', content: 'Revisa las cifras.\n\n> En respuesta a Revisor: Falta cotejar los totales.', ts: 1,
+  }} />);
+  const quote = screen.getByRole('blockquote', { name: 'En respuesta a Revisor' });
+  expect(quote).toHaveTextContent('Falta cotejar los totales.');
+  expect(quote.nextElementSibling).toHaveTextContent('Revisa las cifras.');
 });
 
 it('deja el chat en la respuesta y no adelanta la cadena', () => {
@@ -571,11 +542,15 @@ it('conserva la posición de lectura del terminal y sigue la salida solo al volv
   }] });
   const { rerender } = render(<MessageRow msg={message('Primera línea')} />);
   const log = screen.getByRole('log');
+  expect(log).toHaveTextContent('Primera línea');
+  expect(log.querySelector('.agent-terminal-cursor')).not.toBeNull();
   Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1000 });
   Object.defineProperty(log, 'clientHeight', { configurable: true, value: 100 });
   log.scrollTop = 120;
   fireEvent.scroll(log);
   rerender(<MessageRow msg={message('Primera línea\nSegunda línea')} />);
+  expect(log).toHaveTextContent('Segunda línea');
+  expect(log.querySelector('.agent-terminal-cursor')).not.toBeNull();
   expect(log.scrollTop).toBe(120);
   log.scrollTop = 900;
   fireEvent.scroll(log);
@@ -622,6 +597,32 @@ it('muestra los comandos como terminal: abierta y animada mientras corre, con su
   expect(screen.queryByRole('log')).not.toBeInTheDocument();
 });
 
+it('mantiene la terminal contraída al crecer el turno y al recibir la salida final en Detallado', () => {
+  const shell: NonNullable<AgentMessage['tool_calls']>[number] = {
+    id: 'shell', name: 'shell_run', params: { command: 'Write-Output informe' }, status: 'running', gated: true,
+  };
+  const read = { ...shell, id: 'read', name: 'fs_read', params: { path: 'datos.txt' }, status: 'done' as const };
+  const turn = (tool_calls: typeof shell[]) => (
+    <AssistantTurn view="verbose" messages={[{ role: 'assistant', content: '', ts: 1, tool_calls }]} />
+  );
+  const { rerender } = render(turn([shell]));
+  const activity = screen.getByRole('button', { name: 'Ejecutando algunos comandos' });
+  expect(activity).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText(shell.params.command as string)).not.toBeInTheDocument();
+
+  rerender(turn([shell, read, { ...read, id: 'other' }]));
+  expect(screen.getByRole('button', { name: 'Ejecutando algunos comandos' })).toBe(activity);
+  expect(screen.queryByRole('log')).not.toBeInTheDocument();
+
+  rerender(turn([{ ...shell, status: 'done', result: '{"exit_code":0,"stdout":"Informe terminado"}' }, read]));
+  expect(activity).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('Informe terminado')).not.toBeInTheDocument();
+  fireEvent.click(activity);
+  expect(screen.getByText('Informe terminado')).toBeVisible();
+  fireEvent.click(activity);
+  expect(screen.queryByRole('log')).not.toBeInTheDocument();
+});
+
 it('cuenta los segundos de un comando en curso y deja la duración final al terminar', () => {
   vi.useFakeTimers();
   vi.setSystemTime(10_000);
@@ -631,11 +632,18 @@ it('cuenta los segundos de un comando en curso y deja la duración final al term
   }] }) as never;
   const { rerender } = render(<MessageRow msg={shell('running')} />);
   expect(screen.getByLabelText('En curso desde hace 3 s')).toHaveTextContent('3 s');
+  expect(screen.getByRole('log', { name: 'Salida de npm test' })).toHaveAttribute('data-live');
   act(() => { vi.advanceTimersByTime(2_000); });
   expect(screen.getByLabelText('En curso desde hace 5 s')).toBeInTheDocument();
   rerender(<MessageRow msg={shell('done', JSON.stringify({ exit_code: 0, stdout: 'ok', duration_s: 5.4 }))} />);
   expect(screen.queryByLabelText(/En curso desde/)).not.toBeInTheDocument();
   expect(screen.getByText('5.4 s')).toBeInTheDocument();
+  expect(screen.getByRole('log', { name: 'Salida de npm test' })).not.toHaveAttribute('data-live');
+  expect(screen.getByText('salida 0')).toHaveClass('agent-terminal-exit');
+  const terminal = screen.getByRole('button', { name: /Ejecutó npm test/ });
+  fireEvent.click(terminal);
+  expect(terminal).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('log', { hidden: true, name: 'Salida de npm test' }).closest('[inert]')).not.toBeNull();
   cleanup();
   render(<MessageRow msg={{ role: 'assistant', content: '', ts: 1, tool_calls: [{
     id: 'w', name: 'web_open', params: { url: 'https://example.com' }, status: 'running', gated: false, started_at: 8_000,
@@ -652,17 +660,6 @@ it('pinta en rojo las líneas de stderr y del error, no la salida normal', () =>
   expect(screen.getByText('listo')).not.toHaveClass('text-[var(--accent-red)]');
   expect(screen.getByText('aviso: obsoleto')).toHaveClass('text-[var(--accent-red)]');
   expect(screen.getByText('falló')).toHaveClass('text-[var(--accent-red)]');
-});
-
-it('muestra la salida de un comando mientras se ejecuta', () => {
-  const shell = (output: string) => ({ role: 'assistant', content: '', ts: 1, tool_calls: [{
-    id: 't', name: 'shell_run', params: { command: 'npm test' }, status: 'running', gated: true, result: null, output,
-  }] }) as never;
-  const { rerender } = render(<MessageRow msg={shell('compilando\n')} />);
-  expect(screen.getByText('compilando')).toBeInTheDocument();
-  rerender(<MessageRow msg={shell('compilando\n12 tests ok\n')} />);
-  expect(screen.getByText('12 tests ok')).toBeInTheDocument();
-  expect(screen.getByRole('log').querySelector('.agent-terminal-cursor')).not.toBeNull();
 });
 
 it('copia la salida de un comando terminado y la entrada de una herramienta', () => {
@@ -749,7 +746,7 @@ it('muestra el avance antes de la actividad y permite abrir y cerrar los detalle
   const progress = within(turn).getByText('Ahora te paso el Excel.');
   const summary = within(turn).getByRole('button', { name: /Leyendo resumen\.xlsx/, expanded: false });
   expect(progress.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(turn).getByRole('button', { name: 'Copiar respuesta' })).toBeInTheDocument();
+  expect(within(turn).getByRole('button', { name: 'Opciones de la respuesta' })).toBeInTheDocument();
   expect(screen.getByRole('img', { name: 'Antares' })).toHaveAttribute('data-working', 'true');
   expect(screen.getByRole('img', { name: 'Antares' }).querySelector('path')).toHaveAttribute('stroke', agent.color);
   expect(screen.queryByText('resumen.xlsx')).not.toBeInTheDocument();
@@ -933,59 +930,28 @@ it('en la vista Normal conserva los avances y resume incidencias sin abrir las h
   expect(screen.queryByText('Cadena interna')).not.toBeInTheDocument();
 });
 
-it('no duplica el plan como fila de herramienta', () => {
-  render(<AssistantTurn view="normal" messages={[{
+it.each(['queued', 'running', 'done'] as const)('omite la fila de actualización del plan en estado %s', (status) => {
+  render(<AssistantTurn view="verbose" messages={[{
     role: 'assistant', content: '', ts: 1,
-    tool_calls: [{ id: 'plan', name: 'task_plan', params: { goal: 'g', steps: [] }, status: 'done', gated: false }],
+    tool_calls: [{ id: 'plan', name: 'task_plan', params: { goal: 'g', steps: [] }, status, gated: false }],
   }]} />);
   expect(screen.queryByText(/Actualizar el plan del encargo/)).toBeNull();
 });
 
-it('muestra una actualización fallida del plan como paso', () => {
-  render(<AssistantTurn view="normal" messages={[{
+it('avisa de un fallo interno sin mostrar el plan ni sus datos', () => {
+  render(<AssistantTurn view="verbose" messages={[{
     role: 'assistant', content: '', ts: 1,
     tool_calls: [{
-      id: 'plan', name: 'task_plan', params: { goal: 'g', steps: [] }, status: 'failed' as const, gated: false,
+      id: 'plan', name: 'task_plan', params: { goal: 'Objetivo interno', steps: [] }, status: 'failed', gated: false,
       result: '{"error":"Indica la evidencia que comprueba el paso"}',
     }],
   }]} />);
-  expect(screen.getByText('Actualizar el plan del encargo')).toBeInTheDocument();
-  expect(screen.getByText(/Indica la evidencia que comprueba el paso/)).toBeInTheDocument();
-});
-
-it('resume los fallos y anuncia el estado de cada paso', () => {
-  render(<PlanCard running={false} plan={{ goal: 'Cerrar el mes', steps: [
-    { title: 'Leer', status: 'failed' },
-    { title: 'Revisar', status: 'pending' },
-  ] }} />);
-  expect(screen.getByText('1 fallido')).toBeInTheDocument();
-  expect(screen.getByText('Fallido.')).toHaveClass('sr-only');
-  expect(screen.getByText('Pendiente.')).toHaveClass('sr-only');
+  expect(screen.getByText('No se pudo actualizar el progreso interno.')).toBeVisible();
+  expect(screen.queryByText(/Objetivo interno|Actualizar el plan del encargo|Indica la evidencia/)).not.toBeInTheDocument();
 });
 
 it('mantiene los estados del plan alineados con el contrato compartido', () => {
   expect([...AGENT_PLAN_STATUSES]).toEqual(contract.statuses);
-});
-
-it('muestra el plan compacto y expande progreso y evidencia solo al pedirlo', () => {
-  const { container } = render(<PlanCard running plan={{ goal: 'Preparar el informe', steps: [
-    { title: 'Leer el Excel', status: 'done', evidence: 'fs_read devolvió 12 filas' },
-    { title: 'Buscar el tipo de cambio', status: 'in_progress' },
-    { title: 'Guardar el informe', status: 'pending' },
-  ] }} />);
-  expect(screen.getByRole('region', { name: 'Plan del agente' })).toBeInTheDocument();
-  expect(screen.getByLabelText('1 de 3 hechos')).toHaveTextContent('1/3');
-  const toggle = screen.getByRole('button', { name: /Buscar el tipo de cambio/ });
-  expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.getByText('Leer el Excel').closest('[inert]')).not.toBeNull();
-  fireEvent.click(toggle);
-  expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  expect(screen.getByText('Preparar el informe')).toBeInTheDocument();
-  expect(screen.getByText('fs_read devolvió 12 filas')).toBeInTheDocument();
-  expect(container.querySelector('.agent-plan-title.agent-shimmer')).toHaveTextContent('Buscar el tipo de cambio');
-  expect(screen.getByText('Leer el Excel').closest('[inert]')).toBeNull();
-  fireEvent.click(toggle);
-  expect(screen.getByText('Leer el Excel').closest('[inert]')).not.toBeNull();
 });
 
 it('detalla el comando y la ruta en la aprobación de una acción del equipo', () => {
@@ -1138,14 +1104,65 @@ it('pregunta por la acción concreta y permite rechazarla o aprobarla', () => {
 });
 
 it('mantiene las acciones del turno fuera del contenido y no las ofrece durante streaming', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   const { rerender } = render(<AssistantTurn messages={[{ role: 'assistant', content: 'Resumen del agente', ts: 1, partial: true }]} />);
-  const response = screen.getByText('Resumen del agente', { exact: false }).closest('.agent-answer-row')!;
-  const actions = response.querySelector('.agent-answer-actions')!;
-  expect(actions).toBeEmptyDOMElement();
-  expect(screen.queryByRole('button', { name: 'Copiar respuesta' })).toBeNull();
+  const response = screen.getByText('Resumen del agente', { exact: false }).closest('.agent-message-row')!;
+  expect(response).toHaveAttribute('data-message-side', 'assistant');
+  expect(screen.queryByRole('button', { name: 'Opciones de la respuesta' })).not.toBeInTheDocument();
+  fireEvent.contextMenu(screen.getByText('Resumen del agente', { exact: false }));
+  expect(screen.queryByRole('menu', { name: 'Opciones de la respuesta' })).not.toBeInTheDocument();
   rerender(<AssistantTurn messages={[{ role: 'assistant', content: 'Resumen del agente', ts: 1 }]} />);
-  expect(actions).toContainElement(screen.getByRole('button', { name: 'Copiar respuesta' }));
-  expect(response.querySelector('.agent-message-answer')).not.toContainElement(actions);
+  const trigger = screen.getByRole('button', { name: 'Opciones de la respuesta' });
+  expect(trigger.closest('.agent-message-actions')).toBe(response.querySelector('.agent-message-answer')?.nextElementSibling);
+  expect(screen.queryByRole('button', { name: 'Copiar respuesta' })).not.toBeInTheDocument();
+  fireEvent.click(trigger);
+  expect(writeText).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Copiar' }));
+  expect(writeText).toHaveBeenCalledWith('Resumen del agente');
+  await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Respuesta copiada' })));
+});
+
+it('copia la respuesta desde el menú contextual y devuelve el foco al botón', async () => {
+  const source = 'Resumen **verificado**.';
+  const writeText = vi.fn().mockRejectedValueOnce(new Error('Portapapeles bloqueado')).mockResolvedValueOnce(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  render(<AssistantTurn messages={[{ role: 'assistant', content: source, ts: 1 }]} />);
+  const text = screen.getByText('verificado');
+  const button = screen.getByRole('button', { name: 'Opciones de la respuesta' });
+
+  fireEvent.contextMenu(text, { clientX: 100, clientY: 120 });
+  const item = screen.getByRole('menuitem', { name: 'Copiar' });
+  expect(item).toHaveFocus();
+  fireEvent.keyDown(item, { key: 'Escape' });
+  expect(item).not.toBeInTheDocument();
+  expect(button).toHaveFocus();
+  expect(writeText).not.toHaveBeenCalled();
+
+  fireEvent.contextMenu(text);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Copiar' }));
+  expect(button).toHaveFocus();
+  await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'error', message: 'No se pudo copiar al portapapeles.',
+  })));
+  expect(button).toHaveAttribute('aria-expanded', 'false');
+
+  fireEvent.click(button);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Copiar' }));
+  await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Respuesta copiada' })));
+  expect(writeText.mock.calls).toEqual([[source], [source]]);
+});
+
+it('coloca el menú del mensaje por encima del campo de escritura', () => {
+  render(<div className="agent-conversation">
+    <AssistantTurn messages={[{ role: 'assistant', content: 'Resumen del encargo', ts: 1 }]} />
+    <div className="agent-composer-dock" data-testid="composer-dock" />
+  </div>);
+  const dock = screen.getByTestId('composer-dock');
+  vi.spyOn(dock, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 350, 600, 64));
+  fireEvent.contextMenu(screen.getByText('Resumen del encargo'), { clientX: 100, clientY: 330 });
+  expect(screen.getByRole('menu', { name: 'Opciones de la respuesta' })).toHaveStyle({ top: '294px' });
+  expect(screen.getByRole('menuitem', { name: 'Copiar' })).toHaveFocus();
 });
 
 const panelTurn: AgentMessage[] = [{ role: 'assistant', content: 'Elige una opción', ts: 1, tool_calls: [

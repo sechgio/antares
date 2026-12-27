@@ -5,9 +5,9 @@ import Button from '../ui/Button';
 import { STATUS_LABELS } from './ScheduledTaskHistory';
 import {
   AssistantTurn,
-  DaySeparator,
   MessageRow,
   sameItems,
+  TranscriptTimeSeparator,
   type TimelineTurn,
   type TranscriptView,
 } from './AgentTimeline';
@@ -23,7 +23,7 @@ export type TurnActions = {
 
 type TranscriptTurnProps = {
   turn: TimelineTurn;
-  day: string | null;
+  timeLabel: string | null;
   peerOpen: boolean;
   current: boolean;
   sessionId: string;
@@ -45,7 +45,7 @@ type TranscriptTurnProps = {
 
 function TranscriptTurnView({
   turn,
-  day,
+  timeLabel,
   peerOpen,
   current,
   sessionId,
@@ -72,10 +72,11 @@ function TranscriptTurnView({
     <div
       id={`agent-turn-${turn.key}`}
       data-entry-ids={entryIds.join(' ')}
+      data-message-role={first.handoff ? undefined : turn.role}
       tabIndex={-1}
       className="agent-transcript-turn space-y-4"
     >
-      {day && <DaySeparator label={day} />}
+      {timeLabel && <TranscriptTimeSeparator label={timeLabel} ts={first.ts} />}
       {first.handoff ? (
         <div className="space-y-1 text-base text-[var(--text-secondary)]">
           <p className="break-words">{first.content}</p>

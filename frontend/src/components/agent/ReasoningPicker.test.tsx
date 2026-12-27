@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { AgentReasoningEffort } from '../../api/agentApi';
 import ReasoningPicker from './ReasoningPicker';
@@ -9,8 +9,12 @@ it('muestra el modelo y previsualiza el esfuerzo sin guardarlo hasta soltar', ()
   const change = vi.fn();
   render(<ReasoningPicker levels={levels} value="low" model="modelo-actual" onChange={change} disabled={false} />);
   fireEvent.click(screen.getByRole('button', { name: 'Razonamiento: Bajo' }));
-  expect(screen.getByText('modelo-actual')).toBeVisible();
-  const slider = screen.getByRole('slider', { name: 'Nivel de razonamiento' });
+  const panel = within(screen.getByRole('dialog', { name: 'Nivel de razonamiento' }));
+  expect(panel.getByText('modelo-actual')).toBeVisible();
+  expect(panel.getByText('Mínimo')).toBeVisible();
+  expect(panel.getByText('Máximo')).toBeVisible();
+  expect(panel.getByRole('button', { name: 'Restablecer razonamiento a Bajo' })).toHaveTextContent('Restablecer');
+  const slider = panel.getByRole('slider', { name: 'Nivel de razonamiento' });
   expect(slider).toHaveFocus();
   fireEvent.change(slider, { target: { value: '5' } });
   expect(slider).toHaveAttribute('aria-valuetext', 'Máximo');
@@ -77,6 +81,7 @@ it('cierra cuando el foco sale del selector o se deshabilita', () => {
 it('deshabilita la barra y el restablecimiento cuando solo hay un nivel', () => {
   render(<ReasoningPicker levels={['high']} value="max" model="modelo" onChange={vi.fn()} disabled={false} />);
   fireEvent.click(screen.getByRole('button', { name: 'Razonamiento: Alto' }));
+  expect(screen.getByRole('dialog')).toHaveFocus();
   expect(screen.getByRole('slider')).toBeDisabled();
   expect(screen.getByRole('slider')).toHaveAttribute('max', '0');
   expect(screen.getByRole('button', { name: 'Restablecer razonamiento a Alto' })).toBeDisabled();

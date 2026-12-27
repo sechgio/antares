@@ -47,16 +47,12 @@ def _empty_cache() -> None:
     handler_module._source_cache.clear()
 
 
-def test_parse_excel_devuelve_source_id() -> None:
-    parsed = _parse(_ROWS)
-    assert isinstance(parsed["sourceId"], str)
-    assert parsed["sourceId"]
-
-
 def test_compute_match_con_source_id_equivale_a_enviar_rows() -> None:
     parsed = _parse(_ROWS)
+    source_id = parsed["sourceId"]
+    assert isinstance(source_id, str) and source_id
     by_rows = handler_module.panel_aviso_corte_compute_match(_match_params(rows=parsed["rows"]))
-    by_id = handler_module.panel_aviso_corte_compute_match(_match_params(source_id=parsed["sourceId"]))
+    by_id = handler_module.panel_aviso_corte_compute_match(_match_params(source_id=source_id))
     assert by_id == by_rows
     assert by_id["summary"]["matched_images"] == 3
 

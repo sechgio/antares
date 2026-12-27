@@ -105,7 +105,7 @@ describe('Artboard infinite canvas', () => {
     expect(onEyedropperPick).not.toHaveBeenCalled();
   });
 
-  it('routes wheel pan through the live camera instead of committing React state', () => {
+  it('applies wheel pan to the live camera once per frame and respects Shift', () => {
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
     vi.stubGlobal('cancelAnimationFrame', () => {});
@@ -114,16 +114,67 @@ describe('Artboard infinite canvas', () => {
       const onPan = vi.fn();
       const camera = {
         subscribe: () => () => {},
-        getZoom: () => 1,
-        getPan: () => ({ x: 0, y: 0 }),
+        getZoom: () => 1.2,
+        getPan: () => ({ x: 10, y: 20 }),
         setLive,
       };
       renderArtboard('select', { camera, onPan });
 
-      fireEvent.wheel(screen.getByTestId('canvas-viewport'), { deltaY: 40, deltaX: 0 });
-      act(() => frames.splice(0).forEach((cb) => cb(16)));
+      const viewport = screen.getByTestId('canvas-viewport');
+      const tick = () => act(() => frames.splice(0).forEach((cb) => cb(16)));
+      fireEvent.wheel(viewport, { deltaX: 0, deltaY: 6 });
+      fireEvent.wheel(viewport, { deltaX: 4, deltaY: 2 });
+      expect(setLive).not.toHaveBeenCalled();
+      tick();
+      expect(setLive).toHaveBeenCalledExactlyOnceWith(1.2, { x: 6, y: 12 });
 
-      expect(setLive).toHaveBeenCalled();
+      fireEvent.wheel(viewport, { deltaX: 0, deltaY: 40, shiftKey: true });
+      tick();
+      fireEvent.wheel(viewport, { deltaX: 3, deltaY: 10, shiftKey: true });
+      tick();
+      expect(setLive.mock.calls).toEqual([
+        [1.2, { x: 6, y: 12 }],
+        [1.2, { x: -30, y: 20 }],
+        [1.2, { x: 7, y: 10 }],
+      ]);
+      expect(onPan).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('anchors Ctrl+wheel zoom at the pointer and stops at the minimum zoom', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    try {
+      const onZoom = vi.fn();
+      const onPan = vi.fn();
+      const tick = () => act(() => frames.splice(0).forEach((cb) => cb(16)));
+      const { unmount } = renderArtboard('select', { onZoom, onPan, pan: { x: 8, y: 4 } });
+      fireEvent.wheel(screen.getByTestId('canvas-viewport'), {
+        ctrlKey: true, clientX: 40, clientY: 10, deltaY: -100,
+      });
+      tick();
+      expect(onZoom).toHaveBeenCalledExactlyOnceWith(1.25);
+      expect(onPan).toHaveBeenCalledExactlyOnceWith({ x: 0, y: 2.5 });
+
+      fireEvent.wheel(screen.getByTestId('canvas-viewport'), {
+        ctrlKey: true, clientX: 40, clientY: 10, deltaY: 80,
+      });
+      tick();
+      expect(onZoom).toHaveBeenLastCalledWith(0.819);
+      expect(onPan).toHaveBeenLastCalledWith({ x: expect.closeTo(13.792), y: expect.closeTo(5.086) });
+      unmount();
+
+      onZoom.mockClear();
+      onPan.mockClear();
+      renderArtboard('select', { onZoom, onPan, zoom: 0.02 });
+      fireEvent.wheel(screen.getByTestId('canvas-viewport'), {
+        ctrlKey: true, clientX: 40, clientY: 10, deltaY: 8000,
+      });
+      tick();
+      expect(onZoom).not.toHaveBeenCalled();
       expect(onPan).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();

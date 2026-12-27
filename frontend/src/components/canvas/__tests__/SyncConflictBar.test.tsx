@@ -18,7 +18,7 @@ function makeConflict(name = 'PANEL 2'): SyncConflict {
 }
 
 describe('SyncConflictBar', () => {
-  it('renders icon actions next to tools chrome', () => {
+  it('labels both resolution actions and reports which one the user chose', () => {
     const onResolve = vi.fn();
     render(<SyncConflictBar conflict={makeConflict()} onResolve={onResolve} />);
 
@@ -31,14 +31,12 @@ describe('SyncConflictBar', () => {
       'aria-label',
       'Usar versión en la nube',
     );
-  });
-
-  it('keeps local on HardDrive icon', () => {
-    const onResolve = vi.fn();
-    render(<SyncConflictBar conflict={makeConflict()} onResolve={onResolve} />);
 
     fireEvent.click(screen.getByTestId('sync-conflict-keep-local'));
-    expect(onResolve).toHaveBeenCalledWith('keep-local');
+    expect(onResolve).toHaveBeenCalledExactlyOnceWith('keep-local');
+    onResolve.mockClear();
+    fireEvent.click(screen.getByTestId('sync-conflict-use-remote'));
+    expect(onResolve).toHaveBeenCalledExactlyOnceWith('use-remote');
   });
 
   it('does not dismiss on Escape', () => {
@@ -47,14 +45,6 @@ describe('SyncConflictBar', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onResolve).not.toHaveBeenCalled();
-  });
-
-  it('uses remote on CloudDownload icon', () => {
-    const onResolve = vi.fn();
-    render(<SyncConflictBar conflict={makeConflict()} onResolve={onResolve} />);
-
-    fireEvent.click(screen.getByTestId('sync-conflict-use-remote'));
-    expect(onResolve).toHaveBeenCalledWith('use-remote');
   });
 
   it('remoteDeleted shows delete-local action instead of use-remote', () => {

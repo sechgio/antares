@@ -2,70 +2,37 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import ErrorBoundary from '../ErrorBoundary';
 
-const ProblemChild = ({ shouldThrow = false }: { shouldThrow?: boolean }) => {
-  if (shouldThrow) {
-    throw new Error('Test crash');
-  }
-  return <div>Normal Content</div>;
-};
-
 describe('ErrorBoundary Component', () => {
-  it('renders children normally when no error is thrown', () => {
-    render(
-      <ErrorBoundary>
-        <ProblemChild shouldThrow={false} />
-      </ErrorBoundary>
-    );
-
-    expect(screen.getByText('Normal Content')).toBeInTheDocument();
-  });
-
-  it('catches rendering errors and displays fallback UI', () => {
+  it('displays the rendering error and restores the content after retry', () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    render(
-      <ErrorBoundary>
-        <ProblemChild shouldThrow={true} />
-      </ErrorBoundary>
-    );
-
-    expect(screen.getByText('Ocurrió un error inesperado en la interfaz')).toBeInTheDocument();
-    expect(screen.getAllByText(/Test crash/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: /Reintentar/i })).toBeInTheDocument();
-
-    consoleSpy.mockRestore();
-  });
-
-  it('resets error state when Reintentar button is clicked', () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    let throwError = true;
+    let throwError = false;
     const DynamicChild = () => {
       if (throwError) {
         throw new Error('Dynamic crash');
       }
-      return <div>Recovered Content</div>;
+      return <div>Normal Content</div>;
     };
 
-    const { rerender } = render(
+    const boundary = () => (
       <ErrorBoundary>
         <DynamicChild />
       </ErrorBoundary>
     );
+    try {
+      const { rerender } = render(boundary());
+      expect(screen.getByText('Normal Content')).toBeInTheDocument();
 
-    expect(screen.getByText('Ocurrió un error inesperado en la interfaz')).toBeInTheDocument();
+      throwError = true;
+      rerender(boundary());
+      expect(screen.getByText('Ocurrió un error inesperado en la interfaz')).toBeInTheDocument();
+      expect(screen.getByText('Error: Dynamic crash', { selector: 'p' })).toBeInTheDocument();
 
-    throwError = false;
-    fireEvent.click(screen.getByRole('button', { name: /Reintentar/i }));
-
-    rerender(
-      <ErrorBoundary>
-        <DynamicChild />
-      </ErrorBoundary>
-    );
-
-    expect(screen.getByText('Recovered Content')).toBeInTheDocument();
-
-    consoleSpy.mockRestore();
+      throwError = false;
+      fireEvent.click(screen.getByRole('button', { name: /Reintentar/i }));
+      expect(screen.getByText('Normal Content')).toBeInTheDocument();
+    } finally {
+      consoleSpy.mockRestore();
+    }
   });
 });

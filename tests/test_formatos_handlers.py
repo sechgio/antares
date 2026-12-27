@@ -1,6 +1,9 @@
 import base64
+from io import BytesIO
 
 import pytest
+from PIL import Image
+from pypdf import PdfWriter
 
 from backend.handlers.formatos import (
     formatos_generate,
@@ -117,39 +120,32 @@ def test_formatos_generate_large_sanitizes_hostile_filenames(monkeypatch, tmp_pa
                 p.unlink()
 
 
-def test_formatos_get_template_returns_pdf_base64(monkeypatch) -> None:
-    def fake_get_template_pdf(fmt_id: str) -> tuple[bytes, str]:
+def test_formatos_download_and_preview_use_the_same_template(monkeypatch, tmp_path) -> None:
+    template = tmp_path / "template.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=595, height=842)
+    writer.write(template)
+
+    def get_format(fmt_id: str) -> dict[str, str]:
         assert fmt_id == "template-d"
-        return b"%PDF-1.4", "Formato D"
+        return {"origen": "uploaded", "storage_path": template.name, "nombre": "Formato D"}
 
-    monkeypatch.setattr("backend.core.formatos.get_template_pdf", fake_get_template_pdf)
+    monkeypatch.setattr("backend.core.formatos.get_format", get_format)
+    monkeypatch.setattr("backend.core.formatos._UPLOADS_DIR", tmp_path)
 
-    result = formatos_get_template({"format_id": "template-d"})
-
-    assert result["filename"] == "Formato D"
-    assert base64.b64decode(result["pdf_base64"]) == b"%PDF-1.4"
-
-
-def test_formatos_render_template_page_returns_image(monkeypatch) -> None:
-    def fake_render_template_page(fmt_id: str, page_num: int, max_width: int = 1200) -> dict:
-        assert fmt_id == "template-d"
-        assert page_num == 1
-        assert max_width == 1200
-        return {
-            "image_base64": "aW1n",
-            "page_width": 595.0,
-            "page_height": 842.0,
-            "mime_type": "image/png",
-        }
-
-    monkeypatch.setattr("backend.core.formatos.render_template_page", fake_render_template_page)
+    download = formatos_get_template({"format_id": "template-d"})
+    assert download["filename"] == "Formato D"
+    assert base64.b64decode(download["pdf_base64"]) == template.read_bytes()
 
     result = formatos_render_template_page({"format_id": "template-d", "page_num": 1})
-
-    assert result["image_base64"] == "aW1n"
     assert result["page_width"] == 595.0
     assert result["page_height"] == 842.0
-    assert result["mime_type"] == "image/png"
+    assert result["mime_type"] == "image/jpeg"
+    assert result["render_dpi"] == 145.0
+    with Image.open(BytesIO(base64.b64decode(result["image_base64"]))) as image:
+        assert image.format == "JPEG"
+        assert image.size == (int(result["rendered_width"]), int(result["rendered_height"]))
+        assert image.width <= 1200
 
 
 def test_formatos_render_template_page_rejects_non_positive_page_num() -> None:

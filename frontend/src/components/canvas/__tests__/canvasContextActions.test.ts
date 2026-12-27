@@ -6,6 +6,7 @@ import {
 import type { CanvasContextMenuState } from '../editor/ContextMenu';
 import { createLayer } from '../constants';
 import { createEmptyDocument, type CanvasDocument, type CanvasLayer } from '../types';
+import { boxCss } from './fixtures';
 
 function makeDoc(layers: CanvasLayer[]): CanvasDocument {
   const doc = createEmptyDocument('test');
@@ -100,19 +101,36 @@ describe('createCanvasContextActionHandler', () => {
     expect(copied.map((l) => l.id).sort()).toEqual([child.id, group.id].sort());
   });
 
-  it('copyProps guarda vars y pasteProps las aplica al target', () => {
-    const a = createLayer('rect');
-    const b = createLayer('ellipse');
-    const doc = makeDoc([a, b]);
-    const input = makeInput(doc, { contextMenu: menu(a.id) });
-    createCanvasContextActionHandler(input)('copyProps');
-    expect(input.propsClipboardRef.current).toBeTruthy();
+  it('pega la apariencia del menú en la selección editable y conserva su geometría', () => {
+    const appearance = {
+      '--background-color': '#3366FF', '--border-color': '#FF0000', '--opacity': '80',
+    } as const;
+    const source = createLayer('rect', {
+      cssVars: boxCss('10mm', '20mm', '40mm', '12mm', { '--rotate': '15', ...appearance }),
+    });
+    const target = createLayer('ellipse', {
+      cssVars: boxCss('30mm', '50mm', '18mm', '25mm', { '--rotate': '30' }),
+    });
+    const other = createLayer('rect');
+    const locked = createLayer('rect', { locked: true });
+    const doc = makeDoc([source, target, other, locked]);
+    const [frame] = doc.layers;
+    const copy = makeInput(doc, { contextMenu: menu(source.id) });
+    createCanvasContextActionHandler(copy)('copyProps');
 
-    const input2 = makeInput(doc, { contextMenu: menu(b.id) });
-    input2.propsClipboardRef.current = input.propsClipboardRef.current;
-    createCanvasContextActionHandler(input2)('pasteProps');
-    expect(input2.sealPanelAndAbortGesture).toHaveBeenCalled();
-    expect(input2.setAllLayers).toHaveBeenCalledTimes(1);
+    const paste = makeInput(doc, {
+      contextMenu: menu(target.id),
+      selectedIds: [target.id, other.id, locked.id, frame.id],
+      propsClipboardRef: copy.propsClipboardRef,
+    });
+    createCanvasContextActionHandler(paste)('pasteProps');
+    expect(paste.sealPanelAndAbortGesture).toHaveBeenCalledTimes(1);
+    expect(paste.setAllLayers).toHaveBeenCalledExactlyOnceWith([
+      frame, source,
+      { ...target, cssVars: { ...target.cssVars, ...appearance } },
+      { ...other, cssVars: { ...other.cssVars, ...appearance } },
+      locked,
+    ]);
   });
 
   it('pasteProps sin props copiadas no toca capas', () => {
@@ -197,29 +215,38 @@ describe('createCanvasContextActionHandler', () => {
     expect(input.setAllLayers).not.toHaveBeenCalled();
   });
 
-  it('duplicate duplica los roots editables y selecciona las copias', () => {
-    const a = createLayer('rect');
-    const doc = makeDoc([a]);
-    const input = makeInput(doc, { contextMenu: menu(a.id), selectedIds: [a.id] });
+  it('duplica el grupo editable con sus descendientes y selecciona solo su nueva raíz', () => {
+    const group = createLayer('group');
+    const nested = createLayer('group', { parentId: group.id });
+    const child = createLayer('text', { parentId: nested.id });
+    const locked = createLayer('rect', { locked: true });
+    const doc = makeDoc([group, nested, child, locked]);
+    const input = makeInput(doc, { contextMenu: menu(group.id), selectedIds: [group.id, locked.id] });
     createCanvasContextActionHandler(input)('duplicate');
     const layers = vi.mocked(input.setAllLayers).mock.calls[0][0] as CanvasLayer[];
-    expect(layers.length).toBe(doc.layers.length + 1);
-    const newIds = vi.mocked(input.setSelectedIds).mock.calls[0][0] as string[];
-    expect(newIds[0]).not.toBe(a.id);
+    const originalIds = new Set(doc.layers.map(({ id }) => id));
+    const copies = layers.filter(({ id }) => !originalIds.has(id));
+    expect(copies).toHaveLength(3);
+    expect(layers.filter(({ id }) => originalIds.has(id))).toEqual(doc.layers);
+    const newGroup = copies.find((layer) => layer.type === 'group' && !layer.parentId)!;
+    const newNested = copies.find((layer) => layer.type === 'group' && layer.parentId === newGroup.id)!;
+    expect(copies.find((layer) => layer.type === 'text')?.parentId).toBe(newNested.id);
+    expect(input.setSelectedIds).toHaveBeenCalledExactlyOnceWith([newGroup.id]);
   });
 
   it('delete sobre una capa seleccionada elimina toda la selección', () => {
-    const a = createLayer('rect');
+    const a = createLayer('group');
+    const child = createLayer('rect', { parentId: a.id });
     const b = createLayer('ellipse');
-    const doc = makeDoc([a, b]);
+    const kept = createLayer('text');
+    const doc = makeDoc([a, child, b, kept]);
     const input = makeInput(doc, {
       contextMenu: menu(a.id),
       selectedIds: [a.id, b.id],
     });
     createCanvasContextActionHandler(input)('delete');
     const layers = vi.mocked(input.setAllLayers).mock.calls[0][0] as CanvasLayer[];
-    expect(layers.find((l) => l.id === a.id)).toBeUndefined();
-    expect(layers.find((l) => l.id === b.id)).toBeUndefined();
+    expect(layers).toEqual([doc.layers[0], kept]);
     const filterFn = vi.mocked(input.setSelectedIds).mock.calls[0][0] as (ids: string[]) => string[];
     expect(filterFn([a.id, b.id])).toEqual([]);
   });
