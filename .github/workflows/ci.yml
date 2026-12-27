@@ -68,20 +68,23 @@ jobs:
     runs-on: ${{ vars.CI_USE_BLACKSMITH == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest' }}
     timeout-minutes: 5
     outputs:
-      typecheck: ${{ steps.affected.outputs.typecheck }}
-      build: ${{ steps.affected.outputs.build }}
-      contracts: ${{ steps.affected.outputs.contracts }}
-      electron: ${{ steps.affected.outputs.electron }}
-      frontend: ${{ steps.affected.outputs.frontend }}
-      backend: ${{ steps.affected.outputs.backend }}
+      typecheck: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.typecheck }}
+      build: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.build }}
+      contracts: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.contracts }}
+      electron: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.electron }}
+      frontend: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.frontend }}
+      backend: ${{ github.event_name != 'pull_request' && 'true' || steps.affected.outputs.backend }}
       node-dev-audit-advisory: ${{ steps.audit-rollout.outputs.advisory }}
     steps:
       - name: Checkout repository
+        if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           filter: blob:none
-          fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '1' }}
+          sparse-checkout: /scripts/ci-affected.js
+          sparse-checkout-cone-mode: false
+          fetch-depth: 2
 
       - name: Verify the PR merge commit parents
         if: github.event_name == 'pull_request'
@@ -97,9 +100,12 @@ jobs:
         with:
           persist-credentials: false
           filter: blob:none
+          sparse-checkout: /scripts/ci-affected.js
+          sparse-checkout-cone-mode: false
           fetch-depth: 0
 
       - name: Select affected jobs
+        if: github.event_name == 'pull_request'
         id: affected
         env:
           CI_VERIFIED_PR_BASE: ${{ steps.merge-parents.outputs.base }}
