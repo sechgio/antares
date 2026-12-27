@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Profiler } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setupAnimationFrames } from './animationFrames';
 import { createLayer } from '../constants';
 import Artboard from '../editor/Artboard';
 import { createFrameRectCache } from '../editor/frameRectCache';
@@ -55,33 +56,12 @@ describe('createFrameRectCache', () => {
 });
 
 describe('Artboard drag gestures', () => {
-  let frames: Map<number, FrameRequestCallback>;
-  let nextId: number;
+  const { tick } = setupAnimationFrames();
 
   beforeEach(() => {
     applyLayerDomGeometrySpy.mockClear();
     collectReferenceGapsSpy.mockClear();
-    frames = new Map();
-    nextId = 1;
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      const id = nextId++;
-      frames.set(id, cb);
-      return id;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
-      frames.delete(id);
-    });
   });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  const tick = (now = 16.7) => {
-    const queued = [...frames.values()];
-    frames.clear();
-    queued.forEach((cb) => cb(now));
-  };
 
   it('keeps the default zoom without forcing an auto-fit on mount', () => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;

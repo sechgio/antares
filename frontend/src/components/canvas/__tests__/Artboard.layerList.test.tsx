@@ -1,6 +1,7 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import type { ComponentProps } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setupAnimationFrames } from './animationFrames';
 import { createLayer } from '../constants';
 import Artboard from '../editor/Artboard';
 import { createEmptyDocument } from '../types';
@@ -19,32 +20,11 @@ vi.mock('../editor/LayerNode', async (importOriginal) => {
 });
 
 describe('Artboard layer list during a move gesture', () => {
-  let frames: Map<number, FrameRequestCallback>;
-  let nextId: number;
+  const { tick } = setupAnimationFrames();
 
   beforeEach(() => {
-    frames = new Map();
-    nextId = 1;
     layerNodeRenders.mockClear();
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      const id = nextId++;
-      frames.set(id, cb);
-      return id;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
-      frames.delete(id);
-    });
   });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  const tick = (now = 16.7) => {
-    const queued = [...frames.values()];
-    frames.clear();
-    queued.forEach((cb) => cb(now));
-  };
 
   it('does not re-render the layer nodes on gesture overlay frames', () => {
     const document = createEmptyDocument('Layer list');

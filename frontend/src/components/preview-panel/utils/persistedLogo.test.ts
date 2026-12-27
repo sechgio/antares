@@ -2,7 +2,6 @@ import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePersistedLogos } from "../usePersistedLogos";
 import {
-  clearPersistedLogo,
   compressLogoForStorage,
   loadPersistedLogo,
   savePersistedLogo,
@@ -39,12 +38,6 @@ describe("persistedLogo storage", () => {
       expect(localStorage.getItem("antares_preview_logo_left")).toBe("{");
     }
     expect(report).toHaveBeenCalledTimes(2);
-  });
-
-  it("clear elimina la clave", () => {
-    savePersistedLogo("k", "d", "f");
-    clearPersistedLogo("k");
-    expect(loadPersistedLogo("k")).toBeNull();
   });
 });
 

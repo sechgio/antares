@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '../App';
 import { findSidebarTab } from './sidebarNav';
-import * as idle from '../utils/staggeredIdle';
 import { connectionsApi } from '../api/connectionsApi';
 import { aiProvidersApi } from '../api/aiProvidersApi';
 import { mcpApi } from '../api/mcpApi';
@@ -94,29 +93,23 @@ describe('App', () => {
     vi.stubEnv('MODE', 'production');
     vi.stubGlobal('requestIdleCallback', (fn: () => void) => { fn(); return 1; });
     vi.stubGlobal('cancelIdleCallback', vi.fn());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const { unmount } = render(<App />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      vi.useRealTimers();
       const tab = await findSidebarTab('Formatos PDF');
       expect(list).not.toHaveBeenCalled();
       fireEvent.focus(tab);
       expect(list).toHaveBeenCalledOnce();
       unmount();
     } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
       list.mockRestore();
-    }
-  });
-
-  it('no programa la descarga de todas las vistas al arrancar', () => {
-    const schedule = vi.spyOn(idle, 'runStaggeredIdle').mockReturnValue(() => {});
-    vi.stubEnv('MODE', 'production');
-    try {
-      render(<App />);
-      expect(schedule).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllEnvs();
-      schedule.mockRestore();
     }
   });
 

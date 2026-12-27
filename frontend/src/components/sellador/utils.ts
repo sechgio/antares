@@ -1,3 +1,7 @@
+import type { PdfPageSize, PdfRect as StampRect } from '../../utils/pdfCoordinates';
+
+export type { PdfPageSize, StampRect };
+
 interface StampPlacement {
   pageAssignments: number[];
   stampedPages: number[];
@@ -29,19 +33,7 @@ export type PositionAssignmentMode = 'cycle' | 'manual';
 
 const MAX_STAMP_POSITIONS = 8;
 
-export interface StampRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 export type BackendStampPlacement = StampRect & { page_index: number };
-
-export interface PdfPageSize {
-  width: number;
-  height: number;
-}
 
 export type StampDragMode = 'move' | 'resize' | null;
 

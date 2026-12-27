@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../hooks/useToast';
 import { api } from '../../api';
 import PreviewPanelView from './PreviewPanelView';
-import { REPORT_RECIPE_KEY } from './reportRecipe';
 import Toast from '../ui/Toast';
 
+const REPORT_RECIPE_KEY = 'antares:report-generator:recipe:v1';
 const mockedApi = vi.hoisted(() => ({ current: null as unknown }));
 
 vi.mock('../../api', async (importOriginal) => {

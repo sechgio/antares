@@ -1,32 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { setupAnimationFrames } from './animationFrames';
 import { createGestureRaf, createWheelGestureRaf, type WheelGestureInput } from '../ops/gestureRaf';
 
 describe('createGestureRaf', () => {
-  let frames: Map<number, FrameRequestCallback>;
-  let nextId: number;
-
-  beforeEach(() => {
-    frames = new Map();
-    nextId = 1;
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      const id = nextId++;
-      frames.set(id, cb);
-      return id;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
-      frames.delete(id);
-    });
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  const tick = (now = 16.7) => {
-    const queued = [...frames.values()];
-    frames.clear();
-    queued.forEach((cb) => cb(now));
-  };
+  const { tick } = setupAnimationFrames();
 
   it('applies only the latest event once per frame', () => {
     const seen: number[] = [];
@@ -94,31 +71,7 @@ function wheel(partial: Partial<WheelGestureInput> & Pick<WheelGestureInput, 'de
 }
 
 describe('createWheelGestureRaf', () => {
-  let frames: Map<number, FrameRequestCallback>;
-  let nextId: number;
-
-  beforeEach(() => {
-    frames = new Map();
-    nextId = 1;
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      const id = nextId++;
-      frames.set(id, cb);
-      return id;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
-      frames.delete(id);
-    });
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  const tick = (now = 16.7) => {
-    const queued = [...frames.values()];
-    frames.clear();
-    queued.forEach((cb) => cb(now));
-  };
+  const { tick } = setupAnimationFrames();
 
   it('accumulates same-kind wheel deltas instead of keeping only the last event', () => {
     const seen: Array<{ kind: string; deltaX: number; deltaY: number }> = [];

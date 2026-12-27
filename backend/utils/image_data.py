@@ -52,26 +52,6 @@ def data_uri_from_b64(b64_string: str, default_mime: str = "image/png") -> str:
     return data_uri_from_bytes(decode_b64_payload(b64_string), default_mime)
 
 
-def valid_image_bytes(content: bytes) -> bool:
-    try:
-        from PIL import Image
-
-        with Image.open(BytesIO(content)) as image:
-            image.verify()
-        return True
-    except Exception:
-        return False
-
-
-def valid_b64_image(b64_string: str) -> bool:
-    b64_clean = _strip_data_uri_prefix(b64_string)
-    try:
-        content = base64.b64decode(b64_clean, validate=True)
-    except Exception:
-        return False
-    return valid_image_bytes(content)
-
-
 def prepare_logos(logos: dict[str, str | None]) -> tuple[str | None, str | None]:
     left_raw = logos.get("left")
     right_raw = logos.get("right")

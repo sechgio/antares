@@ -1,43 +1,25 @@
+import pytest
+
 from backend.core.renamer import RenamerEngine
 from tests.conftest import patch_field_names
 
 
 class TestRenamerMapping:
-    def test_mapping_without_extension_in_id(self, monkeypatch, tmp_path) -> None:
+    @pytest.mark.parametrize(
+        ("mapping", "expected"),
+        [
+            pytest.param({"IMG_0001": "fachada"}, "fachada.jpg", id="sin-extension"),
+            pytest.param({"img_0001.jpg": "fachada"}, "fachada.jpg", id="ignora-mayusculas"),
+            pytest.param({"OTHER.jpg": "otro"}, "manual.jpg", id="sin-coincidencia"),
+            pytest.param({}, "manual.jpg", id="mapeo-vacio"),
+        ],
+    )
+    def test_mapping_or_pattern(self, monkeypatch, tmp_path, mapping, expected) -> None:
         patch_field_names(monkeypatch, "codigo")
         engine = RenamerEngine("{codigo}{ext}")
         archivo = tmp_path / "IMG_0001.jpg"
         archivo.write_text("x")
-        result = engine.aplicar(archivo, file_mapping={"IMG_0001": "fachada"})
-        assert result == "fachada.jpg"
-
-    def test_mapping_case_insensitive(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo")
-        engine = RenamerEngine("{codigo}{ext}")
-        archivo = tmp_path / "IMG_0001.jpg"
-        archivo.write_text("x")
-        result = engine.aplicar(archivo, file_mapping={"img_0001.jpg": "fachada"})
-        assert result == "fachada.jpg"
-
-    def test_no_match_falls_back_to_pattern(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo")
-        engine = RenamerEngine("{codigo}{ext}")
-        archivo = tmp_path / "IMG_0001.jpg"
-        archivo.write_text("x")
-        result = engine.aplicar(
-            archivo,
-            codigo_manual="IMG_0001",
-            file_mapping={"OTHER.jpg": "otro"},
-        )
-        assert result == "IMG_0001.jpg"
-
-    def test_empty_mapping_ignored(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo")
-        engine = RenamerEngine("{codigo}{ext}")
-        archivo = tmp_path / "X.jpg"
-        archivo.write_text("x")
-        result = engine.aplicar(archivo, codigo_manual="X", file_mapping={})
-        assert result == "X.jpg"
+        assert engine.aplicar(archivo, codigo_manual="manual", file_mapping=mapping) == expected
 
     def test_mixed_mapping_and_pattern_keeps_secuencia(self, monkeypatch, tmp_path) -> None:
         patch_field_names(monkeypatch, "codigo")

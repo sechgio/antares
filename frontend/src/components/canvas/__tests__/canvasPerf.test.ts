@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createLayer } from '../constants';
 import { cloneDocument, cloneDocumentBaseline } from '../ops/document';
-import { ancestorIds, buildLayerTree, expandWithDescendants, flattenLayerTree } from '../ops/layerTree';
+import { buildLayerTree, expandWithDescendants, flattenLayerTree } from '../ops/layerTree';
 import { layerVirtualWindow } from '../ops/layerListWindow';
 import { setActivePageLayers } from '../ops/pages';
 import { patchLayersById, replaceLayerById } from '../ops/patchLayers';
@@ -391,24 +391,6 @@ describe('canvas perf hot path', () => {
     const bool = createLayer('boolean', { meta: { ops: [{ op: 'union', layerId: 'operand-999' }] } });
     expect(documentLayersRelevantEqual(bool, next, changed)).toBe(false);
     expect(documentLayersRelevantEqual(bool, next, next.slice(0, -1))).toBe(false);
-  });
-
-  it('ancestorIds with prebuilt Map stays linear for many matches', () => {
-    const layers = [];
-    for (let i = 0; i < 200; i++) {
-      layers.push(
-        createLayer(i % 10 === 0 ? 'group' : 'rect', {
-          id: `n${i}`,
-          parentId: i === 0 ? undefined : `n${Math.floor((i - 1) / 2)}`,
-        }),
-      );
-    }
-    const byId = new Map(layers.map((l) => [l.id, l]));
-    const t0 = performance.now();
-    for (let i = 100; i < 200; i++) {
-      ancestorIds(byId, `n${i}`);
-    }
-    expect(performance.now() - t0).toBeLessThan(50);
   });
 
   it('layerBounds caches results by cssVars reference', async () => {
