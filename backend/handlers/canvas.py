@@ -414,7 +414,7 @@ def canvas_save_history(params: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         raise ValidationError(str(exc), details={"limit_bytes": MAX_CANVAS_HISTORY_BYTES}) from exc
     _cleanup_spill(doc_id, "_history.json")
-    result: dict[str, Any] = {"success": True}  # allowlist: dict[str, Any]
+    result: dict[str, Any] = {"success": True}  # allowlist
     if params.get("include_digest") is True or "base_digest" in params:
         result["digest"] = store.get_history_digest(doc_id)
     return result

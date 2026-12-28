@@ -43,7 +43,7 @@ def informes_v2_list(params: dict[str, Any]) -> dict[str, Any]:
     status = str(params.get("status") or "").strip()
     query = str(params.get("q") or "").strip().lower()
 
-    def matches(report: dict[str, Any]) -> bool:  # allowlist: dict[str, Any]
+    def matches(report: dict[str, Any]) -> bool:  # allowlist
         return (not status or report.get("status") == status) and (
             not query
             or query in str(report["header"].get("estacion", "")).lower()

@@ -502,7 +502,7 @@ def _record_run_history(
     state: ProcessState,
     *,
     files: list[str],
-    options: dict[str, Any],  # allowlist: dict[str, Any]
+    options: dict[str, Any],  # allowlist
     patron: str,
     formato: str,
     calidad: int,

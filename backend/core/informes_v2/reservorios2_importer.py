@@ -20,7 +20,7 @@ from backend.core.technical_reports.importer import (
 from backend.utils.coercion import safe_int as _safe_int
 from backend.utils.coercion import safe_str as _safe_str
 
-InformePayload = dict[str, Any]  # allowlist: normalized reports contain template-specific JSON fields
+InformePayload = dict[str, Any]  # allowlist: el informe normalizado conserva los campos JSON propios de la plantilla
 
 R2_INSPECCION_ALIASES = {
     "caja_registro": "cajaregistro",

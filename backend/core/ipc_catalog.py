@@ -12,13 +12,13 @@ from backend.utils.paths import resource_path
 logger = logging.getLogger(__name__)
 
 _CATALOG_PATH = resource_path("shared/ipc-method-catalog.json")
-_CATALOG: dict[str, Any] = json.loads(  # allowlist: dict[str, Any]
+_CATALOG: dict[str, Any] = json.loads(  # allowlist
     _CATALOG_PATH.read_text(encoding="utf-8")
 )
-_METHODS: dict[str, dict[str, Any]] = _CATALOG["methods"]  # allowlist: dict[str, Any]
+_METHODS: dict[str, dict[str, Any]] = _CATALOG["methods"]  # allowlist
 
 
-def _entry(method: str) -> dict[str, Any] | None:  # allowlist: dict[str, Any]
+def _entry(method: str) -> dict[str, Any] | None:  # allowlist
     entry = _METHODS.get(method)
     return entry if isinstance(entry, dict) else None
 
@@ -88,7 +88,7 @@ _VACUOUS_VALIDATOR = _VacuousValidator()
 _VACUOUS_SCHEMA_KEYS = frozenset({"type", "properties", "$schema"})
 
 
-def _is_vacuous_object_schema(schema: dict[str, Any]) -> bool:  # allowlist: dict[str, Any]
+def _is_vacuous_object_schema(schema: dict[str, Any]) -> bool:  # allowlist
     """True si el schema no puede fallar para params que ya son dict (IPCMessage
     lo exige antes de validar): type object sin required/additionalProperties y
     properties vacías. Esos schemas no justifican importar jsonschema."""
@@ -137,7 +137,7 @@ def validate_params_schema(method: str, params: object) -> str | None:
     route = "/".join(str(part) for part in first.absolute_path) or "raíz"
     return f"Parámetros inválidos para {method} ({route}): {first.message}"
 
-_TIMEOUTS: dict[str, Any] = _CATALOG.get("timeouts", {})  # allowlist: dict[str, Any]
+_TIMEOUTS: dict[str, Any] = _CATALOG.get("timeouts", {})  # allowlist
 _DEFAULT_TIMEOUT_MS = 30_000
 
 

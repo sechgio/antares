@@ -18,6 +18,32 @@ function request(port, { path = '/pedidos', method = 'POST', headers, chunks = [
   });
 }
 
+test('cliente y receptor respetan el puerto configurado y rechazan valores inválidos', async (t) => {
+  const original = process.env.ANTARES_WEBHOOK_PORT;
+  t.after(() => {
+    if (original === undefined) delete process.env.ANTARES_WEBHOOK_PORT;
+    else process.env.ANTARES_WEBHOOK_PORT = original;
+  });
+  const probe = http.createServer();
+  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const { port } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  process.env.ANTARES_WEBHOOK_PORT = String(port);
+  t.mock.method(vault, 'readSecureJson', () => ({ id: 't1', token: 'a'.repeat(64) }));
+  const { server, ready } = createWebhookServer(async () => ({ fired: 1 }));
+  t.after(() => server.close());
+  await ready;
+  assert.equal(server.address().port, port);
+  const conflict = createWebhookServer(() => {});
+  await assert.rejects(conflict.ready, /ocupado.*ANTARES_WEBHOOK_PORT/);
+  assert.equal(await postWebhook('/pedidos', Buffer.from('ok')), 202);
+  for (const bad of ['0', '65536', '80x', '-1', '']) {
+    process.env.ANTARES_WEBHOOK_PORT = bad;
+    assert.throws(() => createWebhookServer(() => {}), /ANTARES_WEBHOOK_PORT/);
+    assert.throws(() => postWebhook('/pedidos', Buffer.alloc(0)), /ANTARES_WEBHOOK_PORT/);
+  }
+});
+
 test('loopback exige autenticación, acepta hasta 64 KiB y aísla cada credencial', async (t) => {
   const credentials = new Map();
   t.mock.method(vault, 'writeSecureJson', (file, ns, data) => credentials.set(`${ns}:${file}`, data));

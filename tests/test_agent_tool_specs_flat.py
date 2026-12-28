@@ -6,7 +6,7 @@ import pytest
 
 from backend.handlers.agent_internal import _tools
 
-# @external(Provider SDKs) Los conversores de esquemas de los proveedores descartan estas claves.
+# @external(Provider SDKs) El soporte de estas claves varía según el proveedor y el modo de validación.
 COMPOSITION_KEYS = frozenset({"oneOf", "anyOf", "allOf", "not", "const", "$ref"})
 
 KNOWN_NESTED = frozenset({"design_preflight"})

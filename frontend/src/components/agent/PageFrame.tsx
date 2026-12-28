@@ -26,7 +26,7 @@ function loading(frame: HTMLIFrameElement, busy: boolean) {
 
 function seatFrame(slot: HTMLElement, frame: HTMLIFrameElement) {
   if (frame.parentElement === slot) return;
-  // @external(Chromium) Element.moveBefore keeps the iframe document (Chromium 133+). appendChild can discard it.
+  // @external(Chromium) Desde Chromium 133, moveBefore conserva el documento del iframe. appendChild puede descartarlo.
   if (frame.isConnected && slot.isConnected && typeof slot.moveBefore === 'function') slot.moveBefore(frame, null);
   else slot.appendChild(frame);
 }
@@ -96,7 +96,7 @@ export function useAgentPageFrame(url: string, title: string, colorScheme: 'ligh
       loading(iframe, false);
       latest.current.onHeight?.(height);
     }
-    // @external(React 19) React detaches the ref before removeChild, while the iframe is still connected.
+    // @external(React 19) React libera la ref antes de removeChild, cuando el iframe aún está conectado.
     const seat = (key: keyof typeof slots): RefCallback<HTMLDivElement> => node => { slots[key] = node; sync(); };
     return { sync, sendTheme, onMessage, clipSeat: seat('clip'), viewerSeat: seat('viewer') };
   });

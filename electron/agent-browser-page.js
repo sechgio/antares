@@ -86,7 +86,7 @@ function isolated(contents, code) {
   return contents.executeJavaScriptInIsolatedWorld(1003, [{ code }], true);
 }
 
-// @external(Electron) Los mundos aislados comparten el DOM con la página, pero mantienen registros de JavaScript independientes.
+// @external(Electron) El mundo aislado comparte el DOM con la página, pero la página no ve su registro de nodos.
 const DEEP_JS = `
   const registry = window[Symbol.for('antares.nodes')] ??= {
     next: crypto.getRandomValues(new Uint32Array(1))[0],

@@ -22,6 +22,7 @@ dependencies = [
     "pypdf>=7.2.0",
     "pymupdf>=1.24.0",
     "weasyprint>=70.0",
+    "tinycss2>=1.5.1",
     "python-docx>=1.1.0",
     "jsonschema>=4.0.0",
     "lxml>=6.1.2",
@@ -42,6 +43,7 @@ dev = [
     "types-PyYAML>=6.0.12",
     "lxml-stubs>=0.5.0",
     "lizard>=1.26.1",
+    "types-tinycss2>=1.5.1.20261226",
 ]
 build = [
     "pyinstaller==6.21.0",

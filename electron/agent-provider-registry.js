@@ -213,7 +213,7 @@ async function providerApi(api) {
   return cappedOpenAIApi(await withWorkingWindow(withCacheTelemetry(streams)));
 }
 
-// @external(Gemini) Gemini 3 requires the native signature on tool calls in the next request.
+// @external(Gemini) Gemini 3 exige reenviar la firma original de las llamadas a herramientas en la siguiente solicitud.
 function providerTransport(info, id) {
   if (info.style === 'openai_chat' && /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/openai\/?$/.test(info.base_url)
       && id.startsWith('gemini-')) {
@@ -275,7 +275,7 @@ function prepareOpenAITools(payload, target, model) {
 function internalReasoning(body, model, kind) {
   if (kind !== 'compaction' && kind !== 'memory_flush') return body;
   if (model.api !== 'openai-completions' || body?.reasoning_effort != null) return body;
-  // @external(River) GLM-5.3 requires reasoning and defaults to max, sharing the output budget.
+  // @external(River) El razonamiento de GLM-5.3 comparte el límite de salida con el resumen o la memoria.
   if (!/^(?:zai-org\/)?GLM-5\.3(?:-Flash)?$/i.test(model.id)) return body;
   if (URL.parse(model.baseUrl)?.origin !== 'https://api.river.ai') return body;
   return { ...body, reasoning_effort: 'low' };

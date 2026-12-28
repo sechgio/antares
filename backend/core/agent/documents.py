@@ -13,7 +13,7 @@ _MAX_PREVIEW_ROWS = 20
 _MAX_PENDING = 50
 _RECORD_SOURCES = ("technical_reports", "informes_v2", "fichas_tecnicas")
 
-_DATA_PROPERTIES: dict[str, Any] = {  # allowlist: dict[str, Any]
+_DATA_PROPERTIES: dict[str, Any] = {  # allowlist
     "family": {"type": "string", "enum": list(FAMILIES), "description": "html, canvas o formato"},
     "template_id": {"type": "string", "description": "ID de la plantilla (ver templates_catalog)"},
     "spreadsheet_path": {"type": "string", "description": "Excel/CSV que el usuario nombró o un borrador"},

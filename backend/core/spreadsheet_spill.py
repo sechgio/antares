@@ -15,8 +15,8 @@ class SpreadsheetResultBuilder:
         self.workbook_name = workbook_name
         self.inline_max_bytes = inline_max_bytes
         self.spill_dir = spill_dir
-        self.sheets: list[dict[str, Any]] = []  # allowlist: dict[str, Any]
-        self.sheet_meta: list[dict[str, Any]] = []  # allowlist: dict[str, Any]
+        self.sheets: list[dict[str, Any]] = []  # allowlist
+        self.sheet_meta: list[dict[str, Any]] = []  # allowlist
         self._buffered_row_bytes = 0
         self._conn: sqlite3.Connection | None = None
         self._path: Path | None = None
@@ -45,9 +45,9 @@ class SpreadsheetResultBuilder:
             )
         self.sheet_meta[sheet_index]["rowCount"] = row_index + 1
 
-    def finish(self, warnings: list[str]) -> dict[str, Any]:  # allowlist: dict[str, Any]
+    def finish(self, warnings: list[str]) -> dict[str, Any]:  # allowlist
         if self._conn is None:
-            payload: dict[str, Any] = {  # allowlist: dict[str, Any]
+            payload: dict[str, Any] = {  # allowlist
                 "workbookName": self.workbook_name,
                 "sheets": self.sheets,
                 "warnings": warnings,
@@ -153,7 +153,7 @@ def load_indexed_sheet_page(
     sheet_index: Any,
     offset: int,
     limit: int,
-) -> dict[str, Any]:  # allowlist: dict[str, Any]
+) -> dict[str, Any]:  # allowlist
     if not path.is_file():
         raise FileNotFoundError("cache de spreadsheet no encontrado")
     if path.is_symlink():

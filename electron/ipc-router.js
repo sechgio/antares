@@ -1135,7 +1135,7 @@ function registerIpcHandlers() {
     return { handled: false };
   });
 
-  // @external(Windows) Windows pinta este color al redimensionar antes de que el renderer repinte.
+  // @external(Windows) Al redimensionar la ventana, este color queda visible hasta que el renderer repinta.
   ipcMain.handle('window-background', async (event, color) => {
     _requireTrustedSender(event, 'window-background');
     if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) return { handled: false };

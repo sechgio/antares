@@ -388,7 +388,7 @@ function registerPageScheme() {
     return;
   }
   if (!protocol || typeof protocol.registerSchemesAsPrivileged !== 'function') return;
-  // @external(Electron) registerSchemesAsPrivileged only takes effect before Electron's ready event.
+  // @external(Electron) registerSchemesAsPrivileged solo surte efecto antes del evento ready.
   protocol.registerSchemesAsPrivileged([
     { scheme: PAGE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
   ]);

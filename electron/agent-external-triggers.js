@@ -21,16 +21,16 @@ async function triggerAccount(trigger) {
   return { account, key: createHash('sha256').update(account).digest('hex') };
 }
 
-function ensureWebhookServer() {
+async function ensureWebhookServer() {
   if (!listener) {
     const { server, ready } = createWebhookServer((id, event) =>
       commitExternalEvents(id, event, [{ id: event.id, payload: event.payload }]),
     );
     listener = {
       server,
-      ready: ready.catch(() => {
+      ready: ready.catch((error) => {
         if (listener?.server === server) listener = null;
-        throw new Error('No se pudo abrir el webhook en 127.0.0.1:17767');
+        throw error;
       }),
     };
   }
@@ -117,7 +117,7 @@ function poll() {
     const pending = Object.values(doc.tasks || {}).filter((task) =>
       task.status === 'pending' && !task.paused && EXTERNAL_TYPES.has(task.trigger?.type));
     if (!stillActive()) return;
-    if (pending.some((task) => task.trigger.type === 'webhook')) await ensureWebhookServer().catch(() => console.warn('No se pudo abrir el servidor de webhooks.'));
+    if (pending.some((task) => task.trigger.type === 'webhook')) await ensureWebhookServer().catch((error) => console.warn(error.message));
     for (const task of pending) {
       if (!stillActive()) return;
       if (task.trigger.type !== 'webhook') await pollSource(task, doc.trigger_state?.[task.id], stillActive);

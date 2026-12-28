@@ -13,13 +13,13 @@ def _key(path: Path) -> bytes | None:
     digest = hashlib.sha256(path.name.encode())
     with ZipFile(path) as archive:
         for part in archive.infolist():
-            # @external(openpyxl) Cada guardado cambia las fechas del ZIP y de las propiedades del documento.
+            # @external(openpyxl) Guardar el libro actualiza la fecha de modificación aunque los datos no cambien.
             if part.filename == "docProps/core.xml":
                 continue
             digest.update(hashlib.sha256(part.filename.encode()).digest())
             if part.filename.startswith("xl/worksheets/sheet"):
                 data = archive.read(part)
-                # @external(Excel) La fecha, hora y ruta de impresión dependen de la sesión.
+                # @external(Excel) &D, &T y &Z dependen de la fecha, la hora y la ruta al imprimir.
                 if re.search(rb"&amp;[DTZ]", data):
                     return None
                 digest.update(hashlib.sha256(data).digest())

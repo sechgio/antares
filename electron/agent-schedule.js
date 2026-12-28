@@ -105,7 +105,7 @@ function nextOccurrence(task, dueAt, now) {
     return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
   };
   const start = Math.floor(localStamp(after) / DAY) * DAY;
-  // @external(Gregorian calendar) Eight years also reaches the next leap day across a non-leap century year.
+  // @external(Gregorian calendar) Pueden pasar ocho años entre días bisiestos, como de 2096 a 2104.
   for (let day = start; day <= start + 8 * 366 * DAY; day += DAY) {
     if (!matches(new Date(day))) continue;
     const samples = [day - DAY, day, day + DAY, day + 2 * DAY];

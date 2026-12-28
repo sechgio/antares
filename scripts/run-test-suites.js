@@ -59,7 +59,7 @@ function runNodeTests(testNames) {
   }
 }
 
-// @external(Electron) Concurrent installs can race extracting electron.exe and dxcompiler.dll on Windows.
+// @external(Electron) En Windows, dos instalaciones simultáneas pueden interferir al extraer electron.exe y dxcompiler.dll.
 function ensureElectronBinary() {
   const installScript = path.join(ROOT, 'node_modules', 'electron', 'install.js');
   if (!fs.existsSync(installScript)) return;
@@ -148,7 +148,7 @@ async function runSuite(name, shard = null) {
       runNodeTests(CONTRACT_TESTS);
       return;
     case 'backend':
-      // @external(Windows) Con el launcher pytest.exe, tempfile puede usar el directorio actual si falla la escritura en TEMP.
+      // @external(Windows) Al ejecutar pytest.exe, tempfile puede usar el directorio actual si no puede escribir en TEMP.
       run(
         'uv',
         ['run', '--project', ROOT, '--locked', '--extra', 'dev', 'python', '-m', 'pytest', '../tests', '-v'],

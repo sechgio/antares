@@ -216,16 +216,16 @@ class JsonDocumentStore:
         with self._lock:
             return [_copy_item(item) for item in self._items.values()]
 
-    def get_many(self, item_ids: list[str]) -> list[dict[str, Any]]:  # allowlist: dict[str, Any]
+    def get_many(self, item_ids: list[str]) -> list[dict[str, Any]]:  # allowlist
         allowed = {str(item_id) for item_id in item_ids}
         with self._lock:
             return [_copy_item(item) for item_id, item in self._items.items() if item_id in allowed]
 
     def project_all(
         self,
-        projector: Callable[[dict[str, Any]], dict[str, Any]],  # allowlist: dict[str, Any]
-        predicate: Callable[[dict[str, Any]], bool] | None = None,  # allowlist: dict[str, Any]
-    ) -> list[dict[str, Any]]:  # allowlist: dict[str, Any]
+        projector: Callable[[dict[str, Any]], dict[str, Any]],  # allowlist
+        predicate: Callable[[dict[str, Any]], bool] | None = None,  # allowlist
+    ) -> list[dict[str, Any]]:  # allowlist
         with self._lock:
             return [
                 deepcopy(projector(item))

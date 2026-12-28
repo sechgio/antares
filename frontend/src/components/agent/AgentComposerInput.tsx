@@ -33,7 +33,7 @@ function draftParts(nodes: Iterable<ChildNode>) {
 function readDraft(editor: HTMLElement): string {
   const children = Array.from(editor.childNodes);
   const last = editor.lastChild;
-  // @external(Chromium) Chromium adds an extra line break to keep the caret visible on an empty last line.
+  // @external(Chromium) Chromium añade un salto de línea para mostrar el cursor en la última línea vacía.
   if (last?.nodeName === 'BR' || (last?.textContent === '\n' && last.previousSibling?.textContent?.endsWith('\n'))) {
     children.pop();
   }
@@ -180,7 +180,7 @@ export default function AgentComposerInput({
         const nodes = draftNodes(text, { profiles, connectors });
         const contents = document.createElement('div');
         contents.append(...nodes);
-        // @external(Chromium) execCommand preserves the native undo history.
+        // @external(Chromium) execCommand conserva el historial nativo de deshacer.
         replacingRef.current = true;
         editor.contentEditable = 'true';
         const inserted = document.execCommand?.('insertHTML', false, contents.innerHTML);

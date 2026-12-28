@@ -7,10 +7,19 @@ const vault = require('./autoimg-secure-storage');
 const { validWebhookPath } = require('./agent-triggers');
 
 const HOST = '127.0.0.1';
-const PORT = 17767;
+const DEFAULT_PORT = 17767;
 const MAX_BYTES = 64 * 1024;
 const AUTH_WINDOW_MS = 60_000;
 const NAMESPACE = 'agent-webhook';
+
+function webhookPort() {
+  const value = process.env.ANTARES_WEBHOOK_PORT;
+  if (value === undefined) return DEFAULT_PORT;
+  if (!/^[1-9][0-9]{0,4}$/.test(value) || Number(value) > 65535) {
+    throw new Error('ANTARES_WEBHOOK_PORT debe ser un puerto entre 1 y 65535');
+  }
+  return Number(value);
+}
 
 function vaultFile(path) {
   return `agent-webhooks/${crypto.createHash('sha256').update(path).digest('hex')}.json`;
@@ -35,7 +44,7 @@ async function readBody(stream) {
   return Buffer.concat(chunks, bytes);
 }
 
-function createWebhookServer(activate, { port = PORT } = {}) {
+function createWebhookServer(activate, { port = webhookPort() } = {}) {
   const server = http.createServer({ headersTimeout: 5000, requestTimeout: 10000 }, (req, res) => {
     const send = (status) => res.writeHead(status, { Connection: 'close' }).end();
     async function handle() {
@@ -67,13 +76,16 @@ function createWebhookServer(activate, { port = PORT } = {}) {
   server.maxConnections = 32;
   server.setTimeout(10000, (socket) => socket.destroy());
   const ready = new Promise((resolve, reject) => {
-    server.once('error', reject);
+    server.once('error', (cause) => {
+      const hint = cause.code === 'EADDRINUSE' ? ' El puerto está ocupado. Configura ANTARES_WEBHOOK_PORT en la app y el cliente.' : '';
+      reject(new Error(`No se pudo abrir el webhook en ${HOST}:${port}.${hint}`, { cause }));
+    });
     server.listen(port, HOST, resolve);
   });
   return { server, ready };
 }
 
-function postWebhook(path, body, port = PORT) {
+function postWebhook(path, body, port = webhookPort()) {
   if (!validWebhookPath(path) || body.length > MAX_BYTES) throw new Error('Ruta o cuerpo de webhook no válido');
   const secret = vault.readSecureJson(vaultFile(path), NAMESPACE);
   if (!secret?.token) throw new Error('Webhook sin credencial local');

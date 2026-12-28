@@ -30,7 +30,7 @@ def fichas_tecnicas_list(params: dict[str, Any]) -> dict[str, Any]:
     distrito = str(params.get("distrito") or "").strip().lower()
     status = str(params.get("status") or "").strip()
 
-    def matches(ficha: dict[str, Any]) -> bool:  # allowlist: dict[str, Any]
+    def matches(ficha: dict[str, Any]) -> bool:  # allowlist
         return (
             (not cliente or cliente in str(ficha.get("cliente", "")).lower())
             and (not distrito or distrito in str(ficha.get("distrito", "")).lower())

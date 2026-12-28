@@ -96,7 +96,7 @@ export default function useAgentBrowserViewport({
       if (key === boundsKeyRef.current) return null;
       boundsKeyRef.current = key;
       dockedRef.current = shown;
-      // @external(Electron) A native WebContentsView paints above the renderer DOM.
+      // @external(Electron) La vista nativa WebContentsView se dibuja por encima del DOM.
       setPageOnTop((current) => current || shown);
       const request = agentApi.agentBrowser('bounds', payload);
       void request.then(

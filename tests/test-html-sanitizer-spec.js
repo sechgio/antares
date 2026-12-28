@@ -1,6 +1,8 @@
 const { sanitizeHtmlForPdf, sanitizeHtmlForPreview, sanitizeHtmlForCanvasPreview } = require('../shared/html-sanitizer');
 const spec = require('../shared/html-sanitizer-spec.json');
 
+spec.cases.push(...require('./html-sanitizer-resources.json'));
+
 const ADAPTERS = {
   pdf: sanitizeHtmlForPdf,
   preview: sanitizeHtmlForPreview,

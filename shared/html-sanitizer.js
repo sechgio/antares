@@ -1,3 +1,6 @@
+const { parse, parseFragment, serialize } = require('parse5');
+const { tokenize } = require('@csstools/css-tokenizer');
+
 const GOOGLE_FONT_HOST_RE = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//i;
 
 const CSP_META =
@@ -9,263 +12,132 @@ const PREVIEW_CSP_META =
 const CANVAS_PREVIEW_CSP_META =
   "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src data: blob:; font-src data: https://fonts.gstatic.com; connect-src 'none'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\">";
 
-const SAFE_DATA_URI_PREFIXES = [
-  'data:image/png',
-  'data:image/jpeg',
-  'data:image/jpg',
-  'data:image/gif',
-  'data:image/bmp',
-  'data:image/webp',
-  'data:image/x-icon',
-];
-
 function isSafeDataUrl(url) {
-  const lowered = String(url).trim().toLowerCase();
-  return SAFE_DATA_URI_PREFIXES.some((prefix) => lowered.startsWith(prefix));
+  return /^data:image\/(?:png|jpe?g|gif|bmp|webp|x-icon)(?:;|,)/i.test(String(url).trim());
 }
 
 function isAllowedGoogleFontUrl(url) {
   return GOOGLE_FONT_HOST_RE.test(String(url).trim());
 }
 
-const _URL_ENTITY_RE = /&(?:#([xX][0-9a-fA-F]+|\d+);?|([a-zA-Z][a-zA-Z0-9]*);)/g;
-const _NAMED_URL_ENTITIES = {
-  colon: ':',
-  tab: '\t',
-  newline: '\n',
-  sol: '/',
-  bsol: '\\',
-  period: '.',
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-};
+const DROP = new Set([
+  'script', 'iframe', 'object', 'embed', 'base', 'frame', 'frameset', 'noscript', 'template',
+  'animate', 'set', 'animatetransform', 'animatemotion', 'discard',
+]);
+const URL_ATTRS = new Set([
+  'href', 'src', 'poster', 'action', 'formaction', 'background', 'cite', 'longdesc', 'xlink:href',
+]);
+const CSS_ATTRS = new Set([
+  'style', 'fill', 'stroke', 'filter', 'clip-path', 'mask', 'cursor', 'marker-start', 'marker-mid', 'marker-end',
+]);
 
-function _decodeUrlEntities(value) {
-  return String(value).replace(_URL_ENTITY_RE, (m, num, name) => {
-    if (num !== undefined) {
-      const code = num[0].toLowerCase() === 'x' ? parseInt(num.slice(1), 16) : parseInt(num, 10);
-      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
-    }
-    const mapped = _NAMED_URL_ENTITIES[name.toLowerCase()];
-    return mapped !== undefined ? mapped : m;
-  });
+function safeResource(value, policy) {
+  const url = value.trim();
+  return url.startsWith('#') || isSafeDataUrl(url) || (policy.blobs && /^blob:/i.test(url))
+    || (policy.fonts && isAllowedGoogleFontUrl(url));
 }
 
-const URL_ATTR_RE =
-  /(href|src|xlink:href|srcset|poster|action|formaction|background|cite|ping|longdesc)\s*=\s*(['"]?)\s*([^"'>]+)\2/gi;
-
-const _URL_NOISE_RE = /[\s\x00-\x1f\x7f]+/g;
-
-const DANGEROUS_DECODED_ATTR_NAMES =
-  /^(?:on[a-z]+|href|src|xlink:href|srcset|poster|action|formaction|background|cite|ping|longdesc)$/i;
-const _ATTR_NAME_TOKEN_RE = /([\s/])([^\s"'>=]+)(\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*))?/g;
-const _TAG_OPEN_RE = /<[a-zA-Z](?:"[^"]*"|'[^']*'|[^"'>])*>/g;
-
-function stripEntityEncodedAttributes(html) {
-  return html.replace(_TAG_OPEN_RE, (tag) => {
-    if (!tag.includes('&')) return tag;
-    return tag.replace(_ATTR_NAME_TOKEN_RE, (attribute, lead, name, value) => {
-      const decoded = _decodeUrlEntities(name);
-      return decoded !== name && DANGEROUS_DECODED_ATTR_NAMES.test(decoded) ? lead : attribute;
-    });
-  });
+function safeSrcset(value) {
+  return value.split(/,\s*(?=data:)/i).every((item) =>
+    /^data:image\/(?:png|jpe?g|gif|bmp|webp|x-icon);base64,[a-z0-9+/=]+(?:\s+[\d.]+[wx])?$/i.test(item.trim()),
+  );
 }
 
-function neutralizeUrlAttr(match, attr, quote, urlValue) {
-  const decoded = _decodeUrlEntities(urlValue);
-  const cleaned = decoded.replace(_URL_NOISE_RE, '').toLowerCase();
-  const schemeMatch = cleaned.match(/^([a-z][a-z0-9+.-]*):/);
-  const scheme = schemeMatch ? schemeMatch[1] : '';
-  if (cleaned.startsWith('data:')) {
-    if (!isSafeDataUrl(decoded)) return `${attr}=${quote}${quote}`;
-    if (cleaned.startsWith('data:text/html')) return `${attr}=${quote}${quote}`;
-    return match;
+function cssFunctionEnd(tokens, index) {
+  let depth = 1;
+  while (depth && index + 1 < tokens.length) {
+    const kind = tokens[++index][0];
+    if (kind === 'function-token' || kind === '(-token') depth++;
+    if (kind === ')-token') depth--;
   }
-  if (isAllowedGoogleFontUrl(decoded)) {
-    return match;
-  }
-  if (scheme === 'javascript' || scheme === 'vbscript') {
-    return `${attr}=${quote}${quote}`;
-  }
-  if (cleaned.startsWith('//')) {
-    return `${attr}=${quote}${quote}`;
-  }
-  if (scheme === 'http' || scheme === 'https' || scheme === 'file') {
-    return `${attr}=${quote}${quote}`;
-  }
-  return match;
+  return index;
 }
 
-function neutralizeSrcsetAttr(match, attr, quote, urlValue) {
-  const decoded = _decodeUrlEntities(urlValue);
-  for (const candidate of decoded.split(',')) {
-    const url = candidate.replace(_URL_NOISE_RE, '');
-    const cleaned = url.toLowerCase();
-    if (cleaned.startsWith('data:')) {
-      if (!isSafeDataUrl(url) || cleaned.startsWith('data:text/html')) {
-        return `${attr}=${quote}${quote}`;
+function sanitizeCss(css, policy) {
+  const tokens = tokenize({ css });
+  const output = [];
+  let importing = false;
+  for (let i = 0; i < tokens.length; i++) {
+    const [type, raw, , , data] = tokens[i];
+    const name = type === 'function-token' || type === 'at-keyword-token' ? data.value.toLowerCase() : '';
+    if (type === 'at-keyword-token' && name === 'import') importing = true;
+    if (type === 'semicolon-token' || type === '{-token') importing = false;
+    if (type === 'string-token' && importing && !(policy.fonts && isAllowedGoogleFontUrl(data.value))) {
+      output.push("''");
+    } else if (type === 'bad-url-token' || (type === 'url-token' && !safeResource(data.value, policy))) {
+      output.push("url('')");
+    } else if (type === 'function-token' && ['url', 'src', 'image', 'image-set', '-webkit-image-set', 'expression'].includes(name)) {
+      const start = i;
+      i = cssFunctionEnd(tokens, start);
+      const args = tokens.slice(start + 1, i).filter(([kind]) => kind !== 'whitespace-token' && kind !== 'comment');
+      if (name === 'url' && tokens[i][0] === ')-token' && args.length === 1 && args[0][0] === 'string-token' && safeResource(args[0][4].value, policy)) {
+        output.push(tokens.slice(start, i + 1).map((token) => token[1]).join(''));
+      } else {
+        output.push("url('')");
       }
-      continue;
-    }
-    const schemeMatch = cleaned.match(/^([a-z][a-z0-9+.-]*):/);
-    const scheme = schemeMatch ? schemeMatch[1] : '';
-    if (
-      scheme === 'javascript' ||
-      scheme === 'vbscript' ||
-      scheme === 'http' ||
-      scheme === 'https' ||
-      scheme === 'file'
-    ) {
-      return `${attr}=${quote}${quote}`;
-    }
-    if (cleaned.startsWith('//')) {
-      return `${attr}=${quote}${quote}`;
+    } else {
+      output.push(raw);
     }
   }
-  return match;
+  return output.join('');
 }
 
-function dispatchUrlAttr(match, attr, quote, urlValue) {
-  if (String(attr).toLowerCase() === 'srcset') {
-    return neutralizeSrcsetAttr(match, attr, quote, urlValue);
+function sanitizeAttribute(attr, tag, policy) {
+  const name = attr.name.toLowerCase();
+  if (name.includes('&') || name.startsWith('on') || ['srcdoc', 'ping', 'imagesrcset'].includes(name)) return false;
+  if (name === 'srcset') return safeSrcset(attr.value);
+  if (tag === 'img' && name === 'src' && policy.pdf && /^antares-local-image:[a-zA-Z0-9_-]{1,120}$/.test(attr.value)) return true;
+  if (URL_ATTRS.has(name)) {
+    if (safeResource(attr.value, policy)) return true;
+    if ((name === 'src' || name === 'href') && /^blob:/i.test(attr.value.trim())) return true;
+    if (name !== 'src') return false;
+    attr.value = '';
   }
-  return neutralizeUrlAttr(match, attr, quote, urlValue);
+  if (CSS_ATTRS.has(name)) attr.value = sanitizeCss(attr.value, policy);
+  return true;
 }
 
-function neutralizeImportStatement(match, quote, urlValue) {
-  const decoded = _decodeUrlEntities(urlValue);
-  if (isSafeDataUrl(decoded)) return match;
-  if (isAllowedGoogleFontUrl(decoded)) return match;
-  return '';
-}
-
-function stripOrKeepLink(fullTag) {
-  const hrefMatch = fullTag.match(/\bhref\s*=\s*(['"])([^'"]+)\1/i) || fullTag.match(/\bhref\s*=\s*([^\s>]+)/i);
-  if (!hrefMatch) return '';
-  const href = hrefMatch[2] || hrefMatch[1];
-  return isAllowedGoogleFontUrl(href) ? fullTag : '';
-}
-
-function injectContentSecurityPolicy(stripped, cspMeta) {
-  if (/(^|[\s>])<head\b([^>]*)>/i.test(stripped)) {
-    return cspMeta + stripped.replace(/(^|[\s>])<head\b([^>]*)>/i, `$1<head$2>${cspMeta}`);
+function sanitizeElement(node, policy) {
+  if (!node.tagName) return node.nodeName !== '#comment';
+  const tag = node.tagName.toLowerCase();
+  if (DROP.has(tag)) return false;
+  if (tag === 'meta' && node.attrs.some((attr) => attr.name === 'http-equiv')) return false;
+  if (tag === 'link') {
+    const href = node.attrs.find((attr) => attr.name === 'href')?.value;
+    if (!policy.fonts || !isAllowedGoogleFontUrl(href)) return false;
   }
-  return `${cspMeta}${stripped}`;
+  node.attrs = node.attrs.filter((attr) => sanitizeAttribute(attr, tag, policy));
+  if (tag === 'style') {
+    if (node.childNodes.some((child) => child.nodeName !== '#text')) return false;
+    for (const child of node.childNodes) child.value = sanitizeCss(child.value, policy);
+  }
+  return true;
 }
 
-function sanitizeGoogleFontHtml(html, cspMeta, allowBlobUrl) {
-  const stripped = stripEntityEncodedAttributes(String(html))
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '')
-    .replace(/<meta[^>]*http-equiv[^>]*>/gi, '')
-    .replace(/<base[^>]*>/gi, '')
-    .replace(/<\/base>/gi, '')
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<iframe[^>]*>[\s\S]*?<\/iframe>/gi, '')
-    .replace(/<object[^>]*>[\s\S]*?<\/object>/gi, '')
-    .replace(/<embed[^>]*>/gi, '')
-    .replace(/<link[^>]*>/gi, (tag) => stripOrKeepLink(tag))
-    .replace(/<(animate|set)\b[^>]*attributeName\s*=\s*['"]?\s*(?:xlink:)?href\s*['"]?[^>]*>/gi, '')
-    .replace(/<script[^>]*>/gi, '')
-    .replace(/<\/script>/gi, '')
-    .replace(/<iframe[^>]*>/gi, '')
-    .replace(/<\/iframe>/gi, '')
-    .replace(/[\s/]on[a-z]+\s*=\s*"[^"]*"/gi, '')
-    .replace(/[\s/]on[a-z]+\s*=\s*'[^']*'/gi, '')
-    .replace(/[\s/]on[a-z]+\s*=\s*`[^`]*`/gi, '')
-    .replace(/[\s/]on[a-z]+\s*=\s*[^\s>]+/gi, '')
-    .replace(/[\s/]on[a-z]+\b(?=\s|>|\/)/gi, '')
-    .replace(URL_ATTR_RE, dispatchUrlAttr)
-    .replace(/@import\s+(['"])([^'"]*)\1\s*;?/gi, neutralizeImportStatement)
-    .replace(/expression\s*\(/gi, '')
-    .replace(/url\(\s*(['"]?)\s*(?:javascript|vbscript):[^'")\s]*\1\s*\)/gi, "url('')")
-    .replace(/url\(\s*(['"]?)([^'")]+?)\1\s*\)/gi, (match, _quote, urlValue) => {
-      const decoded = _decodeUrlEntities(urlValue);
-      if (allowBlobUrl && decoded.trim().toLowerCase().startsWith('blob:')) return match;
-      if (isSafeDataUrl(decoded)) return match;
-      if (isAllowedGoogleFontUrl(decoded)) return match;
-      return "url('')";
-    });
-  return injectContentSecurityPolicy(stripped, cspMeta);
+function sanitize(html, csp, policy) {
+  const source = String(html);
+  const tree = /<(?:html|head|body)\b/i.test(source) ? parse(source) : parseFragment(source);
+  const pending = [tree];
+  while (pending.length) {
+    const node = pending.pop();
+    node.childNodes = node.childNodes.filter((child) => sanitizeElement(child, policy));
+    for (const child of node.childNodes) {
+      if (child.childNodes?.length) pending.push(child);
+    }
+  }
+  return csp + serialize(tree);
 }
 
 function sanitizeHtmlForPdf(html) {
-  return sanitizeGoogleFontHtml(html, CSP_META, false);
+  return sanitize(html, CSP_META, { fonts: true, blobs: false, pdf: true });
 }
 
 function sanitizeHtmlForPreview(html) {
-  let stripped = stripEntityEncodedAttributes(String(html))
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '')
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<script[^>]*>/gi, '')
-    .replace(/<\/script>/gi, '')
-    .replace(/<iframe[^>]*>[\s\S]*?<\/iframe>/gi, '')
-    .replace(/<iframe[^>]*>/gi, '')
-    .replace(/<\/iframe>/gi, '')
-    .replace(/<object[^>]*>[\s\S]*?<\/object>/gi, '')
-    .replace(/<object[^>]*>/gi, '')
-    .replace(/<\/object>/gi, '')
-    .replace(/<embed[^>]*>/gi, '')
-    .replace(/<\/embed>/gi, '')
-    .replace(/<link[^>]*>/gi, '')
-    .replace(/<base[^>]*>/gi, '')
-    .replace(/<\/base>/gi, '')
-    .replace(/<meta[^>]*http-equiv[^>]*>/gi, '')
-    .replace(/<(animate|set)\b[^>]*attributeName\s*=\s*['"]?\s*(?:xlink:)?href\s*['"]?[^>]*>/gi, '')
-    .replace(/[\s/]on[a-z]+\s*=\s*"[^"]*"/gi, '')
-    .replace(/[\s/]on[a-z]+\s*=\s*'[^']*'/gi, '')
-    .replace(/[\s/]on[a-z]+\s*=\s*`[^`]*`/gi, '')
-    .replace(/[\s/]on[a-z]+\s*=\s*[^\s>]+/gi, '')
-    .replace(/[\s/]on[a-z]+\b(?=\s|>|\/)/gi, '')
-    .replace(URL_ATTR_RE, (match, attr, quote, urlValue) => {
-      if (String(attr).toLowerCase() === 'srcset') {
-        return neutralizeSrcsetAttr(match, attr, quote, urlValue);
-      }
-      const decoded = _decodeUrlEntities(urlValue);
-      const lowered = decoded.trim().toLowerCase();
-      const q = quote || '"';
-      if (lowered.startsWith('data:')) {
-        return isSafeDataUrl(decoded) ? match : `${attr}=${q}${q}`;
-      }
-      if (lowered.startsWith('blob:')) return match;
-      return `${attr}=${q}${q}`;
-    })
-    .replace(/url\(\s*(['"]?)\s*(?:javascript|vbscript):[^'")\s]*\1\s*\)/gi, "url('')")
-    .replace(/url\(\s*(['"]?)([^'")]+?)\1\s*\)/gi, (match, _quote, urlValue) => {
-      const decoded = _decodeUrlEntities(urlValue);
-      const lowered = decoded.trim().toLowerCase();
-      if (lowered.startsWith('blob:')) return match;
-      if (lowered.startsWith('data:')) {
-        return isSafeDataUrl(decoded) ? match : "url('')";
-      }
-      return "url('')";
-    })
-    .replace(/@import\s+[^;]+;/gi, '')
-    .replace(/expression\s*\(/gi, '');
-
-  stripped = stripped.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, (block) => {
-    let inner = block.replace(/^<style[^>]*>/i, '').replace(/<\/style>$/i, '');
-    inner = inner.replace(/url\([^)]+\)/gi, (m) => {
-      const urlMatch = m.match(/url\(\s*(['"]?)([^'")]+)\1\s*\)/i);
-      if (!urlMatch) return "url('')";
-      const v = String(urlMatch[2]).trim().toLowerCase();
-      if (v.startsWith('blob:')) return m;
-      if (v.startsWith('data:') && isSafeDataUrl(urlMatch[2])) return m;
-      return "url('')";
-    });
-    inner = inner.replace(/@import[^;]+;/gi, '');
-    return `<style>${inner}</style>`;
-  });
-
-  return injectContentSecurityPolicy(stripped, PREVIEW_CSP_META);
+  return sanitize(html, PREVIEW_CSP_META, { fonts: false, blobs: true });
 }
 
 function sanitizeHtmlForCanvasPreview(html) {
-  return sanitizeGoogleFontHtml(html, CANVAS_PREVIEW_CSP_META, true);
+  return sanitize(html, CANVAS_PREVIEW_CSP_META, { fonts: true, blobs: true });
 }
 
 module.exports = {

@@ -215,7 +215,7 @@ async function waitForTurnAdmission(session, conversationId, context) {
       await reconcileAdmissions(state, context, { conversationId, workHome });
       return;
     } catch {
-      // @external(Pi) A failing hook is reported but does not stop the request.
+      // @external(Pi) Salvo cancelación, Pi informa del error de beforeRequest y continúa con la solicitud.
       await shared.deps.chord.awaitWithContext(delay(250), context);
     }
   }

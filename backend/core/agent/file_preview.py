@@ -116,7 +116,7 @@ def open_xlsx(path: Path, *, read_only: bool) -> Workbook:
 
 
 def _xlsx(path: Path, sheet: int, page: int) -> JsonObject:
-    # @external(openpyxl) Only the full loader exposes merges and column widths.
+    # @external(openpyxl) El modo read_only no expone los rangos combinados ni los anchos de columna.
     layout = path.stat().st_size <= MAX_LAYOUT_BYTES
     workbook = open_xlsx(path, read_only=not layout)
     try:
@@ -130,7 +130,7 @@ def _xlsx_page(workbook: Any, sheet: int, page: int, *, layout: bool) -> JsonObj
     if sheet >= len(sheets):
         raise ValueError("La hoja no existe en este archivo")
     selected = workbook[sheets[sheet]]
-    # @external(openpyxl) max_row and max_column include cells with formatting alone.
+    # @external(openpyxl) max_row y max_column incluyen celdas vacías con formato.
     scanned = min(selected.max_row or 0, MAX_ROWS)
     start = page * PAGE_ROWS
     total_rows = total_columns = 0

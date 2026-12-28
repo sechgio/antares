@@ -79,7 +79,7 @@ jobs:
           [ -n "$token" ] || skip "The Factory token exchange returned no token."
           echo "::add-mask::$token"
           echo "GH_TOKEN=$token" >> "$GITHUB_ENV"
-          # @external(actions/checkout) The stored Authorization header takes precedence over Git credential helpers.
+          # @external(actions/checkout) La cabecera Authorization guardada tiene prioridad sobre los asistentes de credenciales de Git.
           git config --local --unset-all "http.$GITHUB_SERVER_URL/.extraheader" || true
           git config --local --replace-all credential.helper ''
           git config --local --add credential.helper '!f() { echo "username=x-access-token"; echo "password=$GH_TOKEN"; }; f'

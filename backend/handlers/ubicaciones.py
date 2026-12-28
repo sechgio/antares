@@ -85,7 +85,7 @@ def _export_legacy_ubicaciones_surface() -> None:
 _export_legacy_ubicaciones_surface()
 
 
-def _map_opts_from_payload(payload: dict) -> dict[str, Any]:  # allowlist: dict[str, Any]
+def _map_opts_from_payload(payload: dict) -> dict[str, Any]:  # allowlist
     zoom = payload.get("zoom")
     if zoom is not None and (
         isinstance(zoom, bool)
@@ -100,7 +100,7 @@ def _map_opts_from_payload(payload: dict) -> dict[str, Any]:  # allowlist: dict[
     }
 
 
-def _manual_datos(manual_data: dict) -> dict[str, Any]:  # allowlist: dict[str, Any]
+def _manual_datos(manual_data: dict) -> dict[str, Any]:  # allowlist
     return {
         "cod_componente": str(manual_data.get("cod_componente", "")).strip(),
         "direccion": str(manual_data.get("direccion", "")).strip(),
@@ -160,7 +160,7 @@ def _preview_coordinate_error(
 
 
 @with_locale
-def handle_preview_ubicacion(payload: dict) -> dict[str, Any]:  # allowlist: dict[str, Any]
+def handle_preview_ubicacion(payload: dict) -> dict[str, Any]:  # allowlist
     excel_path = payload.get("excelPath")
     manual_data = payload.get("manualData")
     formato = payload.get("formato", "vertical")
@@ -323,7 +323,7 @@ def _collect_results(
 
 
 @with_locale
-def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: dict[str, Any]
+def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist
     excel_path = payload.get("excelPath")
     manual_data = payload.get("manualData")
     output_dir = payload.get("outputDir") or ""
@@ -488,7 +488,7 @@ def handle_generar_ubicaciones(payload: dict) -> dict[str, Any]:  # allowlist: d
     return result
 
 
-HANDLERS: dict[str, Any] = {  # allowlist: dict[str, Any]
+HANDLERS: dict[str, Any] = {  # allowlist
     "generar_ubicaciones": handle_generar_ubicaciones,
     "preview_ubicacion": handle_preview_ubicacion,
 }

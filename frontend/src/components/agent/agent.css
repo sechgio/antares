@@ -1940,7 +1940,7 @@ textarea.agent-panel__input {
   outline: 2px solid var(--accent-primary);
   outline-offset: -2px;
 }
-/* @external(pele) Default XY size is 700 x 500 with a 60% height floor. */
+/* @external(pele) Los gráficos XY miden 700 × 500 px por defecto, con una altura mínima del 60 %. */
 .chat-chart-placeholder,
 .chat-visual [data-chart] > div:empty {
   width: 100%;
