@@ -101,9 +101,9 @@ _environment = make_cached_jinja_environment(
 )
 
 
-def _prepare_reservorios2_jinja_report(report: dict[str, Any]) -> dict[str, Any]:  # allowlist: template-specific report payload
+def _prepare_reservorios2_jinja_report(report: dict[str, Any]) -> dict[str, Any]:  # allowlist: los datos del informe dependen de la plantilla
     r2 = report["reservorios2"]
-    inspection: dict[str, Any] = {}  # allowlist: template keys vary by inspection section
+    inspection: dict[str, Any] = {}  # allowlist: las claves varían según la sección de la inspección
     for source_key, _, _ in R2_INSPECCION_ITEMS:
         target_key = _R2_TECHNICAL_INSPECTION_KEYS.get(source_key, source_key)
         row = r2["inspeccion"][source_key]
@@ -118,7 +118,7 @@ def _prepare_reservorios2_jinja_report(report: dict[str, Any]) -> dict[str, Any]
     canastillas_sum = sum_oper_no_op(canastillas, R2_CANASTILLA_ROWS)
     valves_totals = r2["valvulas_totales"]
     canastillas_totals = r2["canastilla_totales"]
-    valves_context: dict[str, Any] = {  # allowlist: template-specific field names
+    valves_context: dict[str, Any] = {  # allowlist: la plantilla define los nombres de los campos
         "diametros": valves["conduccion"]["diametros"],
         **{key: valves[key]["diametros"] for key in R2_VALVULA_ROWS if key != "conduccion"},
         "operativas": valves_totals["oper"] if valves_totals["oper"] is not None else valves_sum[0],
@@ -127,7 +127,7 @@ def _prepare_reservorios2_jinja_report(report: dict[str, Any]) -> dict[str, Any]
         "no_op_por_fila": {key: row["no_op"] for key, row in valves.items()},
         "totales": sum_diameter_columns(valves, R2_VALVULA_ROWS, R2_VALVULA_DIAMETERS),
     }
-    canastillas_context: dict[str, Any] = {  # allowlist: template-specific field names
+    canastillas_context: dict[str, Any] = {  # allowlist: la plantilla define los nombres de los campos
         **{key: row["diametros"] for key, row in canastillas.items()},
         "operativas": (
             canastillas_totals["oper"] if canastillas_totals["oper"] is not None else canastillas_sum[0]
@@ -210,7 +210,7 @@ def render_consolidated_html(
         msg = "No hay informes para exportar"
         raise ValueError(msg)
     images_by_id = images_by_id if isinstance(images_by_id, dict) else {}
-    groups: list[tuple[str, list[dict[str, Any]]]] = []  # allowlist: mixed template report payloads
+    groups: list[tuple[str, list[dict[str, Any]]]] = []  # allowlist: los informes pueden usar distintas plantillas
     for report in reports:
         prepared = _prepare_report(report, images_by_id.get(str(report.get("id") or "")))
         template_file = resolve_template_file(prepared.get("plantilla"))

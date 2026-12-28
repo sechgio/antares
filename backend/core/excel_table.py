@@ -209,7 +209,7 @@ def read_table(path: str | Path, *, as_text: bool = False, preserve_text: bool =
         with serialized_import():
             from openpyxl import load_workbook
 
-        # @external(openpyxl) Con una ruta, openpyxl en modo read_only mantiene el archivo abierto en Windows.
+        # @external(openpyxl) Al recibir una ruta en modo read_only, la biblioteca mantiene el archivo abierto en Windows.
         with excel_path.open("rb") as source:
             workbook = load_workbook(source, read_only=True, data_only=True, keep_links=False)
             try:

@@ -36,7 +36,7 @@ def technical_reports_list(params: dict[str, Any]) -> dict[str, Any]:
     contratista = str(params.get("contratista") or "").strip()
     status = str(params.get("status") or "").strip()
 
-    def matches(report: dict[str, Any]) -> bool:  # allowlist: dict[str, Any]
+    def matches(report: dict[str, Any]) -> bool:  # allowlist
         return (
             (not cs or report["header"].get("cs") == cs)
             and (not contratista or report["header"].get("contratista") == contratista)

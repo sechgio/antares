@@ -11,8 +11,8 @@ _COLLISION_AREA_RATIO = 0.18
 MIN_CONTRAST_BODY = 4.5
 MIN_CONTRAST_LARGE = 3.0
 
-Finding = dict[str, Any]  # allowlist: dict[str, Any]
-Preflight = dict[str, Any]  # allowlist: dict[str, Any]
+Finding = dict[str, Any]  # allowlist
+Preflight = dict[str, Any]  # allowlist
 
 
 def _hex_to_rgb(value: str) -> tuple[float, float, float]:

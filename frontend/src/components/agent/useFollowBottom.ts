@@ -4,7 +4,7 @@ export function useFollowBottom(listRef: RefObject<HTMLDivElement | null>, atBot
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    // @external(ResizeObserver) Las notificaciones se entregan antes del repintado.
+    // @external(ResizeObserver) El aviso llega antes del repintado, a tiempo para evitar saltos al desplazar la lista.
     const follow = new ResizeObserver(() => {
       if (atBottomRef.current) list.scrollTo?.({ top: list.scrollHeight });
     });

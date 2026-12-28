@@ -4,7 +4,7 @@ function authBaseUrl(nativeGoogle, info, fresh) {
   if (!nativeGoogle) return fresh.base_url || undefined;
   if (fresh.base_url !== info.base_url || fresh.style !== info.style)
     throw new Error('La conexión de Gemini cambió. Vuelve a cargar el proveedor antes de continuar.');
-  // @external(pi-ai) auth.baseUrl overrides each model's own URL, including other models on this connection.
+  // @external(pi-ai) auth.baseUrl sustituye la URL de todos los modelos de la conexión.
   return undefined;
 }
 

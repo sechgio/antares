@@ -13,7 +13,7 @@ const OLD_TEXT_CHARS = 1200;
 const HARD_TEXT_CHARS = 400;
 const SAFETY_MARGIN_CAP = 16384;
 const RESERVE_FLOOR = 2048;
-// @external(pi-ai) clampMaxTokensToContext subtracts a fixed reserve in streamSimple.
+// @external(pi-ai) En streamSimple, clampMaxTokensToContext descuenta una reserva fija.
 const PI_CONTEXT_RESERVE = 4096;
 const MESSAGE_FRAMING_TOKENS = 4;
 const CONTROL_TOOL_RESULTS = new Set(CONTROL_TOOL_RESULT_NAMES);

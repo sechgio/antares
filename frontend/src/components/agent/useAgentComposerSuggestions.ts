@@ -125,7 +125,7 @@ export function useAgentComposerSuggestions({
         : `agent-skill-${option.skill.id}`;
   const selectedOptionId = autocomplete?.selected ? optionId(autocomplete.selected) : undefined;
   const listboxId = autocomplete?.id === 'bot' ? 'agent-bot-mentions' : 'agent-skill-options';
-  // @external(DOM) scrollIntoView can scroll all ancestors, including the chat behind the palette.
+  // @external(DOM) scrollIntoView también puede desplazar el chat detrás de la lista de sugerencias.
   useEffect(() => {
     const list = suggestionsRef.current;
     const option = Array.from(list?.children ?? []).find(

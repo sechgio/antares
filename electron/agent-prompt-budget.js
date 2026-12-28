@@ -130,7 +130,7 @@ function focusReadTools(messages, model) {
 }
 
 function preferStandardCatalog(model) {
-  // @external(River) Flash 1017 cobra la lectura de caché al 2 % del precio de entrada nueva.
+  // @external(River) En Flash 1017, mantener estable el catálogo permite reutilizar el prefijo en caché.
   return model?.id === 'deepseek-ai/DeepSeek-V4.1-Flash-1017' &&
     model.workingWindow >= require('../shared/agent-context.json').workingWindow &&
     URL.parse(model.baseUrl)?.origin === 'https://api.river.ai';

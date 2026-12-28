@@ -2,7 +2,7 @@
 
 const { policyForWindow } = require('./agent-compaction');
 
-// @external(Pi Durable 1.0.4) Generation and compaction both select a cut with host-wide settings before beforeCompact.
+// @external(Pi Durable 1.0.4) La generación y la compactación eligen el corte con la configuración global antes de llamar a beforeCompact.
 function withModelPolicy(handler, policy) {
   return async (task, runtime, context) => {
     const ref = task.state.checkpoint.model ?? (await runtime.agent(context)).model;

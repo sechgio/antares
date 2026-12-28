@@ -98,7 +98,7 @@ def validate_field_defs(fields: list[Any]) -> list[dict[str, Any]]:
     return validated
 
 
-def _parse_fields_list(fields: list[Any]) -> list[dict[str, Any]]:  # allowlist: dict[str, Any]
+def _parse_fields_list(fields: list[Any]) -> list[dict[str, Any]]:  # allowlist
     return [dict(f) for f in DEFAULT_FIELDS] if not fields else validate_field_defs(fields)
 
 

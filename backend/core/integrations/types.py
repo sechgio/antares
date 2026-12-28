@@ -2,4 +2,4 @@ from __future__ import annotations
 
 from typing import Any
 
-JsonObject = dict[str, Any]  # allowlist: dict[str, Any]
+JsonObject = dict[str, Any]  # allowlist

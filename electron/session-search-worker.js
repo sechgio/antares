@@ -197,7 +197,7 @@ function createIndex(dbPath) {
           if (Number.isInteger(ftsId)) ids.push(ftsId);
         }
         if (ids.length) {
-          // @external(SQLite FTS5) FTS5 ignora `rowid = ?` junto a MATCH. Una lista IN con nuestros ids sí filtra.
+          // @external(SQLite FTS5) Con MATCH, FTS5 puede ignorar `rowid = ?`. Una lista IN de identificadores literales sí filtra.
           const sql = [
             "SELECT rowid AS id, snippet(m, 0, '**', '**', '…', 24) AS snip",
             `FROM m WHERE m MATCH ? AND rowid IN (${ids.join(',')})`,

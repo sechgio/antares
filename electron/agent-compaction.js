@@ -170,7 +170,7 @@ function policyForWindow(policy, working) {
 function compactionWindow(working, policy, promptBudget = working) {
   if (!policy?.enabled) return working;
   const threshold = Math.min(Math.floor(working * contextPolicy.compactRatio), promptBudget);
-  // @external(Pi Durable) Pi Durable subtracts the global reserve. The provider still receives the physical working window.
+  // @external(Pi Durable) La compactación descuenta la reserva global. El proveedor recibe la ventana de trabajo real.
   return threshold + policy.reserveTokens;
 }
 

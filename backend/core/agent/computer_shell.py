@@ -86,7 +86,7 @@ def read_output(params: JsonObject, root: Path) -> JsonObject:
 
 
 def write_output(root: Path, output_id: str, output: JsonObject) -> None:
-    # @external(Windows) Opening a file for reading can conflict with os.replace on that path.
+    # @external(Windows) Un archivo abierto para lectura puede bloquear os.replace.
     with _OUTPUT_IO_LOCK:
         atomic_write_json(root / f"shell-{output_id}.json", output)
 

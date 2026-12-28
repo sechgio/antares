@@ -14,7 +14,7 @@ from backend.utils.paths import resource_path
 from backend.utils.timestamps import utc_now_iso
 
 
-def _load_canvas_schema() -> dict[str, Any]:  # allowlist: dict[str, Any]
+def _load_canvas_schema() -> dict[str, Any]:  # allowlist
     return read_document_schema(resource_path("shared/canvas-schema.json"), ("layerTypes", "a4", "guideAxes"))
 
 
@@ -57,7 +57,7 @@ def _finite_int(raw: Any) -> int:
         raise ValueError(f"valor no finito: {raw!r}") from exc
 
 
-def create_empty_document(*, name: str = "Sin título") -> dict[str, Any]:  # allowlist: dict[str, Any]
+def create_empty_document(*, name: str = "Sin título") -> dict[str, Any]:  # allowlist
     doc_id = _new_id()
     page_id = _new_id()
     return {
@@ -141,10 +141,10 @@ def _normalize_str_mapping(raw: Any) -> dict[str, str]:
     }
 
 
-def _normalize_meta(raw: Any) -> dict[str, Any] | None:  # allowlist: dict[str, Any]
+def _normalize_meta(raw: Any) -> dict[str, Any] | None:  # allowlist
     if not isinstance(raw, dict):
         return None
-    cleaned: dict[str, Any] = {}  # allowlist: dict[str, Any]
+    cleaned: dict[str, Any] = {}  # allowlist
     if "key" in raw:
         cleaned["key"] = str(raw["key"])
     if "fallback" in raw:
@@ -189,7 +189,7 @@ def _normalize_meta(raw: Any) -> dict[str, Any] | None:  # allowlist: dict[str, 
                 if not isinstance(pt, dict):
                     continue
                 try:
-                    pt_dict: dict[str, Any] = {  # allowlist: dict[str, Any]
+                    pt_dict: dict[str, Any] = {  # allowlist
                         "x": _finite_float(pt.get("x", 0)),
                         "y": _finite_float(pt.get("y", 0)),
                     }
@@ -207,7 +207,7 @@ def _normalize_meta(raw: Any) -> dict[str, Any] | None:  # allowlist: dict[str, 
                 except (TypeError, ValueError):
                     logging.getLogger(__name__).warning("Canvas descartó un punto inválido del trazado.")
                     continue
-            path_dict: dict[str, Any] = {"points": cleaned_points}  # allowlist: dict[str, Any]
+            path_dict: dict[str, Any] = {"points": cleaned_points}  # allowlist
             if "closed" in raw_path:
                 path_dict["closed"] = bool(raw_path["closed"])
             cleaned["path"] = path_dict
@@ -276,10 +276,10 @@ _ALLOWED_BOOLEAN_OPS = frozenset({"union", "subtract", "intersect", "exclude"})
 _CHILD_LAYOUT_SIZINGS = frozenset({"fixed", "hug", "fill"})
 
 
-def _normalize_variant_binding(raw: Any) -> dict[str, Any] | None:  # allowlist: dict[str, Any]
+def _normalize_variant_binding(raw: Any) -> dict[str, Any] | None:  # allowlist
     if not isinstance(raw, dict):
         return None
-    out: dict[str, Any] = {}  # allowlist: dict[str, Any]
+    out: dict[str, Any] = {}  # allowlist
     if isinstance(raw.get("fieldKey"), str) and raw["fieldKey"].strip():
         out["fieldKey"] = raw["fieldKey"].strip()
     if isinstance(raw.get("fallbackVariant"), str) and raw["fallbackVariant"].strip():
@@ -288,10 +288,10 @@ def _normalize_variant_binding(raw: Any) -> dict[str, Any] | None:  # allowlist:
     if mapping:
         out["mapping"] = mapping
     if isinstance(raw.get("propBindings"), dict):
-        prop_bindings: dict[str, Any] = {}  # allowlist: dict[str, Any]
+        prop_bindings: dict[str, Any] = {}  # allowlist
         for pk, pv in raw["propBindings"].items():
             if isinstance(pk, str) and pk.strip() and isinstance(pv, dict):
-                p_out: dict[str, Any] = {}  # allowlist: dict[str, Any]
+                p_out: dict[str, Any] = {}  # allowlist
                 if isinstance(pv.get("fieldKey"), str) and pv["fieldKey"].strip():
                     p_out["fieldKey"] = pv["fieldKey"].strip()
                 if pv.get("fallback") is not None:
@@ -327,7 +327,7 @@ _AUTO_LAYOUT_ALIGNS = frozenset({"start", "center", "end", "stretch"})
 _FRAME_CONSTRAINTS = frozenset({"start", "end", "center", "scale"})
 
 
-def _normalize_auto_layout(raw: Any) -> dict[str, Any] | None:  # allowlist: dict[str, Any]
+def _normalize_auto_layout(raw: Any) -> dict[str, Any] | None:  # allowlist
     if not isinstance(raw, dict):
         return None
     direction = raw.get("direction")
@@ -348,7 +348,7 @@ def _normalize_auto_layout(raw: Any) -> dict[str, Any] | None:  # allowlist: dic
         return None
     if gap_mm < 0 or pad_mm < 0:
         return None
-    res: dict[str, Any] = {  # allowlist: dict[str, Any]
+    res: dict[str, Any] = {  # allowlist
         "direction": direction,
         "gapMm": gap_mm,
         "padMm": pad_mm,
@@ -398,13 +398,13 @@ def _normalize_track_list(raw: Any) -> list[float] | None:
     return tracks
 
 
-def _normalize_layer(raw: Any) -> dict[str, Any] | None:  # allowlist: dict[str, Any]
+def _normalize_layer(raw: Any) -> dict[str, Any] | None:  # allowlist
     if not isinstance(raw, dict):
         return None
     layer_type = str(raw.get("type", "text"))
     if layer_type not in ALLOWED_LAYER_TYPES:
         return None
-    layer: dict[str, Any] = {  # allowlist: dict[str, Any]
+    layer: dict[str, Any] = {  # allowlist
         "id": str(raw.get("id") or _new_id()),
         "type": layer_type,
         "name": str(raw.get("name") or layer_type).strip() or layer_type,
@@ -476,10 +476,10 @@ def _images_per_page(settings: Any) -> int | None:
         return None
 
 
-def _normalize_settings(raw: Any) -> dict[str, Any]:  # allowlist: dict[str, Any]
+def _normalize_settings(raw: Any) -> dict[str, Any]:  # allowlist
     if not isinstance(raw, dict):
         return {}
-    out: dict[str, Any] = {}  # allowlist: dict[str, Any]
+    out: dict[str, Any] = {}  # allowlist
     if (count := _images_per_page(raw)) is not None:
         out["imagesPerPage"] = count
     if "showRulers" in raw:
@@ -510,10 +510,10 @@ def _normalize_settings(raw: Any) -> dict[str, Any]:  # allowlist: dict[str, Any
 _STYLE_KINDS = frozenset({"color", "text", "effect"})
 
 
-def _normalize_styles(raw: Any) -> list[dict[str, Any]]:  # allowlist: dict[str, Any]
+def _normalize_styles(raw: Any) -> list[dict[str, Any]]:  # allowlist
     if not isinstance(raw, list):
         return []
-    styles: list[dict[str, Any]] = []  # allowlist: dict[str, Any]
+    styles: list[dict[str, Any]] = []  # allowlist
     for item in raw:
         if not isinstance(item, dict):
             continue
@@ -527,10 +527,10 @@ def _normalize_styles(raw: Any) -> list[dict[str, Any]]:  # allowlist: dict[str,
     return styles
 
 
-def _normalize_guides(raw: Any, last_page: int) -> list[dict[str, Any]]:  # allowlist: dict[str, Any]
+def _normalize_guides(raw: Any, last_page: int) -> list[dict[str, Any]]:  # allowlist
     if not isinstance(raw, list):
         return []
-    guides: list[dict[str, Any]] = []  # allowlist: dict[str, Any]
+    guides: list[dict[str, Any]] = []  # allowlist
     for item in raw:
         if not isinstance(item, dict):
             continue
@@ -559,7 +559,7 @@ def _normalize_guides(raw: Any, last_page: int) -> list[dict[str, Any]]:  # allo
     return guides
 
 
-def normalize_document(raw: Any) -> dict[str, Any]:  # allowlist: dict[str, Any]
+def normalize_document(raw: Any) -> dict[str, Any]:  # allowlist
     if not isinstance(raw, dict):
         return create_empty_document()
 
@@ -586,7 +586,7 @@ def normalize_document(raw: Any) -> dict[str, Any]:  # allowlist: dict[str, Any]
         height_mm = A4_HEIGHT_MM
 
     layers_in = raw.get("layers")
-    layers: list[dict[str, Any]] = []  # allowlist: dict[str, Any]
+    layers: list[dict[str, Any]] = []  # allowlist
     if isinstance(layers_in, list):
         for item in layers_in:
             layer = _normalize_layer(item)
@@ -696,11 +696,11 @@ def next_copy_name(name: str, existing_names: set[str] | None = None) -> str:
 
 
 def duplicate_document(
-    source: dict[str, Any],  # allowlist: dict[str, Any]
+    source: dict[str, Any],  # allowlist
     *,
     name: str | None = None,
     existing_names: set[str] | None = None,
-) -> dict[str, Any]:  # allowlist: dict[str, Any]
+) -> dict[str, Any]:  # allowlist
     doc = normalize_document(copy.deepcopy(source))
     doc["id"] = _new_id()
     doc["updatedAt"] = utc_now_iso()

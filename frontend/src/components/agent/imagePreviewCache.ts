@@ -12,7 +12,7 @@ export type PreviewRequest = {
 type Entry = { promise: Promise<string>; src?: string };
 type Pool = { entries: Map<string, Entry>; bytes: number; maxBytes: number };
 
-// @external(V8) ASCII data URLs can use one byte per character.
+// @external(V8) Las URL de datos en ASCII pueden ocupar un byte por carácter.
 const pools = {
   thumb: { entries: new Map(), bytes: 0, maxBytes: 16 * 1024 * 1024 } as Pool,
   full: { entries: new Map(), bytes: 0, maxBytes: 48 * 1024 * 1024 } as Pool,

@@ -103,7 +103,7 @@ class Record:
     summary_order: bool = False
 
     def lookup(self, key: str) -> str | int | float | date:
-        # @external(Excel) BUSCARV devuelve cero si encuentra una celda vacía en una columna existente.
+        # @external(Excel) BUSCARV devuelve cero si la celda de resultado está vacía.
         return 0 if key in self.blank_cells else self.values[key]
 
     def text(self, key: str) -> str:
@@ -204,7 +204,7 @@ def _records(sheet: Worksheet, header: int, keys: dict[int, str]) -> list[Record
                     blanks.add(key)
             else:
                 values[key] = _value(key, cell.value, cell.number_format)
-        # @external(Excel) El valor almacenado de SUM es numérico, igual que el metrado de un tramo.
+        # @external(Excel) El metrado no distingue un tramo del total porque SUM también devuelve un número.
         present = {key for key in IDENTIFIERS if str(values.get(key, "")).strip()}
         if present == {"OT"} and re.fullmatch(r"total(?:\s*:\s*\d+)?", str(values["OT"]), re.I):
             continue

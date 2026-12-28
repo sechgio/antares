@@ -27,7 +27,7 @@ def _attach_job(proc: subprocess.Popen[bytes]) -> Callable[[], None]:
 
     terminate = attach_kill_job(proc.pid)
     try:
-        # @external(Win32) CREATE_SUSPENDED deja un solo hilo hasta que lo reanudamos, ya dentro del job.
+        # @external(Win32) CREATE_SUSPENDED impide que el proceso lance hijos antes de quedar asociado al job.
         (initial_thread,) = psutil.Process(proc.pid).threads()
         thread = kernel.OpenThread(_THREAD_SUSPEND_RESUME, False, initial_thread.id)
         if not thread:

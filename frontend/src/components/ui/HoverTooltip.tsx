@@ -42,7 +42,7 @@ const CARET_CLASS: Record<Placement, string> = {
 const TOOLTIP_SURFACE =
   'pointer-events-none z-tooltip flex w-max max-w-[calc(100vw-16px)] items-center gap-2 rounded-md bg-[var(--text-primary)] px-2 py-[5px] text-xs font-medium leading-none text-[var(--bg-base)] shadow-md';
 
-// @external(Tailwind) Tailwind emite `relative` e `inline-flex` después de las variantes que los reemplazan.
+// @external(Tailwind) El orden del CSS generado puede dar prioridad a `relative` e `inline-flex` sobre las clases del usuario.
 const POSITION_CLASS = /(?:^|\s)(?:absolute|fixed|sticky|static)(?=\s|$)/;
 const DISPLAY_CLASS = /(?:^|\s)(?:block|inline-block|inline|flex|grid|inline-grid|contents|hidden)(?=\s|$)/;
 

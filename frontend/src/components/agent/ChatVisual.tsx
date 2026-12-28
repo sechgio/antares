@@ -22,7 +22,7 @@ function Frame({ lang, source }: { lang: 'svg' | 'html'; source: string }) {
   }, [lang, source]);
   const observer = useRef<ResizeObserver | null>(null);
   useEffect(() => () => observer.current?.disconnect(), []);
-  // @external(HTML) An iframe can fire its first load for the initial empty document.
+  // @external(HTML) El iframe puede emitir load para el documento vacío inicial.
   const measure = () => {
     const frame = ref.current;
     const root = frame?.contentDocument?.documentElement;

@@ -128,7 +128,7 @@ _MIGRATION_NO_OVERLAP_MSG = (
 )
 
 
-def _migration_default(field: dict[str, Any], index: int, total_old: int) -> Any:  # allowlist: dict[str, Any]
+def _migration_default(field: dict[str, Any], index: int, total_old: int) -> Any:  # allowlist
     default = {"INTEGER": 0, "REAL": 0.0, "TEXT": "", "BLOB": b""}.get(field["type"], "")
     if field.get("unique") and total_old > 1:
         if isinstance(default, str):
@@ -139,7 +139,7 @@ def _migration_default(field: dict[str, Any], index: int, total_old: int) -> Any
     return default
 
 
-def _migrated_value(row_dict: dict[str, Any], field: dict[str, Any], index: int, total_old: int) -> Any:  # allowlist: dict[str, Any]
+def _migrated_value(row_dict: dict[str, Any], field: dict[str, Any], index: int, total_old: int) -> Any:  # allowlist
     col = field["name"]
     if col in row_dict and row_dict[col] is not None:
         return row_dict[col]
@@ -180,7 +180,7 @@ def _create_indexes(cursor: sqlite3.Cursor, fields: list[dict[str, Any]]) -> Non
                     f"CREATE UNIQUE INDEX IF NOT EXISTS idx_imagenes_{name} ON imagenes({_qi(name)})"
                 )
         elif plain_index in existing_indexes:
-            # @external(SQLite) Un índice sobre la columna no cubre las consultas con lower(campo) IN (...).
+            # @external(SQLite) El índice de campo no acelera la búsqueda por lower(campo).
             cursor.execute(f"DROP INDEX IF EXISTS idx_imagenes_{name}")
         lower_index = f"idx_imagenes_lower_{name}"
         if lower_index not in existing_indexes:
@@ -451,7 +451,7 @@ def importar_excel(excel_path: str) -> dict[str, int]:
             conn = _get_connection()
             cursor = conn.cursor()
 
-            # @external(SQLite) El commit de SQLite no cubre el JSON. El respaldo se elimina al confirmar la tabla.
+            # @external(SQLite) El respaldo permite restaurar el JSON si falla la transacción, que solo cubre la base de datos.
             cursor.execute("CREATE TABLE catalog_import_rollback AS SELECT ? AS fields", (json.dumps(old_fields),))
             try:
                 cursor.execute("BEGIN IMMEDIATE")

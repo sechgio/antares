@@ -47,13 +47,13 @@ _COMBINED_COORD_URL_PATTERNS = (
 )
 
 
-def _resolve_provider(map_opts: dict[str, Any] | None) -> str:  # allowlist: dict[str, Any]
+def _resolve_provider(map_opts: dict[str, Any] | None) -> str:  # allowlist
     if map_opts and map_opts.get("provider"):
         return str(map_opts["provider"]).lower()
     return os.environ.get("ANTARES_MAP_PROVIDER", _MAP_PROVIDER_DEFAULT).lower()
 
 
-def _resolve_api_key(map_opts: dict[str, Any] | None) -> str | None:  # allowlist: dict[str, Any]
+def _resolve_api_key(map_opts: dict[str, Any] | None) -> str | None:  # allowlist
     if map_opts:
         if map_opts.get("api_key"):
             return str(map_opts["api_key"])

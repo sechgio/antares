@@ -265,7 +265,7 @@ export function AgentTranscript({
   useLayoutEffect(() => {
     finishEntrances(listRef.current);
   }, [sessionId, loaded, earlier, firstEntry, listRef]);
-  // @external(WAAPI) Las animaciones de opacity y transform pueden continuar en el compositor mientras el hilo principal está ocupado.
+  // @external(WAAPI) El compositor puede animar opacity y transform aunque el hilo principal esté ocupado.
   const fadedSession = useRef(sessionId);
   useLayoutEffect(() => {
     const list = listRef.current;

@@ -17,7 +17,7 @@ function fitSummaryTranscript(parts, priorities, budget, estimate) {
     if (index < 0) continue;
     const limit = Math.floor(remaining / 2);
     const part = parts[index];
-    // @external(pi-ai) The estimator uses four characters per token.
+    // @external(pi-ai) estimateTextTokens calcula un token por cada cuatro caracteres.
     const bounded =
       estimate(`${part}\n\n`) <= limit ? part : clipMiddle(part, Math.max(0, (limit - 1) * 4), '\n[… recortado …]\n');
     remaining -= estimate(`${bounded}\n\n`);

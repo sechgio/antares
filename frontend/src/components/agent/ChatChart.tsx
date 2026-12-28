@@ -91,7 +91,7 @@ function Swatch({ color }: { color: string }) {
 
 type Hover = { si: number; i: number; xp: number; y: number };
 
-// @external(Pele) Las barras preceden a las líneas y las porciones de valor cero se omiten en gráficos circulares.
+// @external(Pele) Las series sin título carecen de data-id. En gráficos circulares se omiten las porciones de valor cero.
 function seriesGroups(root: HTMLElement, spec: ChartSpec): (Element | null)[] {
   const groups = [...root.querySelectorAll('.pele-series')];
   if (groups.length === 0) return [];

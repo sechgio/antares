@@ -78,7 +78,7 @@ def _get_cached_map_screenshot(
     formato: str,
     *,
     preview: bool = False,
-    map_opts: dict[str, Any] | None = None,  # allowlist: dict[str, Any]
+    map_opts: dict[str, Any] | None = None,  # allowlist
 ) -> bytes:
     from backend.core.ubicaciones.cache import _get_cached_map_screenshot as _fn
 
@@ -267,7 +267,7 @@ def _extract_row_data(
     col_dist: Any,
     col_lat: Any,
     col_lon: Any,
-) -> dict[str, Any]:  # allowlist: dict[str, Any]
+) -> dict[str, Any]:  # allowlist
     return {
         "cod_componente": row[col_cod] if col_cod and not _is_na(row[col_cod]) else f"ID-{index + 1}",
         "direccion": row[col_dir] if col_dir and not _is_na(row[col_dir]) else "",
@@ -399,7 +399,7 @@ def render_ubicacion(
     formato: str,
     *,
     preview: bool = False,
-    map_opts: dict[str, Any] | None = None,  # allowlist: dict[str, Any]
+    map_opts: dict[str, Any] | None = None,  # allowlist
     custom_styles: dict | None = None,
 ) -> Image.Image:
     lat = float(datos["lat"])
@@ -411,7 +411,7 @@ def render_ubicacion(
 def render_imagen_ubicacion(
     datos: dict,
     formato: str,
-    map_opts: dict[str, Any] | None = None,  # allowlist: dict[str, Any]
+    map_opts: dict[str, Any] | None = None,  # allowlist
     custom_styles: dict | None = None,
 ) -> Image.Image:
     return render_ubicacion(datos, formato, preview=False, map_opts=map_opts, custom_styles=custom_styles)
@@ -421,7 +421,7 @@ def generar_imagen_ubicacion(
     datos: dict,
     output_path: str,
     formato: str,
-    map_opts: dict[str, Any] | None = None,  # allowlist: dict[str, Any]
+    map_opts: dict[str, Any] | None = None,  # allowlist
     custom_styles: dict | None = None,
     *,
     overwrite: bool = True,

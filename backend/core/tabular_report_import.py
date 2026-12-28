@@ -11,7 +11,7 @@ from openpyxl import load_workbook
 
 from backend.utils.text_decoding import decode_csv_bytes
 
-ReportRow = dict[str, Any]  # allowlist: tabular imports accept heterogeneous spreadsheet values
+ReportRow = dict[str, Any]  # allowlist: las celdas admiten valores de distintos tipos
 NormalizeValue = Callable[[str], str]
 
 

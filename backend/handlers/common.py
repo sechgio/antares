@@ -113,14 +113,14 @@ def get_items_by_optional_ids(
     store: Any,
     raw_ids: Any,
     empty_message: str,
-) -> list[dict[str, Any]]:  # allowlist: dict[str, Any]
+) -> list[dict[str, Any]]:  # allowlist
     if isinstance(raw_ids, list) and raw_ids:
         items = store.get_many([str(item_id) for item_id in raw_ids])
     else:
         items = store.get_all()
     if not items:
         raise ValueError(empty_message)
-    return cast(list[dict[str, Any]], items)  # allowlist: dict[str, Any]
+    return cast(list[dict[str, Any]], items)  # allowlist
 
 
 def parse_positive_int(value: Any, label: str, *, maximum: int | None = None) -> int:

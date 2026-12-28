@@ -32,7 +32,7 @@ def _resolve_sequence_mode(params: dict[str, Any]) -> SequenceMode:
     return "filename" if params.get("use_filename_seq", True) else "global"
 
 
-def _resolve_file_mapping(params: dict[str, Any]) -> tuple[dict[str, str] | None, str]:  # allowlist: dict[str, Any]
+def _resolve_file_mapping(params: dict[str, Any]) -> tuple[dict[str, str] | None, str]:  # allowlist
     file_mapping = params.get("mapping") or None
     mapping_path = params.get("mapping_path") or ""
     if mapping_path and not file_mapping:

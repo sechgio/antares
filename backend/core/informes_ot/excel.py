@@ -45,7 +45,7 @@ class _Excel(Protocol):
     def Quit(self) -> None: ...
 
 
-# @external(COM) Excel puede devolver HRESULT firmado o el error Win32 subyacente.
+# @external(COM) Excel puede devolver un HRESULT con signo o el error de Win32 subyacente.
 _RPC_UNAVAILABLE = {1722, 1726, 1727, 0x800706BA, 0x800706BE, 0x800706BF}
 _SERVER_DISCONNECTED = {0x80010108, 0x80010007, 0x80010012, 0x80080005}
 _EXCEL_BUSY = {0x80010001, 0x8001010A, 0x800AC472}
@@ -54,7 +54,7 @@ _TRANSIENT = _RPC_UNAVAILABLE | _SERVER_DISCONNECTED | _EXCEL_BUSY
 
 def _transient(exc: Exception) -> bool:
     code = getattr(exc, "hresult", None) or getattr(exc, "winerror", 0) or 0
-    # @external(comtypes) lazybind informa AttributeError si ya no puede consultar el objeto remoto.
+    # @external(comtypes) Al buscar un atributo, lazybind puede ocultar un COMError tras un AttributeError.
     return isinstance(exc, AttributeError) or code & 0xFFFFFFFF in _TRANSIENT
 
 
@@ -67,7 +67,7 @@ def _window_pid(hwnd: int) -> int:
 
 def _private_pid(app: _Excel, existing: set[int]) -> int:
     pid = _window_pid(app.Hwnd)
-    # @external(Windows) KILL_ON_JOB_CLOSE también cerraría una instancia de Excel del usuario si se vinculara al job.
+    # @external(Windows) KILL_ON_JOB_CLOSE cerraría también las sesiones de Excel del usuario vinculadas al mismo job.
     if pid in existing or app.Visible or app.UserControl:
         raise AntaresBaseException("Excel no creó una sesión privada para Informes OT")
     return pid
@@ -147,7 +147,7 @@ class _Session:
 
 
 class ExcelWorker:
-    # @external(COM) Todos los objetos de Excel permanecen en el hilo STA que los creó.
+    # @external(COM) Los objetos de Excel deben usarse en el hilo STA que los creó.
     idle_seconds = 4.0
 
     def __init__(self) -> None:

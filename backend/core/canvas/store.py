@@ -65,7 +65,7 @@ def canvas_json_size_bytes(payload: object) -> int:
     return len(encode_canvas_json(payload))
 
 
-def _history_entry_size_ok(item: dict[str, Any]) -> bool:  # allowlist: dict[str, Any]
+def _history_entry_size_ok(item: dict[str, Any]) -> bool:  # allowlist
     return canvas_json_size_bytes(item) <= _MAX_HISTORY_ENTRY_BYTES
 
 
@@ -185,7 +185,7 @@ def migrate_legacy_canvas_documents(*, source: Path, dest: Path) -> int:
     return copied
 
 
-def _meta_from_dict(raw: dict[str, Any]) -> tuple[str, str, str]:  # allowlist: dict[str, Any]
+def _meta_from_dict(raw: dict[str, Any]) -> tuple[str, str, str]:  # allowlist
     return (
         str(raw.get("name") or "Sin título"),
         str(raw.get("updatedAt") or ""),
@@ -308,7 +308,7 @@ class CanvasStore:
             logger.warning("Could not compare canvas spill %s with %s: %s", spill_path, target, exc)
             return _SPILL_UNKNOWN
 
-    def _load_recoverable_spill(self, spill_path: Path, target: Path, kind: str) -> dict[str, Any] | None:  # allowlist: dict[str, Any]
+    def _load_recoverable_spill(self, spill_path: Path, target: Path, kind: str) -> dict[str, Any] | None:  # allowlist
         outcome = self._spill_comparison(spill_path, target)
         if outcome == _SPILL_UNKNOWN:
             return None
@@ -359,7 +359,7 @@ class CanvasStore:
             logger.warning("Could not recover canvas history spill %s: %s", spill_path, exc)
 
     @staticmethod
-    def _history_entries(value: object) -> list[dict[str, Any]]:  # allowlist: dict[str, Any]
+    def _history_entries(value: object) -> list[dict[str, Any]]:  # allowlist
         if not isinstance(value, list):
             return []
         return [item for item in value if isinstance(item, dict)]
@@ -621,7 +621,7 @@ class CanvasStore:
             self._rebuild_index_if_stale()
             return list(self._listing_cache)
 
-    def get(self, doc_id: str) -> dict[str, Any] | None:  # allowlist: dict[str, Any]
+    def get(self, doc_id: str) -> dict[str, Any] | None:  # allowlist
         path = self._path_for(str(doc_id))
         if not path.exists():
             fallback = self._find_path_by_inner_id(str(doc_id))
@@ -669,14 +669,14 @@ class CanvasStore:
                 return False
             return False
 
-    def _normalize_history_item(self, item: dict[str, Any]) -> dict[str, Any]:  # allowlist: dict[str, Any]
+    def _normalize_history_item(self, item: dict[str, Any]) -> dict[str, Any]:  # allowlist
         if isinstance(item, dict) and item.get("type") == "diff":
             return item
         return normalize_document(item)
 
     def _select_encoded_history_entries(
         self,
-        items: list[dict[str, Any]],  # allowlist: dict[str, Any]
+        items: list[dict[str, Any]],  # allowlist
         max_history: int,
         doc_id: str,
     ) -> list[bytes]:
@@ -699,7 +699,7 @@ class CanvasStore:
             self._blocked_history.pop(path)
         return path
 
-    def get_history(self, doc_id: str) -> dict[str, list[dict[str, Any]]]:  # allowlist: dict[str, Any]
+    def get_history(self, doc_id: str) -> dict[str, list[dict[str, Any]]]:  # allowlist
         with self._doc_lock(str(doc_id)):
             path = self._history_path_for(str(doc_id))
             if not path.exists():
@@ -726,8 +726,8 @@ class CanvasStore:
     def save_history(
         self,
         doc_id: str,
-        past: list[dict[str, Any]],  # allowlist: dict[str, Any]
-        future: list[dict[str, Any]],  # allowlist: dict[str, Any]
+        past: list[dict[str, Any]],  # allowlist
+        future: list[dict[str, Any]],  # allowlist
         max_history: int = 30,
     ) -> bool:
         with self._doc_lock(str(doc_id)):
@@ -787,9 +787,9 @@ class CanvasStore:
         raw: bytes,
         *,
         past_prefix: int,
-        past_suffix: list[dict[str, Any]],  # allowlist: dict[str, Any]
+        past_suffix: list[dict[str, Any]],  # allowlist
         future_prefix: int,
-        future_suffix: list[dict[str, Any]],  # allowlist: dict[str, Any]
+        future_suffix: list[dict[str, Any]],  # allowlist
         max_history: int,
         doc_id: str,
         base_digest: str,
@@ -845,9 +845,9 @@ class CanvasStore:
         doc_id: str,
         *,
         past_prefix: int,
-        past_suffix: list[dict[str, Any]],  # allowlist: dict[str, Any]
+        past_suffix: list[dict[str, Any]],  # allowlist
         future_prefix: int,
-        future_suffix: list[dict[str, Any]],  # allowlist: dict[str, Any]
+        future_suffix: list[dict[str, Any]],  # allowlist
         base_digest: str,
         max_history: int = 30,
     ) -> bool:
@@ -899,11 +899,11 @@ class CanvasStore:
 
     def save(
         self,
-        document: dict[str, Any],  # allowlist: dict[str, Any]
+        document: dict[str, Any],  # allowlist
         *,
         touch: bool = True,
         expected_updated_at: str | None = None,
-    ) -> dict[str, Any]:  # allowlist: dict[str, Any]
+    ) -> dict[str, Any]:  # allowlist
         doc = normalize_document(document)
         if touch:
             doc["updatedAt"] = utc_now_iso()
@@ -945,7 +945,7 @@ class CanvasStore:
             orphan.unlink(missing_ok=True)
             self._drop_index_entry(orphan_stem)
 
-    def create(self, *, name: str = "Sin título") -> dict[str, Any]:  # allowlist: dict[str, Any]
+    def create(self, *, name: str = "Sin título") -> dict[str, Any]:  # allowlist
         return self.save(create_empty_document(name=name))
 
     def delete(self, doc_id: str) -> bool:
@@ -974,7 +974,7 @@ class CanvasStore:
             self._drop_index_entry(path.stem)
             return True
 
-    def _refresh_index_entry(self, doc: dict[str, Any], path: Path) -> None:  # allowlist: dict[str, Any]
+    def _refresh_index_entry(self, doc: dict[str, Any], path: Path) -> None:  # allowlist
         with self._index_lock:
             if self._index_stems is None:
                 return
@@ -1006,7 +1006,7 @@ class CanvasStore:
             self._inner_id_index = {k: v for k, v in self._inner_id_index.items() if v.stem != stem}
             self._listing_cache = [item for item in self._listing_cache if item["id"] != stem]
 
-    def duplicate(self, doc_id: str, *, name: str | None = None) -> dict[str, Any]:  # allowlist: dict[str, Any]
+    def duplicate(self, doc_id: str, *, name: str | None = None) -> dict[str, Any]:  # allowlist
         source = self.get(doc_id)
         if source is None:
             msg = f"Document not found: {doc_id}"

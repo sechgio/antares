@@ -77,7 +77,7 @@ describe('titulo style in report defaults and PDF', () => {
                 logoRight: null,
             });
 
-            // @external(CSSOM) La serialización CSSOM inserta espacio tras ':' y normaliza hex a rgb().
+            // @external(CSSOM) Al serializar, se añade un espacio tras ':' y los colores hexadecimales se convierten a rgb().
             expect(html, reportType.id).toMatch(/font-size:\s*22px/);
             expect(html, reportType.id).toMatch(/color:\s*rgb\(204,\s*0,\s*0\)/);
             expect(html, reportType.id).toContain(header.titulo || reportType.defaultTitulo);

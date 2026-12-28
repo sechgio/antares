@@ -61,7 +61,7 @@ function scheduleChange(convId, batch, firstText) {
   }, firstText ? 0 : NOTIFY_MS);
 }
 
-// @external(pi-durable) watchEvents conserva en RAM todas las entradas desde la última compactación.
+// @external(pi-durable) watchEvents mantiene en memoria el historial activo mientras haya observadores.
 function observeIdleWrites(harness) {
   return harness.subscribeCommits(({ changes }) => {
     for (const change of changes) {
@@ -107,7 +107,7 @@ function acquireWatcher(session, context) {
   return watcher;
 }
 
-// @external(pi-durable) Las notificaciones de un commit se entregan en microtareas.
+// @external(pi-durable) watchEvents entrega los eventos en microtareas, antes de que setImmediate cierre la suscripción.
 function releaseWhenIdle(id, watcher) {
   setImmediate(() => {
     if (shared.watchers.get(id) !== watcher || watcher.holds) return;

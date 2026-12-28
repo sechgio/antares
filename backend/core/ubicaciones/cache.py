@@ -47,7 +47,7 @@ _map_screenshot_store: OrderedDict[tuple[Any, ...], bytes] = OrderedDict()
 _map_screenshot_validated: set[tuple[Any, ...]] = set()
 _map_screenshot_negative_at: OrderedDict[tuple[Any, ...], float] = OrderedDict()
 _map_screenshot_inflight: dict[tuple[Any, ...], Future[bytes]] = {}
-_preview_composed_cache: dict[tuple[Any, ...], dict[str, Any]] = {}  # allowlist: dict[str, Any]
+_preview_composed_cache: dict[tuple[Any, ...], dict[str, Any]] = {}  # allowlist
 _preview_excel_ctx: tuple[str, tuple[int, int, int]] | None = None
 _cache_lock = threading.Lock()
 _MAX_MAP_CACHE = 20
@@ -194,7 +194,7 @@ def _get_pin_rgba() -> Image.Image | None:
     return _pin_cache
 
 
-def _map_opts_fingerprint(map_opts: dict[str, Any] | None) -> tuple[Any, ...]:  # allowlist: dict[str, Any]
+def _map_opts_fingerprint(map_opts: dict[str, Any] | None) -> tuple[Any, ...]:  # allowlist
     provider = _resolve_provider(map_opts)
     zoom = int(map_opts["zoom"]) if map_opts and map_opts.get("zoom") is not None else _MAP_ZOOM
     api_key = _resolve_api_key(map_opts) or ""
@@ -207,7 +207,7 @@ def _composed_preview_key(
     row_index: int,
     formato: str,
     styles_hash: str,
-    map_opts: dict[str, Any] | None,  # allowlist: dict[str, Any]
+    map_opts: dict[str, Any] | None,  # allowlist
 ) -> tuple[Any, ...]:
     return (
         _FOOTER_LAYOUT_VERSION,
@@ -226,7 +226,7 @@ def _map_cache_key(
     formato: str,
     *,
     preview: bool,
-    map_opts: dict[str, Any] | None = None,  # allowlist: dict[str, Any]
+    map_opts: dict[str, Any] | None = None,  # allowlist
 ) -> tuple[Any, ...]:
     cap_w, cap_h = _map_capture_size(formato)
     return (_MAP_CAPTURE_VERSION, lat, lon, formato, cap_w, cap_h, *_map_opts_fingerprint(map_opts))
@@ -326,7 +326,7 @@ def _get_cached_map_screenshot(
     formato: str,
     *,
     preview: bool = False,
-    map_opts: dict[str, Any] | None = None,  # allowlist: dict[str, Any]
+    map_opts: dict[str, Any] | None = None,  # allowlist
 ) -> bytes:
     key = _map_cache_key(lat, lon, formato, preview=preview, map_opts=map_opts)
     with _cache_lock:
@@ -412,7 +412,7 @@ def _encode_preview_data(
     row_index: int,
     total_filas: int,
     formato: str,
-) -> dict[str, Any]:  # allowlist: dict[str, Any]
+) -> dict[str, Any]:  # allowlist
     buf = BytesIO()
     preview_img.save(buf, format="JPEG", quality=88, optimize=True, subsampling=0)
     raw = buf.getvalue()
@@ -471,8 +471,8 @@ def _compose_and_cache_preview(
     screenshot_bytes: bytes,
     total_filas: int,
     custom_styles: dict | None = None,
-    map_opts: dict[str, Any] | None = None,  # allowlist: dict[str, Any]
-) -> dict[str, Any]:  # allowlist: dict[str, Any]
+    map_opts: dict[str, Any] | None = None,  # allowlist
+) -> dict[str, Any]:  # allowlist
     preview_img = _compose_ubicacion_image(datos, formato, screenshot_bytes, preview=True, custom_styles=custom_styles)
     data = _encode_preview_data(
         preview_img,
