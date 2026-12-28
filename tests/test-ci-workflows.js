@@ -1026,10 +1026,11 @@ function run() {
   assert(
     viteConfig.includes("pool: 'threads'") &&
       viteConfig.includes('isolate: false') &&
-      viteConfig.includes('fileParallelism: false') &&
-      viteConfig.includes('maxWorkers: 1') &&
+      viteConfig.includes("const parallelTests = process.env.GITHUB_ACTIONS === 'true';") &&
+      viteConfig.includes('fileParallelism: parallelTests') &&
+      viteConfig.includes('maxWorkers: parallelTests ? 2 : 1') &&
       viteConfig.includes('mockReset: true'),
-    'Frontend Vitest shares module state with sequential files in one worker per shard',
+    'Frontend Vitest keeps one local worker and caps each Actions shard at two shared-state threads',
   );
   assertSingleWorker(staticVitestConfig, 'Static Vitest');
   assert(

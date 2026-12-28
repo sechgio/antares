@@ -6,6 +6,8 @@ import budgets from '../shared/budgets.json';
 import { STATIC_CSS_TESTS } from './vitest.static.config.ts';
 import DurationSequencer from './vitest.sequencer.ts';
 
+const parallelTests = process.env.GITHUB_ACTIONS === 'true';
+
 const sharedCjsModulePaths = ['../shared/html-sanitizer.js', '../shared/chart-spec.js'].map((file) =>
   path.resolve(import.meta.dirname, file),
 );
@@ -182,8 +184,8 @@ export default defineConfig(({ mode }) => ({
     setupFiles: ['./src/test-setup.ts'],
     isolate: false,
     pool: 'threads',
-    fileParallelism: false,
-    maxWorkers: 1,
+    fileParallelism: parallelTests,
+    maxWorkers: parallelTests ? 2 : 1,
     testTimeout: 30_000,
     mockReset: true,
     sequence: {

@@ -20,6 +20,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las solicitudes para escribir o editar archivos se pueden aprobar con un clic en el chat desde una tarjeta que Electron vincula a la acción pendiente.
 - La confirmación para escribir o editar archivos se alinea con la columna del chat y toma su ancho.
 
+- Cada grupo de pruebas de la interfaz en GitHub Actions usa dos hilos. Las pruebas estáticas y las ejecuciones locales conservan un solo hilo.
 - Desde Permisos puedes permitir la escritura y edición en ubicaciones autorizadas para un chat o volver a pedir aprobación. La tarjeta distingue entre permitir una vez y guardar la regla.
 - El menú **+** del compositor se abre al instante y agrupa los adjuntos, la carpeta, los permisos, el razonamiento y el uso de contexto. Las citas, la skill activa y los adjuntos se muestran junto al borrador.
 - El selector de razonamiento se despliega dentro de las opciones del mensaje. Muestra el modelo completo, los extremos de la escala y un botón para restablecer el nivel.
