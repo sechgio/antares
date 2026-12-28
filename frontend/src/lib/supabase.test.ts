@@ -77,8 +77,7 @@ describe('createSecureSupabaseStorage (sb-011)', () => {
     for (const key of legacyKeys) window.localStorage.removeItem(key);
   });
 
-  it('devuelve null solo sin bridge: fuera de Electron cae al storage clasico', async () => {
-    expect(createSecureSupabaseStorage()).toBeNull();
+  it('devuelve null solo sin bridge: fuera de Electron cae al storage clasico', () => {
     expect(createSecureSupabaseStorage()).toBeNull();
   });
 

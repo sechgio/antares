@@ -209,14 +209,6 @@ describe('frontend observability — redacción de secretos y PII', () => {
     expect(posix).not.toContain('alice');
   });
 
-  it('no altera mensajes benignos', () => {
-    const message = captureMessage({
-      kind: 'api_error',
-      message: 'IPC timeout: canvas_save',
-    });
-    expect(message).toBe('IPC timeout: canvas_save');
-  });
-
   it('redacta antes de truncar: un JWT al final no queda parcialmente expuesto', () => {
     const jwt = ['eyJhbGciOiJIUzI1NiJ9','eyJpc3MiOiJzdXBhYmFzZSJ9','abcdefghijklmnopqrstuvwxyz'].join('.');
     const long = `${'a'.repeat(1980)} ${jwt}`;

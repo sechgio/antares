@@ -80,10 +80,6 @@ def test_methods_without_schema_or_unknown_are_not_enforced() -> None:
 
 
 def test_valid_and_invalid_params_for_declared_schemas() -> None:
-    assert validate_params_schema("agent_tasks_cancel", {"id": "tx-1"}) is None
-    missing = validate_params_schema("agent_tasks_cancel", {})
-    assert missing is not None and "id" in missing
-
     bad_enum = validate_params_schema(
         "agent_artifact_action",
         {"session_id": "s", "artifact_id": "a", "action": "detonar"},
@@ -170,7 +166,8 @@ def test_constrained_schema_still_validates_with_jsonschema() -> None:
         validator = ipc_catalog._schema_validator_for("agent_tasks_cancel")
         assert isinstance(validator, Draft202012Validator)
         assert validate_params_schema("agent_tasks_cancel", {"id": "tx-1"}) is None
-        assert validate_params_schema("agent_tasks_cancel", {}) is not None
+        missing = validate_params_schema("agent_tasks_cancel", {})
+        assert missing is not None and "'id'" in missing
     finally:
         ipc_catalog._schema_validator_for.cache_clear()
 

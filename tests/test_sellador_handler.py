@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import base64
 from io import BytesIO
-from typing import Any
 
 import pytest
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
 
-from backend.core.sellador import _prepare_stamp_image, apply_sellador, distribute_stamp_pages, group_stamp_pages
+from backend.core.sellador import apply_sellador, distribute_stamp_pages, group_stamp_pages
 from backend.core.sellador_io import MAX_STAMP_BYTES
 from backend.handlers.sellador import (
     sellador_apply,
@@ -69,6 +68,8 @@ def test_apply_sellador_stamps_only_selected_pages() -> None:
 
     reader = PdfReader(BytesIO(result_bytes))
     assert len(reader.pages) == 4
+    stamped = [i for i, page in enumerate(reader.pages) if page.images]
+    assert stamped == sorted(page_indices)
 
 
 def test_sellador_apply_returns_base64_when_no_output_path() -> None:
@@ -158,29 +159,6 @@ def test_apply_sellador_rejects_duplicate_page_placements() -> None:
         )
 
 
-def test_apply_sellador_respects_per_stamp_positions() -> None:
-    pdf_bytes = _blank_pdf(2)
-    stamp_bytes = _stamp_png()
-    placements = [
-        {"page_index": 0, "x": 40, "y": 40, "width": 40, "height": 40},
-        {"page_index": 1, "x": 200, "y": 500, "width": 40, "height": 40},
-    ]
-    result_bytes, page_indices, seed = apply_sellador(
-        pdf_bytes,
-        stamp_bytes,
-        stamp_count=2,
-        x=0,
-        y=0,
-        width=40,
-        height=40,
-        seed=11,
-        stamp_placements=placements,
-    )
-    assert page_indices == [0, 1]
-    assert seed == 11
-    assert len(PdfReader(BytesIO(result_bytes)).pages) == 2
-
-
 def _is_red(pixel: tuple[int, ...]) -> bool:
     return pixel[0] > 200 and pixel[1] < 80 and pixel[2] < 80
 
@@ -233,43 +211,41 @@ def test_apply_sellador_uses_visible_cropbox_coordinates_for_rotated_pages(rotat
     assert max(y for _, y in red_pixels) == 119
 
 
-def _stamp_xobject_dims(page: Any) -> tuple[int, int] | None:
-    resources = page.get("/Resources") or {}
-    xobjects = resources.get("/XObject") or {}
-    for ref in xobjects.values():
-        obj = ref.get_object()
-        if obj.get("/Subtype") == "/Image":
-            return int(obj["/Width"]), int(obj["/Height"])
-    return None
+def test_apply_sellador_preserves_per_placement_positions_and_sizes() -> None:
+    import pymupdf
 
-
-def test_apply_sellador_preserves_per_placement_sizes() -> None:
     buf = BytesIO()
     Image.new("RGBA", (400, 400), (255, 0, 0, 180)).save(buf, format="PNG")
     stamp_bytes = buf.getvalue()
 
     placements = [
-        {"page_index": 0, "x": 100, "y": 100, "width": 40, "height": 40},
-        {"page_index": 1, "x": 100, "y": 100, "width": 80, "height": 80},
+        {"page_index": 0, "x": 40, "y": 40, "width": 40, "height": 40},
+        {"page_index": 1, "x": 200, "y": 500, "width": 40, "height": 40},
+        {"page_index": 2, "x": 40, "y": 40, "width": 80, "height": 80},
     ]
-    result_bytes, _, _ = apply_sellador(
-        _blank_pdf(2),
+    result_bytes, page_indices, seed = apply_sellador(
+        _blank_pdf(3),
         stamp_bytes,
-        stamp_count=2,
+        stamp_count=3,
         x=0, y=0, width=40, height=40,
         seed=11,
         stamp_placements=placements,
     )
 
-    pages = PdfReader(BytesIO(result_bytes)).pages
-    dims_page0 = _stamp_xobject_dims(pages[0])
-    dims_page1 = _stamp_xobject_dims(pages[1])
-
-    expected0 = _prepare_stamp_image(stamp_bytes, 40.0, 40.0)[0].size
-    expected1 = _prepare_stamp_image(stamp_bytes, 80.0, 80.0)[0].size
-    assert dims_page0 == expected0
-    assert dims_page1 == expected1
-    assert dims_page0 != dims_page1
+    assert page_indices == [0, 1, 2]
+    assert seed == 11
+    with pymupdf.open(stream=result_bytes, filetype="pdf") as doc:
+        assert len(doc) == 3
+        half_pixel_in_points = 0.5 * 72 / 300
+        expected = [
+            ((40, 40, 80, 80), 167),
+            ((200, 500, 240, 540), 167),
+            ((40, 40, 120, 120), 333),
+        ]
+        for page, (bounds, pixels) in zip(doc, expected, strict=True):
+            (image,) = page.get_image_info()
+            assert image["bbox"] == pytest.approx(bounds, abs=half_pixel_in_points)
+            assert (image["width"], image["height"]) == (pixels, pixels)
 
 
 def test_apply_sellador_dedup_reuses_stamp_for_same_size() -> None:
@@ -306,7 +282,8 @@ def test_apply_sellador_dedup_reuses_stamp_for_same_size() -> None:
 
     assert calls["count"] == 1
     pages = PdfReader(BytesIO(out)).pages
-    assert all(_stamp_xobject_dims(p) is not None for p in pages)
+    assert len(pages) == n
+    assert all(len(page.images) == 1 for page in pages)
 
 
 def test_sellador_apply_from_paths(tmp_path) -> None:

@@ -34,7 +34,6 @@ function run() {
   const prodScriptSources = prodCsp.match(/(?:^|;)\s*script-src\s+([^;]+)/)?.[1] ?? '';
   assert(prodScriptSources.trim() === "'self'", 'production scripts are restricted to self');
   const prodFrameSources = prodCsp.match(/(?:^|;)\s*frame-src\s+([^;]+)/)?.[1] ?? '';
-  assert(prodFrameSources.includes("'self'"), 'production frames include self');
   assert(
     prodFrameSources.includes("'self'") && prodFrameSources.includes('${previewFrameSrc}'),
     'production frames include self and the preview frame sources',

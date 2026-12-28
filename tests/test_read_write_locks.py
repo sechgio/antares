@@ -18,22 +18,6 @@ def _setup(db_path) -> None:
 
 
 class TestReadPool:
-    def test_pool_lectura_es_conexion_distinta(self, tmp_path, monkeypatch) -> None:
-        db_file = tmp_path / "test.db"
-        monkeypatch.setattr(db, "get_db_path", lambda: db_file)
-        monkeypatch.setattr(
-            "backend.core.config_fields._config_file",
-            lambda: tmp_path / "fields_config.json",
-        )
-        _setup(db_file)
-
-        try:
-            read_conn = db._get_read_connection()
-            write_conn = db._get_connection()
-            assert read_conn is not write_conn
-        finally:
-            close_connection()
-
     def test_lecturas_y_escrituras_concurrentes_no_fallan(self, tmp_path, monkeypatch) -> None:
         db_file = tmp_path / "test.db"
         monkeypatch.setattr(db, "get_db_path", lambda: db_file)
@@ -44,7 +28,6 @@ class TestReadPool:
         _setup(db_file)
 
         errors: list[Exception] = []
-        reads_done = threading.Event()
 
         def reader() -> None:
             try:
@@ -54,8 +37,6 @@ class TestReadPool:
                         errors.append(RuntimeError("lectura no encontró A1"))
             except Exception as exc:
                 errors.append(exc)
-            finally:
-                reads_done.set()
 
         threads = [threading.Thread(target=reader) for _ in range(2)]
         for t in threads:
@@ -75,7 +56,8 @@ class TestReadPool:
 
         try:
             assert not errors, f"errores de lectura: {errors}"
-            assert reads_done.is_set()
+            assert all(not thread.is_alive() for thread in threads)
+            assert db._get_read_connection() is not db._get_connection()
             rows = db.obtener_todos()
             assert len(rows) == 61
         finally:

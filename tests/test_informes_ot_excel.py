@@ -213,22 +213,6 @@ def source(tmp_path: Path):
     return template, book
 
 
-def test_warmup_only_starts_excel_once_and_reuses_it_for_the_first_preview(automation, source):
-    app = _app()
-    automation.client.CreateObject.return_value = app
-    pdf._worker.warm_up()
-    pdf._worker.warm_up()
-    automation.client.CreateObject.assert_called_once()
-    app.Workbooks.Open.assert_not_called()
-    template, _ = source
-    params = {"template": str(template), "cuadro": str(template), "files": []}
-    preview({**params, "items": inspect(params)["rows"]})
-    automation.client.CreateObject.assert_called_once()
-    app.Workbooks.Open.assert_called_once()
-    pdf.close_excel()
-    app.Quit.assert_called_once()
-
-
 def test_export_releases_excel_before_reporting_success(tmp_path: Path, automation, source):
     template, _ = source
     app = _app()
@@ -245,14 +229,22 @@ def test_export_releases_excel_before_reporting_success(tmp_path: Path, automati
     automation.CoUninitialize.assert_called_once_with()
 
 
-def test_export_uses_preview_pdf_until_contents_change(tmp_path: Path, automation, source):
+def test_warmup_and_export_reuse_preview_until_contents_change(tmp_path: Path, automation, source):
     template, book = source
     app = _app()
     automation.client.CreateObject.return_value = app
     params = {"template": str(template), "cuadro": str(template), "files": [], "pdf_preview": True}
     params["items"] = inspect(params)["rows"]
+    pdf._worker.warm_up()
+    pdf._worker.warm_up()
+    automation.client.CreateObject.assert_called_once()
+    app.Workbooks.Open.assert_not_called()
+
     first = preview(params)
+    automation.client.CreateObject.assert_called_once()
+    app.Workbooks.Open.assert_called_once()
     pdf.close_excel()
+    app.Quit.assert_called_once_with()
     assert preview(params)["pdf_base64"] == first["pdf_base64"]
     params.update(output_folder=str(tmp_path), format="pdf", mode="individual", zip=False)
     job = Job("cached", "informes_ot", params=params)

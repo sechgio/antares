@@ -37,12 +37,6 @@ def test_stamp_replaces_duplicated_ids() -> None:
     assert ids[0] == "a1" and ids[1] != "a1"
 
 
-def test_implicit_list_items_are_siblings() -> None:
-    outline = layers.outline(layers.stamp(BOARD))
-    items = [line for line in outline.splitlines() if line.strip().startswith("li ")]
-    assert len({line.index("li") for line in items}) == 1
-
-
 def test_operations_edit_by_id() -> None:
     stamped = layers.stamp(BOARD)
     div, h1, paragraph = _ids(stamped)[:3]
@@ -113,6 +107,11 @@ def test_find_and_outline() -> None:
     assert found["total"] == 1 and found["matches"][0]["tag"] == "b"
     outline = layers.outline(stamped, depth=1)
     assert outline.splitlines()[0].startswith("div ") and "+4 hijos" in outline
+
+    outline = layers.outline(stamped)
+    items = [line for line in outline.splitlines() if line.strip().startswith("li ")]
+    assert len(items) == 2
+    assert len({line.index("li") for line in items}) == 1
 
 
 def test_frame_document_matches_the_editor_frame() -> None:

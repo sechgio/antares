@@ -71,6 +71,12 @@ def test_preparation_matches_nested_identifiers_and_manual_corrections(batch):
     assert updated["contexts"][1]["data"]["DIRECCION"] == "Corrección"
     assert updated["contexts"][0]["data"]["CENTRO"] == "Centro común"
     assert updated["fingerprint"] != result["fingerprint"]
+
+    image = batch[1] / "200_segunda.png"
+    os.utime(image, (time.time() - 3600, time.time() - 3600))
+    assert not guided._render_pdf(result["pdf_args"])["ready"]
+    retimed = guided._read_images(batch[3])
+    assert retimed["ready"] and retimed["fingerprint"] != result["fingerprint"]
     assert not list(batch[2].iterdir())
 
 
@@ -265,15 +271,6 @@ def test_rejects_unsigned_paths_traversal_and_changed_photos(batch):
     Image.new("RGB", (24, 24), "blue").save(batch[1] / "200_segunda.png")
     assert not guided._render_pdf(prepared["pdf_args"])["ready"]
     assert not list(batch[2].iterdir())
-
-
-def test_photo_dates_are_part_of_the_output_version(batch):
-    prepared = complete(batch)
-    image = batch[1] / "200_segunda.png"
-    os.utime(image, (time.time() - 3600, time.time() - 3600))
-    assert not guided._render_pdf(prepared["pdf_args"])["ready"]
-    updated = guided._read_images(batch[3])
-    assert updated["ready"] and updated["fingerprint"] != prepared["fingerprint"]
 
 
 def test_individual_export_renders_whole_batch_before_writing(batch, monkeypatch):

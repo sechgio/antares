@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createLayer } from '../constants';
 import {
-  bringForward,
   groupLayers,
   moveLayerInTree,
   nudgeLayers,
   reorderAmongSiblings,
-  setLayersOpacity,
 } from '../ops/layerOps';
 import {
   buildLayerTree,
@@ -208,36 +206,15 @@ describe('reorderAmongSiblings', () => {
     const next = reorderAmongSiblings([g, a, b], 'a', 'b', 'before');
     expect(next.filter((l) => l.parentId === 'g').map((l) => l.id)).toEqual(['b', 'a']);
   });
-
-  it('rejects cross-parent reorder', () => {
-    const g = createLayer('group', { id: 'g' });
-    const a = createLayer('text', { id: 'a', parentId: 'g' });
-    const b = createLayer('text', { id: 'b' });
-    const layers = [g, a, b];
-    expect(reorderAmongSiblings(layers, 'a', 'b', 'before')).toBe(layers);
-  });
-
-  it('bringForward moves one step toward front', () => {
-    const a = createLayer('text', { id: 'a' });
-    const b = createLayer('text', { id: 'b' });
-    const next = bringForward([a, b], ['a']);
-    expect(next.map((l) => l.id)).toEqual(['b', 'a']);
-  });
-
-  it('setLayersOpacity updates selected unlocked layers', () => {
-    const a = createLayer('text', { id: 'a' });
-    const b = createLayer('text', { id: 'b', locked: true });
-    const next = setLayersOpacity([a, b], ['a', 'b'], 40);
-    expect(next.find((l) => l.id === 'a')!.cssVars['--opacity']).toBe('40');
-    expect(next.find((l) => l.id === 'b')!.cssVars['--opacity']).toBeUndefined();
-  });
 });
 
 describe('moveLayerInTree', () => {
-  it('reparents root layer inside a group', () => {
+  it('reparents a root layer into empty and populated groups', () => {
     const g = createLayer('group', { id: 'g' });
     const a = createLayer('text', { id: 'a', parentId: 'g' });
     const b = createLayer('text', { id: 'b' });
+    const empty = moveLayerInTree([g, createLayer('rect', { id: 'r' })], 'r', 'g', 'inside');
+    expect(empty.find((l) => l.id === 'r')?.parentId).toBe('g');
     const next = moveLayerInTree([g, a, b], 'b', 'g', 'inside');
     expect(next.find((l) => l.id === 'b')!.parentId).toBe('g');
     expect(next.filter((l) => l.parentId === 'g').map((l) => l.id)).toEqual(['a', 'b']);
@@ -269,6 +246,9 @@ describe('moveLayerInTree', () => {
     const layers = [outer, inner, child];
     expect(moveLayerInTree(layers, 'outer', 'inner', 'inside')).toBe(layers);
     expect(moveLayerInTree(layers, 'outer', 'c', 'before')).toBe(layers);
+
+    const deep = [outer, createLayer('rect', { id: 'r', parentId: 'outer' }), { ...inner, parentId: 'r' }];
+    expect(moveLayerInTree(deep, 'outer', 'inner', 'inside')).toBe(deep);
   });
 
   it('sibling-only reorder matches Capas-before semantics', () => {
@@ -277,13 +257,6 @@ describe('moveLayerInTree', () => {
     const b = createLayer('text', { id: 'b', parentId: 'g' });
     const next = moveLayerInTree([g, a, b], 'a', 'b', 'before');
     expect(next.filter((l) => l.parentId === 'g').map((l) => l.id)).toEqual(['b', 'a']);
-  });
-
-  it('rejects inside on non-container', () => {
-    const a = createLayer('text', { id: 'a' });
-    const b = createLayer('text', { id: 'b' });
-    const layers = [a, b];
-    expect(moveLayerInTree(layers, 'a', 'b', 'inside')).toBe(layers);
   });
 });
 

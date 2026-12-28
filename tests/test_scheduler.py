@@ -70,7 +70,7 @@ def test_slot_freed_during_memory_probe_is_available_immediately(monkeypatch: py
         pool.shutdown(wait=True)
 
 
-def test_heavy_queue_is_bounded() -> None:
+def test_full_heavy_queue_rejects_heavy_but_allows_light_work() -> None:
     from backend.core.scheduler import SchedulerBusy, WorkScheduler
 
     release = threading.Event()
@@ -87,6 +87,7 @@ def test_heavy_queue_is_bounded() -> None:
         assert metrics["heavy_capacity"] == 2
         assert metrics["heavy_outstanding"] == 2
         assert metrics["heavy_rejected"] == 1
+        assert scheduler.submit_light(lambda: "ok").result(timeout=1) == "ok"
     finally:
         release.set()
         scheduler.shutdown(wait=True)
@@ -103,24 +104,6 @@ def test_light_work_runs_while_heavy_capacity_is_full() -> None:
         future = scheduler.submit_light(lambda: "ok")
 
         assert future.result(timeout=1) == "ok"
-    finally:
-        release.set()
-        scheduler.shutdown(wait=True)
-
-
-def test_light_work_does_not_wait_behind_queued_heavy_work() -> None:
-    from backend.core.scheduler import WorkScheduler
-
-    release = threading.Event()
-    scheduler = WorkScheduler(light_workers=1, heavy_workers=1, heavy_queue_limit=1)
-
-    try:
-        scheduler.submit_heavy(release.wait)
-        scheduler.submit_heavy(release.wait)
-
-        light = scheduler.submit_light(lambda: "ok")
-
-        assert light.result(timeout=1) == "ok"
     finally:
         release.set()
         scheduler.shutdown(wait=True)
@@ -331,38 +314,21 @@ def _stub_psutil(monkeypatch, available_bytes: int) -> None:
     monkeypatch.setitem(__import__('sys').modules, 'psutil', _Psutil())
 
 
-def test_detect_limits_allows_8_heavy_on_high_ram(monkeypatch) -> None:
+def test_detect_limits_adjusts_heavy_workers_and_queues_to_available_ram(monkeypatch) -> None:
     from backend.core import scheduler as sched
 
-    monkeypatch.setattr(sched.os, 'cpu_count', lambda: 16)
-
-    _stub_psutil(monkeypatch, 20 * (1024 ** 3))
+    monkeypatch.setattr(sched.os, "cpu_count", lambda: 16)
+    _stub_psutil(monkeypatch, 20 * 1024**3)
     _light, heavy, queue, light_queue = sched._detect_limits()
-    assert heavy <= 8
-    assert heavy >= 2
-    assert heavy == 8, f'expected heavy_workers=8 on high RAM, got {heavy}'
+    assert heavy == 8
     assert queue >= heavy
     assert light_queue >= 16
 
+    _stub_psutil(monkeypatch, 10 * 1024**3)
+    assert 1 <= sched._detect_limits()[1] <= 6
 
-def test_detect_limits_caps_at_6_below_16gb(monkeypatch) -> None:
-    from backend.core import scheduler as sched
-
-    monkeypatch.setattr(sched.os, 'cpu_count', lambda: 16)
-
-    _stub_psutil(monkeypatch, 10 * (1024 ** 3))
-    _light, heavy, _queue, _light_queue = sched._detect_limits()
-    assert heavy <= 6
-
-
-def test_detect_limits_allows_one_heavy_worker_when_ram_is_low(monkeypatch) -> None:
-    from backend.core import scheduler as sched
-
-    monkeypatch.setattr(sched.os, 'cpu_count', lambda: 16)
-
-    _stub_psutil(monkeypatch, 512 * 1024 ** 2)
+    _stub_psutil(monkeypatch, 512 * 1024**2)
     _light, heavy, queue, _light_queue = sched._detect_limits()
-
     assert heavy == 1
     assert queue == 2
 

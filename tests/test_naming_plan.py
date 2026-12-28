@@ -7,28 +7,6 @@ from backend.core.renamer import RenamerEngine
 from backend.handlers import conversion, conversion_job
 
 
-def test_resolve_rename_plan_key_column_prefiere_stem(monkeypatch, tmp_path) -> None:
-    files = [str(tmp_path / n) for n in ("PLAN_001.jpg", "PLAN_002.jpg")]
-    for f in files:
-        Path(f).write_text("x")
-
-    catalog = {
-        "PLAN": {"sgio": "SGIO_P1"},
-        "PLAN_001": {"sgio": "SGIO_P2"},
-    }
-    monkeypatch.setattr("backend.core.database.buscar_por_columna", lambda _keys, _col: catalog)
-
-    engine = RenamerEngine("{sgio}_{seq}{ext}", 1, sequence_mode="filename")
-    plan = resolve_rename_plan(files, engine, key_column="nis")
-
-    assert plan.items == [
-        (files[0], "SGIO_P2_1.jpg", True),
-        (files[1], "SGIO_P1_002.jpg", True),
-    ]
-    assert plan.codigos_manuales == {"PLAN_001.jpg": "PLAN_001", "PLAN_002.jpg": "PLAN"}
-    assert plan.file_seqs == {"PLAN_001.jpg": "1", "PLAN_002.jpg": "002"}
-
-
 def test_resolve_rename_plan_lote_con_grupos_y_lookup(tmp_path) -> None:
     files = [str(tmp_path / n) for n in ("L1_1.jpg", "L2_5.jpg")]
     catalog = {"L1": {"sgio": "SGIO_A"}, "L2_5": {"sgio": "SGIO_B"}}
@@ -47,7 +25,7 @@ def test_resolve_rename_plan_lote_con_grupos_y_lookup(tmp_path) -> None:
     assert plan.lookup("L1") == {"sgio": "SGIO_A"}
 
 
-def test_parity_preview_vs_process_key_column(monkeypatch, tmp_path) -> None:
+def test_key_column_plan_prefers_stem_and_matches_preview_and_process(monkeypatch, tmp_path) -> None:
     names = ("PLAN_001.jpg", "PLAN_002.jpg", "SOLO_7.jpg")
     files = [str(tmp_path / n) for n in names]
     for f in files:
@@ -63,6 +41,12 @@ def test_parity_preview_vs_process_key_column(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr("backend.core.config_fields.get_field_names", lambda: ["nis", "sgio"])
 
     patron = "{sgio}_{seq}{ext}"
+    expected = ["SGIO_P2_1.jpg", "SGIO_P1_002.jpg", "SGIO_S_7.jpg"]
+    plan = resolve_rename_plan(files, RenamerEngine(patron, 1, sequence_mode="filename"), key_column="nis")
+    assert plan.items == [(path, name, True) for path, name in zip(files, expected, strict=True)]
+    assert plan.codigos_manuales == {"PLAN_001.jpg": "PLAN_001", "PLAN_002.jpg": "PLAN", "SOLO_7.jpg": "SOLO"}
+    assert plan.file_seqs == {"PLAN_001.jpg": "1", "PLAN_002.jpg": "002", "SOLO_7.jpg": "7"}
+
     preview_result = conversion.preview({
         "files": files,
         "patron": patron,
@@ -84,7 +68,7 @@ def test_parity_preview_vs_process_key_column(monkeypatch, tmp_path) -> None:
     preview_names = [item["nuevo"] for item in preview_result["preview"]]
     process_names = [task[1].name for task in tasks]
     assert preview_names == process_names
-    assert preview_names == ["SGIO_P2_1.jpg", "SGIO_P1_002.jpg", "SGIO_S_7.jpg"]
+    assert preview_names == expected
 
 
 def test_parity_preview_vs_process_lote_record(monkeypatch, tmp_path) -> None:

@@ -4,9 +4,10 @@ import BottomToolbar from '../editor/BottomToolbar';
 
 describe('BottomToolbar discoverability', () => {
   it('shows names for the primary tools while preserving accessible controls', () => {
+    const onTool = vi.fn();
     render(
       <div className="canvas-app">
-        <BottomToolbar tool="select" onTool={vi.fn()} />
+        <BottomToolbar tool="select" onTool={onTool} />
       </div>,
     );
 
@@ -17,22 +18,12 @@ describe('BottomToolbar discoverability', () => {
     expect(screen.getByText('Campo Excel')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Seleccionar' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('canvas-toolbar-dock')).toHaveClass('top-3');
-  });
-
-  it('keeps visible labels connected to the existing tool callback', () => {
-    const onTool = vi.fn();
-    render(
-      <div className="canvas-app">
-        <BottomToolbar tool="select" onTool={onTool} />
-      </div>,
-    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Texto' }));
-
     expect(onTool).toHaveBeenCalledWith('text');
   });
 
-  it('groups less frequent insertion tools behind a Figma-like overflow menu', () => {
+  it('closes the tools menu on Escape and after choosing a tool', () => {
     const onTool = vi.fn();
     render(
       <div className="canvas-app">
@@ -47,6 +38,10 @@ describe('BottomToolbar discoverability', () => {
     expect(screen.getByRole('menu', { name: 'Más herramientas' })).toBeVisible();
     expect(screen.getByText('Contenido')).toBeVisible();
     expect(screen.getByText('Estructura')).toBeVisible();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Más herramientas' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Más herramientas' }));
 
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Cuadrícula' }));
 
@@ -67,19 +62,6 @@ describe('BottomToolbar discoverability', () => {
     fireEvent.click(moreButton);
 
     expect(screen.getByRole('menuitemradio', { name: 'Cuadrícula' })).toHaveAttribute('aria-checked', 'true');
-  });
-
-  it('closes the overflow menu with Escape', () => {
-    render(
-      <div className="canvas-app">
-        <BottomToolbar tool="select" onTool={vi.fn()} />
-      </div>,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Más herramientas' }));
-    fireEvent.keyDown(window, { key: 'Escape' });
-
-    expect(screen.queryByRole('menu', { name: 'Más herramientas' })).toBeNull();
   });
 
   it('lets the user move the toolbar to the top or bottom', () => {

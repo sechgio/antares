@@ -75,7 +75,10 @@ def test_fs_write_new_file_undo_deletes_it(store):
     _run(session_id, "call-1", "fs_write", {"path": "nuevo.txt", "content": "hola"}, source="rule")
 
     assert path.read_text(encoding="utf-8") == "hola"
-    receipt = next(item for item in _effects(session_id) if item["call_id"] == "call-1")
+    [receipt] = _effects(session_id)
+    assert receipt["call_id"] == "call-1"
+    assert "result" not in receipt
+    assert json.dumps(receipt)
     assert receipt["approval_source"] == "rule" and receipt["channel"] == "files"
     assert receipt["undo"]["available"] is True and receipt["undo"]["kind"] == "delete"
 
@@ -85,34 +88,23 @@ def test_fs_write_new_file_undo_deletes_it(store):
         _undo(session_id, "call-1")
 
 
-def test_fs_write_overwrite_undo_restores_previous_content(store):
+@pytest.mark.parametrize(("method", "params", "before", "after"), [
+    ("fs_write", {"content": "cambiado", "overwrite": True}, "original", "cambiado"),
+    ("fs_edit", {"old": "antes", "new": "después"}, "antes", "después"),
+])
+def test_undo_restores_existing_file(store, method, params, before, after):
     session_id = seed_session(store)["id"]
     path = store.drafts_dir(session_id) / "existente.txt"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("original", encoding="utf-8")
-    _read(store, session_id, "existente.txt")
+    path.write_text(before, encoding="utf-8")
+    _read(store, session_id, path.name)
 
-    _run(session_id, "call-2", "fs_write",
-         {"path": "existente.txt", "content": "cambiado", "overwrite": True})
-    assert path.read_text(encoding="utf-8") == "cambiado"
-
-    _undo(session_id, "call-2")
-    assert path.read_text(encoding="utf-8") == "original"
-
-
-def test_fs_edit_undo_restores_previous_content(store):
-    session_id = seed_session(store)["id"]
-    path = store.drafts_dir(session_id) / "editable.txt"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("antes", encoding="utf-8")
-    _read(store, session_id, "editable.txt")
-
-    _run(session_id, "call-3", "fs_edit",
-         {"path": "editable.txt", "old": "antes", "new": "después"})
-    assert path.read_text(encoding="utf-8") == "después"
-
-    _undo(session_id, "call-3")
-    assert path.read_text(encoding="utf-8") == "antes"
+    _run(session_id, "change", method, {"path": path.name, **params})
+    assert path.read_text(encoding="utf-8") == after
+    [receipt] = _effects(session_id)
+    assert receipt["approval_source"] == "manual"
+    assert _undo(session_id, "change")["undone"] is True
+    assert path.read_text(encoding="utf-8") == before
 
 
 def test_undo_refuses_to_overwrite_later_changes(store):
@@ -129,18 +121,6 @@ def test_undo_refuses_to_overwrite_later_changes(store):
     with pytest.raises(ValidationError):
         _undo(session_id, "call-4")
     assert path.read_text(encoding="utf-8") == "cambio externo"
-
-
-def test_effects_expose_receipt_without_raw_result(store):
-    session_id = seed_session(store)["id"]
-    _run(session_id, "call-5", "fs_write", {"path": "recibo.txt", "content": "ok"})
-
-    [receipt] = _effects(session_id)
-    assert receipt["call_id"] == "call-5"
-    assert receipt["approval_source"] == "manual"
-    assert receipt["undo"]["kind"] == "delete"
-    assert "result" not in receipt
-    assert json.dumps(receipt)
 
 
 def _draft(store: agent.AgentStore, session_id: str, content: str) -> Path:
@@ -252,34 +232,25 @@ def test_restart_reconciles_an_uncertain_write_that_finished(store, tmp_path, mo
     assert target.read_text(encoding="utf-8") == "antes"
 
 
-def test_restart_disables_undo_without_a_verified_result(store, tmp_path):
-    target = tmp_path / "sin-confirmar.txt"
+@pytest.mark.parametrize(("changed", "reason"), [(False, "sin confirmar"), (True, "no coincide")])
+def test_restart_disables_undo_for_uncertain_writes(store, tmp_path, changed, reason):
+    target = tmp_path / "archivo.txt"
     target.write_text("antes", encoding="utf-8")
-    _claim_write(store, "unverified", target)
+    _claim_write(store, "write", target)
+    if changed:
+        target.write_text("del agente", encoding="utf-8")
+        record = store.get_dispatch("s1", "write")
+        store.undo_finish("s1", "write", str(record["op_id"]))
+        target.write_text("externo", encoding="utf-8")
 
     reloaded = agent.AgentStore(tmp_path)
-    record = reloaded.get_dispatch("s1", "unverified")
+    record = reloaded.get_dispatch("s1", "write")
     assert record["status"] == "uncertain"
     assert record["undo"]["available"] is False
-    assert "sin confirmar" in record["undo"]["reason"]
-    with pytest.raises(ValueError, match="sin confirmar"):
-        reloaded.undo_effect("s1", "unverified")
-
-
-def test_restart_disables_undo_when_the_file_changed_after_the_write(store, tmp_path):
-    target = tmp_path / "cambiado.txt"
-    target.write_text("antes", encoding="utf-8")
-    _claim_write(store, "changed", target)
-    target.write_text("del agente", encoding="utf-8")
-    record = store.get_dispatch("s1", "changed")
-    store.undo_finish("s1", "changed", str(record["op_id"]))
-    target.write_text("externo", encoding="utf-8")
-
-    reloaded = agent.AgentStore(tmp_path)
-    record = reloaded.get_dispatch("s1", "changed")
-    assert record["status"] == "uncertain"
-    assert record["undo"]["available"] is False
-    assert "no coincide" in record["undo"]["reason"]
+    assert reason in record["undo"]["reason"]
+    with pytest.raises(ValueError, match=reason):
+        reloaded.undo_effect("s1", "write")
+    assert target.read_text(encoding="utf-8") == ("externo" if changed else "antes")
 
 
 def test_restart_prunes_old_snapshots_and_disables_their_undo(store, tmp_path):

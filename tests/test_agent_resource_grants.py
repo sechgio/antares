@@ -70,6 +70,9 @@ def test_human_path_grants_read_of_that_file_only(store, executed, pdf, tmp_path
     other = pdf.parent / "otro.pdf"
     other.write_bytes(b"%PDF otro")
     assert _grant([pdf])["granted"] == [os.path.realpath(pdf)]
+    reopened = agent.AgentStore(tmp_path / "agent")
+    [persisted] = reopened.grants_for("s1").values()
+    assert persisted["path"] == os.path.realpath(pdf)
     params = {"pdf_path": str(pdf)}
     assert _run("c1", params, _approve("c1", params)) == {"ok": True}
     assert executed == [params]
@@ -160,12 +163,6 @@ def test_revoked_grants_block_execution(store, executed, pdf):
     result = _run("c1", params, approval_id)
     assert "no está autorizado" in result["error"]
     assert executed == []
-
-
-def test_grants_survive_restart(store, pdf, tmp_path):
-    _grant([pdf])
-    reopened = agent.AgentStore(tmp_path / "agent")
-    assert next(iter(reopened.grants_for("s1").values()))["path"] == os.path.realpath(pdf)
 
 
 def test_grant_and_approval_methods_are_never_agent_tools():

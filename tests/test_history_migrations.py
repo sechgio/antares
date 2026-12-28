@@ -115,6 +115,7 @@ class TestHistorialMigrations:
         assert "idx_historial_ts" in index_names
         assert "idx_historial_run_type" in index_names
         assert conn.execute("SELECT COUNT(*) FROM historial_save_receipts").fetchone()[0] == 0
+        assert manager.apply_all(HISTORIAL_MIGRATIONS) == []
 
     def test_existing_data_preserved_across_migrations(self, conn: sqlite3.Connection) -> None:
         conn.execute(
@@ -156,10 +157,3 @@ class TestHistorialMigrations:
         assert row["app_version"] is None
         assert row["duration_ms"] is None
         assert row["schema_version"] == 0
-
-    def test_idempotent_run_does_not_reapply(self, conn: sqlite3.Connection) -> None:
-        from backend.core.history import HISTORIAL_MIGRATIONS
-
-        manager = MigrationManager(conn)
-        manager.apply_all(HISTORIAL_MIGRATIONS)
-        assert manager.apply_all(HISTORIAL_MIGRATIONS) == []

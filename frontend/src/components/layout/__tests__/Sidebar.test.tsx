@@ -70,11 +70,13 @@ describe('Sidebar', () => {
     expect(onTabChange).toHaveBeenCalledWith('espacios');
   });
 
-  it('does not render the removed sidebar search shortcut', () => {
+  it('omits obsolete search shortcuts and non-navigation items', () => {
     renderSidebar();
 
     expect(screen.queryByText('Buscar')).not.toBeInTheDocument();
     expect(screen.queryByText('Ctrl+K')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Historial' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Apariencia' })).not.toBeInTheDocument();
   });
 
   it('renders the panel toggle with the expected label and tooltip', () => {
@@ -206,16 +208,6 @@ describe('Sidebar', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('collapses instantly when toggled with Ctrl+B', () => {
-    renderSidebar();
-    const heading = screen.getByRole('heading', { name: 'Producción' });
-
-    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
-
-    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-expanded', 'false');
-    expect(heading).not.toBeInTheDocument();
   });
 
   it('collapses the panel when clicking the group already shown', () => {
@@ -373,21 +365,22 @@ describe('Sidebar', () => {
     }
   });
 
-  it('toggles the panel with Ctrl+B', () => {
-    renderSidebar();
-
+  it('starts hidden and toggles instantly with Ctrl+B', () => {
+    renderSidebar({ expanded: false });
     const sidebar = screen.getByTestId('app-sidebar');
-    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    const toggle = () => fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
     expect(sidebar).toHaveAttribute('data-expanded', 'false');
 
-    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    toggle();
+    const heading = screen.getByRole('heading', { name: 'Producción' });
     expect(sidebar).toHaveAttribute('data-expanded', 'true');
-  });
 
-  it('starts with the panel hidden', () => {
-    renderSidebar({ expanded: false });
+    toggle();
+    expect(sidebar).toHaveAttribute('data-expanded', 'false');
+    expect(heading).not.toBeInTheDocument();
 
-    expect(screen.getByTestId('app-sidebar')).toHaveAttribute('data-expanded', 'false');
+    toggle();
+    expect(sidebar).toHaveAttribute('data-expanded', 'true');
   });
 
   it('calls onTabChange when a navigation item is clicked', () => {
@@ -396,13 +389,6 @@ describe('Sidebar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Conversión' }));
     expect(onTabChange).toHaveBeenCalledWith('convert');
-  });
-
-  it('does not render history or appearance as sidebar navigation items', () => {
-    renderSidebar();
-
-    expect(screen.queryByRole('button', { name: 'Historial' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Apariencia' })).not.toBeInTheDocument();
   });
 
   it('opens the account menu with the user identity', () => {
@@ -417,25 +403,18 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('sidebar-account-button')).toHaveTextContent('TU');
   });
 
-  it('opens settings from the account menu and closes it', () => {
+  it('lists supported account entries and closes the menu when opening settings', () => {
     const onOpenSettings = vi.fn();
     renderSidebar({ onOpenSettings });
 
     fireEvent.click(screen.getByTestId('sidebar-account-button'));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Configuración' }));
-
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('sidebar-account-menu')).not.toBeInTheDocument();
-  });
-
-  it('lists only the account menu entries the app supports', () => {
-    renderSidebar({ onOpenSettings: vi.fn() });
-
-    fireEvent.click(screen.getByTestId('sidebar-account-button'));
     const items = screen.getAllByRole('menuitem').map((node) => node.textContent);
-
     expect(items).toEqual(['Cuenta', 'Configuración', 'Cerrar sesión']);
     expect(screen.getByRole('menuitem', { name: 'Cuenta' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Configuración' }));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('sidebar-account-menu')).not.toBeInTheDocument();
   });
 
   it('shows a failed sign-out and lets the user retry', async () => {

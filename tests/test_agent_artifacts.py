@@ -283,21 +283,6 @@ def test_image_preview_checks_the_exact_bytes_it_renders(tmp_path, monkeypatch):
         artifacts.action(store, "s1", {"artifact_id": artifact["id"], "file_index": 0, "action": "preview"})
 
 
-def test_registering_an_artifact_records_a_restorable_revision(tmp_path):
-    store = agent.AgentStore(tmp_path / "agent")
-    root = store.drafts_dir("s1")
-    root.mkdir(parents=True)
-    path = root / "sample.pdf"
-    with pymupdf.open() as pdf:
-        pdf.new_page()
-        pdf.save(path)
-    artifact = store.add_artifact("s1", documents.native_artifact({"saved_path": str(path)}, root, "a1"))
-    listed = artifacts.action(store, "s1", {"artifact_id": artifact["id"], "action": "versions"})
-    assert len(listed["revisions"]) == 1
-    assert listed["revisions"][0]["revision"] == 1
-    assert listed["revisions"][0]["provenance"]["session_id"] == "s1"
-
-
 def test_restore_recovers_exact_bytes_and_updates_the_record(tmp_path):
     store = agent.AgentStore(tmp_path / "agent")
     root = store.drafts_dir("s1")
@@ -332,18 +317,16 @@ def test_restore_recovers_exact_bytes_and_updates_the_record(tmp_path):
     assert json.loads(path.read_text(encoding="utf-8"))["content"][0]["text"] == "versión dos"
 
 
-def test_restore_rejects_foreign_sessions_and_bad_revisions(tmp_path):
-    store = agent.AgentStore(tmp_path / "agent")
-    root = store.drafts_dir("s1")
-    root.mkdir(parents=True)
-    path = root / "sample.pdf"
-    with pymupdf.open() as pdf:
-        pdf.new_page()
-        pdf.save(path)
-    artifact = store.add_artifact("s1", documents.native_artifact({"saved_path": str(path)}, root, "a1"))
+def test_restore_rejects_foreign_sessions_and_bad_revisions(sample):
+    store, _, params = sample
+    artifact_id = params["artifact_id"]
+    listed = artifacts.action(store, "s1", {"artifact_id": artifact_id, "action": "versions"})
+    assert len(listed["revisions"]) == 1
+    assert listed["revisions"][0]["revision"] == 1
+    assert listed["revisions"][0]["provenance"]["session_id"] == "s1"
     with pytest.raises(ValueError, match="conversación"):
-        artifacts.action(store, "s2", {"artifact_id": artifact["id"], "action": "versions"})
+        artifacts.action(store, "s2", {"artifact_id": artifact_id, "action": "versions"})
     with pytest.raises(ValueError, match="revisión exacta"):
-        artifacts.action(store, "s1", {"artifact_id": artifact["id"], "action": "restore"})
+        artifacts.action(store, "s1", {"artifact_id": artifact_id, "action": "restore"})
     with pytest.raises(ValueError, match="no existe"):
-        artifacts.action(store, "s1", {"artifact_id": artifact["id"], "action": "restore", "revision": 99})
+        artifacts.action(store, "s1", {"artifact_id": artifact_id, "action": "restore", "revision": 99})

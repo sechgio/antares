@@ -1,5 +1,6 @@
 
 
+const { deepEqual } = require('node:assert/strict');
 const { assertOrExit: assert } = require('./helpers/harness');
 
 const {
@@ -45,9 +46,6 @@ for (const [name, expected] of [
   assert(extractNis(name) === expected, `conserva extracción NIS: ${name}`);
 }
 
-assert(extractSlot('6553447_1.jpg') === 1, 'slot _1');
-assert(extractSlot('6553447-2.jpeg') === 2, 'slot -2');
-assert(extractSlot('6553447-3C.png') === 3, 'slot -3C');
 assert(extractSlot('6553447_1A.jpg') === 1, 'slot _1A');
 assert(extractSlot('6553447.jpg') === null, 'sin slot');
 
@@ -66,7 +64,7 @@ assert(map['6553447']?.count === 3, 'cuenta 3 imágenes del mismo NIS con format
 assert(map['6553447']?.estado === undefined, 'estado se calcula fuera del map');
 assert(computeEstado(map['6553447'].count) === '🟢 COMPLETO', '3 archivos = COMPLETO');
 assert(map['6553447'].folders.includes('Carpeta A'), 'registra carpeta');
-assert(map['6553447'].files.map((file) => file.slot).join(',') === '1,2,3', 'slots por archivo conservan orden');
+deepEqual(map['6553447'].files.map((file) => file.slot), [1, 2, 3], 'slots por archivo conservan orden');
 assert(map['6553447'].slots.join(',') === '1,2,3', 'slots agregados coinciden con los archivos');
 assert(map['9999999']?.count === 1, 'otro NIS separado');
 assert(!map['noise'], 'ignora nombres sin NIS');

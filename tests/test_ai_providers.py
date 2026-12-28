@@ -66,10 +66,20 @@ def test_config_merge_keeps_key_only_within_the_same_origin(tmp_path, monkeypatc
     assert ai_providers.get_config("openai")["api_key"] == "sk-2"
 
 
-def test_base_url_validated(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("url", "message"), [
+    ("file:///etc/passwd", "http"),
+    ("https://", "URL"),
+    ("https:///v1", "URL"),
+    ("https://host:bad/v1", "URL"),
+    ("https://user:secret@host/v1", "URL"),
+    ("https://host/v1?key=secret", "URL"),
+    ("https://host/v1#fragment", "URL"),
+])
+def test_invalid_base_url_rejected_before_saving(tmp_path, monkeypatch, url, message):
     monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
-    with pytest.raises(ValueError, match="http"):
-        ai_providers.put_config("openai", {"base_url": "file:///etc/passwd"})
+    with pytest.raises(ValueError, match=message):
+        ai_providers.put_config("openai", {"api_key": "test-key", "base_url": url})
+    assert ai_providers.get_config("openai") is None
 
 
 def test_unknown_provider_rejected():
@@ -79,7 +89,7 @@ def test_unknown_provider_rejected():
         ai_providers.status("nope")
 
 
-def test_status_counts_models(tmp_path, monkeypatch):
+def test_status_counts_models_and_normalizes_ids(tmp_path, monkeypatch):
     monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
     ai_providers.put_config("openai", {"api_key": "sk-x"})
     seen = {}
@@ -87,11 +97,12 @@ def test_status_counts_models(tmp_path, monkeypatch):
     def fake_get(url, headers):
         seen["url"] = url
         seen["headers"] = headers
-        return {"data": [{"id": "gpt-4o"}, {"id": "gpt-4o-mini"}]}
+        return {"data": [{"id": "gpt-4o"}, {"id": " gpt-4o "}, {"id": "gpt-4o"}, {"id": ""}, {}, "gpt-5"]}
 
     monkeypatch.setattr(ai_providers, "_get_json", fake_get)
     st = ai_providers.status("openai")
-    assert st["reachable"] is True and st["models_count"] == 2
+    assert st["reachable"] is True and st["models_count"] == 6
+    assert st["models"] == ["gpt-4o", "gpt-5"]
     assert seen["url"] == "https://api.openai.com/v1/models"
     assert seen["headers"]["Authorization"] == "Bearer sk-x"
 
@@ -117,6 +128,7 @@ def test_status_missing_key(tmp_path, monkeypatch):
     st = ai_providers.status("openai")
     assert st["reachable"] is False
     assert "API key" in st["error"]
+    assert st["models"] == []
 
 
 def test_status_ollama_no_key_needed(tmp_path, monkeypatch):
@@ -127,11 +139,12 @@ def test_status_ollama_no_key_needed(tmp_path, monkeypatch):
     def fake_get(url, headers):
         seen["url"] = url
         seen["headers"] = headers
-        return {"models": [{"name": "llama3.1"}]}
+        return {"models": [{"name": "llama3.1:latest"}]}
 
     monkeypatch.setattr(ai_providers, "_get_json", fake_get)
     st = ai_providers.status("ollama")
     assert st["reachable"] is True and st["models_count"] == 1
+    assert st["models"] == ["llama3.1:latest"]
     assert "Authorization" not in seen["headers"]
     assert seen["url"] == "http://127.0.0.1:11434/api/tags"
 
@@ -178,7 +191,10 @@ def test_custom_model_roundtrip(tmp_path, monkeypatch):
     spec = ai_providers.get_provider(provider)
     assert spec["custom"] is True
     assert spec["chat"]["style"] == "openai_chat"
-    assert ai_providers.load_provider_specs()[provider]["label"] == "Mi modelo"
+    specs = ai_providers.load_provider_specs()
+    assert specs[provider]["label"] == "Mi modelo"
+    assert specs["openai"]["auth"]["type"] == "api_key"
+    assert "custom" not in specs["openai"]
 
     ai_providers.delete_config(provider)
     assert ai_providers.get_config(provider) is None
@@ -270,28 +286,6 @@ def test_custom_model_status_uses_its_api_format(tmp_path, monkeypatch):
     assert seen["headers"]["anthropic-version"] == "2023-06-01"
 
 
-def test_custom_model_speaks_openai_responses(tmp_path, monkeypatch):
-    monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
-    seen = {}
-    monkeypatch.setattr(ai_providers, "_get_json", lambda url, headers: seen.update(url=url) or {"data": []})
-    provider = ai_providers.upsert_custom(_custom(api="openai-responses"))["id"]
-
-    spec = ai_providers.get_provider(provider)
-    assert spec["api"] == "openai-responses"
-    assert spec["chat"]["style"] == "openai_responses"
-    assert ai_providers.endpoint_url(spec["base_url"], spec["chat"]["path"]) == "https://gateway.example.com/v1/responses"
-    ai_providers.status(provider)
-    assert seen["url"] == "https://gateway.example.com/v1/models"
-
-
-def test_catalog_providers_still_resolve_with_custom_models(tmp_path, monkeypatch):
-    monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
-    ai_providers.upsert_custom(_custom())
-    specs = ai_providers.load_provider_specs()
-    assert specs["openai"]["auth"]["type"] == "api_key"
-    assert "custom" not in specs["openai"]
-
-
 def test_custom_model_capabilities_reach_the_list_and_the_agent(tmp_path, monkeypatch):
     from backend.handlers import agent_internal, integrations
 
@@ -315,17 +309,11 @@ def test_custom_model_capabilities_reach_the_list_and_the_agent(tmp_path, monkey
     assert catalog["custom"] is False and catalog["capabilities"] == {}
 
 
-def test_ipc_list_exposes_custom_models_without_the_key(tmp_path, monkeypatch):
+def test_ipc_list_appends_custom_models_without_the_key(tmp_path, monkeypatch):
     from backend.handlers import integrations
 
     monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
-    created = integrations.HANDLERS["ai_provider_custom_save"]({
-        "label": "Mi gateway",
-        "api": "openai",
-        "base_url": "https://gateway.example.com/v1",
-        "model": "mi-modelo",
-        "api_key": "sk-secreto",
-    })
+    created = integrations.HANDLERS["ai_provider_custom_save"](_custom(label="AAA", api_key="sk-secreto"))
     provider = created["id"]
 
     listed = integrations.HANDLERS["ai_providers_list"]({})
@@ -336,24 +324,10 @@ def test_ipc_list_exposes_custom_models_without_the_key(tmp_path, monkeypatch):
     assert entry["has_key"] is True
     assert "sk-secreto" not in str(listed)
     assert all("custom" not in item for item in listed["providers"] if item["id"] != provider)
-
-
-def test_ipc_list_keeps_catalog_before_custom_models(tmp_path, monkeypatch):
-    from backend.handlers import integrations
-
-    monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
-    created = integrations.HANDLERS["ai_provider_custom_save"]({
-        "label": "AAA",
-        "api": "openai",
-        "base_url": "https://gateway.example.com/v1",
-        "model": "mi-modelo",
-        "api_key": "sk-secreto",
-    })
-    ids = [item["id"] for item in integrations.HANDLERS["ai_providers_list"]({})["providers"]]
-    builtins = [pid for pid in ids if not pid.startswith("custom-")]
-    assert builtins == sorted(builtins)
-    assert ids.index("openai") < ids.index(created["id"])
-    assert all(ids.index(pid) < ids.index(created["id"]) for pid in builtins)
+    ids = [item["id"] for item in listed["providers"]]
+    assert "openai" in ids
+    assert ids[-1] == provider
+    assert ids[:-1] == sorted(pid for pid in ids if not pid.startswith("custom-"))
 
 
 def test_custom_model_with_corrupt_vault_can_be_deleted(tmp_path, monkeypatch):
@@ -380,23 +354,3 @@ def test_custom_model_with_corrupt_vault_can_be_deleted(tmp_path, monkeypatch):
 
     ai_providers.delete_config("custom-roto-aaaaaa")
     assert not path.exists()
-
-
-def test_status_exposes_real_model_ids(tmp_path, monkeypatch):
-    monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
-    ai_providers.put_config("openai", {"api_key": "sk-x"})
-    monkeypatch.setattr(
-        ai_providers,
-        "_get_json",
-        lambda url, headers: {"data": [{"id": "gpt-4o"}, {"id": " gpt-4o "}, {"id": "gpt-4o"}, {"id": ""}, {}, "gpt-5"]},
-    )
-    assert ai_providers.status("openai")["models"] == ["gpt-4o", "gpt-5"]
-
-    ai_providers.put_config("ollama", {"base_url": "http://127.0.0.1:11434"})
-    monkeypatch.setattr(ai_providers, "_get_json", lambda url, headers: {"models": [{"name": "llama3.1:latest"}]})
-    assert ai_providers.status("ollama")["models"] == ["llama3.1:latest"]
-
-
-def test_status_without_reach_has_no_models(tmp_path, monkeypatch):
-    monkeypatch.setattr(ai_providers, "user_data_path", lambda rel: tmp_path / rel)
-    assert ai_providers.status("openai")["models"] == []

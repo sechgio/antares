@@ -5,6 +5,7 @@ import io
 import json
 import sqlite3
 import tempfile
+from collections import OrderedDict
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -24,11 +25,6 @@ def _write_xlsx(path: Path, rows: list[list[Any]]) -> None:
         ws.append(list(row))
     wb.save(path)
     wb.close()
-
-
-def _reset_spill_cache(ss) -> None:
-    with ss._spill_cache_lock:
-        ss._spill_cache.clear()
 
 
 def _xlsx_b64(rows: list[list[Any]]) -> str:
@@ -53,17 +49,6 @@ def test_serialize_cell_nonfinite_floats_become_none() -> None:
     assert _serialize_cell(0.0) == 0.0
     assert _serialize_cell("Infinity") == "Infinity"
     assert _serialize_cell(True) is True
-
-
-def test_parse_xlsx_inf_cell_does_not_poison_payload(tmp_path: Path) -> None:
-    staged = tmp_path / "inf.xlsx"
-    _write_xlsx(staged, [["H", "V"], [float("inf"), "a"]])
-
-    result = spreadsheet_parse({"path": str(staged), "format_hint": "xlsx"})
-
-    json.dumps(result, allow_nan=False)
-    row = result["sheets"][0]["rows"][1]
-    assert row == [None, "a"]
 
 
 def test_parse_xlsx_with_tmp_suffix_via_format_hint(tmp_path: Path) -> None:
@@ -106,26 +91,24 @@ def test_parse_xlsx_with_tmp_suffix_via_token_name(tmp_path: Path) -> None:
     assert result["sheets"][0]["rows"][1] == ["9", "Norte"]
 
 
-def test_parse_xlsx_datetime_cells_are_json_serializable(tmp_path: Path) -> None:
+def test_parse_xlsx_dates_and_nonfinite_values_are_json_serializable(tmp_path: Path) -> None:
     staged = tmp_path / "fechas.xlsx"
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    assert ws is not None
-    ws.append(["FECHA CORTE", "SGIO"])
-    ws.append([datetime(2026, 3, 15, 8, 30, 0), "100"])
-    ws.append([date(2026, 4, 1), "200"])
-    wb.save(staged)
-    wb.close()
+    _write_xlsx(staged, [
+        ["FECHA CORTE", "SGIO"],
+        [datetime(2026, 3, 15, 8, 30), "100"],
+        [date(2026, 4, 1), "200"],
+        [float("inf"), "a"],
+    ])
 
     result = spreadsheet_parse({"path": str(staged), "format_hint": "xlsx"})
 
-    json.dumps(result)
-    fecha_1 = result["sheets"][0]["rows"][1][0]
-    fecha_2 = result["sheets"][0]["rows"][2][0]
-    assert isinstance(fecha_1, str)
-    assert isinstance(fecha_2, str)
-    assert "2026" in fecha_1
-    assert "2026" in fecha_2
+    json.dumps(result, allow_nan=False)
+    assert result["sheets"][0]["rows"] == [
+        ["FECHA CORTE", "SGIO"],
+        ["2026-03-15 08:30:00", "100"],
+        ["2026-04-01", "200"],
+        [None, "a"],
+    ]
 
 
 def test_parse_xlsx_wrong_suffix_does_not_read_neighbor(tmp_path: Path) -> None:
@@ -141,9 +124,11 @@ def test_parse_xlsx_wrong_suffix_does_not_read_neighbor(tmp_path: Path) -> None:
     assert result["sheets"][0]["rows"][1] == ["1"]
 
 
-def test_parse_xlsx_does_not_copy_the_input_into_bytesio(tmp_path: Path, monkeypatch) -> None:
-    staged = tmp_path / "streamed.xlsx"
-    _write_xlsx(staged, [["HEADER"], ["value"]])
+def test_parse_xlsx_streams_and_preserves_user_file_with_temp_prefix(tmp_path: Path, monkeypatch) -> None:
+    from backend.handlers.spreadsheet import _INLINE_TEMP_PREFIX
+
+    staged = tmp_path / f"{_INLINE_TEMP_PREFIX}ventas.xlsx"
+    _write_xlsx(staged, [["A", "B"], ["value"]])
 
     def fail_read_bytes(_path: Path) -> bytes:
         raise AssertionError("spreadsheet parsing must not eagerly read the full file")
@@ -152,7 +137,8 @@ def test_parse_xlsx_does_not_copy_the_input_into_bytesio(tmp_path: Path, monkeyp
 
     result = spreadsheet_parse({"path": str(staged), "format_hint": "xlsx"})
 
-    assert result["sheets"][0]["rows"] == [["HEADER"], ["value"]]
+    assert result["sheets"][0]["rows"] == [["A", "B"], ["value"]]
+    assert staged.is_file()
 
 
 def test_parse_xlsx_only_serializes_each_rows_used_width(tmp_path: Path, monkeypatch) -> None:
@@ -217,34 +203,17 @@ def test_parse_csv_names_sheet_after_the_original_file(tmp_path: Path) -> None:
     assert result["sheets"][0]["name"] == "ordenes"
 
 
-def test_parse_csv_uses_hint_for_staged_semicolon_file_with_bom(tmp_path: Path) -> None:
-    staged = tmp_path / "datos-semi.csv.tmp"
-    staged.write_text("A;B\n1;2\n", encoding="utf-8-sig")
-
+@pytest.mark.parametrize(("filename", "encoding", "content", "expected"), [
+    ("datos.csv.tmp", "utf-8-sig", "A;B\n1;2\n", [["A", "B"], ["1", "2"]]),
+    ("ansi.csv.tmp", "cp1252", "Localidad;Provincia\nChascomús;Buenos Aires\n",
+     [["Localidad", "Provincia"], ["Chascomús", "Buenos Aires"]]),
+    ("datos.csv", "utf-8", "A;detalle,B\n1;2,3\n", [["A;detalle", "B"], ["1;2", "3"]]),
+], ids=["bom", "windows-ansi", "comma-over-semicolon"])
+def test_parse_csv_encoding_and_delimiter(tmp_path: Path, filename, encoding, content, expected) -> None:
+    staged = tmp_path / filename
+    staged.write_text(content, encoding=encoding)
     result = spreadsheet_parse({"path": str(staged), "format_hint": "csv"})
-
-    assert result["sheets"][0]["rows"] == [["A", "B"], ["1", "2"]]
-
-
-def test_parse_csv_reads_windows_ansi_file(tmp_path: Path) -> None:
-    staged = tmp_path / "datos-ansi.csv.tmp"
-    staged.write_text("Localidad;Provincia\nChascomús;Buenos Aires\n", encoding="cp1252")
-
-    result = spreadsheet_parse({"path": str(staged), "format_hint": "csv"})
-
-    assert result["sheets"][0]["rows"] == [
-        ["Localidad", "Provincia"],
-        ["Chascomús", "Buenos Aires"],
-    ]
-
-
-def test_csv_prefers_comma_when_header_also_contains_semicolon(tmp_path: Path) -> None:
-    staged = tmp_path / "datos.csv"
-    staged.write_text("A;detalle,B\n1;2,3\n", encoding="utf-8")
-
-    result = spreadsheet_parse({"path": str(staged), "format_hint": "csv"})
-
-    assert result["sheets"][0]["rows"] == [["A;detalle", "B"], ["1;2", "3"]]
+    assert result["sheets"][0]["rows"] == expected
 
 
 def test_csv_sniffing_accepts_utf8_split_at_sample_boundary(tmp_path: Path) -> None:
@@ -299,26 +268,6 @@ def test_b64_inline_decodes_in_bounded_chunks(monkeypatch) -> None:
         assert max(calls) < len(b64)
     finally:
         path.unlink(missing_ok=True)
-
-
-def test_user_file_with_temp_prefix_not_deleted() -> None:
-    from backend.handlers.spreadsheet import _INLINE_TEMP_PREFIX, spreadsheet_parse
-
-    b64 = _xlsx_b64([["A", "B"]])
-
-    tmp_dir = tempfile.mkdtemp()
-    try:
-        user_file = Path(tmp_dir) / f"{_INLINE_TEMP_PREFIX}ventas.xlsx"
-        user_file.write_bytes(base64.b64decode(b64))
-
-        result = spreadsheet_parse({"path": str(user_file), "format_hint": "xlsx"})
-
-        assert result["sheets"][0]["rows"][0] == ["A", "B"]
-        assert user_file.exists(), "user file with temp-like name must survive parse"
-    finally:
-        import shutil
-
-        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def test_b64_inline_temp_file_removed_after_parse(tmp_path: Path, monkeypatch) -> None:
@@ -382,6 +331,7 @@ def test_get_rows_observes_indexed_spill_changes(tmp_path: Path, monkeypatch) ->
     from backend.handlers.spreadsheet import spreadsheet_get_rows
 
     monkeypatch.setattr(ss, "INLINE_RESULT_MAX_BYTES", 500)
+    monkeypatch.setattr(ss, "_spill_cache", OrderedDict())
     staged = tmp_path / "inv.xlsx"
     rows = [[f"H{c}" for c in range(8)]] + [
         [str(r), "a", "b", "c", "d", "e", "f", "g"] for r in range(30)
@@ -406,41 +356,29 @@ def test_get_rows_observes_indexed_spill_changes(tmp_path: Path, monkeypatch) ->
     second = spreadsheet_get_rows(
         {"result_path": parsed["result_path"], "offset": 0, "limit": 10},
     )
+    assert not ss._spill_cache
+    assert second["rows"] == rows[:10]
     assert second["total"] == 32
     assert second["has_more"] is True
 
 
-def test_spill_cache_reset_empties_cache(tmp_path: Path, monkeypatch) -> None:
+def test_only_legacy_json_within_entry_limit_is_cached(tmp_path: Path, monkeypatch) -> None:
     from backend.handlers import spreadsheet as ss
-    from backend.handlers.spreadsheet import spreadsheet_get_rows
 
     monkeypatch.setattr(ss, "_spill_dir", lambda: tmp_path)
-    spill_path = tmp_path / "legacy.json"
-    spill_path.write_text(
-        json.dumps({"workbookName": "legacy.xlsx", "sheets": [{"name": "S", "rows": [["A"]]}], "warnings": []}),
-        encoding="utf-8",
-    )
-
-    spreadsheet_get_rows({"result_path": str(spill_path), "offset": 0, "limit": 10})
-
-    assert len(ss._spill_cache) > 0
-    _reset_spill_cache(ss)
-    assert len(ss._spill_cache) == 0
-
-
-def test_spill_cache_oversized_not_cached(tmp_path: Path, monkeypatch) -> None:
-    from backend.handlers import spreadsheet as ss
-    from backend.handlers.spreadsheet import spreadsheet_get_rows
-
-    monkeypatch.setattr(ss, "INLINE_RESULT_MAX_BYTES", 100)
-    monkeypatch.setattr(ss, "_SPILL_CACHE_MAX_ENTRY_BYTES", 10)
-    staged = tmp_path / "oversized.xlsx"
+    monkeypatch.setattr(ss, "_spill_cache", OrderedDict())
+    path = tmp_path / "legacy.json"
     rows = [["Col1", "Col2"], ["Val1", "Val2"]]
-    _write_xlsx(staged, rows)
+    path.write_text(json.dumps({"sheets": [{"name": "S", "rows": rows}]}), encoding="utf-8")
+    params = {"result_path": str(path), "offset": 0, "limit": 10}
+    size = path.stat().st_size
 
-    _reset_spill_cache(ss)
-    parsed = spreadsheet_parse({"path": str(staged), "format_hint": "xlsx"})
-    res = spreadsheet_get_rows({"result_path": parsed["result_path"], "offset": 0, "limit": 10})
+    monkeypatch.setattr(ss, "_SPILL_CACHE_MAX_ENTRY_BYTES", size - 1)
+    page = ss.spreadsheet_get_rows(params)
+    assert page["rows"] == rows
+    assert page["total"] == 2
+    assert not ss._spill_cache
 
-    assert res["total"] == 2
-    assert len(ss._spill_cache) == 0
+    monkeypatch.setattr(ss, "_SPILL_CACHE_MAX_ENTRY_BYTES", size)
+    assert ss.spreadsheet_get_rows(params) == page
+    assert len(ss._spill_cache) == 1

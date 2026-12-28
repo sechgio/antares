@@ -50,12 +50,22 @@ def seeded_db(tmp_path, monkeypatch):
     return db_file
 
 
-def test_history_list_filters_by_date_range(seeded_db) -> None:
+def test_history_list_filters_by_date_range_and_type(seeded_db) -> None:
     result = HANDLERS["history_list"]({"date_from": "2026-01-10T00:00:00", "date_to": "2026-01-31T23:59:59"})
     timestamps = [r["timestamp"] for r in result["runs"]]
     assert any("2026-01-15" in ts for ts in timestamps)
     assert not any("2026-01-01" in ts for ts in timestamps)
     assert not any("2026-02-01" in ts for ts in timestamps)
+
+    result = HANDLERS["history_list"]({
+        "run_type": "formato",
+        "date_from": "2026-01-01T00:00:00",
+        "date_to": "2026-12-31T23:59:59",
+    })
+    assert [run["run_type"] for run in result["runs"]] == ["formato"]
+
+    result = HANDLERS["history_list"]({"run_type": "conversion", "date_from": "2026-01-10T00:00:00"})
+    assert [run["id"] for run in result["runs"]] == [2]
 
 
 def test_history_save_receipt_survives_replay_concurrency_and_restart(
@@ -93,16 +103,6 @@ def test_history_save_rolls_back_when_receipt_cannot_be_recorded(seeded_db: Path
     assert HANDLERS["history_save"](params)["id"] > 0
 
 
-def test_history_list_combines_type_and_date(seeded_db) -> None:
-    result = HANDLERS["history_list"]({
-        "run_type": "formato",
-        "date_from": "2026-01-01T00:00:00",
-        "date_to": "2026-12-31T23:59:59",
-    })
-    assert len(result["runs"]) == 1
-    assert result["runs"][0]["run_type"] == "formato"
-
-
 def test_history_export_csv_with_filter(seeded_db) -> None:
     result = HANDLERS["history_export"]({
         "run_type": "conversion",
@@ -112,36 +112,24 @@ def test_history_export_csv_with_filter(seeded_db) -> None:
     assert result["count"] == 2
     text = base64.b64decode(result["csv"]).decode("utf-8")
     reader = csv.DictReader(io.StringIO(text))
-    rows = list(reader)
-    assert len(rows) == 2
+    assert sorted(row["id"] for row in reader) == ["1", "2"]
     columns = reader.fieldnames or []
     for required in ("id", "run_type", "timestamp", "duration_ms", "app_version", "schema_version"):
         assert required in columns
 
 
-def test_history_export_csv_by_ids_skips_missing_ids(seeded_db) -> None:
-    result = HANDLERS["history_export"]({"ids": [1, 999, 2]})
-    assert result["count"] == 2
-    text = base64.b64decode(result["csv"]).decode("utf-8")
-    reader = csv.DictReader(io.StringIO(text))
-    rows = list(reader)
-    exported_ids = {int(r["id"]) for r in rows}
-    assert exported_ids == {1, 2}
+def test_history_export_skips_missing_and_deleted_ids(seeded_db) -> None:
+    def exported_ids():
+        result = HANDLERS["history_export"]({"ids": [1, 999, 2]})
+        text = base64.b64decode(result["csv"]).decode("utf-8")
+        rows = list(csv.DictReader(io.StringIO(text)))
+        assert result["count"] == len(rows)
+        return sorted(int(row["id"]) for row in rows)
 
-
-def test_history_delete_many(seeded_db) -> None:
-    result = HANDLERS["history_delete_many"]({"ids": [1, 2]})
-    assert result == {"deleted_count": 2, "requested": 2}
-    remaining = HANDLERS["history_list"]({})["runs"]
-    assert len(remaining) == 1
-
-
-def test_history_export_csv_drops_missing_gracefully(seeded_db) -> None:
-    result = HANDLERS["history_export"]({"ids": [998, 999]})
-    assert result["count"] == 0
-    text = base64.b64decode(result["csv"]).decode("utf-8")
-    rows = list(csv.DictReader(io.StringIO(text)))
-    assert rows == []
+    assert exported_ids() == [1, 2]
+    assert HANDLERS["history_delete_many"]({"ids": [1, 2]}) == {"deleted_count": 2, "requested": 2}
+    assert [run["id"] for run in HANDLERS["history_list"]({})["runs"]] == [3]
+    assert exported_ids() == []
 
 
 def test_history_export_csv_neutraliza_formulas(seeded_db) -> None:
@@ -164,15 +152,13 @@ def test_history_export_csv_neutraliza_formulas(seeded_db) -> None:
     assert "'=cmd" in text
 
 
-def test_history_get_returns_run_with_parsed_json(seeded_db) -> None:
-    result = HANDLERS["history_get"]({"id": 1})
-    run = result["run"]
+def test_history_get_parses_fields_and_reports_missing_runs(seeded_db) -> None:
+    query = {"id": 1}
+    run = HANDLERS["history_get"](query)["run"]
     assert run["id"] == 1
-    assert isinstance(run["files"], list)
-    assert isinstance(run["options"], dict)
+    assert run["files"] == ["a.jpg"]
+    assert run["options"] == {"formato": "JPEG", "calidad": 90}
 
-
-def test_history_get_raises_for_missing_id(seeded_db) -> None:
     with pytest.raises(ValueError, match="Run not found: 999999"):
         HANDLERS["history_get"]({"id": 999999})
 

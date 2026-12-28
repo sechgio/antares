@@ -35,26 +35,26 @@ def _branched(root: Path, branches: int) -> None:
     _write(root, "backend/core/hot.py", f"def hot(value):\n{body}\n    return -1\n")
 
 
-def test_funcion_nueva_pequena_pasa(tmp_path: Path) -> None:
+def test_solo_las_funciones_nuevas_sobre_el_limite_disparan(tmp_path: Path) -> None:
     _simple(tmp_path)
-    assert evaluate(measure(tmp_path), {}) == []
+    _branched(tmp_path, 49)
+    current = measure(tmp_path)
+    assert current == {"backend/core/mod.py::ready": [1], "backend/core/hot.py::hot": [50]}
+    assert evaluate(current, {}) == []
+
+    _branched(tmp_path, 50)
+    assert evaluate(measure(tmp_path), {}) == [Violation("new", "backend/core/hot.py::hot", 51, 50)]
 
 
-def test_funcion_nueva_sobre_50_dispara(tmp_path: Path) -> None:
-    _branched(tmp_path, NEW_FUNCTION_MAX + 5)
-    violations = evaluate(measure(tmp_path), {})
-    assert len(violations) == 1
-    assert violations[0].kind == "new"
-    assert violations[0].ccn > NEW_FUNCTION_MAX
-
-
-def test_funcion_existente_no_puede_subir() -> None:
-    violations = evaluate({"backend/core/hot.py::hot": [8]}, {"backend/core/hot.py::hot": [3]})
-    assert violations == [Violation("regression", "backend/core/hot.py::hot", 8, 3)]
-
-
-def test_bajar_ccn_pasa() -> None:
-    assert evaluate({"backend/core/hot.py::hot": [2]}, {"backend/core/hot.py::hot": [9]}) == []
+def test_solo_subir_la_complejidad_existente_dispara() -> None:
+    baseline = {"backend/core/hot.py::hot": [3]}
+    higher = {"backend/core/hot.py::hot": [8]}
+    lower = {"backend/core/hot.py::hot": [2]}
+    expected = [Violation("regression", "backend/core/hot.py::hot", 8, 3)]
+    assert evaluate(higher, baseline) == expected
+    assert evaluate(lower, baseline) == []
+    assert raised_ceilings(higher, baseline) == expected
+    assert raised_ceilings(lower, baseline) == []
 
 
 def test_homonimos_se_emparejan_por_ccn() -> None:
@@ -79,41 +79,23 @@ def test_homonimo_nuevo_respeta_su_propio_techo(tmp_path: Path, ccn: int) -> Non
     assert raised_ceilings(current, baseline) == expected
 
 
-def test_sin_baseline_falla(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    _simple(tmp_path)
-    code = run(["--root", str(tmp_path), "--baseline", str(tmp_path / "missing.json"), "--skip-main"])
-    captured = capsys.readouterr().out
-    assert code == 1
-    assert "falta el baseline" in captured
-
-
-def test_update_fija_techo_y_check_pasa(tmp_path: Path) -> None:
+def test_check_requiere_baseline_y_acepta_el_creado_por_update(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _simple(tmp_path)
     baseline = tmp_path / "baseline.json"
-    assert run(["--root", str(tmp_path), "--baseline", str(baseline), "--update", "--skip-main"]) == 0
-    assert run(["--root", str(tmp_path), "--baseline", str(baseline), "--skip-main"]) == 0
-    recorded = load_baseline(baseline)
-    assert recorded is not None
-    assert recorded["backend/core/mod.py::ready"] == [1]
+    args = ["--root", str(tmp_path), "--baseline", str(baseline), "--skip-main"]
+    assert run(args) == 1
+    assert "falta el baseline" in capsys.readouterr().out
+    assert run([*args, "--update"]) == 0
+    assert run(args) == 0
+    assert load_baseline(baseline) == {"backend/core/mod.py::ready": [1]}
+    assert json.loads(baseline.read_text(encoding="utf-8"))["newFunctionMax"] == NEW_FUNCTION_MAX
 
 
 def test_update_rechaza_subir_sin_force(tmp_path: Path) -> None:
     baseline = tmp_path / "baseline.json"
-    dump_baseline(baseline, {"backend/core/hot.py::hot": [2]})
+    previous = {"backend/core/hot.py::hot": [2], "a.py::f": [3, 1]}
+    dump_baseline(baseline, previous)
+    assert load_baseline(baseline) == previous
     _branched(tmp_path, 4)
     assert run(["--root", str(tmp_path), "--baseline", str(baseline), "--update", "--skip-main"]) == 1
-    assert load_baseline(baseline) == {"backend/core/hot.py::hot": [2]}
-
-
-def test_techo_del_baseline_no_supera_main() -> None:
-    local = {"backend/core/hot.py::hot": [20]}
-    main = {"backend/core/hot.py::hot": [10]}
-    assert raised_ceilings(local, main)[0].kind == "regression"
-    assert raised_ceilings({"backend/core/hot.py::hot": [4]}, main) == []
-
-
-def test_json_redondo(tmp_path: Path) -> None:
-    path = tmp_path / "baseline.json"
-    dump_baseline(path, {"a.py::f": [3, 1]})
-    assert json.loads(path.read_text(encoding="utf-8"))["newFunctionMax"] == NEW_FUNCTION_MAX
-    assert load_baseline(path) == {"a.py::f": [3, 1]}
+    assert load_baseline(baseline) == previous

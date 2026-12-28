@@ -51,33 +51,34 @@ def test_load_normalizes_stale_payload(tmp_path) -> None:
     assert got is not db._items["doc-1"]
 
 
-def test_get_all_returns_deep_copies(tmp_path) -> None:
-    db = JsonDocumentStore(tmp_path / "docs.json", _normalize)
-    db.insert({"id": "doc-1", "title": "ok", "nested": {"flag": True}})
-
-    items = db.get_all()
-    items[0]["nested"]["flag"] = False
-    items[0]["title"] = "mutated"
-
-    stored = db.get("doc-1")
-    assert stored is not None
-    assert stored["nested"]["flag"] is True
-    assert stored["title"] == "ok"
-
-
-def test_reads_do_not_serialize_documents_to_copy_them(tmp_path, monkeypatch) -> None:
+def test_insert_and_reads_detach_nested_values_without_serializing_reads(tmp_path, monkeypatch) -> None:
     from backend.core import json_store
 
     db = JsonDocumentStore(tmp_path / "docs.json", _normalize)
-    db.insert({"id": "doc-1", "title": "ok", "nested": {"flag": True}})
+    payload = {"id": "doc-1", "title": "ok", "nested": {"flag": True}}
+    db.insert(payload)
+    expected = {"id": "doc-1", "title": "ok", "nested": {"flag": True}}
 
     def fail_dumps(*_args: object, **_kwargs: object) -> str:
         raise AssertionError("reads must not serialize documents just to detach them")
 
     monkeypatch.setattr(json_store.json, "dumps", fail_dumps)
 
-    assert db.get("doc-1") == {"id": "doc-1", "title": "ok", "nested": {"flag": True}}
-    assert db.get_all() == [{"id": "doc-1", "title": "ok", "nested": {"flag": True}}]
+    payload["nested"]["flag"] = False
+    payload["title"] = "mutated"
+    item = db.get("doc-1")
+    assert item == expected
+    assert item["nested"]["flag"] is True
+
+    item["nested"]["flag"] = False
+    items = db.get_all()
+    assert items == [expected]
+
+    items[0]["nested"]["flag"] = False
+    items[0]["title"] = "mutated"
+    stored = db.get("doc-1")
+    assert stored == expected
+    assert stored["nested"]["flag"] is True
 
 
 def test_get_many_copies_only_requested_documents(tmp_path) -> None:
@@ -124,20 +125,6 @@ def test_repeated_updates_reuse_unchanged_serialized_documents(tmp_path, monkeyp
 
     assert serialized_full_store == 0
     assert serialized_documents == ["doc-1"]
-
-
-def test_caller_mutation_after_insert_does_not_corrupt_store(tmp_path) -> None:
-    db = JsonDocumentStore(tmp_path / "docs.json", _normalize)
-    payload = {"id": "doc-1", "title": "ok", "nested": {"flag": True}}
-    db.insert(payload)
-
-    payload["nested"]["flag"] = False
-    payload["title"] = "mutated"
-
-    stored = db.get("doc-1")
-    assert stored is not None
-    assert stored["nested"]["flag"] is True
-    assert stored["title"] == "ok"
 
 
 def test_identical_json_updates_do_not_rewrite_the_catalog(tmp_path, monkeypatch) -> None:

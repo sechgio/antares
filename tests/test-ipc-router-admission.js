@@ -292,7 +292,10 @@ async function run() {
       assert(rejection?.details?.pending === 1 && rejection?.details?.limit === 1, 'per-method rejection includes pending count and limit');
       assert(writes.length === 1, 'per-method rejection does not write to stdin');
       assert(increments === 1 && decrements === 0, 'per-method rejection does not mutate spawner pending count');
-      assert(warnings.some((line) => line.includes('outcome=rejected')), 'per-method rejection emits rejected IPC telemetry');
+      assert(
+        warnings.some((line) => line.includes('method=version') && line.includes('outcome=rejected')),
+        'fast per-method rejections bypass telemetry filtering',
+      );
 
       respond(currentProc.ref, writes[0]);
       if (!rejection) respond(currentProc.ref, writes[1]);

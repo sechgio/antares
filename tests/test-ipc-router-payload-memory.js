@@ -1,15 +1,9 @@
 const assert = require('assert');
 const { loadIpcRouter } = require('./helpers/ipc-router');
 
-function loadRouter() {
-  return loadIpcRouter({
-    ready: false,
-  });
-}
-
 function run() {
-  const { _estimatePayloadBytes } = loadRouter();
-  assert.strictEqual(typeof _estimatePayloadBytes, 'function');
+  const { _estimatePayloadBytes, _estimateJsonBytes } = loadIpcRouter({ ready: false });
+  assert.strictEqual(_estimateJsonBytes(undefined), 0);
 
   const strings = [
     '', 'ASCII', 'comillas: " y barra: \\', 'tab\tline\nreturn\rback\bf\f',
@@ -25,8 +19,10 @@ function run() {
     }
     assert.strictEqual(_estimatePayloadBytes(value), expected);
   }
-  const nested = { 'quoted"key': ['á', '\n', { controls: '\u0001\t', text: '🚀' }], omitted: undefined };
-  assert.strictEqual(_estimatePayloadBytes(nested), Buffer.byteLength(JSON.stringify(nested), 'utf8'));
+  const nested = { a: 1, b: 'xy', 'quoted"key': ['á', '\n', { controls: '\u0001\t', text: '🚀' }], omitted: undefined };
+  const nestedBytes = Buffer.byteLength(JSON.stringify(nested), 'utf8');
+  assert.strictEqual(_estimatePayloadBytes(nested), nestedBytes);
+  assert.strictEqual(_estimateJsonBytes(nested), nestedBytes);
 
   const originalStringify = JSON.stringify;
   JSON.stringify = () => {

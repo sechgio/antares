@@ -35,22 +35,21 @@ def test_export_volantes_template_devuelve_b64_sin_path() -> None:
     ]
 
 
-def test_export_volantes_template_escribe_a_output_path(tmp_path: Path) -> None:
+def test_export_volantes_template_escribe_y_respeta_overwrite(tmp_path: Path) -> None:
     dest = tmp_path / "out" / "plantilla.xlsx"
     result = ss.spreadsheet_export_volantes_template({"output_path": str(dest)})
-    written = Path(result["path"])
-    assert written.exists()
-    assert written.name == "plantilla.xlsx"
+    assert Path(result["path"]) == dest
     assert result["filename"] == "plantilla.xlsx"
+    assert dest.read_bytes().startswith(b"PK")
 
-
-def test_export_volantes_template_respeta_overwrite(tmp_path: Path) -> None:
-    dest = tmp_path / "plantilla.xlsx"
-    ss.spreadsheet_export_volantes_template({"output_path": str(dest)})
+    dest.write_bytes(b"anterior")
     with pytest.raises(FileExistsError):
         ss.spreadsheet_export_volantes_template({"output_path": str(dest)})
+    assert dest.read_bytes() == b"anterior"
+
     result = ss.spreadsheet_export_volantes_template({"output_path": str(dest), "overwrite": True})
-    assert Path(result["path"]).exists()
+    assert Path(result["path"]) == dest
+    assert dest.read_bytes().startswith(b"PK")
 
 
 def _fake_xls_book(monkeypatch, sheets: list[tuple[str, list[list[object]]]]) -> None:
@@ -93,6 +92,10 @@ def test_parse_xls_recorre_hojas_y_serializa(monkeypatch, tmp_path) -> None:
     result = _builder(tmp_path)
     warnings = ss._parse_xls(Path("fake.xls"), result)
     assert warnings == []
+    assert result.finish(warnings)["sheets"] == [
+        {"name": "H1", "rows": [["a", "b"], [1]]},
+        {"name": "H2", "rows": [["x"]]},
+    ]
 
 
 def test_parse_xls_trunca_hojas_sobre_el_limite(monkeypatch, tmp_path) -> None:

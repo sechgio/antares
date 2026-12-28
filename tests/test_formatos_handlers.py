@@ -1,5 +1,6 @@
 import base64
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -24,15 +25,23 @@ def test_formatos_upload_rejects_non_pdf_content() -> None:
         )
 
 
-def test_formatos_upload_rejects_filename_with_path_traversal() -> None:
-    with pytest.raises(ValueError):
-        formatos_upload(
-            {
-                "nombre": "malicioso",
-                "filename": "../../malware.pdf",
-                "content_b64": base64.b64encode(b"%PDF-evil").decode("ascii"),
-            }
-        )
+def test_formatos_upload_confines_filename_to_uploads(monkeypatch, tmp_path) -> None:
+    from backend.core import formatos
+
+    monkeypatch.setattr(formatos, "_UPLOADS_DIR", tmp_path)
+    monkeypatch.setattr(formatos, "_formats", {})
+    params = {"nombre": "Formato", "filename": "../../malware.pdf", "persisted": False}
+    with pytest.raises(ValueError, match="PDF invalido o corrupto"):
+        formatos_upload({**params, "content_b64": base64.b64encode(b"%PDF-evil").decode("ascii")})
+
+    buffer = BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    writer.write(buffer)
+    content = buffer.getvalue()
+    entry = formatos_upload({**params, "content_b64": base64.b64encode(content).decode("ascii")})["format"]
+    assert entry["storage_path"] == f"{entry['id']}_malware.pdf"
+    assert (tmp_path / entry["storage_path"]).read_bytes() == content
 
 
 def test_formatos_generate_writes_to_output_path_without_base64(monkeypatch, tmp_path) -> None:
@@ -55,69 +64,26 @@ def test_formatos_generate_writes_to_output_path_without_base64(monkeypatch, tmp
 
     assert result == {"filename": "salida.pdf", "saved_path": str(output_path.resolve())}
     assert output_path.read_bytes() == b"%PDF-large"
-    assert "pdf_base64" not in result
 
 
-def test_formatos_generate_large_persists_to_disk(monkeypatch) -> None:
-    def fake_generate_pdf(format_id: str, desde: int, hasta: int) -> tuple[bytes, str]:
-        return b"%PDF-huge-bytes", "formato_huge.pdf"
-
-    monkeypatch.setattr("backend.core.formatos.generate_pdf", fake_generate_pdf)
-    monkeypatch.setattr("backend.handlers.formatos._MAX_INLINE_PDF_BYTES", 10)
-
-    result = formatos_generate(
-        {
-            "format_id": "template-d",
-            "desde": 1,
-            "hasta": 10,
-        }
-    )
-
-    assert "saved_path" in result
-    assert "pdf_base64" not in result
-    assert result["filename"] == "formato_huge.pdf"
-    from pathlib import Path
-    out_file = Path(result["saved_path"])
-    assert out_file.exists()
-    assert out_file.read_bytes() == b"%PDF-huge-bytes"
-
-
-def test_formatos_generate_large_sanitizes_hostile_filenames(monkeypatch, tmp_path) -> None:
+@pytest.mark.parametrize(
+    "filename",
+    ["formato_huge.pdf", r"..\..\Windows\Temp\travesia.pdf", r"C:\Windows\System32\absoluta.pdf"],
+)
+def test_formatos_generate_large_persists_inside_out_dir(monkeypatch, tmp_path, filename) -> None:
     monkeypatch.setattr("backend.utils.paths.user_data_path", lambda rel: tmp_path / rel)
-    hostile = iter(
-        [
-            "..\\..\\Windows\\Temp\\travesia.pdf",
-            "C:\\Windows\\System32\\absoluta.pdf",
-        ]
-    )
-
-    def fake_generate_pdf(format_id: str, desde: int, hasta: int) -> tuple[bytes, str]:
-        return b"%PDF-huge-bytes", next(hostile)
-
-    monkeypatch.setattr("backend.core.formatos.generate_pdf", fake_generate_pdf)
+    monkeypatch.setattr("backend.core.formatos.generate_pdf", lambda *_: (b"%PDF-huge-bytes", filename))
     monkeypatch.setattr("backend.handlers.formatos._MAX_INLINE_PDF_BYTES", 10)
 
-    from pathlib import Path
-
-    from backend.utils.paths import user_data_path
-
-    out_dir = user_data_path("formatos/out")
-    written: list[Path] = []
-    try:
-        for _ in range(2):
-            result = formatos_generate({"format_id": "template-d", "desde": 1, "hasta": 10})
-            saved = Path(result["saved_path"])
-            written.append(saved)
-            assert saved.resolve().is_relative_to(out_dir.resolve()), saved
-            assert ".." not in saved.name and "\\" not in saved.name and "/" not in saved.name
-            assert saved.name.lower().endswith(".pdf")
-            assert saved.read_bytes() == b"%PDF-huge-bytes"
-    finally:
-        import contextlib
-
-        for p in written:
-            with contextlib.suppress(OSError):
-                p.unlink()
+    result = formatos_generate({"format_id": "template-d", "desde": 1, "hasta": 10})
+    assert "pdf_base64" not in result
+    if filename == "formato_huge.pdf":
+        assert result["filename"] == filename
+    saved = Path(result["saved_path"])
+    assert saved.resolve().parent == (tmp_path / "formatos/out").resolve()
+    assert ".." not in saved.name and "\\" not in saved.name and "/" not in saved.name
+    assert saved.suffix.lower() == ".pdf"
+    assert saved.read_bytes() == b"%PDF-huge-bytes"
 
 
 def test_formatos_download_and_preview_use_the_same_template(monkeypatch, tmp_path) -> None:
@@ -148,19 +114,13 @@ def test_formatos_download_and_preview_use_the_same_template(monkeypatch, tmp_pa
         assert image.width <= 1200
 
 
-def test_formatos_render_template_page_rejects_non_positive_page_num() -> None:
-    with pytest.raises(ValueError, match="page_num"):
-        formatos_render_template_page({"format_id": "template-d", "page_num": 0})
-
-
-def test_formatos_render_template_page_rejects_non_numeric_page_num() -> None:
-    with pytest.raises(ValueError, match="page_num"):
-        formatos_render_template_page({"format_id": "template-d", "page_num": "abc"})
-
-
-def test_formatos_render_template_page_rejects_oversized_max_width() -> None:
-    with pytest.raises(ValueError, match="max_width"):
-        formatos_render_template_page({"format_id": "template-d", "page_num": 1, "max_width": 99999})
+@pytest.mark.parametrize(
+    ("params", "field"),
+    [({"page_num": 0}, "page_num"), ({"page_num": "abc"}, "page_num"), ({"page_num": 1, "max_width": 99999}, "max_width")],
+)
+def test_formatos_render_template_page_rejects_invalid_params(params, field) -> None:
+    with pytest.raises(ValueError, match=field):
+        formatos_render_template_page({"format_id": "template-d", **params})
 
 
 def test_formatos_generate_rejects_non_numeric_desde() -> None:

@@ -20,7 +20,7 @@ describe('PetMascot', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('renders mascot container and sprite sheet when enabled', async () => {
+  it('renders the enabled mascot and updates its scale on config changes', async () => {
     localStorage.setItem('petdex_enabled', 'true');
     localStorage.setItem('petdex_pet_spritesheet', 'https://assets.petdex.dev/pets/belayer-cat-7fa042c8b542/sprite.webp');
     localStorage.setItem('petdex_scale', '1.25');
@@ -34,6 +34,12 @@ describe('PetMascot', () => {
     expect(mascot).toBe(screen.getByRole('button', { name: /saltar/i }));
     expect(mascot.style.opacity).toBe('0.8');
     expect(mascot.style.width).toBe(`${192 * 1.25}px`);
+
+    for (const scale of [1, 1.5]) {
+      localStorage.setItem('petdex_scale', String(scale));
+      act(() => { window.dispatchEvent(new Event('petdex-config-changed')); });
+      expect(mascot.style.width).toBe(`${192 * scale}px`);
+    }
   });
 
   it('walks with a compositor animation instead of per-frame React renders', async () => {
@@ -72,39 +78,23 @@ describe('PetMascot', () => {
     Reflect.deleteProperty(HTMLElement.prototype, 'animate');
   });
 
-  it('triggers reaction animation on mouse hover', async () => {
+  it.each([
+    ['mouseEnter', '-624px'],
+    ['click', '-832px'],
+  ] as const)('plays the expected sprite animation on %s', async (event, offset) => {
     localStorage.setItem('petdex_enabled', 'true');
     localStorage.setItem('petdex_pet_spritesheet', 'https://assets.petdex.dev/pets/belayer-cat-7fa042c8b542/sprite.webp');
 
     render(<PetMascot />);
 
     const mascot = await screen.findByTestId('pet-mascot-container');
-    
-    fireEvent.mouseEnter(mascot);
-
+    fireEvent[event](mascot);
     await waitFor(() => {
-      const sprite = screen.getByTestId('pet-mascot-sprite');
-      expect(sprite.style.backgroundPosition).toContain('-624px');
+      expect(screen.getByTestId('pet-mascot-sprite').style.backgroundPosition).toContain(offset);
     });
   });
 
-  it('triggers jump animation on click', async () => {
-    localStorage.setItem('petdex_enabled', 'true');
-    localStorage.setItem('petdex_pet_spritesheet', 'https://assets.petdex.dev/pets/belayer-cat-7fa042c8b542/sprite.webp');
-
-    render(<PetMascot />);
-
-    const mascot = await screen.findByTestId('pet-mascot-container');
-
-    fireEvent.click(mascot);
-
-    await waitFor(() => {
-      const sprite = screen.getByTestId('pet-mascot-sprite');
-      expect(sprite.style.backgroundPosition).toContain('-832px');
-    });
-  });
-
-  it('moves mascot when dragged and persists position', async () => {
+  it('persists the dragged position and suppresses the click after a drag', async () => {
     localStorage.setItem('petdex_enabled', 'true');
     localStorage.setItem('petdex_pet_spritesheet', 'https://assets.petdex.dev/pets/belayer-cat-7fa042c8b542/sprite.webp');
     localStorage.setItem('petdex_movement', 'static');
@@ -117,48 +107,14 @@ describe('PetMascot', () => {
     fireEvent.pointerDown(mascot, { clientX: 120, clientY: 120, button: 0, pointerId: 1 });
     fireEvent.pointerMove(window, { clientX: 220, clientY: 180, pointerId: 1 });
     fireEvent.pointerUp(window, { clientX: 220, clientY: 180, pointerId: 1 });
-
     await waitFor(() => {
       expect(mascot.style.transform).not.toBe(initialTransform);
     });
-
     expect(localStorage.getItem('petdex_pos_x')).toBeTruthy();
     expect(localStorage.getItem('petdex_pos_y')).toBeTruthy();
-  });
 
-  it('does not trigger jump animation when drag ends', async () => {
-    localStorage.setItem('petdex_enabled', 'true');
-    localStorage.setItem('petdex_pet_spritesheet', 'https://assets.petdex.dev/pets/belayer-cat-7fa042c8b542/sprite.webp');
-    localStorage.setItem('petdex_movement', 'static');
-
-    render(<PetMascot />);
-
-    const mascot = await screen.findByTestId('pet-mascot-container');
-
-    fireEvent.pointerDown(mascot, { clientX: 100, clientY: 100, button: 0, pointerId: 1 });
-    fireEvent.pointerMove(window, { clientX: 200, clientY: 200, pointerId: 1 });
-    fireEvent.pointerUp(window, { clientX: 200, clientY: 200, pointerId: 1 });
     fireEvent.click(mascot);
-
     const sprite = screen.getByTestId('pet-mascot-sprite');
     expect(sprite.style.backgroundPosition).not.toContain('-832px');
-  });
-
-  it('reloads config when petdex-config-changed fires', async () => {
-    localStorage.setItem('petdex_enabled', 'true');
-    localStorage.setItem('petdex_pet_spritesheet', 'https://assets.petdex.dev/pets/belayer-cat-7fa042c8b542/sprite.webp');
-    localStorage.setItem('petdex_scale', '1');
-
-    render(<PetMascot />);
-
-    const mascot = await screen.findByTestId('pet-mascot-container');
-    expect(mascot.style.width).toBe('192px');
-
-    localStorage.setItem('petdex_scale', '1.5');
-    window.dispatchEvent(new Event('petdex-config-changed'));
-
-    await waitFor(() => {
-      expect(mascot.style.width).toBe(`${192 * 1.5}px`);
-    });
   });
 });

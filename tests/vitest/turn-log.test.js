@@ -209,8 +209,28 @@ describe('appendTurn', () => {
       output_summary: 'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV',
     });
 
+    const providers = [
+      'github_pat_' + 'B'.repeat(40), 'AIza' + 'C'.repeat(35), 'ya29.' + 'D'.repeat(24), '1//' + 'E'.repeat(32),
+    ];
+    seed({
+      input_summary: [
+        'Bearer ' + 'A'.repeat(24), 'pat=' + providers[0], 'g=' + providers[1],
+        't=' + providers[2], 'r=' + providers[3],
+        'url=https://pepe:hunter2@api.example.com/v1?sig=firma123', 'cookie: session=sesion-larga',
+      ].join(' '),
+      output_summary: JSON.stringify({ password: 'private-marker', access_token: 'private-marker' }),
+      security_reviews: [{ method: 'read', verdict: 'ok', reason: 'client_secret=private-marker' }],
+      tool_calls: [{ name: 'fs_read', args: { password: 'hunter2', nota: 'libre' } }],
+    });
+
     const raw = fs.readFileSync(logPath, 'utf8');
-    expect(raw).not.toContain('hunter2');
+    const stored = JSON.parse(readLines().at(-1));
+    expect(stored.input_summary).toEqual(expect.any(String));
+    expect(stored.tool_calls[0].args).toEqual({ password: '[redacted]', nota: 'libre' });
+    expect(stored.security_reviews[0].reason).toContain('[redacted]');
+    for (const secret of [...providers, 'A'.repeat(24), 'private-marker', 'hunter2', 'firma123', 'session=sesion-larga']) {
+      expect(raw).not.toContain(secret);
+    }
     expect(raw).not.toContain('sk-abcdef1234567890abcd');
     expect(raw).not.toContain('topsecrettoken123');
     expect(raw).not.toContain('anothertoken1234567890');
@@ -237,7 +257,7 @@ describe('listTurns', () => {
     ]);
   });
 
-  it('filtra por sesión, estado y fecha en orden cronológico', async () => {
+  it('filtra por sesión, estado y fecha y limita en orden cronológico', async () => {
     seed({ turn_id: 't1', session_id: 'sa', ended_at: '2026-10-24T10:00:01Z' });
     seed({ turn_id: 't2', session_id: 'sb', status: 'error', ended_at: '2026-10-24T10:00:02Z' });
     seed({ turn_id: 't3', session_id: 'sa', ended_at: '2026-10-24T10:00:03Z' });
@@ -254,6 +274,9 @@ describe('listTurns', () => {
 
     const since = await listTurns({ session: 'sa', since: '2026-10-24T10:00:02Z' }, { logPath });
     expect(since.map((t) => t.turn_id)).toEqual(['t3', 't4']);
+
+    const limited = await listTurns({ limit: 2 }, { logPath });
+    expect(limited.map((t) => t.turn_id)).toEqual(['t1', 't2']);
 
     const all = await listTurns({}, { logPath });
     expect(all.map((t) => t.turn_id)).toEqual(['t1', 't2', 't3', 't4']);
@@ -275,15 +298,6 @@ describe('listTurns', () => {
 
     const listed = await listTurns({}, { logPath });
     expect(listed.map((t) => t.turn_id)).toEqual([first.turn_id, second.turn_id]);
-  });
-
-  it('aplica limit sin cargar el resto del historial', async () => {
-    seed({ turn_id: 't1', ended_at: '2026-10-24T10:00:01Z' });
-    seed({ turn_id: 't2', ended_at: '2026-10-24T10:00:02Z' });
-    seed({ turn_id: 't3', ended_at: '2026-10-24T10:00:03Z' });
-
-    const limited = await listTurns({ limit: 2 }, { logPath });
-    expect(limited.map((t) => t.turn_id)).toEqual(['t1', 't2']);
   });
 
   it('omite rotados anteriores a --since y directorios con nombre de log', async () => {

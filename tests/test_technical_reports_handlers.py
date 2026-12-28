@@ -73,8 +73,9 @@ def test_import_file_handler_accepts_data_uri_and_unpadded_base64(monkeypatch, t
     from backend.core.technical_reports import database as db_module
 
     monkeypatch.setattr(db_module, "DEFAULT_DB_PATH", tmp_path / "technical_reports.json")
-    raw_csv = b"Informe;CS;Codigo;Tipo\n1;NORTE;RES-2;ELEVADO\n"
+    raw_csv = b"Informe;CS;Codigo;Tipo\n1;NORTE;RES-22;ELEVADO\n"
     encoded = base64.b64encode(raw_csv).decode("ascii").rstrip("=")
+    assert len(encoded) % 4 != 0
     data_uri = f"data:text/csv;base64,{encoded}"
 
     result = HANDLERS["technical_reports_import_file"]({"filename": "datos.csv", "content_b64": data_uri})

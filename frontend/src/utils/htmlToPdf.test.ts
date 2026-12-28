@@ -23,6 +23,7 @@ describe('htmlToPdf', () => {
     const records = Array.from({ length: 25 }, (_, index) => ({ id: index }));
     const batches = chunkExportItems(records, PDF_EXPORT_BATCH_SIZE);
     expect(batches.map((batch) => batch.length)).toEqual([10, 10, 5]);
+    expect(records).toHaveLength(25);
     expect(batches.flat()).toEqual(records);
     expect(() => chunkExportItems([1, 2, 3], 0)).toThrow('batch size');
   });

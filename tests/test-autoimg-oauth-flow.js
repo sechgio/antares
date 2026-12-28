@@ -6,9 +6,6 @@ async function main() {
   const http = require('http');
   const { findAvailablePort, startCallbackServer } = require('../electron/autoimg-oauth-flow');
 
-  const port = await findAvailablePort();
-  assert(Number.isInteger(port) && port >= 1024, 'findAvailablePort devuelve un puerto válido');
-
   {
     const probe = (p) =>
       new Promise((resolve, reject) => {
@@ -20,6 +17,7 @@ async function main() {
           .on('error', reject);
       });
     const portA = await findAvailablePort();
+    assert(Number.isInteger(portA) && portA >= 1024, 'findAvailablePort devuelve un puerto válido');
     const portB = await findAvailablePort(portA + 1);
     let deniedA = null;
     let deniedB = null;

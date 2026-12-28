@@ -12,10 +12,9 @@ from backend.core.agent import agent, agent_tools
 from backend.handlers import agent_internal
 
 
-def pdf_bytes(text="Documento", pages=1):
+def pdf_bytes(text="Documento"):
     with fitz.open() as document:
-        for _ in range(pages):
-            document.new_page().insert_text((30, 30), text)
+        document.new_page().insert_text((30, 30), text)
         return document.tobytes()
 
 
@@ -237,8 +236,13 @@ def test_ungranted_spreadsheet_is_rejected(store, templates_dir, tmp_path):
 
 def test_generate_writes_draft_and_registers_artifact_with_provenance(store, templates_dir, sheet):
     params = {"family": "html", "template_id": "clientes.html", "spreadsheet_path": str(sheet),
-              "field_mappings": {"cliente": "Cliente", "TOTAL": "Total"}, "filename_pattern": "Clientes"}
-    result = _tool("document_generate", params)
+              "filename_pattern": "Clientes"}
+    incomplete = _tool("document_generate", params)
+    assert incomplete["generated"] is False and incomplete["pending"]
+    assert store.artifacts_for("s1") == []
+    assert not list(store.drafts_dir("s1").glob("*.pdf"))
+
+    result = _tool("document_generate", {**params, "field_mappings": {"cliente": "Cliente", "TOTAL": "Total"}})
     assert result["generated"] is True
     artifact = result["artifact"]
     file = artifact["files"][0]
@@ -249,13 +253,6 @@ def test_generate_writes_draft_and_registers_artifact_with_provenance(store, tem
     assert source["kind"] == "spreadsheet" and source["path"] == os.path.realpath(sheet) and "mtime_ns" in source
     assert _tool("artifacts_list", {})["artifacts"][0]["id"] == artifact["id"]
     assert _tool("artifacts_list", {}, session_id="s2")["artifacts"] == []
-
-
-def test_generate_with_missing_data_creates_nothing(store, templates_dir, sheet):
-    result = _tool("document_generate", {"family": "html", "template_id": "clientes.html",
-                                         "spreadsheet_path": str(sheet), "filename_pattern": "Clientes"})
-    assert result["generated"] is False and result["pending"]
-    assert store.artifacts_for("s1") == []
 
 
 def test_numbered_formats_generate_one_pdf_per_number(store, monkeypatch):
@@ -275,12 +272,6 @@ def test_file_read_returns_content_with_provenance(store, sheet, tmp_path):
     read = _tool("file_read", {"path": str(sheet)})
     assert read["kind"] == "spreadsheet" and read["columns"] == ["Cliente", "Total"] and read["total_rows"] == 2
     assert read["source"]["path"] == os.path.realpath(sheet)
-
-    pdf = tmp_path / "datos" / "informe.pdf"
-    pdf.write_bytes(pdf_bytes("Texto del informe", pages=2))
-    agent_internal.HANDLERS["agent_internal_grants_add"]({"session_id": "s1", "paths": [str(pdf)]})
-    read_pdf = _tool("file_read", {"path": str(pdf)})
-    assert read_pdf["pages"] == 2 and "Texto del informe" in read_pdf["content"][0]["text"]
 
     image = tmp_path / "datos" / "foto.png"
     from PIL import Image

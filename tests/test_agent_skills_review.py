@@ -26,7 +26,8 @@ def approve(store, target: Path) -> None:
 def test_catalog_skips_unreviewed_trees_but_detail_reads_them_once(store, monkeypatch):
     library = store.base_dir / "skills"
     target = install(library)
-    (target.parent / "reference.md").write_text("Referencia", encoding="utf-8")
+    support = target.parent / "reference.md"
+    support.write_text("Referencia inicial", encoding="utf-8")
     snapshot = skills._snapshot_tree
     visits = []
 
@@ -45,6 +46,11 @@ def test_catalog_skips_unreviewed_trees_but_detail_reads_them_once(store, monkey
     visits.clear()
     assert skills.library_catalog(library)["skills"][0]["review_status"] == "approved"
     assert visits == [target.parent]
+
+    support.write_text("Referencia editada", encoding="utf-8")
+    assert skills.library_catalog(library)["skills"][0]["review_status"] == "pending"
+    approve(store, target)
+    assert skills.library_catalog(library)["skills"][0]["review_status"] == "approved"
 
 
 def test_management_reads_each_valid_manifest_once_per_request(store, monkeypatch, tmp_path):
@@ -96,21 +102,6 @@ def test_library_catalog_reuses_yaml_and_reads_edited_manifest(store, monkeypatc
     assert len(parsed) == 2
     target.unlink()
     assert skills.library_catalog(library)["skills"] == []
-
-
-def test_library_catalog_requires_review_after_support_file_changes(store):
-    library = store.base_dir / "skills"
-    target = install(library)
-    support = target.parent / "reference.md"
-    support.write_text("Referencia inicial", encoding="utf-8")
-    approve(store, target)
-    assert skills.library_catalog(library)["skills"][0]["review_status"] == "approved"
-    assert skills.library_catalog(library)["skills"][0]["review_status"] == "approved"
-
-    support.write_text("Referencia editada", encoding="utf-8")
-    assert skills.library_catalog(library)["skills"][0]["review_status"] == "pending"
-    approve(store, target)
-    assert skills.library_catalog(library)["skills"][0]["review_status"] == "approved"
 
 
 def test_edited_skill_folder_requires_diff_review_and_exact_hash_approval(store):

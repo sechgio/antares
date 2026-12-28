@@ -395,21 +395,6 @@ it('muestra la cita encima del texto en una respuesta enviada', () => {
   expect(quote.nextElementSibling).toHaveTextContent('Revisa las cifras.');
 });
 
-it('deja el chat en la respuesta y no adelanta la cadena', () => {
-  render(<MessageRow msg={{ role: 'assistant', content: 'Listo', reasoning: 'Comparo las plantillas\nY luego elijo', reasoning_ms: 2_000, ts: 1 }} />);
-  expect(screen.getByText('Listo')).toBeVisible();
-  expect(screen.queryByText(/Comparo/)).toBeNull();
-  expect(screen.queryByRole('button', { name: /Pensó/ })).toBeNull();
-});
-
-it('en la vista de pensamiento la fila cerrada no copia la cadena', () => {
-  render(<AssistantTurn view="thinking" messages={[{ role: 'assistant', content: 'Listo', reasoning: 'Comparo las plantillas\nY luego elijo', reasoning_ms: 2_000, ts: 1 }]} />);
-  const toggle = screen.getByRole('button', { name: 'Pensó durante 2 s' });
-  fireEvent.click(toggle);
-  expect(toggle).not.toHaveTextContent('Comparo');
-  expect(screen.getByText(/Comparo/).closest('[aria-hidden="true"]')).not.toBeNull();
-});
-
 it('muestra task_reflect como una reflexión plegable y no como un paso más', () => {
   const reflect = {
     id: 'r1', name: 'task_reflect', status: 'done' as const, gated: false,
@@ -557,15 +542,6 @@ it('conserva la posición de lectura del terminal y sigue la salida solo al volv
   Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1100 });
   rerender(<MessageRow msg={message('Primera línea\nSegunda línea\nTercera línea')} />);
   expect(log.scrollTop).toBe(1100);
-});
-
-it('muestra el comando completo antes de aprobarlo aunque supere los 400 caracteres', () => {
-  const command = `Write-Output '${'a'.repeat(500)}'`;
-  render(<ApprovalCard busy={false} onDecide={vi.fn()} approval={{
-    id: 'a', session_id: 's', call_id: 'c', method: 'shell_run', status: 'pending', created_at: 1, decided_at: null,
-    params: { command },
-  }} />);
-  expect(screen.getByText(command, { exact: true })).toBeVisible();
 });
 
 it('resume el trabajo en curso sin pegar el comando en la fila', () => {
@@ -766,13 +742,20 @@ it('mientras piensa solo muestra el estado y, al responder, deja la cadena fuera
   expect(screen.getByRole('status')).toHaveTextContent(thinkingPhrase('reasoning-0'));
   expect(screen.queryByText(reasoning)).not.toBeInTheDocument();
 
-  rerender(<MessageRow msg={{ role: 'assistant', content: 'Usa la B', reasoning, ts: 1 }} />);
-  expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  expect(screen.queryByText(reasoning)).not.toBeInTheDocument();
-  expect(screen.getByText('Usa la B')).toBeVisible();
+  for (const answer of [
+    { content: 'Usa la B', reasoning },
+    { content: 'Listo', reasoning: 'Comparo las plantillas\nY luego elijo', reasoning_ms: 2_000 },
+    { content: 'Listo' },
+  ]) {
+    rerender(<MessageRow msg={{ role: 'assistant', ts: 1, ...answer }} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Pens/ })).toBeNull();
+    expect(screen.queryByText(/Comparo/)).toBeNull();
+    expect(screen.getByText(answer.content)).toBeVisible();
+  }
 });
 
-it('en la vista de pensamiento mantiene abierta la cadena que el usuario no cerró', () => {
+it('recuerda que el usuario cerró la cadena mientras pensaba', () => {
   const reasoning = 'Comparo las dos plantillas';
   const { rerender } = render(<AssistantTurn view="thinking" messages={[{ role: 'assistant', content: '', reasoning, partial: true, ts: 1 }]} />);
   expect(screen.getByRole('button', { name: /Pensando/ })).toHaveAttribute('aria-expanded', 'true');
@@ -792,14 +775,16 @@ it('da por terminado el pensamiento cuando la ronda pasa a una acción, como pi-
   expect(screen.getByText('a.xlsx')).toBeVisible();
 });
 
-it('no dibuja bloque de razonamiento cuando el modelo no lo expone', () => {
-  render(<MessageRow msg={{ role: 'assistant', content: 'Listo', ts: 1 }} />);
-  expect(screen.queryByRole('button', { name: /Pens/ })).toBeNull();
-});
-
-it('indica cuánto tardó en pensar en la vista de pensamiento', () => {
-  const message = (reasoning_ms?: number) => ({ role: 'assistant' as const, content: 'Listo', reasoning: 'Analizo', reasoning_ms, ts: 1 });
-  const { rerender } = render(<AssistantTurn view="thinking" messages={[message(12_400)]} />);
+it('indica la duración del pensamiento y oculta la cadena al plegarlo', () => {
+  const message = (reasoning_ms?: number) => ({
+    role: 'assistant' as const, content: 'Listo', reasoning: 'Comparo las plantillas\nY luego elijo', reasoning_ms, ts: 1,
+  });
+  const { rerender } = render(<AssistantTurn view="thinking" messages={[message(2_000)]} />);
+  const toggle = screen.getByRole('button', { name: 'Pensó durante 2 s' });
+  fireEvent.click(toggle);
+  expect(toggle).not.toHaveTextContent('Comparo');
+  expect(screen.getByText(/Comparo/).closest('[aria-hidden="true"]')).not.toBeNull();
+  rerender(<AssistantTurn view="thinking" messages={[message(12_400)]} />);
   expect(screen.getByRole('button', { name: 'Pensó durante 12 s' })).toBeInTheDocument();
   rerender(<AssistantTurn view="thinking" messages={[message(75_000)]} />);
   expect(screen.getByRole('button', { name: 'Pensó durante 1 min 15 s' })).toBeInTheDocument();
@@ -823,29 +808,22 @@ it('explica el archivo, destino y alcance de permitir o rechazar una acción', (
   expect(decide).toHaveBeenCalledExactlyOnceWith('a1', false);
 });
 
-it('ofrece permitir siempre en el dominio de una acción web y manda la elección', () => {
+it.each([
+  { method: 'web_click', params: { ref: '1' }, remember: false },
+  { method: 'web_type', params: { ref: '1', text: 'dato' }, remember: true },
+])('aplica la elección de recordar la aprobación para $method', ({ method, params, remember }) => {
   const decide = vi.fn();
   render(<ApprovalCard busy={false} onDecide={decide} approval={{
-    id: 'a2', session_id: 's', call_id: 'c', method: 'web_click',
-    params: { ref: '1' }, status: 'pending', created_at: 1, decided_at: null,
+    id: 'a2', session_id: 's', call_id: 'c', method, params,
+    status: 'pending', created_at: 1, decided_at: null,
     context: { page_url: 'https://tienda.miejemplo.pe/checkout', domain: 'tienda.miejemplo.pe', policy_blocked: false },
   }} />);
   expect(screen.getByText('Página actual: https://tienda.miejemplo.pe/checkout')).toBeInTheDocument();
   expect(screen.queryByText('Solo esta acción')).not.toBeInTheDocument();
+  const toggle = screen.getByRole('switch', { name: 'Permitir siempre en tienda.miejemplo.pe' });
+  if (remember) fireEvent.click(toggle);
   fireEvent.click(screen.getByRole('button', { name: 'Permitir esta acción' }));
-  expect(decide).toHaveBeenCalledWith('a2', true, { remember: false });
-});
-
-it('manda recordar cuando el usuario activa permitir siempre', () => {
-  const decide = vi.fn();
-  render(<ApprovalCard busy={false} onDecide={decide} approval={{
-    id: 'a5', session_id: 's', call_id: 'c', method: 'web_type',
-    params: { ref: '1', text: 'dato' }, status: 'pending', created_at: 1, decided_at: null,
-    context: { page_url: 'https://tienda.miejemplo.pe/checkout', domain: 'tienda.miejemplo.pe', policy_blocked: false },
-  }} />);
-  fireEvent.click(screen.getByRole('switch', { name: 'Permitir siempre en tienda.miejemplo.pe' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Permitir esta acción' }));
-  expect(decide).toHaveBeenCalledWith('a5', true, { remember: true });
+  expect(decide).toHaveBeenCalledExactlyOnceWith('a2', true, { remember });
 });
 
 it('no ofrece permitir siempre en un dominio bloqueado ni fuera del navegador', () => {
@@ -954,14 +932,14 @@ it('mantiene los estados del plan alineados con el contrato compartido', () => {
   expect([...AGENT_PLAN_STATUSES]).toEqual(contract.statuses);
 });
 
-it('detalla el comando y la ruta en la aprobación de una acción del equipo', () => {
+it.each(['Get-ChildItem', `Write-Output '${'a'.repeat(500)}'`])('expone el comando completo y el alcance de la aprobación %#', (command) => {
   render(<ApprovalCard busy={false} onDecide={vi.fn()} approval={{
     id: 'a', session_id: 's', call_id: 'c', method: 'shell_run', status: 'pending', created_at: 1, decided_at: null,
-    params: { command: 'Get-ChildItem', cwd: 'C:\datos' },
+    params: { command, cwd: 'C:\\datos' },
   }} />);
   expect(screen.getByText('Ejecutar un comando de PowerShell')).toBeInTheDocument();
-  expect(screen.getByText('Get-ChildItem', { exact: true })).toBeVisible();
-  expect(screen.getByText('Carpeta: C:\datos')).toBeInTheDocument();
+  expect(screen.getByText(command, { exact: true })).toBeVisible();
+  expect(screen.getByText('Carpeta: C:\\datos')).toBeInTheDocument();
   expect(screen.getByText(/puede acceder al equipo completo/)).toBeInTheDocument();
   expect(screen.queryByText(/elimina o descarta archivos/)).not.toBeInTheDocument();
   expect(screen.queryByText(/^Riesgo /)).not.toBeInTheDocument();
@@ -1173,22 +1151,20 @@ const makePanel = (type: string, props: Record<string, unknown>, extra: Partial<
 const renderPanel = (panel: AgentPanel, onPanelRespond = vi.fn().mockResolvedValue(undefined)) => ({
   onPanelRespond, ...render(<AssistantTurn messages={panelTurn} panels={[panel]} sessionId="s1" onPanelRespond={onPanelRespond} />) });
 
-it('pinta un panel choice dentro del turno y responde con la opción elegida', async () => {
+it.each(['clic', 'teclado'])('envía la opción elegida por %s en un panel abierto', async (input) => {
   const { onPanelRespond } = renderPanel(makePanel('choice', { prompt: '¿Qué formato?', options: ['PDF', 'Excel'] }));
   const panel = screen.getByRole('region', { name: '¿Qué formato?' });
   expect(panel).toHaveAttribute('data-panel-state', 'open');
-  fireEvent.click(within(panel).getByRole('button', { name: 'Excel' }));
-  await waitFor(() => expect(onPanelRespond).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), { choice: 'Excel' }));
-});
-
-it('elige una opción con su número cuando el panel tiene el foco', async () => {
-  const { onPanelRespond } = renderPanel(makePanel('choice', { prompt: '¿Qué formato?', options: ['PDF', 'Excel'] }));
-  const pdf = screen.getByRole('button', { name: 'PDF' });
-  expect(pdf).toHaveAttribute('aria-keyshortcuts', '1');
-  fireEvent.keyDown(pdf, { key: '3' });
-  expect(onPanelRespond).not.toHaveBeenCalled();
-  fireEvent.keyDown(pdf, { key: '2' });
-  await waitFor(() => expect(onPanelRespond).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), { choice: 'Excel' }));
+  if (input === 'clic') {
+    fireEvent.click(within(panel).getByRole('button', { name: 'Excel' }));
+  } else {
+    const pdf = within(panel).getByRole('button', { name: 'PDF' });
+    expect(pdf).toHaveAttribute('aria-keyshortcuts', '1');
+    fireEvent.keyDown(pdf, { key: '3' });
+    expect(onPanelRespond).not.toHaveBeenCalled();
+    fireEvent.keyDown(pdf, { key: '2' });
+  }
+  await waitFor(() => expect(onPanelRespond).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'p1' }), { choice: 'Excel' }));
 });
 
 it('responde un panel choice con texto libre y lo muestra marcado al quedar respondido', async () => {
@@ -1228,7 +1204,7 @@ it('conserva el borrador de un formulario si el panel se vuelve a montar', async
   await waitFor(() => expect(onPanelRespond).toHaveBeenCalledWith(expect.objectContaining({ id: 'p-borrador' }), { values: { zona: 'Sur' } }));
 });
 
-it('ordena las columnas de un panel table y copia las filas visibles para Excel', async () => {
+it('ordena y filtra la tabla y copia solo las filas visibles', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
   try {
@@ -1242,11 +1218,24 @@ it('ordena las columnas de un panel table y copia las filas visibles para Excel'
     fireEvent.click(within(metrado()).getByRole('button'));
     expect(metrado()).toHaveAttribute('aria-sort', 'descending');
     expect(firstColumn()).toEqual(['103', '101', '102']);
-    fireEvent.click(within(table).getByRole('button', { name: 'Copiar filas para Excel' }));
+    const copy = within(table).getByRole('button', { name: 'Copiar filas para Excel' });
+    fireEvent.click(copy);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('OT\tZona\tMetrado\n103\tNorte A\t1230\n101\tNorte\t80.5\n102\tSur\t'));
     fireEvent.click(within(metrado()).getByRole('button'));
     expect(metrado()).not.toHaveAttribute('aria-sort');
     expect(firstColumn()).toEqual(['101', '102', '103']);
+    expect(metrado()).toHaveClass('is-numeric');
+    expect(within(table).getByText('80,5')).toHaveClass('is-numeric');
+    expect(within(table).getByText('—')).toHaveClass('is-empty');
+    expect(within(table).getAllByRole('row')).toHaveLength(4);
+    const filter = within(table).getByLabelText('Filtrar filas');
+    fireEvent.change(filter, { target: { value: 'sur' } });
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    expect(within(table).getByText('1 de 3')).toBeVisible();
+    fireEvent.click(copy);
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('OT\tZona\tMetrado\n102\tSur\t'));
+    fireEvent.change(filter, { target: { value: 'oeste' } });
+    expect(within(table).getByText('Ninguna fila coincide con «oeste».')).toBeVisible();
   } finally {
     vi.unstubAllGlobals();
   }
@@ -1307,20 +1296,6 @@ it('no reenvía el formulario mientras está en curso y conserva el borrador si 
   renderPanel(panel, respond);
   expect(screen.getByRole('combobox', { name: /Sector/ })).toHaveValue('Sur');
   expect(screen.getByRole('spinbutton', { name: /Importe/ })).toHaveValue(12.5);
-});
-
-it('filtra las filas de un panel table', () => {
-  renderPanel(makePanel('table', { title: 'Órdenes', columns: ['OT', 'Zona', 'Metrado'], rows: [[101, 'Norte', 80.5], [102, 'Sur', null], [103, 'Norte', 1230]] }));
-  const table = screen.getByRole('region', { name: 'Órdenes' });
-  expect(within(table).getByRole('columnheader', { name: 'Metrado' })).toHaveClass('is-numeric');
-  expect(within(table).getByText('80,5')).toHaveClass('is-numeric');
-  expect(within(table).getByText('—')).toHaveClass('is-empty');
-  expect(within(table).getAllByRole('row')).toHaveLength(4);
-  fireEvent.change(within(table).getByLabelText('Filtrar filas'), { target: { value: 'sur' } });
-  expect(within(table).getAllByRole('row')).toHaveLength(2);
-  expect(within(table).getByText('1 de 3')).toBeVisible();
-  fireEvent.change(within(table).getByLabelText('Filtrar filas'), { target: { value: 'oeste' } });
-  expect(within(table).getByText('Ninguna fila coincide con «oeste».')).toBeVisible();
 });
 
 it('muestra unas pocas filas en el chat y la tabla completa a pantalla completa', () => {

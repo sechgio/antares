@@ -78,7 +78,7 @@ describe('useReportWorkspace', () => {
     expect(mocks.addToast).toHaveBeenCalledWith({ message: 'backend caído', type: 'error' });
   });
 
-  it('selects a report and marks the form clean', async () => {
+  it('opens a clean report and confirms unsaved edits before switching reports', async () => {
     const api = makeApi();
     const result = await renderSelectedReport(api);
 
@@ -87,11 +87,7 @@ describe('useReportWorkspace', () => {
     expect(result.current.formData).toEqual(makeReport('TR-0001'));
     expect(result.current.hasChanges).toBe(false);
     expect(mocks.confirm).not.toHaveBeenCalled();
-  });
 
-  it('tracks dirty state via patchForm and resets on select', async () => {
-    const api = makeApi();
-    const result = await renderSelectedReport(api);
     act(() => {
       result.current.patchForm({ id: 'TR-0001', title: 'editado' });
     });
@@ -100,8 +96,9 @@ describe('useReportWorkspace', () => {
     await act(async () => {
       await result.current.selectReport('TR-0003');
     });
-    expect(mocks.confirm).toHaveBeenCalled();
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
     expect(result.current.selectedId).toBe('TR-0003');
+    expect(result.current.formData).toEqual(makeReport('TR-0003'));
     expect(result.current.hasChanges).toBe(false);
   });
 

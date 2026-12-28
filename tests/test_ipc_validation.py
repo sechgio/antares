@@ -8,33 +8,6 @@ from backend.core.exceptions import InvalidRequestError
 from backend.ipc_protocol import IPCMessage
 
 
-class _BinaryStdout:
-
-    def __init__(self) -> None:
-        self.buffer = io.BytesIO()
-
-    def write(self, _data: str) -> int:
-        raise AssertionError("text write path must not be used when buffer exists")
-
-    def flush(self) -> None:
-        return None
-
-
-class _TextOnlyStdout:
-
-    def __init__(self) -> None:
-        self._buf = io.StringIO()
-
-    def write(self, data: str) -> int:
-        return self._buf.write(data)
-
-    def flush(self) -> None:
-        self._buf.flush()
-
-    def getvalue(self) -> str:
-        return self._buf.getvalue()
-
-
 def test_invalid_method() -> None:
     with pytest.raises(InvalidRequestError):
         IPCMessage({"id": "1", "method": "../../../etc/passwd", "params": {}})
@@ -52,18 +25,14 @@ def test_missing_required_params() -> None:
         handler({"files": None})
     assert handler({"files": ["a.jpg"]}) == "ok"
 
-def test_path_traversal() -> None:
-    from backend.ipc_protocol import validate_params
-    bad_params = {"path": "../../../etc/passwd"}
-    assert not validate_params(bad_params), "Should reject path traversal"
-
-
-def test_path_traversal_camelcase_key() -> None:
-    from backend.ipc_protocol import validate_params
-    assert not validate_params({"excelPath": "../../etc/passwd"}), "excelPath traversal must be rejected"
-    assert not validate_params({"outputDir": "..\\..\\windows"}), "outputDir traversal must be rejected"
-    assert validate_params({"excelPath": "C:/safe/data.xlsx"}), "safe excelPath must pass"
-    assert validate_params({"outputDir": "C:/safe/out"}), "safe outputDir must pass"
+@pytest.mark.parametrize(("key", "unsafe", "safe"), [
+    ("path", "../../../etc/passwd", "C:/safe/file.pdf"),
+    ("excelPath", "../../etc/passwd", "C:/safe/data.xlsx"),
+    ("outputDir", "..\\..\\windows", "C:/safe/out"),
+])
+def test_path_traversal(key, unsafe, safe) -> None:
+    assert not ipc_protocol.validate_params({key: unsafe})
+    assert ipc_protocol.validate_params({key: safe})
 
 
 def test_path_traversal_dict_value() -> None:
@@ -71,33 +40,6 @@ def test_path_traversal_dict_value() -> None:
     assert not validate_params({"image_paths": {"logo": "../../etc/passwd"}}), "dict path traversal must be rejected"
     assert validate_params({"image_paths": {"logo": "C:/safe/img.png"}}), "safe dict paths must pass"
     assert validate_params({"image_paths": {"logo": None}}), "None dict entries must pass"
-
-
-def test_send_response_sanitizes_nonfinite_floats(monkeypatch) -> None:
-    stdout = _BinaryStdout()
-    monkeypatch.setattr(ipc_protocol.sys, "stdout", stdout)
-
-    ipc_protocol.send_response(
-        {"value": float("nan"), "items": [float("inf"), 1.0, {"x": float("-inf")}]},
-        "req-nan",
-    )
-
-    line = stdout.buffer.getvalue().decode("utf-8").strip()
-    msg = json.loads(line)
-    assert msg["id"] == "req-nan"
-    assert msg["result"] == {"value": None, "items": [None, 1.0, {"x": None}]}
-
-
-def test_send_notification_sanitizes_nonfinite_floats(monkeypatch) -> None:
-    stdout = _BinaryStdout()
-    monkeypatch.setattr(ipc_protocol.sys, "stdout", stdout)
-
-    ipc_protocol.send_notification("progress", {"pct": float("nan")})
-
-    line = stdout.buffer.getvalue().decode("utf-8").strip()
-    msg = json.loads(line)
-    assert msg["method"] == "progress"
-    assert msg["params"] == {"pct": None}
 
 
 def test_parse_errors_skip_without_orphan_response(monkeypatch) -> None:
@@ -232,25 +174,29 @@ def test_oversized_binary_prefix_cut_mid_multibyte_still_answers(monkeypatch) ->
     assert second.method == "version"
 
 
-def test_payload_exactly_at_limit_is_accepted(monkeypatch) -> None:
+def test_payload_at_limit_and_smaller_followup_are_accepted(monkeypatch) -> None:
     request = '{"jsonrpc":"2.0","id":"exact","method":"version","params":{}}\n'
     monkeypatch.setattr(ipc_protocol, "_MAX_PAYLOAD_SIZE", len(request.encode("utf-8")))
-    stdin = io.StringIO(request)
+    followup = '{"jsonrpc":"2.0","id":"1","method":"version","params":{}}\n'
+    stdin = io.StringIO(request + followup)
     stdout = io.StringIO()
     monkeypatch.setattr(ipc_protocol.sys, "stdin", stdin)
     monkeypatch.setattr(ipc_protocol.sys, "stdout", stdout)
 
     result = ipc_protocol.read_message()
-
     assert isinstance(result, IPCMessage)
     assert result.id == "exact"
+    second = ipc_protocol.read_message()
+    assert isinstance(second, IPCMessage)
+    assert second.id == "1"
+    assert second.method == "version"
+    assert stdout.getvalue() == ""
 
 
 def test_multibyte_payload_is_limited_in_utf8_bytes(monkeypatch) -> None:
     request = '{"jsonrpc":"2.0","id":"utf8-limit","method":"version","params":{"label":"€€","data":"' + "x" * 220 + '"}}\n'
-    request_size = len(request.encode("utf-8"))
-    monkeypatch.setattr(ipc_protocol, "_MAX_PAYLOAD_SIZE", 256)
-    assert request_size > ipc_protocol._MAX_PAYLOAD_SIZE
+    monkeypatch.setattr(ipc_protocol, "_MAX_PAYLOAD_SIZE", len(request.encode("utf-8")) - 1)
+    assert len(request) < ipc_protocol._MAX_PAYLOAD_SIZE
     stdin = io.StringIO(request)
     stdout = io.StringIO()
     monkeypatch.setattr(ipc_protocol.sys, "stdin", stdin)
@@ -293,48 +239,23 @@ def test_oversized_line_at_eof_is_skipped(monkeypatch) -> None:
     assert '"code": -32600' in stdout.getvalue()
 
 
-def test_inbound_payload_under_max_still_parses(monkeypatch) -> None:
-    monkeypatch.setattr(ipc_protocol, "_MAX_PAYLOAD_SIZE", 10_000)
-    stdin = io.StringIO('{"jsonrpc":"2.0","id":"1","method":"version","params":{}}\n')
+@pytest.mark.parametrize(("request_id", "method", "params", "code", "category"), [
+    ("abc", "../../bad", {}, -32600, "INVALID_REQUEST"),
+    ("p1", "version", {"path": "../../etc/passwd"}, -32602, "VALIDATION_ERROR"),
+])
+def test_invalid_request_with_known_id_sends_structured_error(
+    monkeypatch, request_id, method, params, code, category,
+) -> None:
+    request = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
     stdout = io.StringIO()
-    monkeypatch.setattr(ipc_protocol.sys, "stdin", stdin)
+    monkeypatch.setattr(ipc_protocol.sys, "stdin", io.StringIO(json.dumps(request) + "\n"))
     monkeypatch.setattr(ipc_protocol.sys, "stdout", stdout)
 
-    result = ipc_protocol.read_message()
-
-    assert isinstance(result, IPCMessage)
-    assert result.method == "version"
-
-
-def test_invalid_message_with_known_id_sends_error(monkeypatch) -> None:
-    stdin = io.StringIO('{"jsonrpc":"2.0","id":"abc","method":"../../bad","params":{}}\n')
-    stdout = io.StringIO()
-    monkeypatch.setattr(ipc_protocol.sys, "stdin", stdin)
-    monkeypatch.setattr(ipc_protocol.sys, "stdout", stdout)
-
-    result = ipc_protocol.read_message()
-
-    assert result is ipc_protocol._SKIP
-    out = stdout.getvalue()
-    assert '"id": "abc"' in out
-    assert '"code": -32600' in out
-    assert '"category": "INVALID_REQUEST"' in out
-    assert '"error"' in out
-
-
-def test_invalid_params_with_known_id_sends_structured_error(monkeypatch) -> None:
-    stdin = io.StringIO('{"jsonrpc":"2.0","id":"p1","method":"version","params":{"path":"../../etc/passwd"}}\n')
-    stdout = io.StringIO()
-    monkeypatch.setattr(ipc_protocol.sys, "stdin", stdin)
-    monkeypatch.setattr(ipc_protocol.sys, "stdout", stdout)
-
-    result = ipc_protocol.read_message()
-
-    assert result is ipc_protocol._SKIP
-    out = stdout.getvalue()
-    assert '"id": "p1"' in out
-    assert '"code": -32602' in out
-    assert '"category": "VALIDATION_ERROR"' in out
+    assert ipc_protocol.read_message() is ipc_protocol._SKIP
+    response = json.loads(stdout.getvalue())
+    assert response["id"] == request_id
+    assert response["error"]["code"] == code
+    assert response["error"]["category"] == category
 
 
 class _CountingByteStdout:
@@ -359,20 +280,27 @@ class _CountingByteStdout:
         return None
 
 
-def test_send_response_encodes_once_and_writes_bytes(monkeypatch) -> None:
+def test_binary_responses_are_separate_utf8_lines_and_sanitize_nonfinite_values(monkeypatch) -> None:
     stdout = _CountingByteStdout()
     monkeypatch.setattr(ipc_protocol.sys, "stdout", stdout)
 
     ipc_protocol.send_response({"ok": True, "label": "café"}, "r1")
+    assert stdout.buffer_write_count == 1
+    ipc_protocol.send_response(
+        {"value": float("nan"), "items": [float("inf"), 1.0, {"x": float("-inf")}]},
+        "req-nan",
+    )
 
     assert stdout.text_write_count == 0
-    assert stdout.buffer_write_count == 1
-    line = stdout.buffer.getvalue()
-    assert line.endswith(b"\n")
-    payload = json.loads(line.decode("utf-8"))
-    assert payload["jsonrpc"] == "2.0"
-    assert payload["id"] == "r1"
-    assert payload["result"]["label"] == "café"
+    assert stdout.buffer_write_count == 2
+    raw = stdout.buffer.getvalue()
+    assert raw.endswith(b"\n")
+    first, second = map(json.loads, raw.decode("utf-8").splitlines())
+    assert first["jsonrpc"] == "2.0"
+    assert first["id"] == "r1"
+    assert first["result"] == {"ok": True, "label": "café"}
+    assert second["id"] == "req-nan"
+    assert second["result"] == {"value": None, "items": [None, 1.0, {"x": None}]}
 
 
 def test_send_response_rejects_oversized_payload_with_utf8_byte_size(monkeypatch) -> None:
@@ -405,39 +333,34 @@ def test_send_notification_drops_oversized_without_writing(monkeypatch) -> None:
     assert stdout.buffer.getvalue() == b""
 
 
-def test_send_notification_writes_utf8_json_line_via_binary_buffer(monkeypatch) -> None:
-    stdout = _BinaryStdout()
+def test_binary_notifications_preserve_order_and_sanitize_nonfinite_values(monkeypatch) -> None:
+    stdout = _CountingByteStdout()
     monkeypatch.setattr(ipc_protocol.sys, "stdout", stdout)
 
     ipc_protocol.send_notification("ready", {"status": "ok"})
+    ipc_protocol.send_notification("progress", {"pct": float("nan")})
 
     raw = stdout.buffer.getvalue()
     assert raw.endswith(b"\n")
-    msg = json.loads(raw.decode("utf-8"))
-    assert msg["method"] == "ready"
-    assert msg["params"]["status"] == "ok"
-    assert "id" not in msg
+    ready, progress = map(json.loads, raw.decode("utf-8").splitlines())
+    assert ready["method"] == "ready"
+    assert ready["params"]["status"] == "ok"
+    assert progress["method"] == "progress"
+    assert progress["params"] == {"pct": None}
+    assert "id" not in ready and "id" not in progress
 
 
-def test_send_response_text_fallback_without_buffer(monkeypatch) -> None:
-    stdout = _TextOnlyStdout()
+def test_text_fallback_writes_response_and_notification_on_separate_lines(monkeypatch) -> None:
+    stdout = io.StringIO()
     monkeypatch.setattr(ipc_protocol.sys, "stdout", stdout)
 
     ipc_protocol.send_response({"n": 1}, "t1")
+    ipc_protocol.send_notification("backend.shutdown", {"reason": "signal"})
 
     out = stdout.getvalue()
     assert out.endswith("\n")
-    msg = json.loads(out)
-    assert msg["id"] == "t1"
-    assert msg["result"] == {"n": 1}
-
-
-def test_send_notification_text_fallback_without_buffer(monkeypatch) -> None:
-    stdout = _TextOnlyStdout()
-    monkeypatch.setattr(ipc_protocol.sys, "stdout", stdout)
-
-    ipc_protocol.send_notification("backend.shutdown", {"reason": "signal"})
-
-    msg = json.loads(stdout.getvalue())
-    assert msg["method"] == "backend.shutdown"
-    assert msg["params"]["reason"] == "signal"
+    response, notification = map(json.loads, out.splitlines())
+    assert response["id"] == "t1"
+    assert response["result"] == {"n": 1}
+    assert notification["method"] == "backend.shutdown"
+    assert notification["params"]["reason"] == "signal"

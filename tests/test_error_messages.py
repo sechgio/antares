@@ -1,34 +1,30 @@
 from __future__ import annotations
 
+import pytest
+
 from backend.core.exceptions import AntaresBaseException, ValidationError
 from backend.main import _user_error_message
 
 
-def test_user_error_message_typed_exception():
-    exc = _user_error_message(ValidationError("x"))
-    assert str(exc) == "x"
+@pytest.mark.parametrize(("error_type", "expected"), [(ValidationError, "x"), (ValueError, "boom")])
+def test_user_error_message_preserves_validation_errors(error_type, expected):
+    exc = _user_error_message(error_type(expected))
+    assert str(exc) == expected
     assert exc.category == "VALIDATION_ERROR"
 
 
-def test_user_error_message_value_error_passthrough():
-    exc = _user_error_message(ValueError("boom"))
-    assert str(exc) == "boom"
-    assert exc.category == "VALIDATION_ERROR"
-
-
-def test_user_error_message_value_error_redacts_windows_paths():
-    exc = _user_error_message(ValueError(r"no se pudo abrir C:\Users\secreto\datos.xlsx"))
+@pytest.mark.parametrize("message", [
+    r"no se pudo abrir C:\Users\secreto\datos.xlsx",
+    "no pude leer /home/usuario/secreto/plan.csv",
+])
+def test_user_error_message_redacts_local_paths(message):
+    exc = _user_error_message(ValueError(message))
     mapped = str(exc)
     assert "secreto" not in mapped
     assert "C:" not in mapped
+    assert "/home/" not in mapped
     assert "[ruta]" in mapped
     assert exc.category == "VALIDATION_ERROR"
-
-
-def test_user_error_message_value_error_redacts_posix_paths():
-    exc = _user_error_message(ValueError("no pude leer /home/usuario/secreto/plan.csv"))
-    assert "secreto" not in str(exc)
-    assert "[ruta]" in str(exc)
 
 
 def test_user_error_message_file_not_found_hides_path():

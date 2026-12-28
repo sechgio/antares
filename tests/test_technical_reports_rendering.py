@@ -7,6 +7,8 @@ from backend.core.technical_reports.rendering import render_consolidated_html, r
 def test_render_report_html_contains_report_fields() -> None:
     report = create_empty_report(2)
     report["header"]["codigo_infraestructura"] = "RES-99"
+    report["header"]["contratista"] = "ACCIONA"
+    report["header"]["sgio"] = "454654001"
 
     html = render_report_html(report)
 
@@ -14,19 +16,12 @@ def test_render_report_html_contains_report_fields() -> None:
     assert "Centro de Servicio Villa El Salvador" in html
     assert "RES-99" in html
     assert "page-container" in html
-
-
-def test_render_report_html_shows_sgio_next_to_contratista() -> None:
-    report = create_empty_report(3)
-    report["header"]["contratista"] = "ACCIONA"
-    report["header"]["sgio"] = "454654001"
-
-    html = render_report_html(report)
-
     assert "CONTRATISTA" in html
     assert "ACCIONA" in html
     assert "SGIO" in html
     assert "454654001" in html
+    assert 'class="logo-img"' not in html
+    assert "data:image/" not in html
 
 
 def test_render_report_html_preserves_red_critical_checks() -> None:
@@ -87,20 +82,10 @@ def test_render_report_html_sums_valvulas_and_canastillas_by_diameter() -> None:
     assert canastillas_total_row is not None
 
 
-def test_render_report_html_uses_custom_title_lines() -> None:
+def test_render_report_html_uses_custom_titles_and_medida_labels() -> None:
     report = create_empty_report(8)
     report["header"]["titulo_linea1"] = "Titulo personalizado linea uno"
     report["header"]["titulo_linea2"] = "Titulo personalizado linea dos"
-
-    html = render_report_html(report)
-
-    assert "Titulo personalizado linea uno" in html
-    assert "Titulo personalizado linea dos" in html
-    assert "font-weight: bold" in html
-
-
-def test_render_report_html_uses_custom_medida_labels() -> None:
-    report = create_empty_report(9)
     report["medidas"]["etiqueta_diametro"] = "LARGO"
     report["medidas"]["etiqueta_diametro_interno"] = "ANCHO"
     report["medidas"]["diametro"] = "12"
@@ -108,6 +93,9 @@ def test_render_report_html_uses_custom_medida_labels() -> None:
 
     html = render_report_html(report)
 
+    assert "Titulo personalizado linea uno" in html
+    assert "Titulo personalizado linea dos" in html
+    assert "font-weight: bold" in html
     assert '<td class="row-label">LARGO</td>' in html
     assert '<td class="row-label">ANCHO</td>' in html
     assert '<td class="center">12</td>' in html
@@ -125,14 +113,6 @@ def test_render_report_html_embeds_logo_data_uris() -> None:
     assert 'src="data:image/png;base64,LEFTLOGO"' in html
     assert 'src="data:image/jpeg;base64,RIGHTLOGO"' in html
     assert 'class="logo-img"' in html
-
-
-def test_render_report_html_omits_logo_img_when_logos_absent() -> None:
-    report = create_empty_report(12)
-    html = render_report_html(report)
-
-    assert 'class="logo-img"' not in html
-    assert "data:image/" not in html
 
 
 def test_render_consolidated_html_embeds_logos_on_each_page() -> None:

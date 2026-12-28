@@ -46,7 +46,7 @@ def test_dimensions_preview_matches_export_proportions(formato: str) -> None:
 
 
 @pytest.mark.parametrize("formato", ["vertical", "horizontal"])
-def test_footer_is_black_without_map_strip(formato: str) -> None:
+def test_export_map_pin_and_footer(formato: str) -> None:
     cap_w, cap_h = _map_capture_size(formato, preview=False)
     map_bytes = _fake_map_png(cap_w, cap_h, (100, 150, 200))
     img = _compose_ubicacion_image(SAMPLE_DATOS, formato, map_bytes, preview=False)
@@ -62,6 +62,21 @@ def test_footer_is_black_without_map_strip(formato: str) -> None:
     above = img.getpixel((out_w // 2, map_h - 1))
     assert sum(above) > 150
 
+    row_y = map_h + footer_h // 2
+    xs = [x for x in range(out_w) if max(img.getpixel((x, row_y))) > 30]
+    assert xs, "footer row should contain logo pixels"
+    assert (max(xs) - min(xs)) >= out_w * 0.08
+    assert max(img.getpixel((out_w // 2, row_y))) > 100
+
+    pin_scale = float(_REF_LAYOUT[formato]["pin_scale"])
+    pin_w = int(out_w * pin_scale)
+    pin_y = (map_h // 2) - int(pin_w * _PIN_TIP_RATIO)
+    assert 0 <= pin_y < map_h
+    center_x = out_w // 2
+    assert img.getpixel((center_x, pin_y + pin_w // 2)) != _BG_RGB
+    red, green, blue = img.getpixel((center_x, map_h // 2 - 2))
+    assert red < 50 and green > 80 and blue > 100
+
 
 def test_crop_footer_bar_removes_map_preview_strip() -> None:
     footer_path = resource_path("assets/ubicaciones/footer_horizontal.png")
@@ -69,25 +84,6 @@ def test_crop_footer_bar_removes_map_preview_strip() -> None:
     cropped = _crop_footer_bar(original)
     assert cropped.height <= original.height
     assert cropped.height <= max(original.height, 260) * 0.55
-
-
-@pytest.mark.parametrize("formato", ["vertical", "horizontal"])
-def test_pin_is_within_map_area(formato: str) -> None:
-    cap_w, cap_h = _map_capture_size(formato, preview=False)
-    img = _compose_ubicacion_image(
-        SAMPLE_DATOS,
-        formato,
-        _fake_map_png(cap_w, cap_h),
-        preview=False,
-    )
-    out_w, out_h, footer_h = _dimensions_for(formato, preview=False)
-    map_h = out_h - footer_h
-    pin_scale = float(_REF_LAYOUT[formato]["pin_scale"])
-    pin_w = int(out_w * pin_scale)
-    pin_y = (map_h // 2) - int(pin_w * _PIN_TIP_RATIO)
-    assert 0 <= pin_y < map_h
-    center_x = out_w // 2
-    assert img.getpixel((center_x, pin_y + pin_w // 2)) != _BG_RGB
 
 
 def test_pin_tip_constants_match_colored_tip_in_asset() -> None:
@@ -156,23 +152,6 @@ def test_ref_layout_vertical_a4_aspect() -> None:
     spec = _REF_LAYOUT["vertical"]
     assert spec["out_w"] / spec["out_h"] == pytest.approx(2480 / 3508, rel=0.001)
     assert spec["footer_h"] / spec["out_h"] == pytest.approx(122 / 3508, rel=0.01)
-
-
-def test_footer_logo_fills_bar_width() -> None:
-    cap_w, cap_h = _map_capture_size("vertical", preview=False)
-    img = _compose_ubicacion_image(
-        SAMPLE_DATOS,
-        "vertical",
-        _fake_map_png(cap_w, cap_h),
-        preview=False,
-    )
-    out_w, out_h, footer_h = _dimensions_for("vertical", preview=False)
-    map_h = out_h - footer_h
-    row_y = map_h + footer_h // 2
-    xs = [x for x in range(out_w) if max(img.getpixel((x, row_y))) > 30]
-    assert xs, "footer row should contain logo pixels"
-    assert (max(xs) - min(xs)) >= out_w * 0.08
-    assert max(img.getpixel((out_w // 2, row_y))) > 100
 
 
 def test_normalize_map_screenshot_trims_left_gutter() -> None:

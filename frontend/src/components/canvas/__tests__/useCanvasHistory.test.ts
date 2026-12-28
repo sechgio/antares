@@ -376,30 +376,6 @@ describe('useCanvasHistory gesture coalesce', () => {
     expect(trimmed.past[trimmed.past.length - 1]).toBe(steps[steps.length - 1]);
   });
 
-  it('estimateStepBytes caches per-step size (steps are immutable)', () => {
-    const serializations = { count: 0 };
-    const inner = {
-      type: 'diff' as const,
-      undoDiff: { modifiedLayers: [{ id: 'a', changes: { name: 'x' } }] },
-      redoDiff: {},
-    };
-    const step = {
-      ...inner,
-      toJSON: () => {
-        serializations.count += 1;
-        return inner;
-      },
-    } as unknown as HistoryStepDiff;
-
-    const first = estimateStepBytes(step);
-    expect(first).toBeGreaterThan(0);
-    expect(serializations.count).toBe(1);
-
-    const second = estimateStepBytes(step);
-    expect(second).toBe(first);
-    expect(serializations.count).toBe(1);
-  });
-
   it('trimHistoryByBudget reuses cached estimates across calls', () => {
     const serializations = { count: 0 };
     const makeStep = (i: number): HistoryStepDiff => {
@@ -417,6 +393,11 @@ describe('useCanvasHistory gesture coalesce', () => {
       } as unknown as HistoryStepDiff;
     };
     const steps = [makeStep(0), makeStep(1), makeStep(2)];
+    const firstSize = estimateStepBytes(steps[0]!);
+    expect(firstSize).toBeGreaterThan(0);
+    expect(serializations.count).toBe(1);
+    expect(estimateStepBytes(steps[0]!)).toBe(firstSize);
+    expect(serializations.count).toBe(1);
 
     const budget = estimateHistoryBytes(steps);
     expect(serializations.count).toBe(3);

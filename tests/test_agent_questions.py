@@ -7,28 +7,20 @@ def _question(**extra):
     return {"id": "q1", "prompt": "¿Qué formato prefieres?", **extra}
 
 
-def test_validate_accepts_legacy_string_options():
-    items = validate({"questions": [_question(options=["A4", "Carta"])]})
-    assert items[0]["options"] == ["A4", "Carta"]
-    assert "multiSelect" not in items[0]
-
-
-def test_validate_normalizes_option_objects_with_descriptions():
-    items = validate({"questions": [_question(
-        header="Formato",
-        multiSelect=True,
-        options=[{"label": "PDF", "description": "Listo para imprimir"}, {"label": "Excel"}],
-    )]})
-    question = items[0]
-    assert question["header"] == "Formato"
-    assert question["multiSelect"] is True
-    assert question["options"] == [{"label": "PDF", "description": "Listo para imprimir"}, {"label": "Excel"}]
-
-
-def test_validate_drops_empty_description_and_false_multiselect():
-    items = validate({"questions": [_question(multiSelect=False, options=[{"label": "PDF", "description": ""}])]})
-    assert "multiSelect" not in items[0]
-    assert items[0]["options"] == [{"label": "PDF"}]
+def test_validate_normalizes_legacy_and_structured_questions_in_order():
+    legacy, multiple, single = validate({"questions": [
+        _question(options=["A4", "Carta"]),
+        _question(id="q2", header="Formato", multiSelect=True,
+                  options=[{"label": "PDF", "description": "Listo para imprimir"}, {"label": "Excel"}]),
+        _question(id="q3", multiSelect=False, options=[{"label": "PDF", "description": ""}]),
+    ]})
+    assert legacy["options"] == ["A4", "Carta"]
+    assert "multiSelect" not in legacy
+    assert multiple["header"] == "Formato"
+    assert multiple["multiSelect"] is True
+    assert multiple["options"] == [{"label": "PDF", "description": "Listo para imprimir"}, {"label": "Excel"}]
+    assert "multiSelect" not in single
+    assert single["options"] == [{"label": "PDF"}]
 
 
 @pytest.mark.parametrize("options", [

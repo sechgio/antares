@@ -39,12 +39,9 @@ class TestProviderResolution:
         monkeypatch.delenv("ANTARES_MAP_PROVIDER", raising=False)
         assert ub._resolve_provider(None) == "osm"
 
-    def test_env_overrides_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_payload_overrides_env_and_env_overrides_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("ANTARES_MAP_PROVIDER", "google")
         assert ub._resolve_provider(None) == "google"
-
-    def test_payload_overrides_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("ANTARES_MAP_PROVIDER", "google")
         assert ub._resolve_provider({"provider": "osm"}) == "osm"
 
     def test_lowercased(self) -> None:
@@ -211,7 +208,10 @@ def test_fetch_static_map_rejects_unknown_provider() -> None:
         ub.fetch_static_map(-12.0, -77.0, 800, 600, provider="unknown")
 
 
-def test_fetch_static_map_google_with_key(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("width", "height", "viewport"), [(800, 600, "640x480"), (749, 1024, "468x640")])
+def test_fetch_static_map_google_with_key(
+    monkeypatch: pytest.MonkeyPatch, width: int, height: int, viewport: str,
+) -> None:
     called: dict[str, str] = {}
 
     def fake_get(url, headers, timeout=ub._HTTP_TIMEOUT):
@@ -219,11 +219,12 @@ def test_fetch_static_map_google_with_key(monkeypatch: pytest.MonkeyPatch) -> No
         return _png_bytes((640, 640), (90, 140, 190))
 
     monkeypatch.setattr(u_client, "_http_get", fake_get)
-    data = ub.fetch_static_map(-12.0, -77.0, 800, 600, zoom=18, provider="google", api_key="TESTKEY")
+    data = ub.fetch_static_map(-12.0, -77.0, width, height, zoom=18, provider="google", api_key="TESTKEY")
     parsed = urllib.parse.urlparse(called["url"])
     query = urllib.parse.parse_qs(parsed.query)
     assert parsed.netloc == "maps.googleapis.com"
     assert query["center"] == ["-12.0,-77.0"]
+    assert query["size"] == [viewport]
     assert query["key"] == ["TESTKEY"]
     assert ub._screenshot_has_map_tiles(data)
 
@@ -232,20 +233,6 @@ def test_google_static_map_size_preserves_aspect_ratio() -> None:
     assert ub._google_static_map_size(800, 600) == (640, 480)
     assert ub._google_static_map_size(600, 800) == (480, 640)
     assert ub._google_static_map_size(600, 400) == (600, 400)
-
-
-def test_fetch_static_map_google_requests_proportional_viewport(monkeypatch: pytest.MonkeyPatch) -> None:
-    called: dict[str, str] = {}
-
-    def fake_get(url, headers, timeout=ub._HTTP_TIMEOUT):
-        called["url"] = url
-        return _png_bytes((640, 640), (90, 140, 190))
-
-    monkeypatch.setattr(u_client, "_http_get", fake_get)
-    ub.fetch_static_map(-12.0, -77.0, 749, 1024, zoom=18, provider="google", api_key="TESTKEY")
-
-    query = urllib.parse.parse_qs(urllib.parse.urlparse(called["url"]).query)
-    assert query["size"] == ["468x640"]
 
 
 def test_handle_generar_ubicaciones_skips_non_numeric_coords(

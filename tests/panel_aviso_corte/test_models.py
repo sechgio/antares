@@ -27,28 +27,21 @@ def _ref(position: int, *, filename: str | None = None, direccion: str = "Calle 
     )
 
 
-class TestModuleConstants:
-    def test_max_images_per_panel_is_four(self) -> None:
-        assert MAX_IMAGES_PER_PANEL == 4
-
-    def test_max_excel_rows_is_10_000(self) -> None:
-        assert MAX_EXCEL_ROWS == 10_000
-
-    def test_max_logo_bytes_is_5_mib(self) -> None:
-        assert MAX_LOGO_BYTES == 5 * 1024 * 1024
-
-    def test_max_image_bytes_is_15_mib(self) -> None:
-        assert MAX_IMAGE_BYTES == 15 * 1024 * 1024
+def test_public_panel_limits() -> None:
+    assert MAX_IMAGES_PER_PANEL == 4
+    assert MAX_EXCEL_ROWS == 10_000
+    assert MAX_LOGO_BYTES == 5 * 1024 * 1024
+    assert MAX_IMAGE_BYTES == 15 * 1024 * 1024
 
 
 class TestPanelImageRefCaption:
-    def test_invalid_caption_format_missing_prefix_raises(self) -> None:
-        with pytest.raises(InvalidPanelError, match="caption"):
-            PanelImageRef(
-                filename="foto.jpg",
-                caption="Imagen 1: direccion",
-                position=1,
-            )
+    @pytest.mark.parametrize(("filename", "caption", "error"), [
+        ("foto.jpg", "Imagen 1: direccion", "caption"),
+        ("", "IMAGEN N°1: direccion", "filename"),
+    ])
+    def test_invalid_image_metadata_raises(self, filename: str, caption: str, error: str) -> None:
+        with pytest.raises(InvalidPanelError, match=error):
+            PanelImageRef(filename=filename, caption=caption, position=1)
 
     def test_caption_number_can_exceed_panel_capacity_and_differ_from_position(self) -> None:
         ref = PanelImageRef(
@@ -59,44 +52,26 @@ class TestPanelImageRefCaption:
         assert ref.position == 3
         assert ref.caption == "IMAGEN N°42: direccion"
 
-    def test_empty_filename_raises(self) -> None:
-        with pytest.raises(InvalidPanelError, match="filename"):
-            PanelImageRef(
-                filename="",
-                caption="IMAGEN N°1: direccion",
-                position=1,
-            )
-
     @pytest.mark.parametrize("bad_pos", [0, 5, -1, 42])
     def test_position_out_of_1_to_4_raises(self, bad_pos: int) -> None:
         with pytest.raises(InvalidPanelError, match="position"):
             PanelImageRef(
                 filename="foto.jpg",
-                caption=f"IMAGEN N°{max(1, min(4, bad_pos))}: direccion",
+                caption="IMAGEN N°1: direccion",
                 position=bad_pos,
             )
 
 
 class TestPanelCapacityAndPositions:
-    def test_panel_with_5_images_raises(self) -> None:
-        refs = (*tuple(_ref(p) for p in [1, 2, 3, 4]), PanelImageRef(filename="extra.jpg", caption="IMAGEN N°4: extra", position=4))
-        with pytest.raises(InvalidPanelError, match="imagenes"):
-            Panel(
-                cuadrante="CUAD-1",
-                fecha_corte="2024-01-15",
-                motivo="Trabajos",
-                imagenes=refs,
-            )
-
-    def test_panel_with_repeated_positions_raises(self) -> None:
-        refs = (_ref(1), _ref(2), _ref(2, filename="dup.jpg"))
-        with pytest.raises(InvalidPanelError, match="posiciones"):
-            Panel(
-                cuadrante="CUAD-1",
-                fecha_corte="2024-01-15",
-                motivo="Trabajos",
-                imagenes=refs,
-            )
+    @pytest.mark.parametrize(("images", "error"), [
+        ((*(_ref(p) for p in range(1, 5)), _ref(4, filename="extra.jpg")), "imagenes: máximo 4"),
+        ((_ref(1), _ref(2), _ref(2, filename="dup.jpg")), "posiciones"),
+        ([_ref(1), _ref(2)], "imagenes: debe ser tuple"),
+        (({"filename": "x.jpg"},), r"imagenes\[0\]"),
+    ], ids=["capacidad", "posicion-repetida", "lista", "referencia-invalida"])
+    def test_invalid_panel_images_raise(self, images, error: str) -> None:
+        with pytest.raises(InvalidPanelError, match=error):
+            Panel(cuadrante="CUAD-1", fecha_corte="2024-01-15", motivo="Trabajos", imagenes=images)
 
     def test_panel_with_0_to_4_images_is_valid(self) -> None:
         for count in range(5):
@@ -108,24 +83,6 @@ class TestPanelCapacityAndPositions:
                 imagenes=refs,
             )
             assert len(panel.imagenes) == count
-
-    def test_panel_imagenes_must_be_tuple(self) -> None:
-        with pytest.raises(InvalidPanelError, match="imagenes"):
-            Panel(
-                cuadrante="CUAD-1",
-                fecha_corte="2024-01-15",
-                motivo="Trabajos",
-                imagenes=[_ref(1), _ref(2)],
-            )
-
-    def test_panel_imagenes_must_contain_panel_image_refs(self) -> None:
-        with pytest.raises(InvalidPanelError, match=r"imagenes\[0\]"):
-            Panel(
-                cuadrante="CUAD-1",
-                fecha_corte="2024-01-15",
-                motivo="Trabajos",
-                imagenes=({"filename": "x.jpg"},),
-            )
 
 
 class TestPanelFechaCorte:
@@ -162,66 +119,26 @@ class TestPanelSourceRowIndex:
 
 
 class TestMatchRule:
-    def test_regex_without_named_clave_group_raises(self) -> None:
-        with pytest.raises(InvalidMatchRuleError, match="clave"):
-            MatchRule(
-                key_column="CODIGO",
-                strategy="regex",
-                regex_pattern=r"^img_(\d+)",
-            )
-
-    def test_regex_with_different_named_group_raises(self) -> None:
-        with pytest.raises(InvalidMatchRuleError, match="clave"):
-            MatchRule(
-                key_column="CODIGO",
-                strategy="regex",
-                regex_pattern=r"^img_(?P<otro>\d+)",
-            )
-
-    def test_regex_invalid_syntax_raises(self) -> None:
-        with pytest.raises(InvalidMatchRuleError, match="regex"):
-            MatchRule(
-                key_column="CODIGO",
-                strategy="regex",
-                regex_pattern=r"(?P<clave>[",
-            )
-
-    def test_regex_strategy_requires_pattern(self) -> None:
-        with pytest.raises(InvalidMatchRuleError, match="regex_pattern"):
-            MatchRule(
-                key_column="CODIGO",
-                strategy="regex",
-                regex_pattern=None,
-            )
-
-    def test_empty_key_column_raises(self) -> None:
-        with pytest.raises(InvalidMatchRuleError, match="key_column"):
-            MatchRule(key_column="", strategy="prefix")
-
-    def test_unknown_strategy_raises(self) -> None:
-        with pytest.raises(InvalidMatchRuleError, match="strategy"):
-            MatchRule(
-                key_column="CODIGO",
-                strategy="fuzzy",
-            )
+    @pytest.mark.parametrize(("key", "strategy", "pattern", "error"), [
+        ("CODIGO", "regex", r"^img_(\d+)", "clave"),
+        ("CODIGO", "regex", r"^img_(?P<otro>\d+)", "clave"),
+        ("CODIGO", "regex", r"(?P<clave>[", "expresión regular inválida"),
+        ("CODIGO", "regex", None, "regex_pattern: debe ser una cadena"),
+        ("", "prefix", None, "key_column"),
+        ("CODIGO", "fuzzy", None, "strategy"),
+    ], ids=["sin-grupo", "otro-grupo", "sintaxis", "sin-patron", "sin-columna", "estrategia"])
+    def test_invalid_rule_raises(self, key, strategy, pattern, error) -> None:
+        with pytest.raises(InvalidMatchRuleError, match=error):
+            MatchRule(key_column=key, strategy=strategy, regex_pattern=pattern)
 
 
-class TestFrozenDataclasses:
-    def test_panel_is_frozen(self) -> None:
-        panel = Panel(
-            cuadrante="CUAD-1",
-            fecha_corte="",
-            motivo="Trabajos",
-        )
-        with pytest.raises(FrozenInstanceError):
-            panel.cuadrante = "otro"
-
-    def test_panel_image_ref_is_frozen(self) -> None:
-        ref = _ref(1)
-        with pytest.raises(FrozenInstanceError):
-            ref.position = 2
-
-    def test_match_rule_is_frozen(self) -> None:
-        rule = MatchRule(key_column="CODIGO", strategy="prefix")
-        with pytest.raises(FrozenInstanceError):
-            rule.strategy = "contains"
+def test_panel_image_and_match_rule_are_frozen() -> None:
+    ref = _ref(1)
+    panel = Panel(cuadrante="CUAD-1", fecha_corte="", motivo="Trabajos", imagenes=(ref,))
+    rule = MatchRule(key_column="CODIGO", strategy="prefix")
+    with pytest.raises(FrozenInstanceError):
+        panel.cuadrante = "otro"
+    with pytest.raises(FrozenInstanceError):
+        ref.position = 2
+    with pytest.raises(FrozenInstanceError):
+        rule.strategy = "contains"

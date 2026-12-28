@@ -21,61 +21,36 @@ def _clear_preview_caches() -> None:
     ubi._clear_ubicaciones_caches()
 
 
-def test_manual_preview_cache_differs_by_text_fields() -> None:
+def test_manual_preview_cache_distinguishes_text_and_coordinates() -> None:
     cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)
     fake_map = _fake_map_png(cap_w, cap_h)
-    base_payload = {
-        "formato": "horizontal",
-        "manualData": {
-            "lat": "-11.968674",
-            "lon": "-76.978299",
-            "direccion": "Calle 1",
-            "localidad": "Loc 1",
-            "distrito": "Dist 1",
-        },
-    }
-
-    with patch.object(ubi, "_get_cached_map_screenshot", return_value=fake_map):
-        first = ubi.handle_preview_ubicacion(
-            {**base_payload, "manualData": {**base_payload["manualData"], "cod_componente": "COD-A"}}
-        )
-        second = ubi.handle_preview_ubicacion(
-            {**base_payload, "manualData": {**base_payload["manualData"], "cod_componente": "COD-B"}}
-        )
-
-    assert first["cod_componente"] == "COD-A"
-    assert second["cod_componente"] == "COD-B"
-    assert str(first["image"]).startswith("data:image/jpeg;base64,")
-    assert Path(first["image_path"]).is_file()
-
-
-def test_manual_preview_cache_differs_by_coordinates() -> None:
-    cap_w, cap_h = ubi._map_capture_size("horizontal", preview=True)
-    fake_map = _fake_map_png(cap_w, cap_h)
-    shared_text = {
-        "cod_componente": "SAME-COD",
+    manual = {
+        "lat": "-11.968674",
+        "lon": "-76.978299",
         "direccion": "Calle 1",
         "localidad": "Loc 1",
         "distrito": "Dist 1",
+        "cod_componente": "COD-A",
     }
 
-    with patch.object(ubi, "_get_cached_map_screenshot", return_value=fake_map) as fetch_map:
-        first = ubi.handle_preview_ubicacion(
-            {
-                "formato": "horizontal",
-                "manualData": {**shared_text, "lat": "-11.968674", "lon": "-76.978299"},
-            }
-        )
-        second = ubi.handle_preview_ubicacion(
-            {
-                "formato": "horizontal",
-                "manualData": {**shared_text, "lat": "-12.0464", "lon": "-77.0428"},
-            }
-        )
+    def preview(**changes: str):
+        return ubi.handle_preview_ubicacion({"formato": "horizontal", "manualData": {**manual, **changes}})
 
-    assert first["image"] is not None
-    assert second["image"] is not None
-    assert fetch_map.call_count == 2
+    with patch.object(ubi, "_get_cached_map_screenshot", return_value=fake_map) as fetch_map:
+        first = preview()
+        assert preview()["image"] == first["image"]
+        assert fetch_map.call_count == 1
+        renamed = preview(cod_componente="COD-B")
+        assert fetch_map.call_count == 2
+        moved = preview(lat="-12.0464", lon="-77.0428")
+        assert fetch_map.call_count == 3
+
+    assert first["cod_componente"] == "COD-A"
+    assert renamed["cod_componente"] == "COD-B"
+    assert str(first["image"]).startswith("data:image/jpeg;base64,")
+    assert Path(first["image_path"]).is_file()
+    assert moved["image"] is not None
+    assert (moved["datos"]["lat"], moved["datos"]["lon"]) == (-12.0464, -77.0428)
 
 
 def test_manual_preview_preserves_nearby_distinct_coordinates() -> None:

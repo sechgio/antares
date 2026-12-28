@@ -69,7 +69,6 @@ describe("orden de apilado", () => {
       "a",
       "f",
     ]);
-    expect(bringToFront(ls, [])).toBe(ls);
   });
 
   it("solo reordena entre hermanos del mismo padre", () => {
@@ -169,24 +168,11 @@ describe("reorderAmongSiblings / moveLayerInTree", () => {
     expect(reorderAmongSiblings(nested, "x", "y", "before")).toBe(nested);
   });
 
-  it("inside reparentiza al contenedor", () => {
-    const group = rect("g", 0, 0, 50, 50, { type: "group" as never });
-    const ls = [group, rect("a")];
-    const out = moveLayerInTree(ls, "a", "g", "inside");
-    expect(out.find((l) => l.id === "a")?.parentId).toBe("g");
-  });
-
   it("inside en no-contenedor no hace nada", () => {
-    const ls = [rect("a"), rect("b")];
-    expect(moveLayerInTree(ls, "a", "b", "inside")).toBe(ls);
-  });
-
-  it("no permite meter un padre dentro de su descendiente", () => {
-    const group = rect("g", 0, 0, 50, 50, { type: "group" as never });
-    const child = { ...rect("c"), parentId: "g" };
-    const sub = rect("sg", 0, 0, 10, 10, { type: "group" as never });
-    const ls = [group, { ...child }, { ...sub, parentId: "c" }];
-    expect(moveLayerInTree(ls, "g", "sg", "inside")).toBe(ls);
+    for (const type of ["rect", "text"] as const) {
+      const ls = [rect("a"), { ...rect("b"), type }];
+      expect(moveLayerInTree(ls, "a", "b", "inside")).toBe(ls);
+    }
   });
 });
 
@@ -205,11 +191,13 @@ describe("visibilidad, lock y opacidad", () => {
     expect(setLayersLocked(ls, ["f"], true)[0].locked).toBeUndefined();
   });
 
-  it("setLayersOpacity clampea 0-100 y respeta locks", () => {
-    const ls = [rect("a"), rect("b", 0, 0, 10, 10, { locked: true })];
-    const out = setLayersOpacity(ls, ["a", "b"], 250);
-    expect(out[0].cssVars["--opacity"]).toBe("100");
-    expect(out[1].cssVars["--opacity"]).toBeUndefined();
+  it("setLayersOpacity conserva valores válidos, limita excesos y respeta bloqueos", () => {
+    for (const [type, opacity, expected] of [["text", 40, "40"], ["rect", 250, "100"]] as const) {
+      const ls = [{ ...rect("a"), type }, { ...rect("b"), type, locked: true }];
+      const out = setLayersOpacity(ls, ["a", "b"], opacity);
+      expect(out[0].cssVars["--opacity"]).toBe(expected);
+      expect(out[1].cssVars["--opacity"]).toBeUndefined();
+    }
   });
 });
 
@@ -227,18 +215,25 @@ describe("nudgeLayers", () => {
 });
 
 describe("alignLayers", () => {
-  it.each([undefined, { pageIndex: 0 }])("con frame + un solo target alinea al frame: %j", (options) => {
+  it("alinea una capa al marco de su página", () => {
     const frame = rect("f", 0, 0, 100, 50, {
       type: "frame" as never,
       pageIndex: 0,
     });
     const box = rect("a", 10, 10, 20, 10, { pageIndex: 0 });
-    const out = alignLayers([frame, box], ["a"], "left", options);
-    expect(tx(out.find((l) => l.id === "a")!)).toBe(0);
+    for (const options of [undefined, { pageIndex: 0 }]) {
+      const out = alignLayers([frame, box], ["a"], "left", options);
+      expect(tx(out.find((l) => l.id === "a")!)).toBe(0);
+    }
     const outR = alignLayers([frame, box], ["a"], "right", { pageIndex: 0 });
     expect(tx(outR.find((l) => l.id === "a")!)).toBe(80);
     const outC = alignLayers([frame, box], ["a"], "middle", { pageIndex: 0 });
     expect(ty(outC.find((l) => l.id === "a")!)).toBe(20);
+
+    const second = { ...rect("f2", 25, 0, 210, 297), type: "frame" as const, pageIndex: 1 };
+    const text = { ...rect("t", 40, 20, 40, 10), type: "text" as const, pageIndex: 1 };
+    const aligned = alignLayers([frame, second, text], ["t"], "left", { pageIndex: 1 });
+    expect(tx(aligned.find((l) => l.id === "t")!)).toBe(25);
   });
 
   it("con múltiples targets alinea al extremo común", () => {

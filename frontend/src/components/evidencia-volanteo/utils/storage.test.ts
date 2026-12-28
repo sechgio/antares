@@ -38,10 +38,6 @@ describe('evidencia-volanteo storage', () => {
   });
 
   it('chunks images into pages of six', () => {
-    const items = Array.from({ length: 7 }, (_, i) => i + 1);
-    const pages = chunkArray(items, IMAGES_PER_PAGE);
-    expect(pages).toHaveLength(2);
-    expect(pages[0]).toHaveLength(6);
-    expect(pages[1]).toHaveLength(1);
+    expect(chunkArray([1, 2, 3, 4, 5, 6, 7], IMAGES_PER_PAGE)).toEqual([[1, 2, 3, 4, 5, 6], [7]]);
   });
 });

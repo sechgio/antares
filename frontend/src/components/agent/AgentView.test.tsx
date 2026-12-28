@@ -1150,6 +1150,7 @@ it('oculta y muestra la barra lateral sin perder la conversación ni el borrador
 
 it('permite ocultar la barra sin conversación activa y Ctrl+K la recupera para buscar', async () => {
   render(<AgentView />);
+  expect(await screen.findByLabelText('Bots')).toBeInTheDocument();
   await screen.findByRole('button', { name: 'Buscar en Bots' });
   fireEvent.click(screen.getByRole('button', { name: 'Ocultar barra lateral' }));
   expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
@@ -3976,12 +3977,6 @@ it('carga la conversación fija sin esperar la lista de conversaciones', async (
   });
   render(<AgentView pinnedSessionId={session.id} />);
   expect(await screen.findByText('Diseño listo')).toBeVisible();
-});
-
-it('muestra la barra lateral cuando no hay conversación fija', async () => {
-  vi.spyOn(agentApi, 'agentSessionsList').mockResolvedValue({ sessions: [session] });
-  render(<AgentView />);
-  expect(await screen.findByLabelText('Bots')).toBeInTheDocument();
 });
 
 it('tras la presentación da la bienvenida con el primer encargo en el cuadro de mensaje', async () => {

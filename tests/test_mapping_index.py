@@ -26,4 +26,4 @@ class TestMappingIndex:
         assert index.lookup("123.jpg") == "a"
         assert index.lookup("123") == "b"
         assert index.lookup("123.png") is None
-        assert "123" in index.stem_conflicts or any(c.lower() == "123" for c in index.stem_conflicts)
+        assert "123" in index.stem_conflicts

@@ -346,7 +346,6 @@
   "src/components/volantes/hooks/useVolantesDraft.test.ts": 0.03,
   "src/components/volantes/utils/imageSlotReaders.test.ts": 0.06,
   "src/components/volantes/utils/import.test.ts": 0,
-  "src/components/volantes/utils/pdf.test.ts": 0.01,
   "src/components/volantes/utils/storage.test.ts": 0.01,
   "src/hooks/context-memo.test.tsx": 0.06,
   "src/hooks/useAnchoredPopover.test.tsx": 0.04,

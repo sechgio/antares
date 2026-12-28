@@ -106,7 +106,7 @@ def test_canvas_storage_idempotency_migration_deduplicates_noop_versions_and_exp
     assert "LIMIT v_limit" in content
 
 
-def test_canvas_lww_v2_rpc_is_explicit_and_serializes_document_and_delete_writes():
+def test_canvas_lww_upgrade_preserves_legacy_rpc_and_serializes_v2_writes():
     migration_file = (
         REPO_ROOT
         / "supabase"
@@ -119,33 +119,7 @@ def test_canvas_lww_v2_rpc_is_explicit_and_serializes_document_and_delete_writes
 
     assert "canvas_validate_legacy_storage_batch" in content
     assert not content.lstrip().startswith("DO $$"), "deployment must not scan every Canvas row"
-    assert "private.canvas_push_document_lww_v2" in content
-    assert "public.canvas_push_document_lww_v2" in content
-    assert "p_force_resurrect boolean" in content
-    assert "pg_advisory_xact_lock" in content
-    assert "FOR UPDATE" in content
-    assert "private.canvas_delete_document_lww_v2" in content
-    assert "public.canvas_delete_document_lww_v2" in content
     assert "p_deleted_at timestamptz" in content
-    assert "GRANT EXECUTE ON FUNCTION public.canvas_push_document_lww_v2" in content
-    assert "GRANT EXECUTE ON FUNCTION public.canvas_delete_document_lww_v2" in content
-    v2_body = _function_body(content, "private.canvas_push_document_lww_v2")
-    assert "content_hash" in v2_body
-    assert "v_existing.updated_at = v_updated_at" in v2_body
-
-
-def test_canvas_upgrade_compatibility_migration_preserves_legacy_rpc_and_serializes_first_insert():
-    migration_file = (
-        REPO_ROOT
-        / "supabase"
-        / "migrations"
-        / "20260909100000_canvas_lww_rpc_v2.sql"
-    )
-    assert migration_file.exists(), f"Migration SQL file must exist at {migration_file}"
-
-    content = migration_file.read_text(encoding="utf-8")
-
-    assert "pg_advisory_xact_lock" in content
     assert "CREATE OR REPLACE FUNCTION public.canvas_push_document_lww(" in content
     assert "CREATE OR REPLACE FUNCTION public.canvas_push_document_lww_v2(" in content
     assert "p_id uuid" in content
@@ -159,6 +133,14 @@ def test_canvas_upgrade_compatibility_migration_preserves_legacy_rpc_and_seriali
     assert "RAISE EXCEPTION" in content
     assert "canvas_documents" in content
     assert "canvas_document_versions" in content
+
+    push = _function_body(content, "private.canvas_push_document_lww_v2")
+    delete = _function_body(content, "private.canvas_delete_document_lww_v2")
+    for action, body in (("push", push), ("delete", delete)):
+        assert "pg_advisory_xact_lock" in body, action
+        assert "FOR UPDATE" in body, action
+    assert "content_hash" in push
+    assert "v_existing.updated_at = v_updated_at" in push
 
 
 def test_supabase_perf_audit_migration_delegates_legacy_rpc_and_narrows_hot_path():

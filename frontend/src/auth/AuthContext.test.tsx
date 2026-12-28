@@ -74,45 +74,6 @@ describe('AuthProvider', () => {
     (supabase.channel as any).mockReturnValue(channel);
   });
 
-  it('starts in loading state and resolves to no user when no session', async () => {
-    (supabase.auth.getSession as any).mockResolvedValue({ data: { session: null }, error: null });
-
-    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
-
-    await waitFor(() => {
-      expect(result.current.loading).toBe(false);
-      expect(result.current.user).toBeNull();
-    });
-  });
-
-  it('exposes user when a session exists', async () => {
-    (supabase.auth.getSession as any).mockResolvedValue({
-      data: {
-        session: {
-          access_token: 'tok',
-          user: { id: 'u1', email: 'a@b.com', created_at: '2026-01-01' },
-        },
-      },
-      error: null,
-    });
-    (supabase.from as any).mockReturnValue({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          maybeSingle: vi.fn(() => ({
-            data: { display_name: 'A', is_admin: false, is_disabled: false },
-            error: null,
-          })),
-        })),
-      })),
-    });
-
-    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
-
-    await waitFor(() => {
-      expect(result.current.user?.email).toBe('a@b.com');
-    });
-  });
-
   it('clears error on signOut after a failed signIn', async () => {
     (supabase.auth.getSession as any).mockResolvedValue({ data: { session: null }, error: null });
     (supabase.auth.signInWithPassword as any).mockResolvedValue({
@@ -147,16 +108,7 @@ describe('AuthProvider', () => {
       resolveSession = resolve;
     });
     (supabase.auth.getSession as any).mockReturnValue(sessionPromise);
-    (supabase.from as any).mockReturnValue({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          maybeSingle: vi.fn(() => ({
-            data: { display_name: 'Late', is_admin: false, is_disabled: false },
-            error: null,
-          })),
-        })),
-      })),
-    });
+    mockProfile({ display_name: 'Late', is_admin: false, is_disabled: false });
 
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
@@ -186,13 +138,14 @@ describe('AuthProvider', () => {
     vi.useRealTimers();
   });
 
-  it('rejects signUp with invite-only message without calling Supabase', async () => {
+  it('starts without a session and rejects signUp without calling Supabase', async () => {
     (supabase.auth.getSession as any).mockResolvedValue({ data: { session: null }, error: null });
 
     const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
-
+    expect(result.current.loading).toBe(true);
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
+      expect(result.current.user).toBeNull();
     });
 
     let signUpResult: { error: string | null } = { error: null };
@@ -209,10 +162,12 @@ describe('AuthProvider', () => {
     );
   });
 
-  it.each([
+  const revokedProfiles = [
     { state: 'disabled', profile: { display_name: 'Disabled', is_admin: false, is_disabled: true } },
     { state: 'deleted', profile: null },
-  ])('signs out and clears user when session profile is $state', async ({ state, profile }) => {
+  ];
+
+  it.each(revokedProfiles)('signs out and clears user when session profile is $state', async ({ state, profile }) => {
     (supabase.auth.getSession as any).mockResolvedValue({
       data: {
         session: {
@@ -261,16 +216,17 @@ describe('AuthProvider', () => {
     expect(supabase.auth.signOut).not.toHaveBeenCalled();
   });
 
-  it('rejects signIn when the account is disabled', async () => {
+  it.each(revokedProfiles)('rejects signIn when the profile is $state', async ({ state, profile }) => {
+    const email = `${state}@b.com`;
     (supabase.auth.getSession as any).mockResolvedValue({ data: { session: null }, error: null });
     (supabase.auth.signInWithPassword as any).mockResolvedValue({
       data: {
         session: { access_token: 'tok' },
-        user: { id: 'u-disabled', email: 'disabled@b.com', created_at: '2026-01-01' },
+        user: { id: `u-${state}`, email, created_at: '2026-01-01' },
       },
       error: null,
     });
-    mockProfile({ display_name: 'Disabled', is_admin: false, is_disabled: true });
+    mockProfile(profile);
     (supabase.auth.signOut as any).mockResolvedValue({ error: null });
 
     const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
@@ -281,39 +237,11 @@ describe('AuthProvider', () => {
 
     let signInResult: { error: string | null } = { error: null };
     await act(async () => {
-      signInResult = await result.current.signIn('disabled@b.com', 'secret');
+      signInResult = await result.current.signIn(email, 'secret');
     });
 
     expect(signInResult.error).toMatch(/desactivad/i);
-    expect(supabase.auth.signOut).toHaveBeenCalled();
-    expect(result.current.user).toBeNull();
-  });
-
-  it('rejects signIn when the account profile does not exist', async () => {
-    (supabase.auth.getSession as any).mockResolvedValue({ data: { session: null }, error: null });
-    (supabase.auth.signInWithPassword as any).mockResolvedValue({
-      data: {
-        session: { access_token: 'tok' },
-        user: { id: 'u-deleted', email: 'deleted@b.com', created_at: '2026-01-01' },
-      },
-      error: null,
-    });
-    mockProfile(null);
-    (supabase.auth.signOut as any).mockResolvedValue({ error: null });
-
-    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
-
-    await waitFor(() => {
-      expect(result.current.loading).toBe(false);
-    });
-
-    let signInResult: { error: string | null } = { error: null };
-    await act(async () => {
-      signInResult = await result.current.signIn('deleted@b.com', 'secret');
-    });
-
-    expect(signInResult.error).toMatch(/desactivad/i);
-    expect(supabase.auth.signOut).toHaveBeenCalled();
+    expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
     expect(result.current.user).toBeNull();
   });
 
@@ -390,27 +318,19 @@ describe('AuthProvider', () => {
     expect(result.current.error).toMatch(/desactivad/i);
   });
 
-  it('does not fetch profile twice on boot', async () => {
+  it.each(['synchronous', 'microtask'])('fetches the profile once for a %s INITIAL_SESSION', async (timing) => {
     const session = {
       access_token: 'tok',
       user: { id: 'u1', email: 'a@b.com', created_at: '2026-01-01' },
     };
     (supabase.auth.getSession as any).mockResolvedValue({ data: { session }, error: null });
 
-    const fromSpy = vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          maybeSingle: vi.fn(() => ({
-            data: { display_name: 'x', is_admin: false, is_disabled: false },
-            error: null,
-          })),
-        })),
-      })),
-    }));
-    (supabase.from as any).mockImplementation(fromSpy as any);
+    mockProfile({ display_name: 'A', is_admin: false, is_disabled: false });
 
     (supabase.auth.onAuthStateChange as any).mockImplementation((cb: any) => {
-      queueMicrotask(() => cb('INITIAL_SESSION', session));
+      const notify = () => cb('INITIAL_SESSION', session);
+      if (timing === 'synchronous') notify();
+      else queueMicrotask(notify);
       return { data: { subscription: { unsubscribe: vi.fn() } } };
     });
 
@@ -423,42 +343,7 @@ describe('AuthProvider', () => {
 
     await new Promise((r) => setTimeout(r, 20));
 
-    expect(fromSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not fetch profile twice when INITIAL_SESSION fires synchronously', async () => {
-    const session = {
-      access_token: 'tok2',
-      user: { id: 'u1', email: 'sync@b.com', created_at: '2026-01-01' },
-    };
-    (supabase.auth.getSession as any).mockResolvedValue({ data: { session }, error: null });
-
-    const fromSpy = vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          maybeSingle: vi.fn(() => ({
-            data: { display_name: 'sync', is_admin: false, is_disabled: false },
-            error: null,
-          })),
-        })),
-      })),
-    }));
-    (supabase.from as any).mockImplementation(fromSpy as any);
-
-    (supabase.auth.onAuthStateChange as any).mockImplementation((cb: any) => {
-      cb('INITIAL_SESSION', session);
-      return { data: { subscription: { unsubscribe: vi.fn() } } };
-    });
-
-    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
-
-    await waitFor(() => {
-      expect(result.current.loading).toBe(false);
-      expect(result.current.user?.email).toBe('sync@b.com');
-    });
-
-    await new Promise((r) => setTimeout(r, 20));
-
-    expect(fromSpy).toHaveBeenCalledTimes(1);
+    expect(supabase!.auth.getSession).not.toHaveBeenCalled();
+    expect(supabase!.from).toHaveBeenCalledTimes(1);
   });
 });

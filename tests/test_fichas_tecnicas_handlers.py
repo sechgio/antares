@@ -5,12 +5,19 @@ import pytest
 from backend.handlers import HANDLERS
 
 
-def test_create_list_update_delete_clear(monkeypatch, tmp_path) -> None:
+@pytest.fixture(autouse=True)
+def _isolated_fichas_db(monkeypatch, tmp_path):
     from backend.core.fichas_tecnicas import database as db_module
 
     monkeypatch.setattr(db_module, "DEFAULT_DB_PATH", tmp_path / "fichas_tecnicas.json")
     db_module._db_singleton.reset()
+    try:
+        yield
+    finally:
+        db_module._db_singleton.reset()
 
+
+def test_create_list_update_delete_clear() -> None:
     created = HANDLERS["fichas_tecnicas_create"]({})["item"]
     assert created["id"].startswith("FT-")
 
@@ -38,12 +45,7 @@ def test_create_list_update_delete_clear(monkeypatch, tmp_path) -> None:
     assert HANDLERS["fichas_tecnicas_list"]({})["total"] == 0
 
 
-def test_crud_errors_preserve_public_messages(monkeypatch, tmp_path) -> None:
-    from backend.core.fichas_tecnicas import database as db_module
-
-    monkeypatch.setattr(db_module, "DEFAULT_DB_PATH", tmp_path / "fichas_tecnicas.json")
-    db_module._db_singleton.reset()
-
+def test_crud_errors_preserve_public_messages() -> None:
     with pytest.raises(ValueError, match="Ficha no encontrada: missing"):
         HANDLERS["fichas_tecnicas_get"]({"id": "missing"})
     with pytest.raises(ValueError, match="Ficha no encontrada: missing"):
@@ -54,12 +56,7 @@ def test_crud_errors_preserve_public_messages(monkeypatch, tmp_path) -> None:
         HANDLERS["fichas_tecnicas_update"]({"id": "missing"})
 
 
-def test_import_file_handler_imports_csv(monkeypatch, tmp_path) -> None:
-    from backend.core.fichas_tecnicas import database as db_module
-
-    monkeypatch.setattr(db_module, "DEFAULT_DB_PATH", tmp_path / "fichas_tecnicas.json")
-    db_module._db_singleton.reset()
-
+def test_import_file_handler_imports_csv() -> None:
     csv_body = (
         "os_numero;cliente;fecha;direccion;distrito;servicio_desinfeccion\n"
         "N° 00001;ACME;2026-01-15;Calle 1;Surco;X\n"
@@ -79,12 +76,7 @@ def test_import_file_handler_imports_csv(monkeypatch, tmp_path) -> None:
     assert full["distrito"] == "Surco"
 
 
-def test_import_csv_semicolon_with_few_columns(monkeypatch, tmp_path) -> None:
-    from backend.core.fichas_tecnicas import database as db_module
-
-    monkeypatch.setattr(db_module, "DEFAULT_DB_PATH", tmp_path / "fichas_tecnicas.json")
-    db_module._db_singleton.reset()
-
+def test_import_csv_semicolon_with_few_columns() -> None:
     csv_body = b"os_numero;cliente;servicio_desinfeccion\nN1;Importado;SI\n;Otro;no\n"
     content = base64.b64encode(csv_body).decode("ascii")
     result = HANDLERS["fichas_tecnicas_import_file"](
@@ -100,12 +92,7 @@ def test_import_csv_semicolon_with_few_columns(monkeypatch, tmp_path) -> None:
     assert other["servicio"]["desinfeccion"] is False
 
 
-def test_render_html_template_and_inline(monkeypatch, tmp_path) -> None:
-    from backend.core.fichas_tecnicas import database as db_module
-
-    monkeypatch.setattr(db_module, "DEFAULT_DB_PATH", tmp_path / "fichas_tecnicas.json")
-    db_module._db_singleton.reset()
-
+def test_render_html_template_and_inline() -> None:
     template = HANDLERS["fichas_tecnicas_render_html"]({"template": True})
     assert "FICHA TÉCNICA DE EVALUACIÓN DE ACTIVIDADES" in template["html"]
     assert template["filename"] == "plantilla_ficha_tecnica.pdf"
@@ -128,20 +115,30 @@ def test_render_html_template_and_inline(monkeypatch, tmp_path) -> None:
     assert 'class="checkbox checked"' in rendered["html"]
 
 
-def test_render_consolidated_html(monkeypatch, tmp_path) -> None:
-    from backend.core.fichas_tecnicas import database as db_module
-
-    monkeypatch.setattr(db_module, "DEFAULT_DB_PATH", tmp_path / "fichas_tecnicas.json")
-    db_module._db_singleton.reset()
-
+def test_render_consolidated_html() -> None:
     a = HANDLERS["fichas_tecnicas_create"]({})["item"]
     b = HANDLERS["fichas_tecnicas_create"]({})["item"]
-    a["cliente"] = "A"
-    b["cliente"] = "B"
+    a["cliente"] = "Cliente Norte"
+    b["cliente"] = "Cliente Sur"
     HANDLERS["fichas_tecnicas_update"]({"id": a["id"], "ficha": a})
     HANDLERS["fichas_tecnicas_update"]({"id": b["id"], "ficha": b})
 
-    result = HANDLERS["fichas_tecnicas_render_consolidated_html"]({})
+    render = HANDLERS["fichas_tecnicas_render_consolidated_html"]
+    plain = render({})
+    assert plain["count"] == 2
+    assert plain["html"].count('class="container"') == 2
+    assert "Cliente Norte" in plain["html"] and "Cliente Sur" in plain["html"]
+    assert "data:image/" not in plain["html"]
+
+    result = render({
+        "logo_left": "data:image/png;base64,L",
+        "logo_right": "data:image/png;base64,R",
+    })
     assert result["count"] == 2
-    assert "Cliente" in result["html"] or "cliente" in result["html"].lower()
-    assert result["html"].count('class="container"') == 2
+    html = result["html"]
+    pages = html.split('class="container"')[1:]
+    assert len(pages) == 2
+    for page, cliente in zip(pages, ("Cliente Norte", "Cliente Sur"), strict=True):
+        assert cliente in page
+        assert page.count('src="data:image/png;base64,L"') == 1
+        assert page.count('src="data:image/png;base64,R"') == 1

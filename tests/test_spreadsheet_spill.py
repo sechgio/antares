@@ -58,16 +58,12 @@ def test_load_indexed_sheet_page_corrupt_database(tmp_path: Path) -> None:
         load_indexed_sheet_page(fake, sheet_name=None, sheet_index=None, offset=0, limit=10)
 
 
-def test_load_indexed_sheet_page_invalid_sheet_index(tmp_path: Path) -> None:
+def test_load_indexed_sheet_page_rejects_invalid_index_and_unknown_sheets(tmp_path: Path) -> None:
     spill = _make_spill(tmp_path)
     with pytest.raises(ValueError, match="sheet_index"):
         load_indexed_sheet_page(
             spill, sheet_name=None, sheet_index="abc", offset=0, limit=10,
         )
-
-
-def test_load_indexed_sheet_page_unknown_sheet(tmp_path: Path) -> None:
-    spill = _make_spill(tmp_path)
     with pytest.raises(ValueError, match="hoja no encontrada"):
         load_indexed_sheet_page(
             spill, sheet_name="Inexistente", sheet_index=None, offset=0, limit=10,
@@ -84,15 +80,12 @@ def test_load_indexed_sheet_page_empty_cache(tmp_path: Path) -> None:
     assert page == {"name": "", "rows": [], "offset": 0, "limit": 0, "total": 0, "has_more": False}
 
 
-def test_load_indexed_sheet_page_defaults_to_first_sheet(tmp_path: Path) -> None:
-    spill = _make_spill(tmp_path, sheets={"A": [["a1"]], "B": [["b1"]]})
+def test_load_indexed_sheet_page_paginates_first_sheet_by_default(tmp_path: Path) -> None:
+    spill = _make_spill(tmp_path, sheets={"A": [["a1"], ["a2"]], "B": [["b1"]]})
     page = load_indexed_sheet_page(spill, sheet_name=None, sheet_index=None, offset=0, limit=10)
     assert page["name"] == "A"
-    assert page["rows"] == [["a1"]]
+    assert page["rows"] == [["a1"], ["a2"]]
 
-
-def test_load_indexed_sheet_page_offset_beyond_total(tmp_path: Path) -> None:
-    spill = _make_spill(tmp_path)
     page = load_indexed_sheet_page(spill, sheet_name=None, sheet_index=None, offset=999, limit=10)
     assert page["rows"] == []
     assert page["has_more"] is False

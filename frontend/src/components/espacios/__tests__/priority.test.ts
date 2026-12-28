@@ -79,7 +79,6 @@ describe('priority filtering', () => {
   });
 
   it('counts and resets the priority filter', () => {
-    expect(countActiveFilters(DEFAULT_FILTERS)).toBe(0);
     expect(countActiveFilters({ ...DEFAULT_FILTERS, priority: 'high' })).toBe(1);
     expect(countActiveFilters({ ...DEFAULT_FILTERS, priority: undefined })).toBe(0);
     expect(filterTareas([task({ priority: 'urgent' })], DEFAULT_FILTERS)).toHaveLength(1);

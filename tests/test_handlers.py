@@ -1,3 +1,5 @@
+import pytest
+
 from backend import handlers
 from backend.handlers import conversion, conversion_job
 
@@ -19,7 +21,13 @@ class TestProcessStart:
 
 class TestEmitHeartbeat:
 
-    def test_emit_heartbeat_legacy_default_job(self, monkeypatch) -> None:
+    @pytest.mark.parametrize(("job_id", "is_default", "channels"), [
+        ("default", True, ["job.default.heartbeat", "process.heartbeat"]),
+        ("job-abc", False, ["job.job-abc.heartbeat"]),
+    ])
+    def test_emit_heartbeat_uses_legacy_channel_only_for_default_job(
+        self, monkeypatch, job_id, is_default, channels,
+    ) -> None:
         calls: list[tuple[str, dict]] = []
         monkeypatch.setattr(
             conversion_job,
@@ -27,26 +35,9 @@ class TestEmitHeartbeat:
             lambda method, params: calls.append((method, params)),
         )
 
-        conversion_job._emit_heartbeat("default", is_default=True)
+        conversion_job._emit_heartbeat(job_id, is_default=is_default)
 
-        assert calls == [
-            ("job.default.heartbeat", {"running": True, "job_id": "default"}),
-            ("process.heartbeat", {"running": True, "job_id": "default"}),
-        ]
-
-    def test_emit_heartbeat_non_default_job_skips_process_channel(self, monkeypatch) -> None:
-        calls: list[tuple[str, dict]] = []
-        monkeypatch.setattr(
-            conversion_job,
-            "send_notification",
-            lambda method, params: calls.append((method, params)),
-        )
-
-        conversion_job._emit_heartbeat("job-abc", is_default=False)
-
-        assert calls == [
-            ("job.job-abc.heartbeat", {"running": True, "job_id": "job-abc"}),
-        ]
+        assert calls == [(name, {"running": True, "job_id": job_id}) for name in channels]
 
     def test_run_conversion_emits_immediate_heartbeat_before_work(self, monkeypatch, tmp_path) -> None:
         from backend.core.jobs import Job
@@ -69,8 +60,5 @@ class TestEmitHeartbeat:
 
         conversion._run_conversion_job(job)
 
-        assert "job.default.heartbeat" in calls
-        assert "process.heartbeat" in calls
-        assert calls.index("job.default.heartbeat") < calls.index("process.complete") or (
-            "process.complete" not in calls and calls[0] == "job.default.heartbeat"
-        )
+        assert calls[:2] == ["job.default.heartbeat", "process.heartbeat"]
+        assert "process.complete" in calls

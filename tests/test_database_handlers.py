@@ -15,34 +15,28 @@ def test_db_import_sin_path_falla_validacion() -> None:
         h.db_import({})
 
 
-def test_db_export_devuelve_exported(monkeypatch) -> None:
-    monkeypatch.setattr(h, "exportar_excel", lambda _p: 11)
-    assert h.db_export({"path": "out.xlsx"}) == {"exported": 11}
-
-
-def test_db_export_usa_resolved_output_path(monkeypatch) -> None:
+@pytest.mark.parametrize(("params", "expected_path", "count"), [
+    ({"path": "out.xlsx"}, "out.xlsx", 11),
+    ({"path": "antares-write_token", "_resolved_output_path": r"C:\destino\out.xlsx"}, r"C:\destino\out.xlsx", 3),
+    ({"path": r"C:\destino\out.xlsx"}, r"C:\destino\out.xlsx", 1),
+])
+def test_db_export_usa_ruta_correcta_y_devuelve_total(monkeypatch, params, expected_path, count) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(h, "exportar_excel", lambda p: calls.append(p) or 3)
-    assert h.db_export({
-        "path": "antares-write_token",
-        "_resolved_output_path": r"C:\destino\out.xlsx",
-    }) == {"exported": 3}
-    assert calls == [r"C:\destino\out.xlsx"]
+    monkeypatch.setattr(h, "exportar_excel", lambda p: calls.append(p) or count)
+    assert h.db_export(params) == {"exported": count}
+    assert calls == [expected_path]
 
 
-def test_db_export_rechaza_ads_en_nombre(monkeypatch) -> None:
+@pytest.mark.parametrize(("handler", "writer", "path"), [
+    (h.db_export, "exportar_excel", r"C:\destino\out.xlsx:secret"),
+    (h.db_template, "generar_plantilla_excel", "plantilla.xlsx:secret"),
+])
+def test_db_rechaza_ads_antes_de_escribir(monkeypatch, handler, writer, path) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(h, "exportar_excel", lambda p: calls.append(p) or 1)
+    monkeypatch.setattr(h, writer, calls.append)
     with pytest.raises(ValueError, match="Alternate Data Stream"):
-        h.db_export({"path": r"C:\destino\out.xlsx:secret"})
+        handler({"path": path})
     assert calls == []
-
-
-def test_db_export_permite_unidad_windows(monkeypatch) -> None:
-    calls: list[str] = []
-    monkeypatch.setattr(h, "exportar_excel", lambda p: calls.append(p) or 1)
-    assert h.db_export({"path": r"C:\destino\out.xlsx"}) == {"exported": 1}
-    assert calls == [r"C:\destino\out.xlsx"]
 
 
 def test_db_clear_devuelve_cleared(monkeypatch) -> None:
@@ -50,32 +44,20 @@ def test_db_clear_devuelve_cleared(monkeypatch) -> None:
     assert h.db_clear({}) == {"cleared": 4}
 
 
-def test_db_template_completa_extension_y_devuelve_path(monkeypatch) -> None:
+@pytest.mark.parametrize(("params", "returned", "written"), [
+    ({"path": "salida"}, "salida.xlsx", "salida.xlsx"),
+    ({"path": "ya.xlsx"}, "ya.xlsx", "ya.xlsx"),
+    (
+        {"path": "antares-write_token", "_resolved_output_path": r"C:\destino\plantilla.xlsx"},
+        "antares-write_token.xlsx",
+        r"C:\destino\plantilla.xlsx",
+    ),
+])
+def test_db_template_devuelve_ruta_publica_y_escribe_en_destino(monkeypatch, params, returned, written) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(h, "generar_plantilla_excel", lambda p: calls.append(p))
-    assert h.db_template({"path": "salida"}) == {"path": "salida.xlsx"}
-    assert calls == ["salida.xlsx"]
-
-    h.db_template({"path": "ya.xlsx"})
-    assert calls[-1] == "ya.xlsx"
-
-
-def test_db_template_usa_resolved_output_path_para_escribir(monkeypatch) -> None:
-    calls: list[str] = []
-    monkeypatch.setattr(h, "generar_plantilla_excel", lambda p: calls.append(p))
-    assert h.db_template({
-        "path": "antares-write_token",
-        "_resolved_output_path": r"C:\destino\plantilla.xlsx",
-    }) == {"path": "antares-write_token.xlsx"}
-    assert calls == [r"C:\destino\plantilla.xlsx"]
-
-
-def test_db_template_rechaza_ads_en_nombre(monkeypatch) -> None:
-    calls: list[str] = []
-    monkeypatch.setattr(h, "generar_plantilla_excel", lambda p: calls.append(p))
-    with pytest.raises(ValueError, match="Alternate Data Stream"):
-        h.db_template({"path": "plantilla.xlsx:secret"})
-    assert calls == []
+    monkeypatch.setattr(h, "generar_plantilla_excel", calls.append)
+    assert h.db_template(params) == {"path": returned}
+    assert calls == [written]
 
 
 def test_db_fields_devuelve_campos(monkeypatch) -> None:
@@ -83,37 +65,26 @@ def test_db_fields_devuelve_campos(monkeypatch) -> None:
     assert h.db_fields({}) == {"fields": [{"name": "a"}]}
 
 
-def test_db_fields_update_rollback_cuando_init_db_falla(monkeypatch) -> None:
+@pytest.mark.parametrize(("handler", "params", "expected"), [
+    (h.db_fields_update, {"fields": [{"name": "new"}]}, [[{"name": "new"}], [{"name": "old"}]]),
+    (h.db_fields_reset, {}, [[{"name": "old"}]]),
+])
+def test_db_fields_rollback_cuando_init_db_falla(monkeypatch, handler, params, expected) -> None:
     monkeypatch.setattr("backend.core.config_fields.validate_field_defs", lambda f: f)
     monkeypatch.setattr("backend.core.database.validate_fields_migration", lambda _f: None)
     monkeypatch.setattr("backend.core.config_fields.load_fields", lambda: [{"name": "old"}])
-
+    if handler is h.db_fields_reset:
+        monkeypatch.setattr("backend.core.config_fields.reset_to_defaults", lambda: [{"name": "def"}])
     saved: list[list[dict]] = []
-    monkeypatch.setattr("backend.core.config_fields.save_fields", lambda f: saved.append(f))
+    monkeypatch.setattr("backend.core.config_fields.save_fields", saved.append)
 
     def _boom() -> None:
         raise RuntimeError("init falló")
 
     monkeypatch.setattr("backend.core.database.init_db", _boom)
     with pytest.raises(RuntimeError, match="init falló"):
-        h.db_fields_update({"fields": [{"name": "new"}]})
-    assert saved == [[{"name": "new"}], [{"name": "old"}]]
-
-
-def test_db_fields_reset_rollback_cuando_init_db_falla(monkeypatch) -> None:
-    monkeypatch.setattr("backend.core.database.validate_fields_migration", lambda _f: None)
-    monkeypatch.setattr("backend.core.config_fields.load_fields", lambda: [{"name": "old"}])
-    monkeypatch.setattr("backend.core.config_fields.reset_to_defaults", lambda: [{"name": "def"}])
-    saved: list[list[dict]] = []
-    monkeypatch.setattr("backend.core.config_fields.save_fields", lambda f: saved.append(f))
-
-    def _boom() -> None:
-        raise RuntimeError("init falló")
-
-    monkeypatch.setattr("backend.core.database.init_db", _boom)
-    with pytest.raises(RuntimeError):
-        h.db_fields_reset({})
-    assert saved == [[{"name": "old"}]]
+        handler(params)
+    assert saved == expected
 
 
 def test_db_validate_mapping_rechaza_no_dict() -> None:

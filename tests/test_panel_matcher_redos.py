@@ -35,6 +35,10 @@ def test_compile_rejects_pattern_demasiado_largo() -> None:
 
 def test_match_input_se_acota_antes_del_match() -> None:
     rule = MatchRule(key_column="k", strategy="contains")
-    stem = "x" * (_MAX_MATCH_INPUT_LEN + 5000)
-    assert match_image_to_row(rule, "x", stem + ".png") is True
-    assert match_image_to_row(rule, "y", stem + ".png") is False
+    prefix = "x" * (_MAX_MATCH_INPUT_LEN - 1)
+    filename = prefix + "yz" + "x" * 5000 + ".png"
+    assert match_image_to_row(rule, "x", filename) is True
+    assert match_image_to_row(rule, "y", filename) is True
+    assert match_image_to_row(rule, "z", filename) is False
+    assert match_image_to_row(rule, "w", filename) is False
+    assert match_image_to_row(rule, prefix + "yw", filename) is True

@@ -16,9 +16,6 @@ describe('toLocalDateString', () => {
   it('avoids UTC day shift from toISOString near midnight', () => {
     const date = new Date(2026, 2, 15, 0, 30, 0);
     expect(toLocalDateString(date)).toBe('2026-03-15');
-    if (date.toISOString().slice(0, 10) !== '2026-03-15') {
-      expect(toLocalDateString(date)).not.toBe(date.toISOString().slice(0, 10));
-    }
   });
 });
 

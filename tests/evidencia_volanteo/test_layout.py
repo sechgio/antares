@@ -18,7 +18,7 @@ from backend.core.evidencia_volanteo.layout import (
 )
 
 
-def test_table_fits_printable_height() -> None:
+def test_photo_grid_with_uniform_gutters_fits_printable_table() -> None:
     assert TABLE_HEIGHT_CM <= CONTENT_HEIGHT_CM
     total = (
         HEADER_TOTAL_HEIGHT_CM
@@ -27,14 +27,8 @@ def test_table_fits_printable_height() -> None:
         + PHOTO_ROWS * PHOTO_HEIGHT_CM
     )
     assert abs(total - TABLE_HEIGHT_CM) < 0.02
-
-
-def test_photo_and_gap_widths_sum_to_table() -> None:
     total = PHOTO_COLS * PHOTO_WIDTH_CM + PHOTO_GAP_COLS * PHOTO_GAP_CM
     assert abs(total - TABLE_WIDTH_CM) < 0.02
-
-
-def test_uniform_gutter_panel_layout() -> None:
     assert PHOTO_GAP_COLS == PHOTO_COLS + 1
     assert PHOTO_GAP_ROWS == PHOTO_ROWS + 1
     assert PHOTO_TABLE_COLS == PHOTO_COLS + PHOTO_GAP_COLS

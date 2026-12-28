@@ -212,6 +212,11 @@ def test_custom_openai_responses_roundtrip(provider_server, monkeypatch):
     monkeypatch.setattr(agent_chat, "tool_specs", lambda: [{
         "name": "formats", "description": "Formatos", "inputSchema": {"type": "object", "properties": {}},
     }])
+    spec = ai_providers.get_provider(provider)
+    assert spec["api"] == "openai-responses"
+    assert spec["chat"]["style"] == "openai_responses"
+    assert ai_providers.status(provider)["models"] == ["custom-model"]
+    assert requests[-1][0] == "/gateway/v1/models"
     response = agent_chat.chat(provider, "custom-model", [{"role": "user", "content": "Hola"}], max_tokens=64)
     assert response == {
         "text": "Listo",
@@ -249,13 +254,6 @@ def test_model_and_url_can_be_reset_but_key_must_be_reentered(provider_server):
     ai_providers.put_config("openai", {"model": "", "base_url": ""})
     assert ai_providers.get_config("openai") == {}
     assert ai_providers.public_state("openai")["default_model"] == "gpt-4o-mini"
-
-
-@pytest.mark.parametrize("url", ["https://", "https:///v1", "https://host:bad/v1", "https://user:secret@host/v1", "https://host/v1?key=secret", "https://host/v1#fragment"])
-def test_invalid_base_url_rejected_before_saving(provider_server, url):
-    with pytest.raises(ValueError, match="URL"):
-        ai_providers.put_config("openai", {"api_key": "test-key", "base_url": url})
-    assert ai_providers.get_config("openai") is None
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])

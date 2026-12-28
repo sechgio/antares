@@ -4,7 +4,7 @@ import threading
 import pytest
 
 from backend.core import database as db
-from backend.core.config_fields import load_fields, save_fields
+from backend.core.config_fields import DEFAULT_FIELDS, load_fields, save_fields
 from backend.core.exceptions import DatabaseError
 from backend.handlers.database import db_fields_reset, db_fields_update
 
@@ -56,20 +56,6 @@ class TestDbFieldsUpdateMigrationSafety:
         ]
         db.init_db()
         assert db.obtener_todos() == [{"codigo": "KEEP", "nombre": "Intact"}]
-
-    def test_cambio_aditivo_persiste_y_migra(self, db_path, config_path) -> None:
-        save_fields([{"name": "codigo", "type": "TEXT", "required": True}])
-        db.init_db()
-        _insert(db_path, ("codigo",), ("A1",))
-
-        result = db_fields_update({"fields": [
-            {"name": "codigo", "type": "TEXT", "required": True},
-            {"name": "marca", "type": "TEXT"},
-        ]})
-
-        assert [f["name"] for f in result["fields"]] == ["codigo", "marca"]
-        assert load_fields()[1]["name"] == "marca"
-        assert db.obtener_todos() == [{"codigo": "A1", "marca": ""}]
 
     def test_lectura_espera_mientras_se_publica_config_y_esquema(self, db_path, config_path, monkeypatch) -> None:
         save_fields([{"name": "codigo", "type": "TEXT", "required": True}])
@@ -128,7 +114,7 @@ class TestDbFieldsUpdateMigrationSafety:
         assert read_errors == []
         assert read_result == [[{"codigo": "A1", "marca": ""}]]
 
-    def test_cambio_con_solape_preserva_datos(self, db_path, config_path) -> None:
+    def test_cambio_aditivo_persiste_y_preserva_datos(self, db_path, config_path) -> None:
         save_fields([
             {"name": "codigo", "type": "TEXT", "required": True},
             {"name": "nombre", "type": "TEXT"},
@@ -136,15 +122,19 @@ class TestDbFieldsUpdateMigrationSafety:
         db.init_db()
         _insert(db_path, ("codigo", "nombre"), ("K1", "Antiguo"))
 
-        db_fields_update({"fields": [
+        result = db_fields_update({"fields": [
             {"name": "codigo", "type": "TEXT", "required": True},
             {"name": "nombre", "type": "TEXT"},
-            {"name": "extra", "type": "TEXT"},
+            {"name": "marca", "type": "TEXT"},
         ]})
+        assert [field["name"] for field in result["fields"]] == ["codigo", "nombre", "marca"]
+        expected = [{"codigo": "K1", "nombre": "Antiguo", "marca": ""}]
+        assert db.obtener_todos() == expected
         db.init_db()
-        assert db.obtener_todos() == [{"codigo": "K1", "nombre": "Antiguo", "extra": ""}]
+        assert load_fields() == result["fields"]
+        assert db.obtener_todos() == expected
 
-    def test_reset_a_defaults_sin_solape_no_persiste(self, db_path, config_path) -> None:
+    def test_reset_sin_solape_solo_se_permite_con_catalogo_vacio(self, db_path, config_path) -> None:
         save_fields([
             {"name": "nis", "type": "TEXT", "required": True},
             {"name": "sgio", "type": "TEXT"},
@@ -159,17 +149,12 @@ class TestDbFieldsUpdateMigrationSafety:
         db.init_db()
         assert db.obtener_todos() == [{"nis": "N1", "sgio": "S1"}]
 
-    def test_reset_con_catalogo_vacio_si_funciona(self, db_path, config_path) -> None:
-        save_fields([
-            {"name": "nis", "type": "TEXT", "required": True},
-            {"name": "sgio", "type": "TEXT"},
-        ])
-        db.init_db()
-
+        assert db.limpiar_base_datos() == 1
         result = db_fields_reset({})
-
-        names = [f["name"] for f in result["fields"]]
-        assert names == [f["name"] for f in db.load_fields()]
+        assert result["fields"] == DEFAULT_FIELDS
+        db.init_db()
+        assert load_fields() == DEFAULT_FIELDS
+        assert db.obtener_todos() == []
 
     def test_campos_invalidos_se_rechazan_sin_efectos(self, db_path, config_path) -> None:
         save_fields([{"name": "codigo", "type": "TEXT", "required": True}])

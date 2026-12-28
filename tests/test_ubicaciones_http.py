@@ -3,6 +3,8 @@ from __future__ import annotations
 import urllib.error
 from email.message import Message
 
+import pytest
+
 from backend.handlers import ubicaciones as ub
 
 
@@ -27,7 +29,11 @@ def _http_error(status: int, retry_after: str | None = None) -> urllib.error.HTT
     return urllib.error.HTTPError('https://tiles.test/tile.png', status, 'failure', headers, None)
 
 
-def test_http_get_retries_transient_http_errors_and_honors_retry_after(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("error", "delay"),
+    [(_http_error(429, "1"), 1), (TimeoutError("timed out"), 0)],
+)
+def test_http_get_retries_transient_errors_and_honors_retry_after(monkeypatch, error, delay) -> None:
     calls = 0
     sleeps: list[float] = []
 
@@ -36,7 +42,7 @@ def test_http_get_retries_transient_http_errors_and_honors_retry_after(monkeypat
         calls += 1
         assert timeout <= 2
         if calls == 1:
-            raise _http_error(429, '0')
+            raise error
         return _Response(b'tile')
 
     monkeypatch.setattr(ub.urllib.request, 'urlopen', fake_urlopen)
@@ -44,25 +50,7 @@ def test_http_get_retries_transient_http_errors_and_honors_retry_after(monkeypat
 
     assert ub._http_get('https://tiles.test/tile.png', {}, timeout=2, deadline=5) == b'tile'
     assert calls == 2
-    assert sleeps == [0]
-
-
-def test_http_get_retries_network_error_until_success(monkeypatch) -> None:
-    calls = 0
-
-    def fake_urlopen(_request, timeout):
-        nonlocal calls
-        calls += 1
-        assert timeout <= 2
-        if calls == 1:
-            raise TimeoutError('timed out')
-        return _Response(b'tile')
-
-    monkeypatch.setattr(ub.urllib.request, 'urlopen', fake_urlopen)
-    monkeypatch.setattr(ub.time, 'sleep', lambda _seconds: None)
-
-    assert ub._http_get('https://tiles.test/tile.png', {}, timeout=2, deadline=5) == b'tile'
-    assert calls == 2
+    assert sleeps == [delay]
 
 
 def test_http_get_does_not_retry_non_transient_http_error(monkeypatch) -> None:

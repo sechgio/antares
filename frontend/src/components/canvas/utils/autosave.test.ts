@@ -9,21 +9,19 @@ import {
 } from './autosave';
 
 describe('adaptive autosave budget', () => {
-  it('skips the size walk when the layer count already requires the large delay', () => {
-    const doc = createEmptyDocument('Large by count');
-    doc.layers = Array.from({ length: 81 }, (_, index) => ({ ...doc.layers[0]!, id: `layer-${index}` }));
-    Object.defineProperty(doc.layers[0], 'value', { get: () => { throw new Error('unnecessary size walk'); } });
-    expect(autosaveDelayForDoc(doc)).toBe(AUTOSAVE_LARGE_MS);
-    expect(autosaveDelayForDoc(doc)).toBe(AUTOSAVE_LARGE_MS);
-  });
-
   it.each([
     [40, AUTOSAVE_DEBOUNCE_MS], [41, AUTOSAVE_MEDIUM_MS],
     [80, AUTOSAVE_MEDIUM_MS], [81, AUTOSAVE_LARGE_MS],
   ])('preserves the layer boundary at %i layers', (count, delay) => {
     const doc = createEmptyDocument('Boundary');
     doc.layers = Array.from({ length: count }, (_, index) => ({ ...doc.layers[0]!, id: `layer-${index}` }));
+    const readValue = vi.fn(() => '');
+    if (count === 81) Object.defineProperty(doc.layers[0], 'value', { get: readValue });
     expect(autosaveDelayForDoc(doc)).toBe(delay);
+    if (count === 81) {
+      expect(autosaveDelayForDoc(doc)).toBe(delay);
+      expect(readValue).not.toHaveBeenCalled();
+    }
   });
 
   it.each([
@@ -51,13 +49,6 @@ describe('adaptive autosave budget', () => {
     } finally {
       stringify.mockRestore();
     }
-  });
-
-  it('uses the medium delay for a document above the medium byte threshold', () => {
-    const doc = createEmptyDocument('Medium');
-    doc.layers[0]!.value = 'X'.repeat(300 * 1024);
-
-    expect(autosaveDelayForDoc(doc)).toBe(AUTOSAVE_MEDIUM_MS);
   });
 
   it('keeps an empty document on the short debounce', () => {

@@ -27,7 +27,7 @@ def test_normalize_report_patches_legacy_canastillas() -> None:
     report = TechnicalReport.normalize({
         "id": "RPT-0007",
         "metadata": {"informe_id": 7},
-        "header": {"tipo": "ELEVADO"},
+        "header": {"tipo": "ELEVADO", "cs": "SUR"},
         "inspeccion": None,
         "valvulas": {},
         "canastillas": {"aduccion": {"2": 1}},
@@ -36,6 +36,8 @@ def test_normalize_report_patches_legacy_canastillas() -> None:
     assert report["inspeccion"]["marco_tapa"] == "unchecked"
     assert report["canastillas"]["aduccion"]["14"] == 0
     assert report["header"]["volumen"] == 0
+    assert report["header"]["titulo_linea1"] == DEFAULT_TITULO_LINEA1
+    assert report["header"]["titulo_linea2"] == DEFAULT_TITULO_LINEA2
     assert report["medidas"]["etiqueta_diametro"] == DEFAULT_MEDIDA_LABEL_DIAMETRO
 
 
@@ -54,9 +56,13 @@ def test_normalize_preserves_diameter_order_and_coercion() -> None:
     assert not any(report["valvulas"]["aduccion"].values())
 
 
-def test_normalize_report_preserves_custom_medida_labels() -> None:
+def test_normalize_report_preserves_custom_titles_and_medida_labels() -> None:
     report = TechnicalReport.normalize({
         "metadata": {"informe_id": 8},
+        "header": {
+            "titulo_linea1": "Titulo A",
+            "titulo_linea2": "Titulo B",
+        },
         "medidas": {
             "etiqueta_diametro": "LARGO",
             "etiqueta_diametro_interno": "ANCHO",
@@ -68,26 +74,5 @@ def test_normalize_report_preserves_custom_medida_labels() -> None:
     assert report["medidas"]["etiqueta_diametro"] == "LARGO"
     assert report["medidas"]["etiqueta_diametro_interno"] == "ANCHO"
     assert report["medidas"]["diametro"] == "12"
-
-
-def test_normalize_report_preserves_custom_title_lines() -> None:
-    report = TechnicalReport.normalize({
-        "metadata": {"informe_id": 10},
-        "header": {
-            "titulo_linea1": "Titulo A",
-            "titulo_linea2": "Titulo B",
-        },
-    })
-
     assert report["header"]["titulo_linea1"] == "Titulo A"
     assert report["header"]["titulo_linea2"] == "Titulo B"
-
-
-def test_normalize_report_fills_missing_title_lines() -> None:
-    report = TechnicalReport.normalize({
-        "metadata": {"informe_id": 11},
-        "header": {"cs": "SUR"},
-    })
-
-    assert report["header"]["titulo_linea1"] == DEFAULT_TITULO_LINEA1
-    assert report["header"]["titulo_linea2"] == DEFAULT_TITULO_LINEA2

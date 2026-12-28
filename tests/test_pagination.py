@@ -22,8 +22,9 @@ def test_pagination(tmp_path, monkeypatch) -> None:
     db.init_db()
     _ensure_table()
 
+    saved_ids = set()
     for i in range(10):
-        save_run(
+        run_id = save_run(
             files=[f"file{i}.jpg"],
             options={"formato": "JPEG"},
             patron="test",
@@ -33,6 +34,8 @@ def test_pagination(tmp_path, monkeypatch) -> None:
             ok_count=1,
             err_count=0,
         )
+        saved_ids.add(run_id)
+    assert len(saved_ids) == 10
 
     page1 = list_runs(limit=5, offset=0)
     assert len(page1) == 5
@@ -40,10 +43,9 @@ def test_pagination(tmp_path, monkeypatch) -> None:
     page2 = list_runs(limit=5, offset=5)
     assert len(page2) == 5
 
-    assert page1[0]["id"] != page2[0]["id"], "Pages should have different results"
-
     all_runs = list_runs()
     assert len(all_runs) == 10
+    assert {run["id"] for run in page1 + page2} == saved_ids
 
     conversion_runs = list_runs(run_type="conversion")
     assert len(conversion_runs) == 10

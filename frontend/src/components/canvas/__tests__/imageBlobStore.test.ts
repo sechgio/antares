@@ -183,28 +183,6 @@ describe('imageBlobStore', () => {
     expect(val).toMatch(/^blob:/);
   });
 
-  it('roundtrips blob URL and blobId through serialize then hydrate', async () => {
-    const file = new File(['x'], 'a.png', { type: 'image/png' });
-    const reg = await registerImageBlob(file);
-    const css = boxCss('0mm', '0mm', '50mm', '40mm');
-    const doc = createEmptyDocument('Roundtrip');
-    doc.layers = [
-      { id: 'img', type: 'image', name: 'Foto', value: reg.url, cssVars: css },
-      { id: 'logo', type: 'logo', name: 'Logo', value: reg.blobId, cssVars: css },
-    ];
-
-    const serialized = await serializeDocumentImages(doc);
-    for (const layer of serialized.layers.filter((l) => l.type === 'image' || l.type === 'logo')) {
-      expect(layer.value).toMatch(/^data:(image\/|;)/);
-      expect(layer.value).not.toContain('blob:');
-    }
-
-    const hydrated = await hydrateDocumentImages(serialized);
-    for (const layer of hydrated.layers.filter((l) => l.type === 'image' || l.type === 'logo')) {
-      expect(layer.value).toMatch(/^data:/);
-    }
-  });
-
   it('sweepOrphanBlobs revokes ObjectURLs not referenced by live layers', async () => {
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL');
     const keep = await registerImageBlob(new Blob(['keep'], { type: 'image/png' }));
@@ -228,7 +206,7 @@ describe('imageBlobStore', () => {
     revokeSpy.mockRestore();
   });
 
-  it('applySavedDocumentKeepingImages keeps blob refs after save (no dataUrl in editor)', async () => {
+  it('roundtrips image URLs and logo ids without replacing live editor references', async () => {
     const file = new File(['x'], 'a.png', { type: 'image/png' });
     const reg = await registerImageBlob(file);
     const css = boxCss('0mm', '0mm', '50mm', '40mm');
@@ -240,6 +218,15 @@ describe('imageBlobStore', () => {
     ];
     const saved = await serializeDocumentImages(editor);
     saved.updatedAt = '2026-08-03T12:00:00.000Z';
+    const stored = saved.layers.filter((layer) => layer.type === 'image' || layer.type === 'logo');
+    expect(stored.map((layer) => layer.id)).toEqual(['img', 'logo']);
+    for (const layer of stored) {
+      expect(layer.value).toMatch(/^data:(image\/|;)/);
+      expect(layer.value).not.toContain('blob:');
+    }
+    const dataUrls = stored.map((layer) => layer.value);
+    const hydrated = await hydrateDocumentImages(saved);
+    expect(hydrated.layers.map((layer) => layer.value)).toEqual([...dataUrls, '']);
     saved.name = 'Renamed';
 
     const forEditor = applySavedDocumentKeepingImages(editor, saved);
@@ -252,31 +239,38 @@ describe('imageBlobStore', () => {
     expect(editorImg.startsWith('data:')).toBe(false);
   });
 
-  it('pinImageRefs keeps blobs alive across sweeps until released', async () => {
+  it.each(['sweep', 'direct'])('protects a pinned blob until its last release (%s)', async (mode) => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
     const reg = await registerImageBlob(new Blob(['x'], { type: 'image/png' }));
     const unpin = pinImageRefs([reg.url]);
+    try {
+      expect(sweepOrphanBlobs(new Set())).toBe(0);
+      expect(getBlobUrl(reg.blobId)).toBe(reg.url);
+      releaseImageBlob(reg.url);
+      expect(getBlobUrl(reg.blobId)).toBe(reg.url);
 
-    expect(sweepOrphanBlobs(new Set())).toBe(0);
-    expect(getBlobUrl(reg.blobId)).toBe(reg.url);
-
-    releaseImageBlob(reg.url);
-    expect(getBlobUrl(reg.blobId)).toBe(reg.url);
-
-    unpin();
-    expect(sweepOrphanBlobs(new Set())).toBe(1);
-  });
-
-  it('concurrent pins hold a blob until the last release', async () => {
-    const reg = await registerImageBlob(new Blob(['x'], { type: 'image/png' }));
-    const unpinA = pinImageRefs([reg.url]);
-    const unpinB = pinImageRefs([reg.blobId]);
-
-    unpinA();
-    expect(sweepOrphanBlobs(new Set())).toBe(0);
-    expect(getBlobUrl(reg.blobId)).toBe(reg.url);
-
-    unpinB();
-    expect(sweepOrphanBlobs(new Set())).toBe(1);
+      if (mode === 'sweep') {
+        const unpinById = pinImageRefs([reg.blobId]);
+        try {
+          unpin();
+          unpin();
+          expect(sweepOrphanBlobs(new Set())).toBe(0);
+          expect(getBlobUrl(reg.blobId)).toBe(reg.url);
+        } finally {
+          unpinById();
+        }
+        expect(sweepOrphanBlobs(new Set())).toBe(1);
+      } else {
+        unpin();
+        unpin();
+        releaseImageBlob(reg.url);
+      }
+      expect(revoke).toHaveBeenCalledWith(reg.url);
+      expect(getBlobUrl(reg.blobId)).toBe(reg.blobId);
+    } finally {
+      unpin();
+      revoke.mockRestore();
+    }
   });
 
   it('clearBlobStore preserves pinned blobs while a save serializes them', async () => {

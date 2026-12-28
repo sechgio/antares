@@ -29,20 +29,25 @@ def dispatch(tmp_path, monkeypatch):
     return run
 
 
-def test_panel_show_persists_with_its_call_and_answers_once(dispatch, tmp_path):
-    result = dispatch("ask-1", "panel_show", {"type": "choice", "props": {"prompt": "¿Formato?", "options": ["PDF", "Excel"]}})
+@pytest.mark.parametrize(("options", "response", "status", "message"), [
+    (["PDF", "Excel"], {"choice": "Excel"}, "answered", "Opción elegida: Excel"),
+    (["PDF"], {"dismissed": True}, "dismissed", "El usuario omitió el panel sin responder."),
+])
+def test_choice_panel_persists_its_single_decision(dispatch, tmp_path, options, response, status, message):
+    result = dispatch("ask-1", "panel_show", {"type": "choice", "props": {"prompt": "¿Formato?", "options": list(options)}})
     panel_id = result["panel"]["id"]
     assert result["panel"] == {"id": panel_id, "type": "choice"}
     assert "panel_show" in agent_tools.READ_TOOLS
     [panel] = agent_internal.HANDLERS["agent_internal_artifacts"]({"session_id": "s1"})["panels"]
-    assert panel["call_id"] == "ask-1" and panel["status"] == "open" and panel["props"]["options"] == ["PDF", "Excel"]
+    assert panel["call_id"] == "ask-1" and panel["status"] == "open" and panel["props"]["options"] == options
     respond = agent_internal.HANDLERS["agent_panel_respond"]
-    out = respond({"session_id": "s1", "panel_id": panel_id, "response": {"choice": "Excel"}})
-    assert out["message"] == f"[panel:{panel_id}] Opción elegida: Excel"
+    out = respond({"session_id": "s1", "panel_id": panel_id, "response": dict(response)})
+    assert out["message"] == f"[panel:{panel_id}] {message}"
+    assert out["panel"]["status"] == status
     with pytest.raises(Exception, match="ya no está activo"):
         respond({"session_id": "s1", "panel_id": panel_id, "response": {"choice": "PDF"}})
     [reloaded] = agent.AgentStore(tmp_path / "agent").panels_for("s1")
-    assert reloaded["status"] == "answered" and reloaded["response"] == {"choice": "Excel"}
+    assert reloaded["status"] == status and reloaded["response"] == response
 
 
 def test_form_response_lists_values_and_other_sessions_are_isolated(dispatch):
@@ -54,21 +59,6 @@ def test_form_response_lists_values_and_other_sessions_are_isolated(dispatch):
         respond({"session_id": "s1", "panel_id": panel_id, "response": {}})
     out = respond({"session_id": "s1", "panel_id": panel_id, "response": {"values": {"zona": "Norte", "urgente": True}}})
     assert out["message"] == f"[panel:{panel_id}] Formulario enviado:\n- zona: Norte\n- urgente: true"
-
-
-def test_dismissing_a_panel_closes_it_and_tells_the_agent(dispatch, tmp_path):
-    panel_id = dispatch("ask-2", "panel_show", {"type": "choice", "props": {"prompt": "¿Formato?", "options": ["PDF"]}})["panel"]["id"]
-    respond = agent_internal.HANDLERS["agent_panel_respond"]
-    out = respond({"session_id": "s1", "panel_id": panel_id, "response": {"dismissed": True}})
-    assert out["message"] == f"[panel:{panel_id}] El usuario omitió el panel sin responder."
-    assert out["panel"]["status"] == "dismissed"
-    with pytest.raises(Exception, match="ya no está activo"):
-        respond({"session_id": "s1", "panel_id": panel_id, "response": {"choice": "PDF"}})
-    [reloaded] = agent.AgentStore(tmp_path / "agent").panels_for("s1")
-    assert reloaded["status"] == "dismissed"
-    table_id = dispatch("table-2", "panel_show", {"type": "table", "props": {"columns": ["OT"], "rows": [[1]]}})["panel"]["id"]
-    with pytest.raises(Exception, match="no admite respuestas"):
-        respond({"session_id": "s1", "panel_id": table_id, "response": {"dismissed": True}})
 
 
 def test_panel_delivery_keeps_the_first_decision_until_the_chat_accepts_it(dispatch, tmp_path):
@@ -96,8 +86,9 @@ def test_invalid_panels_are_rejected_and_tables_take_no_answers(dispatch):
     assert "error" in dispatch("bad-1", "panel_show", {"type": "page", "props": {}})
     assert "error" in dispatch("bad-2", "panel_show", {"type": "choice", "props": {"text": "x" * 210_000}})
     panel_id = dispatch("table-1", "panel_show", {"type": "table", "props": {"columns": ["OT"], "rows": [[1]]}})["panel"]["id"]
-    with pytest.raises(Exception, match="no admite respuestas"):
-        agent_internal.HANDLERS["agent_panel_respond"]({"session_id": "s1", "panel_id": panel_id, "response": {"choice": "x"}})
+    for response in ({"choice": "x"}, {"dismissed": True}):
+        with pytest.raises(Exception, match="no admite respuestas"):
+            agent_internal.HANDLERS["agent_panel_respond"]({"session_id": "s1", "panel_id": panel_id, "response": dict(response)})
     assert [panel["type"] for panel in dispatch.store.panels_for("s1")] == ["table"]
 
 

@@ -52,24 +52,16 @@ def test_normalize_country_accepts_iso_codes() -> None:
     assert geo.normalize_country("") is None
 
 
-def test_geocode_address_parses_first_result_and_sends_country() -> None:
-    urls: list[str] = []
+def test_geocode_address_sends_country_and_caches_normalized_query() -> None:
+    with patch.object(geo, "_http_get", return_value=_nominatim_payload()) as http:
+        first = geo.geocode_address("Av X 123, Lima", country="pe")
+        second = geo.geocode_address("  av x 123, lima ", country="pe")
 
-    def fake_get(url: str, headers: dict, **kwargs: object) -> bytes:
-        urls.append(url)
-        return _nominatim_payload()
-
-    with patch.object(geo, "_http_get", side_effect=fake_get):
-        coords = geo.geocode_address("Av X 123, Lima", country="pe")
-
-    assert coords == (-12.0464, -77.0428)
-    assert "countrycodes=pe" in urls[0]
-    assert "av+x+123" in urls[0]
-
-
-def test_geocode_address_returns_none_on_empty_results() -> None:
-    with patch.object(geo, "_http_get", return_value=b"[]"):
-        assert geo.geocode_address("direccion inexistente") is None
+    assert first == second == (-12.0464, -77.0428)
+    http.assert_called_once()
+    url = http.call_args.args[0]
+    assert "countrycodes=pe" in url
+    assert "av+x+123" in url
 
 
 def test_geocode_address_does_not_cache_temporary_http_failure() -> None:
@@ -80,24 +72,10 @@ def test_geocode_address_does_not_cache_temporary_http_failure() -> None:
     assert http.call_count == 2
 
 
-def test_geocode_address_rejects_out_of_range_coordinates() -> None:
-    with patch.object(geo, "_http_get", return_value=_nominatim_payload(91, 181)):
+@pytest.mark.parametrize(("lat", "lon"), [(91, -77), (-12, 181)])
+def test_geocode_address_rejects_out_of_range_coordinates(lat: int, lon: int) -> None:
+    with patch.object(geo, "_http_get", return_value=_nominatim_payload(lat, lon)):
         assert geo.geocode_address("Av X 123") is None
-
-
-def test_geocode_address_caches_positive_result() -> None:
-    calls: list[str] = []
-
-    def fake_get(url: str, headers: dict, **kwargs: object) -> bytes:
-        calls.append(url)
-        return _nominatim_payload()
-
-    with patch.object(geo, "_http_get", side_effect=fake_get):
-        first = geo.geocode_address("Av X 123", country="pe")
-        second = geo.geocode_address("  av x 123 ", country="pe")
-
-    assert first == second == (-12.0464, -77.0428)
-    assert len(calls) == 1
 
 
 def test_geocode_address_caches_negative_result() -> None:
@@ -249,28 +227,31 @@ def test_generar_ubicaciones_manual_without_geocode_keeps_error(tmp_path: Path) 
     http.assert_not_called()
 
 
-def test_generar_ubicaciones_excel_without_coord_columns_geocodes(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("columns", "options", "requests"),
+    [
+        ({"direccion": ["Av A 100", "Av B 200"], "distrito": ["Lima", "Lima"]}, {"geocodeCountry": "pe"}, 2),
+        ({"direccion": ["Av X 123", "Av X 123"]}, {}, 1),
+    ],
+)
+def test_generar_ubicaciones_excel_without_coord_columns_geocodes(tmp_path: Path, columns, options, requests) -> None:
     excel_path = tmp_path / "solo_direcciones.xlsx"
-    _write_excel(excel_path, {
-        "cod_componente": ["UBI-1", "UBI-2"],
-        "direccion": ["Av A 100", "Av B 200"],
-        "distrito": ["Lima", "Lima"],
-    })
+    _write_excel(excel_path, {"cod_componente": ["UBI-1", "UBI-2"], **columns})
 
     with (
         patch.object(geo, "_http_get", return_value=_nominatim_payload()) as http,
-        patch.object(ubi, "generar_imagen_ubicacion"),
+        patch.object(ubi, "generar_imagen_ubicacion") as render,
     ):
         resp = ubi.handle_generar_ubicaciones({
             "excelPath": str(excel_path),
             "outputDir": str(tmp_path / "out"),
             "geocode": True,
-            "geocodeCountry": "pe",
+            **options,
         })
 
-    assert resp["generados"] == 2
-    assert resp["geocodificados"] == 2
-    assert http.call_count == 2
+    assert resp["generados"] == resp["geocodificados"] == 2
+    assert [call.args[0]["cod_componente"] for call in render.call_args_list] == ["UBI-1", "UBI-2"]
+    assert http.call_count == requests
 
 
 def test_generar_ubicaciones_excel_preserves_numeric_code(tmp_path: Path) -> None:
@@ -292,28 +273,6 @@ def test_generar_ubicaciones_excel_preserves_numeric_code(tmp_path: Path) -> Non
     assert resp["generados"] == 1
     assert render.call_args[0][0]["cod_componente"] == 1.0
     assert render.call_args[0][0]["_out_filename"] == "1.0.pdf"
-
-
-def test_generar_ubicaciones_excel_reuses_geocode_for_repeated_address(tmp_path: Path) -> None:
-    excel_path = tmp_path / "repetidas.xlsx"
-    _write_excel(excel_path, {
-        "cod_componente": ["UBI-1", "UBI-2"],
-        "direccion": ["Av X 123", "Av X 123"],
-    })
-
-    with (
-        patch.object(geo, "_http_get", return_value=_nominatim_payload()) as http,
-        patch.object(ubi, "generar_imagen_ubicacion") as render,
-    ):
-        resp = ubi.handle_generar_ubicaciones({
-            "excelPath": str(excel_path),
-            "outputDir": str(tmp_path / "out"),
-            "geocode": True,
-        })
-
-    assert resp["generados"] == resp["geocodificados"] == 2
-    assert [call.args[0]["cod_componente"] for call in render.call_args_list] == ["UBI-1", "UBI-2"]
-    assert http.call_count == 1
 
 
 def test_generar_ubicaciones_excel_without_coords_keeps_error(tmp_path: Path) -> None:
@@ -465,33 +424,19 @@ def test_excel_preview_cache_changes_when_geocoded_coordinates_change(tmp_path: 
     assert compose_calls == [-12, -20]
 
 
-def test_preview_ubicacion_reports_geocoding_failure() -> None:
-    with patch.object(geo, "_http_get", return_value=b"[]"), pytest.raises(
-        ValueError, match="No se pudo geocodificar la dirección"
-    ):
+@pytest.mark.parametrize(
+    ("manual", "options", "message", "requests"),
+    [
+        ({"direccion": "Av X 123"}, {"geocode": True}, "No se pudo geocodificar la dirección", 1),
+        ({}, {"geocode": True}, "ni una dirección para geocodificar", 0),
+        ({"direccion": "Av X 123"}, {}, "coordenadas validas", 0),
+    ],
+)
+def test_preview_ubicacion_reports_geocoding_failure(manual, options, message, requests) -> None:
+    with patch.object(geo, "_http_get", return_value=b"[]") as http, pytest.raises(ValueError, match=message):
         ubi.handle_preview_ubicacion({
             "formato": "horizontal",
-            "manualData": {"direccion": "Av X 123", "lat": "", "lon": ""},
-            "geocode": True,
+            "manualData": {**manual, "lat": "", "lon": ""},
+            **options,
         })
-
-
-def test_preview_ubicacion_reports_missing_address() -> None:
-    with patch.object(geo, "_http_get") as http, pytest.raises(
-        ValueError, match="ni una dirección para geocodificar"
-    ):
-        ubi.handle_preview_ubicacion({
-            "formato": "horizontal",
-            "manualData": {"lat": "", "lon": ""},
-            "geocode": True,
-        })
-    http.assert_not_called()
-
-
-def test_preview_ubicacion_manual_without_geocode_keeps_error() -> None:
-    with patch.object(geo, "_http_get") as http, pytest.raises(ValueError, match="coordenadas validas"):
-        ubi.handle_preview_ubicacion({
-            "formato": "horizontal",
-            "manualData": {"direccion": "Av X 123", "lat": "", "lon": ""},
-        })
-    http.assert_not_called()
+    assert http.call_count == requests

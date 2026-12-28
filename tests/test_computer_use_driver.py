@@ -9,6 +9,7 @@ import pytest
 
 from backend.core.computer_use import driver
 from backend.core.computer_use import win32_input as wxi
+from backend.core.computer_use.policy import DriverRefused
 from backend.core.computer_use.targets import DriverError
 
 
@@ -55,9 +56,6 @@ def test_text_input_batches_respeta_unicode_y_se_detiene_despues_de_enter_y_tab(
     parts = ["a" * 31 + "𝄞", "b" * 31 + "\r\n", "cd\t", "eñÑ€"]
     batches = wxi.text_input_batches("".join(parts))
     assert [_signature(batch) for batch in batches] == [_signature(_legacy_stream(part)) for part in parts]
-
-
-def test_text_input_batches_vacio():
     assert wxi.text_input_batches("") == []
 
 
@@ -114,14 +112,18 @@ def test_cache_does_not_read_values_from_password_or_unverified_controls(monkeyp
 
     def read(prop):
         calls.append(prop)
-        return (42, 100) if prop == 1 else True
+        return (42, 100) if prop == 1 else password
 
+    password = True
     control.GetCachedPropertyValue = read
     assert driver._entry_from_cached(control, {})["is_password"] is True
     assert driver.UIA_VALUEVALUE not in calls
-    control.GetCachedPropertyValue = lambda prop: (42, 100) if prop == 1 else None
+
+    calls.clear()
+    password = None
     with pytest.raises(DriverError, match="contraseña"):
         driver._entry_from_cached(control, {})
+    assert driver.UIA_VALUEVALUE not in calls
 
 
 def test_worker_reports_com_init_failure_and_retries(monkeypatch):
@@ -177,22 +179,6 @@ def _entry(element_id="e0", runtime_id="42,100"):
 
 
 @pytest.mark.windows_only(reason="UI Automation requiere comtypes y COM de Windows")
-def test_resolve_element_valida_solo_el_elemento_con_cache_viva(monkeypatch):
-    monkeypatch.setattr(driver, "_CACHE", _ResolveCache(_entry(), _FakeRaw()))
-
-    def forbidden_walk(*_args):
-        raise AssertionError("no debería recorrer el árbol con el raw en caché")
-
-    monkeypatch.setattr(driver, "_walk_elements", forbidden_walk)
-    fresh, raw = driver._resolve_element(0x1111, "w1", "e0")
-    assert fresh["element_id"] == "e0"
-    assert fresh["center"] == [60, 40]
-    assert fresh["value"] == "texto"
-    assert fresh["role"] == "edit"
-    assert raw is not None
-
-
-@pytest.mark.windows_only(reason="UI Automation requiere comtypes y COM de Windows")
 def test_resolve_element_obsoleto_si_muere_o_cambia_runtime_id(monkeypatch):
     monkeypatch.setattr(driver, "_CACHE", _ResolveCache(_entry(), _FakeRaw(raises=True)))
     with pytest.raises(DriverError, match="obsoleto"):
@@ -203,7 +189,6 @@ def test_resolve_element_obsoleto_si_muere_o_cambia_runtime_id(monkeypatch):
 
 
 def test_resolve_element_cae_al_arbol_sin_raw_cacheado(monkeypatch):
-    monkeypatch.setattr(driver, "_CACHE", _ResolveCache(_entry(), None))
     walked = []
 
     class _FallbackCache(_ResolveCache):
@@ -271,16 +256,22 @@ def test_press_key_sin_objetivo_no_recorre_el_arbol(monkeypatch):
 
 
 @pytest.mark.windows_only(reason="UI Automation requiere comtypes y COM de Windows")
-def test_accion_con_raw_en_cache_no_recorre_el_arbol(monkeypatch):
-    _preparar_accion(monkeypatch, _ActionCache(raw=_FakeRaw()))
+def test_accion_revalida_el_elemento_cacheado_sin_recorrer_el_arbol(monkeypatch):
+    raw = _FakeRaw()
+    _preparar_accion(monkeypatch, _ActionCache(raw=raw))
 
     def forbidden_walk(*_args, **_kwargs):
         raise AssertionError("con raw en caché no debería recorrer el árbol")
 
+    def click(hwnd, target, element_id, params, ctx):
+        assert target["element_id"] == element_id == "e0"
+        assert target["value"] == "texto"
+        assert target["role"] == "edit"
+        assert ctx["raws"]["42,100"] is raw
+        return {"clicked": target["center"]}
+
     monkeypatch.setattr(driver, "_walk_elements", forbidden_walk)
-    monkeypatch.setattr(driver, "_ACTION_IMPL", {
-        "click": lambda hwnd, target, element_id, params, ctx: {"clicked": target["center"]},
-    })
+    monkeypatch.setattr(driver, "_ACTION_IMPL", {"click": click})
     result = driver.perform_action("w1", "click", "e0", {})
     assert result["clicked"] == [60, 40]
 
@@ -305,12 +296,12 @@ def test_type_text_batchado_respeta_el_orden_y_aborta_por_chunk(monkeypatch):
 
     monkeypatch.setattr(driver, "_send", send_and_break_lease)
     sent.clear()
-    with pytest.raises(Exception, match="entrada física"):
+    with pytest.raises(DriverRefused, match="entrada física"):
         driver._act_type_text(0x1111, target, "e0", {"text": text}, ctx)
     assert sent == [_signature(_legacy_stream("ab\r\n"))]
 
     sent.clear()
-    with pytest.raises(Exception, match="entrada física"):
+    with pytest.raises(DriverRefused, match="entrada física"):
         driver._act_type_text(0x1111, target, "e0", {"text": text}, ctx)
     assert sent == []
 

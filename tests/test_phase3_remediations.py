@@ -21,29 +21,21 @@ def test_read_user_file_rejects_oversized_pdf(tmp_path: Path) -> None:
         read_user_file(str(pdf_path), "PDF", max_bytes=MAX_PDF_BYTES)
 
 
-def test_read_user_file_rejects_symlink_before_resolve(tmp_path: Path) -> None:
-    target = tmp_path / "secret.pdf"
-    target.write_bytes(b"%PDF secret")
-    link = tmp_path / "link.pdf"
+@pytest.mark.parametrize("in_parent", [False, True], ids=["file", "parent"])
+def test_read_user_file_rejects_symlinks_before_resolving(tmp_path: Path, in_parent: bool) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    target = real / "doc.pdf"
+    target.write_bytes(b"%PDF doc")
+    link = tmp_path / ("linkdir" if in_parent else "link.pdf")
     try:
-        os.symlink(target, link)
+        os.symlink(real if in_parent else target, link, target_is_directory=in_parent)
     except (OSError, NotImplementedError):
         pytest.skip("symlinks no disponibles en este entorno (Windows sin developer mode)")
-    with pytest.raises(ValueError, match="symlink"):
-        read_user_file(str(link), "PDF", max_bytes=MAX_PDF_BYTES)
 
-
-def test_read_user_file_rejects_symlink_in_parent(tmp_path: Path) -> None:
-    real_dir = tmp_path / "real"
-    real_dir.mkdir()
-    (real_dir / "doc.pdf").write_bytes(b"%PDF doc")
-    link_dir = tmp_path / "linkdir"
-    try:
-        os.symlink(real_dir, link_dir, target_is_directory=True)
-    except (OSError, NotImplementedError):
-        pytest.skip("symlinks no disponibles en este entorno (Windows sin developer mode)")
+    path = link / "doc.pdf" if in_parent else link
     with pytest.raises(ValueError, match="symlink"):
-        read_user_file(str(link_dir / "doc.pdf"), "PDF", max_bytes=MAX_PDF_BYTES)
+        read_user_file(str(path), "PDF", max_bytes=MAX_PDF_BYTES)
 
 
 def test_resolve_stamp_bytes_falls_back_to_b64_when_path_missing(tmp_path: Path) -> None:
@@ -58,14 +50,11 @@ def test_resolve_stamp_bytes_falls_back_to_b64_when_path_missing(tmp_path: Path)
     assert out == png
 
 
-def test_estimate_b64_size_accounts_for_padding() -> None:
-    raw = base64.b64encode(b"x" * (10 * 1024 * 1024)).decode("ascii")
-
-    assert _estimate_b64_decoded_size(raw) == 10 * 1024 * 1024
-
-
-def test_sellador_apply_rejects_oversized_base64() -> None:
+def test_sellador_apply_checks_decoded_size_including_padding() -> None:
+    assert _estimate_b64_decoded_size("eA==") == 1
+    assert _estimate_b64_decoded_size("eHg=") == 2
     huge = base64.b64encode(b"x" * (MAX_PDF_BYTES + 1)).decode("ascii")
+    assert _estimate_b64_decoded_size(huge) == MAX_PDF_BYTES + 1
     stamp = base64.b64encode(b"stamp").decode("ascii")
     with pytest.raises(ValueError, match="PDF demasiado grande"):
         sellador_apply({
@@ -91,40 +80,28 @@ def test_sellador_inspect_pdf_rejects_path_traversal() -> None:
         sellador_inspect_pdf({"pdf_path": "../../etc/passwd"})
 
 
-def test_history_list_caps_limit() -> None:
-    with pytest.raises(ValueError, match="limit"):
-        history_list({"limit": 1000})
+@pytest.mark.parametrize(("params", "error"), [
+    ({"limit": 1000}, "limit"),
+    ({"offset": -1}, "offset"),
+])
+def test_history_list_rejects_invalid_pagination(params, error) -> None:
+    with pytest.raises(ValueError, match=error):
+        history_list(params)
 
 
-def test_history_list_rejects_negative_offset() -> None:
-    with pytest.raises(ValueError, match="offset"):
-        history_list({"offset": -1})
-
-
-def test_dispatch_prefers_user_facing_value_error(monkeypatch) -> None:
+@pytest.mark.parametrize(("error_type", "message", "request_id"), [
+    (ValueError, "Parámetro inválido", "42"),
+    (ValidationError, "Ruta no permitida", "99"),
+])
+def test_dispatch_preserves_validation_messages(monkeypatch, error_type, message, request_id) -> None:
     sent: list[dict] = []
     monkeypatch.setattr(backend_main, "send_response", lambda *args, **kwargs: sent.append({"args": args, **kwargs}))
 
     def boom(_params):
-        raise ValueError("Parámetro inválido")
+        raise error_type(message)
 
-    backend_main._dispatch(boom, {}, "42", "test_method")
-    assert sent
-    err = sent[0]["error"]
-    assert hasattr(err, "to_dict")
-    assert err.to_dict()["message"] == "Parámetro inválido"
-    assert err.to_dict()["category"] == "VALIDATION_ERROR"
-
-
-def test_dispatch_structured_exception(monkeypatch) -> None:
-    sent: list[dict] = []
-    monkeypatch.setattr(backend_main, "send_response", lambda *args, **kwargs: sent.append({"args": args, **kwargs}))
-
-    def boom(_params):
-        raise ValidationError("Ruta no permitida")
-
-    backend_main._dispatch(boom, {}, "99", "test_method")
-    assert sent
-    err = sent[0]["error"]
-    assert hasattr(err, "to_dict")
-    assert err.to_dict()["message"] == "Ruta no permitida"
+    backend_main._dispatch(boom, {}, request_id, "test_method")
+    response, = sent
+    error = response["error"].to_dict()
+    assert error["message"] == message
+    assert error["category"] == "VALIDATION_ERROR"

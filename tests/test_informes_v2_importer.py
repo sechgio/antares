@@ -4,6 +4,7 @@ from io import BytesIO
 from openpyxl import Workbook, load_workbook
 
 from backend.core.informes_v2.importer import (
+    COLUMN_MAPPING,
     R2_TEMPLATE_HEADERS,
     TEMPLATE_HEADERS,
     import_reports_from_bytes,
@@ -32,28 +33,6 @@ def test_xlsx_import_assigns_ids_when_missing() -> None:
     assert reports[1]["header"]["tipo"] == "ELEVADO"
 
 
-def test_all_template_headers_are_mapped() -> None:
-    from backend.core.informes_v2.importer import COLUMN_MAPPING
-
-    unmapped = [
-        header
-        for header in TEMPLATE_HEADERS
-        if normalize_header_value(header) not in COLUMN_MAPPING
-    ]
-    assert unmapped == [], f"Headers de plantilla sin mapeo: {unmapped}"
-
-
-def test_all_reservorios2_template_headers_are_mapped() -> None:
-    from backend.core.informes_v2.importer import COLUMN_MAPPING
-
-    unmapped = [
-        header
-        for header in R2_TEMPLATE_HEADERS
-        if normalize_header_value(header) not in COLUMN_MAPPING
-    ]
-    assert unmapped == [], f"Headers de plantilla Nueva sin mapeo: {unmapped}"
-
-
 def test_template_xlsx_roundtrip_maps_all_sections() -> None:
     template = informes_v2_download_template({})
     assert template["filename"] == "informes_v2_plantilla.xlsx"
@@ -62,6 +41,7 @@ def test_template_xlsx_roundtrip_maps_all_sections() -> None:
     ws = wb.active
     headers = [cell.value for cell in next(ws.iter_rows(min_row=1, max_row=1))]
     assert headers == TEMPLATE_HEADERS
+    assert [h for h in headers if normalize_header_value(h) not in COLUMN_MAPPING] == []
     assert {"ID", "Valv Cond 2", "Lin Impulsion 16", "Tirante Limpieza"} <= set(headers)
     by_header = {h: i + 1 for i, h in enumerate(headers)}
 
@@ -159,6 +139,7 @@ def test_reservorios2_xlsx_roundtrip_maps_all_sections() -> None:
     ws = wb.active
     headers = [cell.value for cell in next(ws.iter_rows(min_row=1, max_row=1))]
     assert headers == R2_TEMPLATE_HEADERS
+    assert [h for h in headers if normalize_header_value(h) not in COLUMN_MAPPING] == []
     assert "informe_id" in headers
     assert not {"cs", "contratista", "sgio", "ID", "Estacion", "Insp CAJA DE REGISTRO Normal", "R2 Valv Desague 3"} & set(headers)
     by_header = {header: index + 1 for index, header in enumerate(headers)}

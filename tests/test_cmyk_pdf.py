@@ -21,12 +21,8 @@ def test_hex_to_rgb():
     assert hex_to_rgb("#00FF00") == (0.0, 1.0, 0.0)
     assert hex_to_rgb("#0000FF") == (0.0, 0.0, 1.0)
     assert hex_to_rgb("#FFF") == (1.0, 1.0, 1.0)
-    assert hex_to_rgb("invalid") == (0.0, 0.0, 0.0)
-
-
-def test_hex_to_rgb_accepts_alpha():
     assert hex_to_rgb("#FF000080") == (1.0, 0.0, 0.0)
-    assert hex_to_rgb("#00FF00") == (0.0, 1.0, 0.0)
+    assert hex_to_rgb("invalid") == (0.0, 0.0, 0.0)
     assert hex_to_rgb("#GGHHII") == (0.0, 0.0, 0.0)
 
 
@@ -422,55 +418,29 @@ def test_cmyk_renderer_rotated_rect():
     assert b" re f" not in raw
 
 
-def test_cmyk_renderer_rotated_text_90():
-    doc = create_empty_document(name="Rotate text")
+def test_cmyk_renderer_image_object_fit_cover(tmp_path):
+    png_path = str(tmp_path / "cover.png")
+    image = Image.new("RGB", (100, 100), "red")
+    image.paste("green", (0, 25, 100, 75))
+    image.save(png_path)
+    doc = create_empty_document(name="Object fit")
     doc["layers"] = [
         canvas_layer(
-            "layer-text",
-            "text",
-            "Girado",
-            box_css("20mm", "40mm", "60mm", "20mm", {"--rotate": "90deg", "--color": "#000000", "--font-size": "12pt"}),
-            value="ROTATE90",
+            "layer-img", "image", "Foto",
+            box_css("10mm", "10mm", "100mm", "50mm", {"--object-fit": "cover"}),
+            value=png_path,
             pageIndex=0,
         )
     ]
 
-    pdf_bytes = CanvasCmykRenderer(document=doc).render()
-    pdf_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-    try:
-        assert "ROTATE9" in pdf_doc[0].get_text()
-    finally:
-        pdf_doc.close()
-
-
-def test_cmyk_renderer_image_object_fit_cover():
-    png_path = None
-    try:
-        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-            png_path = tmp.name
-            Image.new("RGB", (20, 10), color=(0, 128, 255)).save(png_path)
-
-        doc = create_empty_document(name="Object fit")
-        doc["layers"] = [
-            canvas_layer(
-                "layer-img", "image", "Foto",
-                box_css("10mm", "10mm", "100mm", "50mm", {"--object-fit": "cover"}),
-                value=png_path,
-                pageIndex=0,
-            )
-        ]
-
-        pdf_bytes = CanvasCmykRenderer(document=doc).render(local_image_paths={png_path: png_path})
-        pdf_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-        try:
-            page = pdf_doc[0]
-            images = page.get_images()
-            assert images, "cover object-fit should embed an image"
-        finally:
-            pdf_doc.close()
-    finally:
-        if png_path and os.path.exists(png_path):
-            os.unlink(png_path)
+    data = CanvasCmykRenderer(document=doc).render(local_image_paths={png_path: png_path})
+    with fitz.open(stream=data, filetype="pdf") as pdf:
+        page = pdf[0]
+        assert page.get_images()
+        pixels = page.get_pixmap(dpi=72)
+        for x, y in [(40, 40), (170, 100), (300, 155)]:
+            red, green, blue = pixels.pixel(x, y)
+            assert green > max(red, blue)
 
 
 def test_cmyk_renderer_caches_repeated_image_bytes(monkeypatch):
@@ -580,7 +550,7 @@ def test_cmyk_renderer_rejects_images_above_pixel_budget(monkeypatch):
         renderer._prepare_image_for_rect_cached("large", {}, fitz.Rect(0, 0, 30, 30), "fill")
 
 
-def test_cmyk_renderer_text_align_and_font():
+def test_cmyk_renderer_preserves_rotation_alignment_and_font():
     doc = create_empty_document(name="Align font")
     doc["layers"] = [
         canvas_layer(
@@ -601,66 +571,57 @@ def test_cmyk_renderer_text_align_and_font():
             ),
             value="CENTERFONT",
             pageIndex=0,
-        )
+        ),
+        canvas_layer(
+            "layer-rotated", "text", "Girado",
+            box_css("20mm", "60mm", "60mm", "20mm", {"--rotate": "90deg", "--color": "#000000", "--font-size": "12pt"}),
+            value="ROTATE90",
+            pageIndex=0,
+        ),
     ]
 
     pdf_bytes = CanvasCmykRenderer(document=doc).render()
-    pdf_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-    try:
-        assert "CENTERFONT" in pdf_doc[0].get_text()
-    finally:
-        pdf_doc.close()
+    with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf_doc:
+        lines = [line for block in pdf_doc[0].get_text("dict")["blocks"] for line in block["lines"]]
+        centered = next(line["spans"][0] for line in lines if line["spans"][0]["text"] == "CENTERFONT")
+        assert centered["font"] == "Times-Roman"
+        left, _, right, _ = centered["bbox"]
+        assert (left + right) / 2 == pytest.approx(60 * 72 / 25.4, abs=0.1)
+        rotated = next(line for line in lines if line["spans"][0]["text"].startswith("ROTATE9"))
+        assert rotated["dir"] == pytest.approx((0, -1))
 
 
-def test_cmyk_renderer_opens_data_url_without_disk_path():
+def test_cmyk_renderer_embeds_data_url_and_canvas_asset_on_the_same_page(tmp_path, monkeypatch):
     from io import BytesIO
 
-    buf = BytesIO()
-    Image.new("RGB", (8, 8), color=(255, 0, 0)).save(buf, format="PNG")
-    data_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-
-    doc = create_empty_document(name="Data URL image")
-    doc["layers"] = [
-        canvas_layer(
-            "layer-img", "image", "Inline", box_css("10mm", "10mm", "40mm", "40mm"), value=data_url, pageIndex=0
-        )
-    ]
-
-    pdf_bytes = CanvasCmykRenderer(document=doc).render()
-    assert pdf_bytes[:4] == b"%PDF"
-    pdf_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-    try:
-        assert pdf_doc[0].get_images()
-    finally:
-        pdf_doc.close()
-
-
-def test_cmyk_renderer_resolves_canvas_asset_ref(tmp_path, monkeypatch):
     from backend.core.cmyk_pdf import renderer as renderer_mod
 
+    buf = BytesIO()
+    Image.new("RGB", (8, 8), "red").save(buf, format="PNG")
+    data_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
     assets = tmp_path / "canvas" / "assets"
     assets.mkdir(parents=True)
     asset_id = "a" * 64
-    Image.new("RGB", (6, 6), color=(0, 255, 0)).save(assets / asset_id, format="PNG")
+    Image.new("RGB", (6, 6), "lime").save(assets / asset_id, format="PNG")
+    monkeypatch.setattr(renderer_mod, "user_data_path", lambda rel: tmp_path / rel)
 
-    def _fake_user_data(rel: str):
-        return tmp_path / rel
-
-    monkeypatch.setattr(renderer_mod, "user_data_path", _fake_user_data)
-
-    doc = create_empty_document(name="Asset ref")
+    doc = create_empty_document(name="Image sources")
     doc["layers"] = [
+        canvas_layer("inline", "image", "Inline", box_css("10mm", "10mm", "40mm", "40mm"), value=data_url, pageIndex=0),
         canvas_layer(
-            "layer-img", "image", "Asset",
-            box_css("10mm", "10mm", "40mm", "40mm"),
-            value=f"canvas-asset:{asset_id}",
-            pageIndex=0,
-        )
+            "asset", "image", "Asset", box_css("60mm", "10mm", "40mm", "40mm"),
+            value=f"canvas-asset:{asset_id}", pageIndex=0,
+        ),
     ]
 
     pdf_bytes = CanvasCmykRenderer(document=doc).render()
-    pdf_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-    try:
-        assert pdf_doc[0].get_images()
-    finally:
-        pdf_doc.close()
+    assert pdf_bytes.startswith(b"%PDF")
+    with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf:
+        page = pdf[0]
+        assert len(page.get_images()) == 2
+        pixels_per_mm = 5
+        pixels = page.get_pixmap(dpi=round(25.4 * pixels_per_mm))
+        red, green, _ = pixels.pixel(30 * pixels_per_mm, 30 * pixels_per_mm)
+        assert red > green
+        red, green, _ = pixels.pixel(80 * pixels_per_mm, 30 * pixels_per_mm)
+        assert green > red

@@ -1,6 +1,6 @@
 import pytest
 
-from backend.core.agent import agent, agent_tools, memory
+from backend.core.agent import agent_tools, memory
 from backend.handlers import agent_internal
 from tests.test_agent_memory import VERSIONS
 from tests.test_agent_memory import store as store
@@ -163,10 +163,11 @@ def test_pin_and_unpin_actions_toggle_injection(store):
     )["remembered"]
     text = "presupuesto anual de tuberías"
     assert remembered["title"] not in mem.context("s1", text, VERSIONS)["context"]
-    pinned = mem.update(remembered["id"], {"action": "pin"})
+    update = agent_internal.HANDLERS["agent_memory_update"]
+    pinned = update({"id": remembered["id"], "action": "pin"})["item"]
     assert pinned["essential"] is True
     assert "Tono" in mem.context("s1", text, VERSIONS)["context"]
-    unpinned = mem.update(remembered["id"], {"action": "unpin"})
+    unpinned = update({"id": remembered["id"], "action": "unpin"})["item"]
     assert "essential" not in unpinned
     assert "Tono" not in mem.context("s1", text, VERSIONS)["context"]
 
@@ -182,18 +183,18 @@ def test_pin_rejects_journals_and_procedures(store):
         mem.update(journal["id"], {"action": "fijar"})
 
 
-def test_pin_unpin_roundtrip_through_ipc_handler(store, monkeypatch):
-    remembered = agent_tools.run(
-        "memory_remember", {"kind": "fact", "title": "Puerto", "content": "El servidor usa el 8443"}, store, "s1"
-    )["remembered"]
-    result = agent_internal._memory_update({"id": remembered["id"], "action": "pin"})
-    assert result["item"]["essential"] is True
-    result = agent_internal._memory_update({"id": remembered["id"], "action": "unpin"})
-    assert "essential" not in result["item"]
-
-
-def test_capture_absorbs_memories_and_advances_watermark(store):
+def test_capture_absorbs_memories_and_advances_watermark(store, reopen_memory):
     mem = memory.memory_for(store)
+    agent_tools.run(
+        "memory_remember",
+        {"kind": "fact", "title": "Formato carta", "content": "Los informes van en carta"},
+        store,
+        "s1",
+    )
+    result = mem.capture_input("s1", None)
+    assert any(entry["title"] == "Formato carta" for entry in result["memories"])
+    assert result["since_ts"] == 0
+
     counts = mem.capture(
         "s1",
         None,
@@ -212,16 +213,10 @@ def test_capture_absorbs_memories_and_advances_watermark(store):
     )
     assert again["promoted"] == 0 and again["deduplicated"] + again["updated"] == 1
     assert mem.capture_watermark("s1") == 6000
-
-
-def test_capture_watermark_never_goes_backwards_and_persists(store, tmp_path):
-    mem = memory.memory_for(store)
     mem.capture("s1", None, [], [], up_to_ts=9000)
     mem.capture("s1", None, [], [], up_to_ts=3000)
     assert mem.capture_watermark("s1") == 9000
-    monkeypatch_store = agent.AgentStore(tmp_path)
-    reloaded = memory.memory_for(monkeypatch_store)
-    assert reloaded.capture_watermark("s1") == 9000, "la marca sobrevive a la relectura del disco"
+    assert reopen_memory().capture_watermark("s1") == 9000
 
 
 def test_capture_respects_scope_none_and_incognito(store):
@@ -232,16 +227,3 @@ def test_capture_respects_scope_none_and_incognito(store):
     counts = mem.capture("s9", None, [{"title": "X", "content": "Y"}], [], up_to_ts=1000)
     assert counts["rejected"] == 1
     assert not any(item["title"] == "X" for item in mem.items())
-
-
-def test_capture_input_lists_active_memories_for_dedupe(store):
-    mem = memory.memory_for(store)
-    agent_tools.run(
-        "memory_remember",
-        {"kind": "fact", "title": "Formato carta", "content": "Los informes van en carta"},
-        store,
-        "s1",
-    )
-    result = mem.capture_input("s1", None)
-    assert any(entry["title"] == "Formato carta" for entry in result["memories"])
-    assert result["since_ts"] == 0

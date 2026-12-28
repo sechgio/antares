@@ -9,15 +9,6 @@ const baseHandlers = {
 };
 
 describe('LayerNode inline edit', () => {
-  it('renders static text when not editing', () => {
-    const layer = createLayer('text', { value: 'Hola' });
-    render(
-      <LayerNode layer={layer} selected interactive scale={1} editing={false} {...baseHandlers} />,
-    );
-    expect(screen.getByText('Hola')).toBeTruthy();
-    expect(screen.queryByTestId('canvas-inline-editor')).toBeNull();
-  });
-
   it('enters edit on double-click with a caret fallback when hit-testing is unavailable', () => {
     const layer = createLayer('text', { value: 'Hola' });
     const onStartEdit = vi.fn();
@@ -32,7 +23,11 @@ describe('LayerNode inline edit', () => {
         {...baseHandlers}
       />,
     );
-    fireEvent.doubleClick(screen.getByRole('button'));
+    expect(screen.getByText('Hola')).toBeTruthy();
+    expect(screen.queryByTestId('canvas-inline-editor')).toBeNull();
+    const node = screen.getByRole('button');
+    expect(node.style.cursor).toBe('move');
+    fireEvent.doubleClick(node);
     expect(onStartEdit).toHaveBeenCalledWith(layer.id, {
       selection: { start: 4, end: 4 },
     });
@@ -84,7 +79,9 @@ describe('LayerNode inline edit', () => {
         {...baseHandlers}
       />,
     );
-    fireEvent.doubleClick(screen.getByRole('button'));
+    const node = screen.getByRole('button');
+    expect(node.style.cursor).toBe('move');
+    fireEvent.doubleClick(node);
     expect(onStartEdit).toHaveBeenCalledWith(layer.id);
   });
 
@@ -184,6 +181,7 @@ describe('LayerNode inline edit', () => {
     );
     const editor = screen.getByTestId('canvas-inline-editor');
     const node = container.querySelector('[data-layer-id]') as HTMLElement;
+    expect(node.style.cursor).toBe('text');
     expect(editor.style.height).toBe('');
     expect(fireEvent.mouseDown(node)).toBe(false);
     expect(fireEvent.mouseDown(editor)).toBe(true);
@@ -240,28 +238,7 @@ describe('LayerNode inline edit', () => {
     expect(onCommitEdit).toHaveBeenCalled();
   });
 
-  it('commits on Ctrl+Enter', () => {
-    const layer = createLayer('text', { value: 'Hola' });
-    const onCommitEdit = vi.fn();
-    render(
-      <LayerNode
-        layer={layer}
-        selected
-        interactive
-        scale={1}
-        editing
-        onCommitEdit={onCommitEdit}
-        {...baseHandlers}
-      />,
-    );
-    fireEvent.keyDown(screen.getByTestId('canvas-inline-editor'), {
-      key: 'Enter',
-      ctrlKey: true,
-    });
-    expect(onCommitEdit).toHaveBeenCalled();
-  });
-
-  it('does not commit on plain Enter (inserts a newline)', () => {
+  it('commits on Ctrl+Enter but keeps editing on plain Enter', () => {
     const layer = createLayer('text', { value: 'Hola' });
     const onCommitEdit = vi.fn();
     const onEditValue = vi.fn();
@@ -280,6 +257,8 @@ describe('LayerNode inline edit', () => {
     const editor = screen.getByTestId('canvas-inline-editor');
     fireEvent.keyDown(editor, { key: 'Enter' });
     expect(onCommitEdit).not.toHaveBeenCalled();
+    fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true });
+    expect(onCommitEdit).toHaveBeenCalledTimes(1);
   });
 
   it('toggles bold / italic / underline with Ctrl+B/I/U without leaving edit mode', () => {
@@ -343,41 +322,6 @@ describe('LayerNode inline edit', () => {
     const editor = screen.getByTestId('canvas-inline-editor') as HTMLTextAreaElement;
     expect(editor.selectionStart).toBe(5);
     expect(editor.selectionEnd).toBe(10);
-  });
-
-  it('uses move cursor for text when not editing', () => {
-    const layer = createLayer('text', { value: 'Hola' });
-    const { container } = render(
-      <LayerNode layer={layer} selected interactive scale={1} editing={false} {...baseHandlers} />,
-    );
-    const node = container.querySelector('[data-layer-id]') as HTMLElement;
-    expect(node.style.cursor).toBe('move');
-  });
-
-  it('uses text cursor while inline editing', () => {
-    const layer = createLayer('text', { value: 'Hola' });
-    const { container } = render(
-      <LayerNode
-        layer={layer}
-        selected
-        interactive
-        scale={1}
-        editing
-        onCommitEdit={vi.fn()}
-        {...baseHandlers}
-      />,
-    );
-    const node = container.querySelector('[data-layer-id]') as HTMLElement;
-    expect(node.style.cursor).toBe('text');
-  });
-
-  it('uses move cursor for field layers when not editing', () => {
-    const layer = createLayer('field');
-    const { container } = render(
-      <LayerNode layer={layer} selected interactive scale={1} editing={false} {...baseHandlers} />,
-    );
-    const node = container.querySelector('[data-layer-id]') as HTMLElement;
-    expect(node.style.cursor).toBe('move');
   });
 
   it('puts caret at end when editingSelectAll is false', () => {
