@@ -23,9 +23,10 @@ def dispatch(tmp_path, monkeypatch):
         while out["result"] is None and time.monotonic() < deadline:
             time.sleep(0.02)
             out = agent_internal.HANDLERS["agent_internal_dispatch_result"]({"session_id": "s1", "call_id": call_id})
-        return json.loads(out["result"])
+        result = json.loads(out["result"])
+        assert isinstance(result, dict)
+        return result
 
-    run.store = store  # type: ignore[attr-defined]
     return run
 
 
@@ -89,12 +90,12 @@ def test_invalid_panels_are_rejected_and_tables_take_no_answers(dispatch):
     for response in ({"choice": "x"}, {"dismissed": True}):
         with pytest.raises(Exception, match="no admite respuestas"):
             agent_internal.HANDLERS["agent_panel_respond"]({"session_id": "s1", "panel_id": panel_id, "response": dict(response)})
-    assert [panel["type"] for panel in dispatch.store.panels_for("s1")] == ["table"]
+    assert [panel["type"] for panel in agent.get_agent_store().panels_for("s1")] == ["table"]
 
 
 def test_page_create_emits_a_page_panel(dispatch):
     result = dispatch("page-1", "page_create", {"title": "Avance", "html": "<h1>Avance</h1>", "script": ""})
-    [panel] = dispatch.store.panels_for("s1")
+    [panel] = agent.get_agent_store().panels_for("s1")
     assert result["panel"] == {"id": panel["id"], "type": "page"}
     assert panel["props"] == {"artifact_id": result["artifact"]["id"], "sha256": result["artifact"]["files"][0]["sha256"],
                               "title": "Avance"}

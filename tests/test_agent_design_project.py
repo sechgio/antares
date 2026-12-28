@@ -66,6 +66,7 @@ def test_write_edit_read_delete_notify(bound: tuple[DesignCanvasStore, str, list
     _run("design_notes_write", {"notes": [{"id": "row0", "text": "Onboarding", "kind": "title1", "x": 0, "y": -240}]})
     _run("design_board_delete", {"names": ["Detail.html"]})
     final = store.get(canvas_id)
+    assert final is not None
     assert final["order"] == ["Home.html"]
     assert final["notes"]["row0"]["kind"] == "title1"
     assert final["agentSessionId"] == "sess1"
@@ -106,5 +107,7 @@ def test_agent_sees_image_references_not_base64(bound: tuple[DesignCanvasStore, 
     html = _run("design_project_read", {"boards": ["Home.html"]})["html"]["Home.html"]
     assert "base64" not in html and html.startswith('<img src="img/') and html.endswith('.png" alt="logo">')
     _run("design_board_edit", {"name": "Home.html", "edits": [{"find": 'alt="logo"', "replace": 'alt="Logo"'}]})
-    shown = store.inline(store.get(canvas_id))["boards"]["Home.html"]["html"]
+    canvas = store.get(canvas_id)
+    assert canvas is not None
+    shown = store.inline(canvas)["boards"]["Home.html"]["html"]
     assert shown == f'<img src="{image}" alt="Logo">'
