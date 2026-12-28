@@ -101,6 +101,7 @@ export default defineConfig(({ mode }) => ({
     mode === 'analyze' && visualizer({ open: true, gzipSize: true, brotliSize: true }),
   ],
   resolve: {
+    dedupe: ['parse5', '@csstools/css-tokenizer'],
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
     },
