@@ -123,22 +123,15 @@ function resetMocks(): void {
 }
 
 describe('canvasCloudSync isNewer', () => {
-  it('treats missing local as older', () => {
-    expect(isNewer('2026-07-22T12:00:00.000Z', undefined)).toBe(true);
-  });
-
-  it('returns false when remote/local a is undefined', () => {
-    expect(isNewer(undefined, '2026-07-22T12:00:00.000Z')).toBe(false);
-  });
-
-  it('compares ISO timestamps', () => {
-    expect(isNewer('2026-07-22T13:00:00.000Z', '2026-07-22T12:00:00.000Z')).toBe(true);
-    expect(isNewer('2026-07-22T12:00:00.000Z', '2026-07-22T13:00:00.000Z')).toBe(false);
-    expect(isNewer('2026-07-22T12:00:00.000Z', '2026-07-22T12:00:00.000Z')).toBe(false);
-  });
-
-  it('rejects invalid remote timestamps', () => {
-    expect(isNewer('not-a-date', '2026-07-22T12:00:00.000Z')).toBe(false);
+  it('compares ISO timestamps and rejects missing or invalid candidates', () => {
+    const earlier = '2026-07-22T12:00:00.000Z';
+    const later = '2026-07-22T13:00:00.000Z';
+    expect(isNewer(earlier, undefined)).toBe(true);
+    expect(isNewer(undefined, earlier)).toBe(false);
+    expect(isNewer(later, earlier)).toBe(true);
+    expect(isNewer(earlier, later)).toBe(false);
+    expect(isNewer(earlier, earlier)).toBe(false);
+    expect(isNewer('not-a-date', earlier)).toBe(false);
   });
 });
 
@@ -347,6 +340,8 @@ describe('syncCanvasDocuments', () => {
       openDirty,
     });
 
+    expect(result.pushed).toBe(0);
+    expect(api.canvasGet).toHaveBeenCalledWith('doc-1');
     expect(result.deletedLocal).toBe(0);
     expect(result.reloadOpenId).toBeUndefined();
     expect(vi.mocked(api.canvasDelete)).not.toHaveBeenCalled();
@@ -408,24 +403,20 @@ describe('syncCanvasDocuments', () => {
     });
   });
 
-  it('does not push when local and remote have equal timestamps', async () => {
-    const localDoc = { id: 'doc-1', name: 'Same', updatedAt: '2026-07-22T12:00:00Z' };
-    const remoteMeta = {
-      id: 'doc-1',
-      name: 'Same',
-      updated_at: '2026-07-22T12:00:00Z',
-      deleted_at: null,
-    };
+  it.each(['2026-07-22T12:00:00Z', '2026-07-01T00:00:00Z'])(
+    'does not push when the local timestamp %s is equal to or older than the remote one',
+    async (updatedAt) => {
+      const local = { id: 'doc-1', name: 'Local', updatedAt };
+      vi.mocked(api.canvasList).mockResolvedValue({ documents: [local] });
+      enqueue([{ id: local.id, name: 'Remote', updated_at: '2026-07-22T12:00:00Z', deleted_at: null }]);
 
-    vi.mocked(api.canvasList).mockResolvedValue({ documents: [localDoc] });
+      const result = await syncCanvasDocuments({});
 
-    enqueue([remoteMeta]);
-
-    const result = await syncCanvasDocuments({});
-
-    expect(result.pushed).toBe(0);
-    expect(vi.mocked(api.canvasGet)).not.toHaveBeenCalled();
-  });
+      expect(result.pushed).toBe(0);
+      expect(api.canvasGet).not.toHaveBeenCalled();
+      expect(supabaseMock.rpc).not.toHaveBeenCalled();
+    },
+  );
 
   it('pushes legacy local doc without updatedAt when remote row exists', async () => {
     const localDoc = { id: 'doc-legacy', name: 'Legacy', updatedAt: '' };
@@ -455,50 +446,6 @@ describe('syncCanvasDocuments', () => {
 
     expect(result.pushed).toBe(1);
     expect(vi.mocked(api.canvasGet)).toHaveBeenCalledWith('doc-legacy');
-  });
-
-  it('does not push when local updatedAt is older than remote', async () => {
-    const localDoc = { id: 'doc-1', name: 'Old', updatedAt: '2026-07-01T00:00:00Z' };
-    const remoteMeta = {
-      id: 'doc-1',
-      name: 'New',
-      updated_at: '2026-07-22T12:00:00Z',
-      deleted_at: null,
-    };
-
-    vi.mocked(api.canvasList).mockResolvedValue({ documents: [localDoc] });
-    enqueue([remoteMeta]);
-
-    const result = await syncCanvasDocuments({});
-
-    expect(result.pushed).toBe(0);
-    expect(vi.mocked(api.canvasGet)).not.toHaveBeenCalled();
-  });
-
-  it('does not push when remote is deleted and open doc is dirty (conflict instead)', async () => {
-    const localDoc = { id: 'doc-1', name: 'Edited', updatedAt: '2026-07-22T11:00:00Z' };
-    const localFull = makeDoc({ id: 'doc-1', name: 'Edited', updatedAt: '2026-07-22T11:00:00Z' });
-    const remoteMeta = {
-      id: 'doc-1',
-      name: 'Old',
-      updated_at: '2026-07-22T12:00:00Z',
-      deleted_at: '2026-07-22T12:00:00Z',
-    };
-
-    vi.mocked(api.canvasList).mockResolvedValue({ documents: [localDoc] });
-    vi.mocked(api.canvasGet).mockResolvedValue({ document: localFull });
-
-    enqueue([remoteMeta]);
-
-    const result = await syncCanvasDocuments({
-      openDocumentId: 'doc-1',
-      openDirty: true,
-    });
-
-    expect(result.pushed).toBe(0);
-    expect(result.deletedLocal).toBe(0);
-    expect(vi.mocked(api.canvasGet)).toHaveBeenCalledWith('doc-1');
-    expect(result.conflict?.remoteDeleted).toBe(true);
   });
 
   it('surfaces push errors in SyncResult when pushCanvasDocument throws', async () => {
@@ -1082,14 +1029,6 @@ describe('opChain push serialization', () => {
     expect(supabaseMock.rpc).toHaveBeenCalledTimes(1);
   });
 
-  it('runs push immediately when opChain is idle', async () => {
-    await expect(queueCanvasCloudPush(makeDoc({ id: 'doc-idle' }))).resolves.toBeUndefined();
-    expect(supabaseMock.rpc).toHaveBeenCalledWith(
-      'canvas_push_document_lww_v2',
-      expect.objectContaining({ p_document: expect.objectContaining({ id: 'doc-idle' }) }),
-    );
-  });
-
   it('keeps a queued push durable until the server accepts it', async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -1208,35 +1147,7 @@ describe('opChain push serialization', () => {
     });
   });
 
-  it('removes a deleted document from the pending retry queue', async () => {
-    vi.useFakeTimers();
-    const doc = makeDoc({ id: 'doc-deleted-retry' });
-    supabaseMock.rpc.mockResolvedValueOnce({
-      data: null,
-      error: { code: 'XX001', message: 'temporary failure' },
-    });
-
-    try {
-      const push = queueCanvasCloudPush(doc);
-      const failed = expect(push).rejects.toThrow('temporary failure');
-      await vi.advanceTimersByTimeAsync(0);
-      await failed;
-
-      vi.mocked(api.canvasGet).mockRejectedValue(confirmedAbsence);
-      await queueCanvasCloudDelete(doc.id);
-      await vi.advanceTimersByTimeAsync(120_000);
-
-      expect(api.canvasGet).toHaveBeenCalledTimes(1);
-      expect(supabaseMock.rpc).toHaveBeenCalledWith(
-        'canvas_delete_document_lww_v2',
-        expect.objectContaining({ p_id: doc.id }),
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('clears unhealthy push status when deleting its last failed retry', async () => {
+  it('cancels the last failed retry and clears push health on deletion', async () => {
     vi.useFakeTimers();
     notifyPushHealth(false);
     const doc = makeDoc({ id: 'doc-deleted-health' });
@@ -1258,6 +1169,13 @@ describe('opChain push serialization', () => {
       await queueCanvasCloudDelete(doc.id);
 
       expect(events.at(-1)).toBe(false);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(api.canvasGet).toHaveBeenCalledTimes(1);
+      expect(supabaseMock.rpc).toHaveBeenCalledWith(
+        'canvas_delete_document_lww_v2',
+        expect.objectContaining({ p_id: doc.id }),
+      );
+      expect(supabaseMock.rpc).toHaveBeenCalledTimes(2);
     } finally {
       unsubscribe();
       vi.useRealTimers();
@@ -1265,11 +1183,12 @@ describe('opChain push serialization', () => {
   });
 
   it('publishes only an accepted queued push', async () => {
-    await queueCanvasCloudPush(makeDoc({
-      id: 'doc-queued',
-      updatedAt: '2026-07-22T12:00:00Z',
-    }));
-
+    const doc = makeDoc({ id: 'doc-queued', updatedAt: '2026-07-22T12:00:00Z' });
+    await expect(queueCanvasCloudPush(doc)).resolves.toBeUndefined();
+    expect(supabaseMock.rpc).toHaveBeenCalledWith(
+      'canvas_push_document_lww_v2',
+      expect.objectContaining({ p_document: expect.objectContaining({ id: 'doc-queued' }) }),
+    );
     expect(realtimeMock.broadcastCanvasDocumentSaved).toHaveBeenCalledWith({
       type: 'document_saved',
       documentId: 'doc-queued',
@@ -1325,7 +1244,7 @@ describe('opChain push serialization', () => {
     );
   });
 
-  it('automatically retries a failed queued push with backoff', async () => {
+  it('retries the latest document after backoff and reports push health until recovery', async () => {
     vi.useFakeTimers();
     const doc = makeDoc({ id: 'doc-auto-retry', updatedAt: '2026-07-22T12:00:00Z' });
     const latest = makeDoc({ id: doc.id, name: 'latest', updatedAt: '2026-07-22T12:01:00Z' });
@@ -1340,22 +1259,30 @@ describe('opChain push serialization', () => {
       return { data: true, error: null };
     });
 
-    const push = queueCanvasCloudPush(doc);
-    const settled = expect(push).rejects.toThrow('temporary failure');
-    await vi.advanceTimersByTimeAsync(0);
-    await settled;
-    expect(calls).toBe(1);
+    const events: boolean[] = [];
+    const unsubscribe = subscribeCanvasPushHealth((unhealthy) => events.push(unhealthy));
+    try {
+      const push = queueCanvasCloudPush(doc);
+      const settled = expect(push).rejects.toThrow('temporary failure');
+      await vi.advanceTimersByTimeAsync(0);
+      await settled;
+      expect(calls).toBe(1);
+      expect(events.at(-1)).toBe(true);
 
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(calls).toBeGreaterThanOrEqual(2);
-    expect(api.canvasGet).toHaveBeenCalledWith(doc.id);
-    expect(supabaseMock.rpc).toHaveBeenLastCalledWith(
-      'canvas_push_document_lww_v2',
-      expect.objectContaining({ p_document: expect.objectContaining({
-        id: latest.id, name: latest.name, updatedAt: latest.updatedAt,
-      }) }),
-    );
-    vi.useRealTimers();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(calls).toBeGreaterThanOrEqual(2);
+      expect(events.at(-1)).toBe(false);
+      expect(api.canvasGet).toHaveBeenCalledWith(doc.id);
+      expect(supabaseMock.rpc).toHaveBeenLastCalledWith(
+        'canvas_push_document_lww_v2',
+        expect.objectContaining({ p_document: expect.objectContaining({
+          id: latest.id, name: latest.name, updatedAt: latest.updatedAt,
+        }) }),
+      );
+    } finally {
+      unsubscribe();
+      vi.useRealTimers();
+    }
   });
 
   it('keeps retrying a failed push beyond the old six-attempt cap', async () => {
@@ -1380,38 +1307,6 @@ describe('opChain push serialization', () => {
     await vi.advanceTimersByTimeAsync(600_000);
     expect(calls).toBeGreaterThan(7);
     vi.useRealTimers();
-  });
-
-  it('reports push health transitions to subscribers while retrying', async () => {
-    vi.useFakeTimers();
-    const doc = makeDoc({ id: 'doc-health', updatedAt: '2026-07-22T12:00:00Z' });
-    vi.mocked(api.canvasGet).mockResolvedValue({ document: doc });
-    let calls = 0;
-    supabaseMock.rpc.mockImplementation(async (name: string) => {
-      if (name === 'canvas_push_document_lww_v2') {
-        calls += 1;
-        if (calls === 1) return { data: null, error: { code: 'XX001', message: 'temporary failure' } };
-        return { data: true, error: null };
-      }
-      return { data: true, error: null };
-    });
-
-    const events: boolean[] = [];
-    const unsubscribe = subscribeCanvasPushHealth((unhealthy) => events.push(unhealthy));
-    try {
-      const push = queueCanvasCloudPush(doc);
-      const settled = expect(push).rejects.toThrow('temporary failure');
-      await vi.advanceTimersByTimeAsync(0);
-      await settled;
-      expect(events.at(-1)).toBe(true);
-
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(calls).toBeGreaterThanOrEqual(2);
-      expect(events.at(-1)).toBe(false);
-    } finally {
-      unsubscribe();
-      vi.useRealTimers();
-    }
   });
 });
 
@@ -1520,29 +1415,17 @@ describe('pushCanvasDocument', () => {
     expect(supabaseMock.chainable.upsert).not.toHaveBeenCalled();
   });
 
-  it('forceResurrect without LWW RPCs uses the manual upsert and reports trigger suppression', async () => {
-    const doc = makeDoc({ id: 'doc-force', updatedAt: '2026-07-22T12:00:00Z' });
+  it.each([false, true])('reports whether a manual forceResurrect upsert landed (%s)', async (landed) => {
+    const doc = makeDoc({ id: 'doc-force' });
     supabaseMock.rpc.mockResolvedValue({
       data: null,
       error: { code: 'PGRST202', message: 'rpc missing' },
     });
     enqueue(null);
-    enqueue([]);
+    enqueue(landed ? [{ id: doc.id }] : []);
 
-    await expect(pushCanvasDocument(doc, { forceResurrect: true })).resolves.toBe(false);
+    await expect(pushCanvasDocument(doc, { forceResurrect: true })).resolves.toBe(landed);
     expect(supabaseMock.chainable.upsert).toHaveBeenCalled();
-  });
-
-  it('forceResurrect without LWW RPCs accepts a landed manual upsert', async () => {
-    const doc = makeDoc({ id: 'doc-force-ok', updatedAt: '2026-07-22T12:00:00Z' });
-    supabaseMock.rpc.mockResolvedValue({
-      data: null,
-      error: { code: 'PGRST202', message: 'rpc missing' },
-    });
-    enqueue(null);
-    enqueue([{ id: 'doc-force-ok' }]);
-
-    await expect(pushCanvasDocument(doc, { forceResurrect: true })).resolves.toBe(true);
   });
 
   it('uses the versioned atomic RPC and returns false when remote was newer', async () => {
@@ -1755,41 +1638,20 @@ describe('pullCanvasDocument', () => {
     expect(supabaseMock.from).toHaveBeenCalledTimes(1);
   });
 
-  it('does not apply an equal or older remote snapshot', async () => {
-    const localDocument = makeDoc({ updatedAt: '2026-07-22T12:00:00Z' });
-    enqueue({
-      updated_at: '2026-07-22T11:00:00Z',
-      deleted_at: null,
-    });
+  it.each(['2026-07-22T11:00:00Z', '2026-07-22T12:00:00Z'])(
+    'neither fetches nor saves the document when remote metadata %s is not newer',
+    async (remoteUpdatedAt) => {
+      const localDocument = makeDoc({ updatedAt: '2026-07-22T12:00:00Z' });
+      enqueue({ updated_at: remoteUpdatedAt, deleted_at: null });
 
-    const result = await pullCanvasDocument('doc-1', {
-      localDocument,
-      openDirty: false,
-    });
+      const result = await pullCanvasDocument('doc-1', { localDocument, openDirty: false });
 
-    expect(result).toMatchObject({ kind: 'unchanged', remoteUpdatedAt: '2026-07-22T11:00:00Z' });
-    expect(vi.mocked(api.canvasSave)).not.toHaveBeenCalled();
-  });
-
-  it('skips the document column fetch when the remote row is not newer', async () => {
-    const localDocument = makeDoc({ updatedAt: '2026-07-22T12:00:00Z' });
-    enqueue({
-      updated_at: '2026-07-22T12:00:00Z',
-      deleted_at: null,
-    });
-
-    const result = await pullCanvasDocument('doc-1', {
-      localDocument,
-      openDirty: false,
-    });
-
-    expect(result).toMatchObject({ kind: 'unchanged' });
-    expect(supabaseMock.from).toHaveBeenCalledTimes(1);
-    expect(supabaseMock.chainable.select).toHaveBeenCalledWith('updated_at, deleted_at');
-    expect(supabaseMock.chainable.select).not.toHaveBeenCalledWith(
-      expect.stringContaining('document'),
-    );
-  });
+      expect(result).toMatchObject({ kind: 'unchanged', remoteUpdatedAt });
+      expect(api.canvasSave).not.toHaveBeenCalled();
+      expect(supabaseMock.from).toHaveBeenCalledTimes(1);
+      expect(supabaseMock.chainable.select).toHaveBeenCalledExactlyOnceWith('updated_at, deleted_at');
+    },
+  );
 
   it('fails instead of accepting a remote row without a document snapshot', async () => {
     const localDocument = makeDoc({ updatedAt: '2026-07-22T10:00:00Z' });
@@ -1802,30 +1664,14 @@ describe('pullCanvasDocument', () => {
     })).rejects.toThrow(/remote.*document|snapshot/i);
   });
 
-  it('fails instead of accepting a remote row with an invalid timestamp', async () => {
+  it.each([
+    { deletedAt: null, error: /document timestamp/i },
+    { deletedAt: 'not-a-date', error: /deletion timestamp/i },
+  ])('rejects invalid timestamps with deleted_at=$deletedAt', async ({ deletedAt, error }) => {
     const localDocument = makeDoc({ updatedAt: '2026-07-22T10:00:00Z' });
-    enqueue({
-      updated_at: 'not-a-date',
-      deleted_at: null,
-    });
+    enqueue({ updated_at: 'not-a-date', deleted_at: deletedAt });
 
-    await expect(pullCanvasDocument('doc-1', {
-      localDocument,
-      openDirty: false,
-    })).rejects.toThrow(/timestamp|fecha|remote/i);
-  });
-
-  it('fails instead of accepting a deletion row with an invalid timestamp', async () => {
-    const localDocument = makeDoc({ updatedAt: '2026-07-22T10:00:00Z' });
-    enqueue({
-      updated_at: 'not-a-date',
-      deleted_at: 'not-a-date',
-    });
-
-    await expect(pullCanvasDocument('doc-1', {
-      localDocument,
-      openDirty: false,
-    })).rejects.toThrow(/timestamp|fecha|remote/i);
+    await expect(pullCanvasDocument('doc-1', { localDocument, openDirty: false })).rejects.toThrow(error);
+    expect(api.canvasSave).not.toHaveBeenCalled();
   });
 });
-

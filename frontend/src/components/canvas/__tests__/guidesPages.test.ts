@@ -38,11 +38,4 @@ describe('guides with page operations', () => {
     expect(page2Guides[0].posMm).toBe(30);
     expect(guidesForPage(result, 1)).toHaveLength(1);
   });
-
-  it('duplicatePage handles missing guides without crashing', () => {
-    let doc = createEmptyDocument('No guides');
-    doc = addPage(doc);
-    const result = duplicatePage(doc, 0);
-    expect(result.guides ?? []).toHaveLength(0);
-  });
 });

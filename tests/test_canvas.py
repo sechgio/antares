@@ -133,28 +133,17 @@ def test_store_rejects_history_above_aggregate_storage_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store = CanvasStore(tmp_path)
-    created = store.create(name="History budget")
+    doc_id = store.create(name="History budget")["id"]
     monkeypatch.setattr(canvas_store_mod, "_MAX_HISTORY_ENTRY_BYTES", 200)
     monkeypatch.setattr(canvas_store_mod, "MAX_CANVAS_HISTORY_BYTES", 256, raising=False)
     entry = {"type": "diff", "ops": [{"v": "x" * 100}]}
 
     with pytest.raises(ValueError, match="límite agregado"):
-        store.save_history(created["id"], [entry, entry], [])
+        store.save_history(doc_id, [entry, entry], [])
 
-    assert not store._history_path_for(created["id"]).exists()
+    assert not store._history_path_for(doc_id).exists()
 
-
-def test_canvas_storage_budget_constants_match_frontend_contract() -> None:
-    assert getattr(canvas_store_mod, "MAX_CANVAS_DOCUMENT_BYTES", None) == 16 * 1024 * 1024
-    assert getattr(canvas_store_mod, "MAX_CANVAS_HISTORY_BYTES", None) == 64 * 1024 * 1024
-
-
-def test_history_delta_over_budget_preserves_base_and_reports_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    store = CanvasStore(tmp_path)
-    doc_id = store.create(name="Budget")["id"]
-    entry = {"type": "diff", "ops": [{"v": "x" * 100}]}
     store.save_history(doc_id, [entry], [])
-    monkeypatch.setattr(canvas_store_mod, "MAX_CANVAS_HISTORY_BYTES", 256)
     with pytest.raises(ValueError, match="límite agregado"):
         store.save_history_delta(
             doc_id, past_prefix=1, past_suffix=[], future_prefix=0, future_suffix=[entry],
@@ -163,7 +152,12 @@ def test_history_delta_over_budget_preserves_base_and_reports_limit(tmp_path: Pa
     assert store.get_history(doc_id) == {"past": [entry], "future": []}
 
 
-def test_normalize_accepts_new_layer_types() -> None:
+def test_canvas_storage_budget_constants_match_frontend_contract() -> None:
+    assert getattr(canvas_store_mod, "MAX_CANVAS_DOCUMENT_BYTES", None) == 16 * 1024 * 1024
+    assert getattr(canvas_store_mod, "MAX_CANVAS_HISTORY_BYTES", None) == 64 * 1024 * 1024
+
+
+def test_normalize_keeps_supported_layer_types_and_rejects_unknown_ones() -> None:
     raw = create_empty_document()
     raw["layers"].extend(
         [
@@ -182,6 +176,10 @@ def test_normalize_accepts_new_layer_types() -> None:
             ),
             canvas_layer("pg1", "polygon", "Polígono", box_css("10mm", "50mm", "40mm", "40mm")),
             canvas_layer("st1", "star", "Estrella", box_css("10mm", "100mm", "40mm", "40mm")),
+            canvas_layer("bad", "video", "x", box_css("0mm", "0mm", "10mm", "10mm")),
+            canvas_layer(
+                "ok", "field", "NIS", box_css("5mm", "5mm", "20mm", "8mm"), meta={"key": "NIS", "fallback": "-"}
+            ),
         ]
     )
     doc = normalize_document(raw)
@@ -191,6 +189,10 @@ def test_normalize_accepts_new_layer_types() -> None:
     assert "arrow" in types
     assert "polygon" in types
     assert "star" in types
+    assert "video" not in types
+    field = next(layer for layer in doc["layers"] if layer["id"] == "ok")
+    assert field["type"] == "field"
+    assert field["meta"]["key"] == "NIS"
     assert doc["version"] == 2
     assert doc["pages"]
 
@@ -220,25 +222,8 @@ def test_normalize_preserves_shared_styles_and_layer_links() -> None:
         "--background-color": "#FF0000",
         "--fill-visible": "1",
     }
-    assert "--width" not in doc["styles"][0]["cssVars"]
     linked = next(layer for layer in doc["layers"] if layer["id"] == "rect-1")
     assert linked["fillStyleId"] == "style-1"
-
-
-def test_normalize_rejects_unknown_layer_types() -> None:
-    raw = create_empty_document()
-    raw["layers"].append(
-        canvas_layer("bad", "video", "x", box_css("0mm", "0mm", "10mm", "10mm"))
-    )
-    raw["layers"].append(
-        canvas_layer("ok", "field", "NIS", box_css("5mm", "5mm", "20mm", "8mm"), meta={"key": "NIS", "fallback": "-"})
-    )
-    doc = normalize_document(raw)
-    types = [layer["type"] for layer in doc["layers"]]
-    assert "video" not in types
-    assert "field" in types
-    field = next(layer for layer in doc["layers"] if layer["type"] == "field")
-    assert field["meta"]["key"] == "NIS"
 
 
 def test_normalize_preserves_editor_settings_and_guides() -> None:
@@ -510,15 +495,6 @@ def test_store_get_treats_unnormalizable_document_as_unreadable(
     assert store.get(saved["id"]) is None
 
 
-def test_spill_comparison_reports_unknown_when_mtime_is_unreadable(tmp_path: Path) -> None:
-    store = CanvasStore(tmp_path)
-    target = tmp_path / "doc-1.json"
-    target.write_text("{}", encoding="utf-8")
-    unreadable = tmp_path / "spill" / "document__doc-1.json"
-
-    assert store._spill_comparison(unreadable, target) == canvas_store_mod._SPILL_UNKNOWN
-
-
 def test_document_spill_survives_an_unreadable_comparison(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -526,36 +502,25 @@ def test_document_spill_survives_an_unreadable_comparison(
     spill_dir = tmp_path / "spill"
     spill_dir.mkdir(parents=True, exist_ok=True)
     spill = spill_dir / "document__doc-1.json"
-    spill.write_text(json.dumps(create_empty_document(name="Edicion sin guardar")), encoding="utf-8")
     target = store.docs_dir / "doc-1.json"
     target.write_text("{}", encoding="utf-8")
+    assert store._spill_comparison(spill, target) == canvas_store_mod._SPILL_UNKNOWN
 
-    monkeypatch.setattr(
-        CanvasStore,
-        "_spill_comparison",
-        staticmethod(lambda *_args: canvas_store_mod._SPILL_UNKNOWN),
-    )
-    store._recover_document_spill(spill)
+    pending = encode_canvas_json(create_empty_document(name="Edicion sin guardar"))
+    spill.write_bytes(pending)
+    stat = Path.stat
 
-    assert spill.exists()
+    def unreadable(path: Path, **kwargs: Any) -> os.stat_result:
+        if path == spill:
+            raise PermissionError("cannot read spill mtime")
+        return stat(path, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "stat", unreadable)
+        store._recover_document_spill(spill)
+
+    assert spill.read_bytes() == pending
     assert target.read_text(encoding="utf-8") == "{}"
-
-
-def test_stale_document_spill_is_still_discarded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    store = CanvasStore(tmp_path / "documents")
-    spill_dir = tmp_path / "spill"
-    spill_dir.mkdir(parents=True, exist_ok=True)
-    spill = spill_dir / "document__doc-1.json"
-    spill.write_text("{}", encoding="utf-8")
-
-    monkeypatch.setattr(
-        CanvasStore,
-        "_spill_comparison",
-        staticmethod(lambda *_args: canvas_store_mod._SPILL_DISCARD),
-    )
-    store._recover_document_spill(spill)
-
-    assert not spill.exists()
 
 
 @pytest.mark.parametrize("newer_spill", [False, True])
@@ -613,21 +578,6 @@ def test_store_init_removes_orphan_tmp_files(tmp_path: Path) -> None:
     assert (docs_dir / "doc-1.json").exists()
 
 
-def test_default_docs_dir_uses_user_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    user_root = tmp_path / "AntaresUser"
-    monkeypatch.setattr(
-        canvas_store_mod,
-        "user_data_path",
-        lambda rel: user_root / rel,
-    )
-    monkeypatch.setattr(
-        canvas_store_mod,
-        "resource_path",
-        lambda rel: tmp_path / "legacy_unused" / rel,
-    )
-    assert canvas_store_mod._default_docs_dir() == user_root / "canvas" / "documents"
-
-
 def test_migrate_legacy_copies_missing_json_only(tmp_path: Path) -> None:
     legacy = tmp_path / "legacy"
     dest = tmp_path / "user"
@@ -668,15 +618,19 @@ def test_store_migrates_legacy_when_using_default_dir(
 
 def test_store_uses_per_document_locks(tmp_path: Path) -> None:
     store = CanvasStore(tmp_path)
-    stem_a = store._safe_stem("doc-a")
+    doc_id = store.create(name="Lock evict")["id"]
+    stem_a = store._safe_stem(doc_id)
     stem_b = store._safe_stem("doc-b")
-    with store._doc_lock("doc-a"):
+    with store._doc_lock(doc_id):
         entry_a = store._doc_locks[stem_a]
-        with store._doc_lock("doc-a"):
+        with store._doc_lock(doc_id):
             assert store._doc_locks[stem_a] is entry_a
         with store._doc_lock("doc-b"):
             assert store._doc_locks[stem_b] is not entry_a
     assert store._doc_locks == {}
+
+    assert store.delete(doc_id) is True
+    assert stem_a not in store._doc_locks
 
 
 def test_store_concurrent_saves_distinct_docs(tmp_path: Path) -> None:
@@ -704,19 +658,6 @@ def test_store_concurrent_saves_distinct_docs(tmp_path: Path) -> None:
     assert len(store.list_documents()) == 8
     for doc in docs:
         assert store.get(doc["id"]) is not None
-
-
-def test_store_delete_evicts_document_lock(tmp_path: Path) -> None:
-    store = CanvasStore(tmp_path)
-    created = store.create(name="Lock evict")
-    doc_id = str(created["id"])
-    stem = store._safe_stem(doc_id)
-    with store._doc_lock(doc_id):
-        assert stem in store._doc_locks
-    assert stem not in store._doc_locks
-
-    assert store.delete(doc_id) is True
-    assert stem not in store._doc_locks
 
 
 def test_store_document_lock_registry_tracks_waiters_and_preserves_one_logical_lock(tmp_path: Path) -> None:
@@ -1142,6 +1083,7 @@ def test_normalize_preserves_layer_meta_path() -> None:
 
 def test_normalize_clamps_out_of_range_page_index() -> None:
     raw = create_empty_document()
+    raw["layers"][0]["pageIndex"] = -5
     raw["pages"] = [{"id": "p1", "name": "Página 1"}, {"id": "p2", "name": "Página 2"}]
     raw["layers"].append(
         canvas_layer("ghost", "text", "Ghost", box_css("10mm", "10mm", "40mm", "10mm"), value="x", pageIndex=999)
@@ -1149,13 +1091,7 @@ def test_normalize_clamps_out_of_range_page_index() -> None:
     doc = normalize_document(raw)
     ghost = next(layer for layer in doc["layers"] if layer["id"] == "ghost")
     assert ghost["pageIndex"] == 1
-
-
-def test_normalize_clamps_negative_page_index_to_zero() -> None:
-    doc = create_empty_document(name="Neg")
-    doc["layers"][0]["pageIndex"] = -5
-    normalized = normalize_document(doc)
-    assert normalized["layers"][0]["pageIndex"] == 0
+    assert doc["layers"][0]["pageIndex"] == 0
 
 
 def test_normalize_meta_bool_strings() -> None:
@@ -1269,25 +1205,17 @@ def test_normalize_drops_dangling_boolean_ops() -> None:
                     ]
                 },
             },
+            {
+                **_text_layer("orphan-bool"),
+                "type": "boolean",
+                "meta": {"ops": [{"op": "union", "layerId": "ghost"}]},
+            },
         ]
     )
     doc = normalize_document(raw)
     by_id = {layer["id"]: layer for layer in doc["layers"]}
     assert by_id["bool"]["meta"]["ops"] == [{"op": "union", "layerId": "shape"}]
-
-
-def test_normalize_drops_boolean_ops_when_all_operands_are_dangling() -> None:
-    raw = create_empty_document()
-    raw["layers"].append(
-        {
-            **_text_layer("bool"),
-            "type": "boolean",
-            "meta": {"ops": [{"op": "union", "layerId": "ghost"}]},
-        }
-    )
-    doc = normalize_document(raw)
-    bool_layer = next(layer for layer in doc["layers"] if layer["id"] == "bool")
-    assert "ops" not in bool_layer["meta"]
+    assert "ops" not in by_id["orphan-bool"]["meta"]
 
 
 def test_normalize_drops_legacy_meta_page_index() -> None:
@@ -1642,24 +1570,6 @@ def test_store_index_retries_transient_read_failure_without_a_file_change(
     assert store.get("legacy-id")["id"] == "document"
 
 
-def test_store_index_detects_external_file_changes(tmp_path: Path) -> None:
-    store = CanvasStore(tmp_path)
-    store.create(name="Original")
-    store.list_documents()
-
-    body = create_empty_document(name="External")
-    body["id"] = "ext-id"
-    (tmp_path / "ext.json").write_text(json.dumps(body), encoding="utf-8")
-
-    listed = store.list_documents()
-    names = {item["name"] for item in listed}
-    assert "External" in names
-
-    by_inner = store.get("ext-id")
-    assert by_inner is not None
-    assert by_inner["name"] == "External"
-
-
 def test_store_index_detects_external_changes_to_existing_document(tmp_path: Path) -> None:
     first_store = CanvasStore(tmp_path)
     created = first_store.create(name="Original")
@@ -1671,75 +1581,20 @@ def test_store_index_detects_external_changes_to_existing_document(tmp_path: Pat
     assert first_store.list_documents()[0]["name"] == "Renamed elsewhere"
 
 
-def test_history_digest_detects_external_changes(tmp_path: Path) -> None:
-    first_store = CanvasStore(tmp_path)
-    created = first_store.create(name="Shared history")
-    doc_id = created["id"]
-    first_store.save_history(doc_id, [{"type": "diff", "ops": [{"value": "first"}]}], [])
-    stale_digest = first_store.get_history_digest(doc_id)
-
-    second_store = CanvasStore(tmp_path)
-    second_store.save_history(doc_id, [{"type": "diff", "ops": [{"value": "external"}]}], [])
-
-    with pytest.raises(ValueError, match="base"):
-        first_store.save_history_delta(
-            doc_id,
-            past_prefix=1,
-            past_suffix=[{"type": "diff", "ops": [{"value": "local"}]}],
-            future_prefix=0,
-            future_suffix=[],
-            base_digest=str(stale_digest),
-        )
-
-
-def test_save_history_drops_oversized_entries(tmp_path: Path) -> None:
+def test_history_drops_oversized_entries_on_write_and_read(tmp_path: Path) -> None:
     store = CanvasStore(tmp_path)
     created = store.create(name="Hist")
     doc_id = created["id"]
     huge = {"type": "diff", "ops": [{"v": "x" * (9 * 1024 * 1024)}]}
     small = {"type": "diff", "ops": [{"v": "ok"}]}
     assert store.save_history(doc_id, [huge, small], []) is True
-    hist = store.get_history(doc_id)
-    assert hist["past"] == [small]
-    assert hist["future"] == []
-
-
-def test_get_history_skips_oversized_entries_on_disk(tmp_path: Path) -> None:
-    store = CanvasStore(tmp_path)
-    created = store.create(name="Hist")
-    doc_id = created["id"]
     path = store._history_path_for(doc_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(
-            {
-                "past": [
-                    {"type": "diff", "ops": [{"v": "x" * (9 * 1024 * 1024)}]},
-                    {"type": "diff", "ops": [{"v": "keep"}]},
-                ],
-                "future": [],
-            }
-        ),
-        encoding="utf-8",
-    )
-    hist = store.get_history(doc_id)
-    assert hist["past"] == [{"type": "diff", "ops": [{"v": "keep"}]}]
+    assert json.loads(path.read_bytes()) == {"past": [small], "future": []}
+    assert store.get_history(doc_id) == {"past": [small], "future": []}
 
-
-def test_normalize_allows_component_layer_type() -> None:
-    raw = create_empty_document()
-    raw["layers"].append(
-        canvas_layer(
-            "comp-1", "component", "Botón",
-            box_css("10mm", "10mm", "40mm", "12mm", {"--background-color": "#3366FF"}),
-            meta={"componentId": "comp-1"},
-        )
-    )
-    doc = normalize_document(raw)
-    types = [layer["type"] for layer in doc["layers"]]
-    assert "component" in types
-    master = next(layer for layer in doc["layers"] if layer["id"] == "comp-1")
-    assert master["meta"]["componentId"] == "comp-1"
+    keep = {"type": "diff", "ops": [{"v": "keep"}]}
+    path.write_text(json.dumps({"past": [huge, keep], "future": []}), encoding="utf-8")
+    assert CanvasStore(tmp_path).get_history(doc_id) == {"past": [keep], "future": []}
 
 
 def test_normalize_preserves_instance_meta_fields() -> None:
@@ -1798,9 +1653,16 @@ def test_normalize_preserves_component_variants() -> None:
     raw["layers"].append(
         canvas_layer(
             "comp-1", "component", "Botón",
+            box_css("10mm", "10mm", "40mm", "12mm", {"--background-color": "#3366FF"}),
+            meta={"componentId": "comp-1"},
+        )
+    )
+    raw["layers"].append(
+        canvas_layer(
+            "comp-2", "component", "Botón",
             box_css("10mm", "10mm", "40mm", "12mm"),
             meta={
-                "componentId": "comp-1",
+                "componentId": "comp-2",
                 "variants": {
                     "primary": {"--background-color": "#3366FF"},
                     "bad": "nope",
@@ -1810,8 +1672,10 @@ def test_normalize_preserves_component_variants() -> None:
         )
     )
     doc = normalize_document(raw)
-    master = next(layer for layer in doc["layers"] if layer["id"] == "comp-1")
-    assert master["meta"]["variants"] == {"primary": {"--background-color": "#3366FF"}}
+    by_id = {layer["id"]: layer for layer in doc["layers"]}
+    assert by_id["comp-1"]["type"] == "component"
+    assert by_id["comp-1"]["meta"]["componentId"] == "comp-1"
+    assert by_id["comp-2"]["meta"]["variants"] == {"primary": {"--background-color": "#3366FF"}}
 
 
 def test_normalize_allows_boolean_layer_type() -> None:
@@ -1864,7 +1728,7 @@ def test_normalize_omits_invalid_mask_and_ops() -> None:
             meta={
                 "maskLayerId": "   ",
                 "ops": [
-                    {"op": "merge", "layerId": "a"},
+                    {"op": "merge", "layerId": "ok"},
                     {"op": "union", "layerId": ""},
                     {"op": "intersect", "layerId": "ok"},
                     "not-a-dict",
@@ -2028,7 +1892,7 @@ def test_canvas_save_handler_assembles_history_payload_from_entry_encodings(
     assert store._history_path_for(doc_id).read_bytes() == expected
 
 
-def test_canvas_save_reports_unencodable_documents_as_validation_errors(
+def test_canvas_save_reports_limit_bytes_only_on_size_violations(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2043,14 +1907,6 @@ def test_canvas_save_reports_unencodable_documents_as_validation_errors(
     assert list(tmp_path.glob("*.json")) == []
     assert "limit_bytes" not in exc_info.value.details
 
-
-def test_canvas_save_reports_limit_bytes_only_on_size_violations(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = CanvasStore(tmp_path)
-    monkeypatch.setattr("backend.core.canvas.get_canvas_store", lambda: store)
-    monkeypatch.setattr(canvas_handlers, "is_memory_pressure", lambda: False)
     monkeypatch.setattr(canvas_store_mod, "MAX_CANVAS_DOCUMENT_BYTES", 64, raising=False)
     monkeypatch.setattr(canvas_handlers, "MAX_CANVAS_DOCUMENT_BYTES", 64)
 

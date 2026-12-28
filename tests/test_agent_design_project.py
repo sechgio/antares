@@ -35,14 +35,15 @@ def test_tools_are_registered_and_ungated() -> None:
         assert name in agent_tools.READ_TOOLS
 
 
-def test_unbound_conversation_cannot_touch_any_canvas(bound: tuple[DesignCanvasStore, str, list[Any]]) -> None:
+def test_project_access_is_limited_to_the_bound_conversation(bound: tuple[DesignCanvasStore, str, list[Any]]) -> None:
+    store, canvas_id, sent = bound
+    before = store.get(canvas_id)
     with pytest.raises(ValueError, match="proyecto de Design"):
         _run("design_board_write", {"name": "Home.html", "html": "<p>x</p>"}, session="otra")
-
-
-def test_project_title_only_for_the_bound_conversation(bound: tuple[DesignCanvasStore, str, list[Any]]) -> None:
     assert design_project.project_title("sess1") == "App"
     assert design_project.project_title("otra") is None
+    assert store.get(canvas_id) == before
+    assert sent == []
 
 
 def test_write_edit_read_delete_notify(bound: tuple[DesignCanvasStore, str, list[Any]]) -> None:

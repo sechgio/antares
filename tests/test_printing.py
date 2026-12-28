@@ -172,31 +172,21 @@ def test_non_windows_does_not_offer_printing(monkeypatch):
         printing.print_pdf("reporte.pdf", "Prueba")
 
 
-def test_printer_list_is_cached_within_ttl(monkeypatch):
+def test_printer_list_reuses_cache_until_reset_or_expiry(monkeypatch):
     spool = CountingSpool()
     monkeypatch.setattr(printing.sys, "platform", "win32")
     monkeypatch.setattr(printing, "_spool", lambda: spool)
+    now = 100.0
+    monkeypatch.setattr(printing.time, "monotonic", lambda: now)
     expected = [{"name": "Uno", "default": False}]
     assert printing.list_printers() == expected
     assert printing.list_printers() == expected
     assert spool.enum_calls == 2
 
-
-def test_printer_list_cache_expires(monkeypatch):
-    spool = CountingSpool()
-    monkeypatch.setattr(printing.sys, "platform", "win32")
-    monkeypatch.setattr(printing, "_spool", lambda: spool)
-    monkeypatch.setattr(printing, "_PRINTERS_CACHE_TTL_SECONDS", 0)
-    assert printing.list_printers() == [{"name": "Uno", "default": False}]
-    assert printing.list_printers() == [{"name": "Uno", "default": False}]
-    assert spool.enum_calls == 4
-
-
-def test_printer_list_cache_reset(monkeypatch):
-    spool = CountingSpool()
-    monkeypatch.setattr(printing.sys, "platform", "win32")
-    monkeypatch.setattr(printing, "_spool", lambda: spool)
-    printing.list_printers()
     printing.reset_printer_cache_for_tests()
-    printing.list_printers()
+    assert printing.list_printers() == expected
     assert spool.enum_calls == 4
+
+    now += printing._PRINTERS_CACHE_TTL_SECONDS
+    assert printing.list_printers() == expected
+    assert spool.enum_calls == 6

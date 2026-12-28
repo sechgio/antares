@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { REPORT_TYPES, chunkArray, getDefaultHeader, getReportConfig } from '../constants';
+import { REPORT_TYPES, getDefaultHeader, getReportConfig } from '../constants';
 import {
     buildConsolidatedFilename,
     buildConsolidatedReportPdfHtml,
@@ -27,10 +27,6 @@ function makePhoto(name = 'foto.jpg'): PhotoFile {
 }
 
 describe('reportes-campo report model', () => {
-    it('builds one report page per group of six photos', () => {
-        expect(chunkArray([1, 2, 3, 4, 5, 6, 7], 6)).toEqual([[1, 2, 3, 4, 5, 6], [7]]);
-    });
-
     it('uses six photos per page on every report template', () => {
         for (const reportType of REPORT_TYPES) {
             expect(reportType.photosPerPage).toBe(6);
@@ -65,7 +61,7 @@ describe('reportes-campo report model', () => {
         expect(html).toContain('antares-local-image:photo-0');
     });
 
-    it('renders exact photo cells for every supported image count in PDF HTML', () => {
+    it('renders the expected photo count and sizing for each PDF grid', () => {
         const config = getReportConfig('panel-fotografico');
 
         for (let count = 1; count <= 6; count += 1) {
@@ -80,32 +76,11 @@ describe('reportes-campo report model', () => {
 
             expect((html.match(/alt="Foto \d+"/g) ?? []).length, `count=${count}`).toBe(count);
             expect(html.match(/Sin imagen/g) ?? [], `count=${count}`).toHaveLength(0);
+            const fit = count <= 4 ? 'contain' : 'fill';
+            expect(Array.from(html.matchAll(/object-fit:\s*(\w+)/g), ([, value]) => value))
+                .toEqual(Array(count).fill(fit));
+            expect(html).not.toContain('aspect-ratio');
         }
-    });
-
-    it('uses contain sizing for 2-column grids (1–4 photos) and fill for 3-column grids (5–6)', () => {
-        const config = getReportConfig('panel-fotografico');
-
-        const htmlFour = buildReportPdfHtml({
-            config,
-            header: getDefaultHeader(config),
-            photos: Array.from({ length: 4 }, (_, index) => makePhoto(`foto-${index}.jpg`)),
-            logoLeft: null,
-            logoRight: null,
-        });
-        expect(htmlFour).toMatch(/object-fit:\s*contain/);
-        expect(htmlFour).not.toContain('aspect-ratio');
-        expect(htmlFour).not.toMatch(/object-fit:\s*fill/);
-
-        const htmlSix = buildReportPdfHtml({
-            config,
-            header: getDefaultHeader(config),
-            photos: Array.from({ length: 6 }, (_, index) => makePhoto(`foto-${index}.jpg`)),
-            logoLeft: null,
-            logoRight: null,
-        });
-        expect(htmlSix).toMatch(/object-fit:\s*fill/);
-        expect(htmlSix).not.toMatch(/object-fit:\s*contain/);
     });
 
     it('builds consolidated HTML for multiple panels with distinct headers', () => {

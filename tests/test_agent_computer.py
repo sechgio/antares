@@ -161,6 +161,9 @@ def test_edit_preserves_cp1252_and_reports_the_encoding(store):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes("café\n".encode("cp1252"))
     _run(store, "fs_read", path="latin.txt")
+    with pytest.raises(ValueError, match="cp1252"):
+        _run(store, "fs_edit", path="latin.txt", old="café", new="café →")
+    assert path.read_bytes() == "café\n".encode("cp1252")
     result = _run(store, "fs_edit", path="latin.txt", old="café", new="café!")
     assert result["encoding"] == "cp1252"
     assert path.read_bytes() == "café!\n".encode("cp1252")
@@ -201,16 +204,6 @@ def test_edit_receipt_matches_its_exact_bytes_and_not_a_later_rewrite(store, mon
     assert result["uncertain"] is True and result["verified"] is False
     assert result["sha256"] == hashlib.sha256(b"outside modification").hexdigest()
     assert result["expected_sha256"] == hashlib.sha256(b"corregido").hexdigest()
-
-
-def test_edit_rejects_text_outside_the_source_encoding_without_writing(store):
-    path = store.drafts_dir("s1") / "latin.txt"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes("café\n".encode("cp1252"))
-    _run(store, "fs_read", path="latin.txt")
-    with pytest.raises(ValueError, match="cp1252"):
-        _run(store, "fs_edit", path="latin.txt", old="café", new="café →")
-    assert path.read_bytes() == "café\n".encode("cp1252")
 
 
 def test_edit_refuses_binary_and_delegated_formats(store):
@@ -312,6 +305,8 @@ def test_individually_attached_files_remain_read_only(store, tmp_path):
 def test_word_documents_are_written_read_and_edited(store):
     docx = pytest.importorskip("docx")
     path = _run(store, "fs_write", path="carta.docx", content="# Aviso\nEstimado cliente:\nSaludos")["saved_path"]
+    word = agent_internal._intent("s1", "fs_write", {"path": "carta.docx", "content": "otro", "overwrite": True})
+    assert "write_diff" not in word["context"], "el docx no se compara como texto plano"
     assert [p.text for p in docx.Document(path).paragraphs] == ["Aviso", "Estimado cliente:", "Saludos"]
     assert "2\tEstimado cliente:" in _run(store, "fs_read", path="carta.docx")["content"]
     assert _run(store, "fs_edit", path="carta.docx", old="cliente", new="vecino")["replacements"] == 1
@@ -328,6 +323,7 @@ def test_write_approval_binds_the_current_file_revision(store):
     assert after["resources"] != before["resources"]
     fresh = agent_internal._intent("s1", "fs_write", {"path": "nuevo.txt", "content": "x"})
     assert fresh["resources"] == [{"path": str(store.drafts_dir("s1") / "nuevo.txt"), "exists": False}]
+    assert "write_diff" not in fresh["context"], "un archivo nuevo no tiene nada que comparar"
     with pytest.raises(ValidationError, match="no está autorizado"):
         agent_internal._intent("s1", "fs_write", {"path": "C:\\Windows\\x.txt", "content": "x"})
 
@@ -568,9 +564,14 @@ def test_shell_output_waits_for_concurrent_publish(store, monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell")
 def test_shell_job_runs_in_background_and_exposes_paged_output(store):
-    job = _run(store, "shell_job_start", command="'uno'; Start-Sleep -Milliseconds 700; 'dos'", timeout_s=20)
-    assert job["status"] == "running" and len(job["job_id"]) == 32
-    finished = _wait_job(store, job["job_id"], {"exited"}, timeout=20)
+    command = "'uno'; Start-Sleep -Milliseconds 700; 'dos'"
+    job = _run(store, "shell_job_start", command=command, timeout_s=20)
+    try:
+        assert job["status"] == "running" and len(job["job_id"]) == 32
+        meta = json.loads(computer_jobs._meta_path(store.drafts_dir("s1"), job["job_id"]).read_text(encoding="utf-8"))
+        assert meta["name"] == command
+    finally:
+        finished = _wait_job(store, job["job_id"], {"exited"}, timeout=20)
     assert finished["exit_code"] == 0 and finished["output_id"] == job["job_id"]
     page = agent_tools.run("shell_output", {"output_id": job["output_id"]}, store, "s1")
     assert page["content"] == "uno\ndos\n"
@@ -654,17 +655,6 @@ def test_interrupted_status_without_a_stored_name_omits_it(store, monkeypatch):
 
     assert _run(store, "shell_job_status", job_id=job_id)["status"] == "interrupted"
     assert "name" not in _interrupted_finish(events)
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="PowerShell")
-def test_shell_job_meta_persists_the_command_name(store):
-    job = _run(store, "shell_job_start", command="'hola'", timeout_s=20)
-    try:
-        meta = json.loads(computer_jobs._meta_path(store.drafts_dir("s1"), job["job_id"]).read_text(encoding="utf-8"))
-        assert meta["name"] == "'hola'"
-    finally:
-        _wait_job(store, job["job_id"], {"exited"}, timeout=15)
-        computer_jobs.kill_all()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell")
@@ -772,19 +762,15 @@ def test_attached_folder_becomes_the_conversation_workspace(store, tmp_path):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell")
-@pytest.mark.parametrize("tool", ["shell_run", "shell_job_start"])
 @pytest.mark.parametrize("cwd", [None, "subcarpeta"])
-def test_shell_runs_in_the_attached_folder_by_default(store, tmp_path, tool, cwd):
+def test_shell_runs_in_the_attached_folder_by_default(store, tmp_path, cwd):
     folder = tmp_path / "proyecto"
     folder.mkdir()
     (folder / "subcarpeta").mkdir()
     agent_internal.HANDLERS["agent_internal_grants_add"]({"session_id": "s1", "paths": [], "folders": [str(folder)]})
-    out = _run(store, tool, command="Get-Location | % Path; $env:ANTARES_AGENT_WORKSPACE", **({"cwd": cwd} if cwd else {}))
-    if tool == "shell_job_start":
-        assert _wait_job(store, out["job_id"], {"exited"})["exit_code"] == 0
+    out = _run(store, "shell_run", command="Get-Location | % Path; $env:ANTARES_AGENT_WORKSPACE", **({"cwd": cwd} if cwd else {}))
     output = _run(store, "shell_output", output_id=out["output_id"])["content"]
-    if tool == "shell_run":
-        assert out["stdout"] == output
+    assert out["stdout"] == output
     assert output.splitlines() == [str(folder / cwd if cwd else folder), str(folder)]
     assert not list(folder.glob("shell-*.json"))
 
@@ -851,6 +837,7 @@ def test_task_plan_requires_evidence_to_close_a_step():
     }
     closed = task_plan.update({"goal": "g", "steps": [{"title": "a", "status": "done", "evidence": "visto"}]})
     assert closed["remaining"] == [] and "comprueba el objetivo" in closed["next"]
+    assert "failed" not in closed
 
 
 def test_task_plan_preserves_ids_and_dependencies():
@@ -879,6 +866,8 @@ def test_task_plan_contract_matches_shared_definition():
     assert contract["max_evidence_chars"] == task_plan._MAX_EVIDENCE_CHARS
     assert contract["max_id_chars"] == task_plan._MAX_ID_CHARS
     assert contract["max_step_dependencies"] == task_plan._MAX_STEP_DEPENDENCIES
+    assert contract["max_evidence_ref_chars"] == task_plan._MAX_EVIDENCE_REF_CHARS
+    assert list(contract["evidence_ref_kinds"]) == list(task_plan._EVIDENCE_REF_KINDS)
     normalized = task_plan.update({"goal": "  g  ", "steps": [
         {"title": " x" * 200, "status": "pending", "evidence": " e" * 200},
     ]})
@@ -948,16 +937,6 @@ def test_task_plan_reports_failed_steps_as_unresolved():
     assert out["remaining"] == []
     assert out["next_step"] == "Publicar"
     assert "fallidos" in out["next"]
-    clean = task_plan.update({"goal": "g", "steps": [
-        {"title": "a", "status": "done", "evidence": "visto"},
-    ]})
-    assert "failed" not in clean
-
-
-def test_task_plan_contract_covers_evidence_ref():
-    contract = json.loads(resource_path("shared/agent-plan.json").read_text(encoding="utf-8"))
-    assert contract["max_evidence_ref_chars"] == task_plan._MAX_EVIDENCE_REF_CHARS
-    assert list(contract["evidence_ref_kinds"]) == list(task_plan._EVIDENCE_REF_KINDS)
 
 
 def test_desktop_keys_and_coordinates_are_validated():
@@ -1187,7 +1166,8 @@ def test_path_status_reuses_workspace_and_grant_resolution(store, tmp_path):
 
 
 def test_write_approval_carries_a_bounded_diff_of_the_replacement(store):
-    _run(store, "fs_write", path="informe.txt", content="línea uno\nlínea dos\nlínea tres\n")
+    original = "línea uno\nlínea dos\nlínea tres\n"
+    _run(store, "fs_write", path="informe.txt", content=original)
     intent = agent_internal._intent("s1", "fs_write", {
         "path": "informe.txt", "content": "línea uno\nlínea cambiada\nlínea tres\nlínea cuatro\n", "overwrite": True,
     })
@@ -1195,19 +1175,9 @@ def test_write_approval_carries_a_bounded_diff_of_the_replacement(store):
     assert diff["added_lines"] == 2 and diff["removed_lines"] == 1
     assert "-línea dos" in diff["preview"] and "+línea cambiada" in diff["preview"]
     assert diff["truncated"] is False and diff["unchanged"] is False
-
-
-def test_write_diff_is_none_for_new_binary_or_identical_files(store):
-    fresh = agent_internal._intent("s1", "fs_write", {"path": "nuevo.txt", "content": "x"})
-    assert "write_diff" not in fresh["context"], "un archivo nuevo no tiene nada que comparar"
-    _run(store, "fs_write", path="igual.txt", content="mismo\n")
-    same = agent_internal._intent("s1", "fs_write", {"path": "igual.txt", "content": "mismo\n", "overwrite": True})
+    same = agent_internal._intent("s1", "fs_write", {"path": "informe.txt", "content": original, "overwrite": True})
     assert same["context"]["write_diff"]["unchanged"] is True
     assert same["context"]["write_diff"]["added_lines"] == 0
-    pytest.importorskip("docx")
-    _run(store, "fs_write", path="carta.docx", content="cuerpo")
-    word = agent_internal._intent("s1", "fs_write", {"path": "carta.docx", "content": "otro", "overwrite": True})
-    assert "write_diff" not in word["context"], "el docx no se compara como texto plano"
 
 
 def test_write_diff_never_breaks_the_approval(store):

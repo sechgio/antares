@@ -102,32 +102,32 @@ def test_provider_receives_native_and_mcp_argument_contracts(monkeypatch, style)
 
 
 @pytest.mark.parametrize("style", ["openai", "anthropic"])
-def test_chat_conserva_tokens_sin_contar_cache(monkeypatch, style):
-    response = ({"choices": [{"message": {"content": "ok"}}],
-                 "usage": {"prompt_tokens": 20, "completion_tokens": 3, "prompt_tokens_details": {"cached_tokens": 12}}}
-                if style == "openai" else {"content": [], "usage": {"input_tokens": 8, "output_tokens": 3,
-                                                                 "cache_read_input_tokens": 12}})
-    monkeypatch.setattr(agent_chat, "_post_json", lambda *args: response)
-    chat = agent_chat._chat_openai if style == "openai" else agent_chat._chat_anthropic
-    assert chat("https://example.com", {}, "model", [], False, None)["usage"] == {"input": 8, "output": 3}
-
-
-@pytest.mark.parametrize("style", ["openai", "anthropic"])
-def test_usage_registra_porcentaje_de_cache_sin_cambiarlo(caplog, style):
+def test_chat_excluye_cache_del_consumo_y_registra_su_porcentaje(monkeypatch, caplog, style):
     caplog.set_level(logging.INFO, logger="backend.core.agent.agent_chat")
     if style == "openai":
-        data = {"usage": {"prompt_tokens": 20, "completion_tokens": 3,
+        data = {"choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 3,
                           "prompt_tokens_details": {"cached_tokens": 12, "cache_write_tokens": 4}}}
         expected = {"prompt": 20, "cache_read": 12, "cache_write": 4, "cache_read_percent": 60.0}
     else:
-        data = {"usage": {"input_tokens": 8, "output_tokens": 3,
-                          "cache_read_input_tokens": 12, "cache_creation_input_tokens": 5}}
+        data = {"content": [], "usage": {"input_tokens": 8, "output_tokens": 3,
+                                        "cache_read_input_tokens": 12, "cache_creation_input_tokens": 5}}
         expected = {"prompt": 25, "cache_read": 12, "cache_write": 5, "cache_read_percent": 48.0}
-    assert agent_chat._usage(data, style) == {"usage": {"input": 8, "output": 3}}
+    monkeypatch.setattr(agent_chat, "_post_json", lambda *args: data)
+    chat = agent_chat._chat_openai if style == "openai" else agent_chat._chat_anthropic
+    response = chat("https://example.com", {}, "model", [], False, None)
+    assert response["usage"] == {"input": 8, "output": 3}
+    assert "metered_usage" not in response
     record = next(record for record in caplog.records
                   if getattr(record, "observability_event", None) == "agent.cache_usage")
     assert record.observability_fields == {"style": style, "output": 3, **expected}
     assert record.getMessage() == ""
+
+    if style == "openai":
+        del data["usage"]["prompt_tokens_details"]["cache_write_tokens"]
+    else:
+        del data["usage"]["cache_creation_input_tokens"]
+    assert chat("https://example.com", {}, "model", [], False, None)["usage"] == {"input": 8, "output": 3}
 
 
 def test_usage_no_falla_si_la_telemetria_falla(monkeypatch):
@@ -353,6 +353,9 @@ def test_interrupted_turn_gets_marked_once_on_runner_init(tmp_path):
     ok = seed_session(store, "ok")
     seed_message(store, "ok", "user", "hola")
     seed_message(store, "ok", "assistant", "respuesta")
+    completed = seed_session(store, "completed", _partial_text="Progreso")
+    seed_message(store, "completed", "assistant", "Progreso completado")
+    original = read_messages(store, completed["id"])
     waiting = seed_session(store, "waiting")
     seed_message(store, "waiting", "user", "haz algo")
     store.create_approval(waiting["id"], {"id": "c1", "name": "flows_delete", "params": {}})
@@ -361,6 +364,8 @@ def test_interrupted_turn_gets_marked_once_on_runner_init(tmp_path):
     agent.AgentRunner(store2, lambda name: lambda params: {})
 
     assert "interrumpido" in read_messages(store2, interrupted["id"])[-1]["content"]
+    assert read_messages(store2, completed["id"]) == original
+    assert "_partial_text" not in store2.get_session(completed["id"])
     assert read_messages(store2, ok["id"])[-1]["content"] == "respuesta"
     assert read_messages(store2, waiting["id"])[-1]["content"] == "haz algo"
     store3 = _store(tmp_path)
@@ -442,16 +447,6 @@ def test_set_read_timeout_reaches_a_real_response_socket():
         res.close()
         client.close()
         server.close()
-
-
-def test_recovery_does_not_duplicate_a_response_written_before_checkpoint_cleanup(tmp_path):
-    store = _store(tmp_path)
-    session = seed_session(store, "s1", _partial_text="Progreso")
-    seed_message(store, "s1", "assistant", "Progreso completado")
-    restored = _store(tmp_path)
-    agent.AgentRunner(restored, lambda name: None)
-    assert read_messages(restored, session["id"]) == read_messages(store, session["id"])
-    assert "_partial_text" not in restored.get_session(session["id"])
 
 
 def test_tool_results_scrub_secrets():

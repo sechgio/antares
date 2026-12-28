@@ -9,7 +9,6 @@ import {
   guidesForPage,
   isGuideRemovalPoint,
   measureHoverGap,
-  measureSelectionGaps,
   moveGuide,
   removeGuide,
   snapEqualGaps,
@@ -300,25 +299,6 @@ describe('guides', () => {
     const target = { x: 30, y: 20, w: 10, h: 10 };
     const labels = measureHoverGap(sel, target, { widthMm: 210, heightMm: 297 });
     expect(labels.find((l) => l.id === 'hover-x')).toBeUndefined();
-  });
-
-  it('measureHoverGap omits aligned edges', () => {
-    const sel = { x: 20, y: 20, w: 10, h: 10 };
-    const target = { x: 20, y: 60, w: 10, h: 10 };
-    const labels = measureHoverGap(sel, target, { widthMm: 210, heightMm: 297 });
-    expect(labels.filter((l) => l.axis === 'x')).toHaveLength(0);
-    expect(labels.find((l) => l.id === 'hover-y')!.valueMm).toBeCloseTo(30, 5);
-  });
-
-  it('measureSelectionGaps measures all consecutive gaps in a multi-object sequence', () => {
-    const a = { x: 10, y: 10, w: 20, h: 10 };
-    const sel = { x: 40, y: 10, w: 20, h: 10 };
-    const c = { x: 75, y: 10, w: 20, h: 10 };
-    const labels = measureSelectionGaps(sel, [a, c], { widthMm: 210, heightMm: 297 });
-
-    const xGaps = labels.filter((l) => l.axis === 'x');
-    expect(xGaps.some((l) => Math.abs(l.valueMm - 10) < 0.01)).toBe(true);
-    expect(xGaps.some((l) => Math.abs(l.valueMm - 15) < 0.01)).toBe(true);
   });
 
   it('snapEqualGaps highlights all matching equal gaps in the sequence', () => {

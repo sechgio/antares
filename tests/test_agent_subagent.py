@@ -13,14 +13,9 @@ from tests.subagent_fixtures import subagent_profile as _profile
 from tests.subagent_fixtures import subagent_session as _session
 
 
-def test_subagent_prompt_exige_comprobar_el_efecto_real():
-    prompt = subagent.system_prompt("Investigador", "Consulta el catálogo.")
-
-    assert "Comprueba el efecto real con las herramientas antes de afirmar que la tarea quedó hecha." in prompt
-
-
-def test_system_prompt_incluye_reglas_de_estilo():
+def test_system_prompt_exige_comprobar_el_efecto_real_y_aplica_el_estilo():
     prompt = subagent.system_prompt("Investigador", "Consulta el catálogo y resume.")
+    assert "Comprueba el efecto real con las herramientas antes de afirmar que la tarea quedó hecha." in prompt
     for rule in ("empieza por la conclusión", "evita el relleno", "listas cortas", "pide solo lo necesario"):
         assert rule in prompt
 
@@ -39,6 +34,7 @@ def test_subagent_ejecuta_lecturas_y_devuelve_traza(tmp_path, monkeypatch):
     replies = [
         {"text": "", "calls": [{"id": "t1", "name": "canvas_list", "params": {"include": "all"}}]},
         {"text": "Hay tres plantillas.", "calls": []},
+        {"text": "Sin herramientas", "calls": []},
     ]
     offered = []
 
@@ -62,6 +58,11 @@ def test_subagent_ejecuta_lecturas_y_devuelve_traza(tmp_path, monkeypatch):
     assert executed == [("canvas_list", {"include": "all"})]
     assert offered[0] == ["canvas_list"]
 
+    disabled = _call(session, id="c2", subagent=_profile(enabled=[]))
+    assert json.loads(runner._execute(disabled, None))["status"] == "done"
+    assert offered[-1] == []
+    assert subagent.allowed_tool_names(["canvas_list"], []) == []
+
 
 def test_subagent_no_recibe_memoria_privada_ni_cambia_la_del_padre(tmp_path, monkeypatch):
     store, session = _session(tmp_path)
@@ -81,8 +82,6 @@ def test_subagent_no_recibe_memoria_privada_ni_cambia_la_del_padre(tmp_path, mon
     receipt = json.loads(runner._execute(_call(session, subagent=_profile(id="hijo", memory_scope="own", tools=["memory_search"])), None))
     assert seen[-1]["error"].startswith("Herramienta no disponible")
     assert receipt["steps"][0]["name"] == "memory_search" and receipt["steps"][0]["status"] == "failed"
-    assert "memory_search" not in subagent.allowed_tool_names(None, None)
-    assert "memory_explain" not in subagent.allowed_tool_names(None, None)
     assert {item["content"] for item in memories.search("Datoauditoria", session_id=session["id"])} == {"Memoria del padre"}
 
 
@@ -125,10 +124,6 @@ def test_subagente_no_ejecuta_efectos_ni_se_ofrece_a_si_mismo(tmp_path, monkeypa
     }]
     allowed = subagent.allowed_tool_names(["db_clear", "canvas_save", subagent.TOOL_NAME, "canvas_list"], None)
     assert allowed == ["canvas_list"]
-    assert "memory_search" not in subagent.allowed_tool_names(None, None)
-    assert "memory_remember" not in subagent.allowed_tool_names(None, None)
-    assert "procedure_learn" not in subagent.allowed_tool_names(None, None)
-    assert "ask_user" not in subagent.allowed_tool_names(None, None)
 
 
 def test_roles_amplian_solo_el_worker_y_permiten_sustraer_herramientas():
@@ -136,6 +131,7 @@ def test_roles_amplian_solo_el_worker_y_permiten_sustraer_herramientas():
     reviewer = set(subagent.allowed_tool_names(None, None, role="reviewer"))
     worker = set(subagent.allowed_tool_names(None, None, role="worker"))
 
+    assert explorer.isdisjoint({"memory_search", "memory_explain", "memory_remember", "procedure_learn", "ask_user"})
     assert explorer == reviewer
     assert "canvas_list" in explorer
     assert "canvas_create" not in explorer
@@ -173,16 +169,6 @@ def test_agrupa_encargos_y_aplica_el_rol_del_perfil():
         subagent.normalize_tasks(profile, {"task": "A", "exclude_tools": "canvas_list"})
     with pytest.raises(ValueError, match="worker"):
         subagent.normalize_tasks(_profile(), {"task": "A", "role": "worker"})
-
-
-def test_subagente_respeta_herramientas_habilitadas_en_la_conversacion(tmp_path, monkeypatch):
-    store, session = _session(tmp_path)
-    monkeypatch.setattr(agent_chat, "chat", lambda *args, **kwargs: {"text": "sin herramientas", "calls": []})
-    runner = agent.AgentRunner(store, lambda name: lambda params: {})
-    receipt = json.loads(runner._execute(_call(session, subagent=_profile(enabled=[])), None))
-
-    assert receipt["status"] == "done"
-    assert subagent.allowed_tool_names(["canvas_list"], []) == []
 
 
 def test_subagente_corta_al_llegar_al_limite(tmp_path, monkeypatch):
@@ -375,9 +361,10 @@ def test_dispatch_reenvia_el_perfil_y_devuelve_el_recibo(tmp_path, monkeypatch):
     assert json.loads(out["result"])["text"] == "ok"
 
 
-@pytest.mark.parametrize("status", ["done", "empty", "limit"])
-def test_recibo_siempre_es_json_serializable(status):
-    receipt = subagent._trim_receipt({"status": status, "text": "x" * 10_000, "steps": [], "ms": 1})
+def test_recibo_trunca_el_texto_y_conserva_el_estado():
+    receipt = subagent._trim_receipt({"status": "limit", "text": "x" * 10_000, "steps": [], "ms": 1})
+    assert receipt["status"] == "limit"
+    assert receipt["text"].startswith("x") and receipt["text"].endswith("…")
     assert len(json.dumps(receipt, ensure_ascii=False)) <= subagent.MAX_RECEIPT_CHARS
 
 

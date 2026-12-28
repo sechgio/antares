@@ -12,4 +12,13 @@ describe('recordMatching matchesRecordId', () => {
     expect(matchesRecordId('ABC.pdf', 123)).toBe(false);
     expect(matchesRecordId('123-1.webp', 123)).toBe(true);
   });
+
+  it('keeps separators inside the id and ignores case when matching a numbered photo', () => {
+    expect(matchesRecordId('R-900.jpg', 'R-900')).toBe(true);
+    expect(matchesRecordId('r-900-1.JPG', 'R-900')).toBe(true);
+    expect(matchesRecordId('R-900_2.png', 'R-900')).toBe(true);
+    expect(matchesRecordId('R-901-1.jpg', 'R-900')).toBe(false);
+    expect(matchesRecordId('R-900-1.jpg', '  ')).toBe(false);
+    expect(matchesRecordId('R.900-1.jpg', 'R.900')).toBe(true);
+  });
 });

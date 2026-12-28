@@ -7,33 +7,26 @@ from pathlib import Path
 from backend.core.jinja_environment import make_cached_jinja_environment, resolve_core_templates_dir
 
 
-def test_resolve_core_templates_dir_prefers_bundled_path(tmp_path: Path) -> None:
-    module_file = tmp_path / "backend" / "core" / "feature" / "rendering.py"
-    module_file.parent.mkdir(parents=True)
-    bundled = tmp_path / "backend" / "templates"
-    bundled.mkdir(parents=True)
-    (tmp_path / "backend" / "core" / "templates").mkdir()
-
-    assert resolve_core_templates_dir(module_file) == bundled.resolve()
-
-
-def test_resolve_core_templates_dir_falls_back_to_core_path(tmp_path: Path) -> None:
+def test_resolve_core_templates_dir_prefers_bundled_when_available(tmp_path: Path) -> None:
     module_file = tmp_path / "backend" / "core" / "feature" / "rendering.py"
     module_file.parent.mkdir(parents=True)
     fallback = tmp_path / "backend" / "core" / "templates"
-    fallback.mkdir(parents=True)
-
+    fallback.mkdir()
     assert resolve_core_templates_dir(module_file) == fallback.resolve()
 
+    bundled = tmp_path / "backend" / "templates"
+    bundled.mkdir()
+    assert resolve_core_templates_dir(module_file) == bundled.resolve()
 
-def test_cached_environment_reuses_configured_instance(tmp_path: Path) -> None:
+
+def test_cached_environment_reuses_configuration_until_template_changes(tmp_path: Path) -> None:
     template = tmp_path / "report.html"
-    template.write_text("{{ label }} {{ value|upper }}", encoding="utf-8")
+    template.write_text("{{ label }} {{ value|make_upper }}", encoding="utf-8")
     get_environment = make_cached_jinja_environment(
         lambda: tmp_path,
         "report.html",
         global_values={"label": "report"},
-        filters={"upper": lambda value: str(value).upper()},
+        filters={"make_upper": lambda value: str(value).upper()},
     )
 
     first = get_environment()
@@ -42,20 +35,14 @@ def test_cached_environment_reuses_configured_instance(tmp_path: Path) -> None:
     assert first is second
     assert first.get_template("report.html").render(value="ready") == "report READY"
 
-
-def test_cached_environment_rebuilds_when_template_changes(tmp_path: Path) -> None:
-    template = tmp_path / "report.html"
-    template.write_text("first", encoding="utf-8")
-    get_environment = make_cached_jinja_environment(lambda: tmp_path, "report.html")
-    first = get_environment()
     previous_mtime = template.stat().st_mtime_ns
 
-    template.write_text("second", encoding="utf-8")
+    template.write_text("second {{ label }} {{ value|make_upper }}", encoding="utf-8")
     os.utime(template, ns=(previous_mtime + 1_000_000_000, previous_mtime + 1_000_000_000))
     second = get_environment()
 
     assert second is not first
-    assert second.get_template("report.html").render() == "second"
+    assert second.get_template("report.html").render(value="ready") == "second report READY"
 
 
 def test_cached_environment_initializes_once_across_threads(tmp_path: Path) -> None:

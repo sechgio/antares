@@ -50,6 +50,10 @@ def test_skill_create_writes_inside_library_without_overwriting(store):
     with pytest.raises(ValueError, match="existe"):
         run(store, "skill_create", name="weekly-report", description="Otra", content="Otra")
     assert target.read_text(encoding="utf-8") == original
+    with pytest.raises(ValueError, match="ya existe"):
+        skills.create(store.base_dir / "skills", "weekly-report", "Segunda", "Otros")
+    assert original.count("Prepara: informe semanal") == 1
+    assert target.read_text(encoding="utf-8") == original
 
 
 @pytest.mark.parametrize("name", [
@@ -90,21 +94,16 @@ def test_skill_create_rejects_symlinked_library(store, tmp_path):
     assert not (outside / "linked-library").exists()
 
 
-def test_skill_create_rejects_oversized_content_before_writing(store):
-    with pytest.raises(ValueError, match="64 KiB"):
-        run(store, "skill_create", name="huge", description="Revisa", content="x" * (64 * 1024))
-    assert not (store.base_dir / "skills" / "huge").exists()
+def test_skill_create_checks_description_length_and_encoded_size_before_writing(store):
+    schema = agent_tools.SPECS["skill_create"]["inputSchema"]["properties"]["content"]
+    assert "64 KiB" in schema["description"]
+    for name, content in (("huge", "x" * (64 * 1024)), ("utf8-too-large", "á" * (32 * 1024))):
+        with pytest.raises(ValueError, match="64 KiB"):
+            run(store, "skill_create", name=name, description="Revisa", content=content)
+        assert not (store.base_dir / "skills" / name).exists()
     with pytest.raises(ValueError, match="1024"):
         run(store, "skill_create", name="long-description", description="x" * 1025, content="Revisa")
     assert not (store.base_dir / "skills" / "long-description").exists()
-
-
-def test_skill_create_content_limit_is_bytes_not_characters(store):
-    schema = agent_tools.SPECS["skill_create"]["inputSchema"]["properties"]["content"]
-    assert "64 KiB" in schema["description"]
-    with pytest.raises(ValueError, match="64 KiB"):
-        run(store, "skill_create", name="utf8-too-large", description="Revisa", content="á" * (32 * 1024))
-    assert not (store.base_dir / "skills" / "utf8-too-large").exists()
     created = run(store, "skill_create", name="utf8-limit", description="Revisa",
                   content="á" * (32 * 1024 - 64))
     assert created["created"] is True
@@ -174,18 +173,13 @@ def test_skill_create_executes_after_approval(store, monkeypatch):
     assert (store.base_dir / "skills" / "approved-skill" / "SKILL.md").is_file()
 
 
-def test_skill_create_and_complementos_share_one_contract(store):
+def test_skill_create_requires_instructions_only_for_the_tool(store):
     library = store.base_dir / "skills"
     entry = skills.create(library, "sin-instrucciones", "Solo descripción")
     assert entry["description"] == "Solo descripción"
     assert (library / "sin-instrucciones" / "SKILL.md").is_file()
     with pytest.raises(ValueError, match="instrucciones"):
         run(store, "skill_create", name="otra", description="Revisa")
-    created = run(store, "skill_create", name="compartida", description="Primera", content="Pasos")
-    with pytest.raises(ValueError, match="ya existe"):
-        skills.create(library, "compartida", "Segunda", "Otros")
-    assert (library / "compartida" / "SKILL.md").read_text(encoding="utf-8").count("Primera") == 1
-    assert created["name"] == "compartida"
 
 
 def test_skill_create_recovers_an_interrupted_empty_folder(store):
@@ -209,14 +203,6 @@ def test_skill_create_leaves_no_partial_file_after_a_write_failure(store, monkey
     monkeypatch.undo()
     assert skills.create(store.base_dir / "skills", "interrumpida", "Revisa", "Pasos")["name"] == "interrumpida"
     assert target.is_file()
-
-
-def test_publish_does_not_overwrite_an_existing_skill_file(tmp_path):
-    target = tmp_path / "SKILL.md"
-    target.write_text("original", encoding="utf-8")
-    with pytest.raises(FileExistsError):
-        skills._publish(target, b"nuevo")
-    assert target.read_text(encoding="utf-8") == "original"
 
 
 def test_skill_create_allows_a_symlinked_ancestor(tmp_path):

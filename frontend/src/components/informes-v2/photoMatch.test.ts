@@ -1,21 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { matchPhotosForId } from './photoMatch';
-import { buildImagesByRecordId, matchesRecordId, normalizeRecordId } from '../../utils/recordMatching';
+import { buildImagesByRecordId, normalizeRecordId } from '../../utils/recordMatching';
 
 describe('informes-v2 photoMatch', () => {
-  it('matchesRecordId accepts ID, ID-N and ID_N', () => {
-    expect(matchesRecordId('R-900.jpg', 'R-900')).toBe(true);
-    expect(matchesRecordId('R-900-1.jpg', 'R-900')).toBe(true);
-    expect(matchesRecordId('R-900_2.png', 'R-900')).toBe(true);
-    expect(matchesRecordId('R-901-1.jpg', 'R-900')).toBe(false);
-  });
-
-  it('matchesRecordId is case-insensitive and rejects empty id', () => {
-    expect(matchesRecordId('r-900-1.JPG', 'R-900')).toBe(true);
-    expect(matchesRecordId('R-900-1.jpg', '  ')).toBe(false);
-    expect(matchesRecordId('R.900-1.jpg', 'R.900')).toBe(true);
-  });
-
   it('matchPhotosForId sorts by suffix and caps at 6', () => {
     const photos = [
       { name: 'R-900-3.jpg', src: '3' },

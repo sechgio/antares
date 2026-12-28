@@ -382,63 +382,45 @@ def test_agent_memory_update_declares_optional_journal_date():
         jsonschema.validate({"id": "m1", "action": "edit", "date": "30/10/2026"}, schema)
 
 
-def test_agent_model_selection_is_a_renderer_command_not_an_agent_tool():
+def test_agent_session_settings_are_renderer_commands_not_agent_tools():
     from backend.core.ipc_catalog import ORCHESTRATABLE_METHODS
 
-    entry = _catalog()["methods"]["agent_session_model_set"]
-    assert entry["handler"] == "native:agent"
-    assert entry["inputSchema"]["required"] == ["id", "provider", "model"]
-    assert "agent_session_model_set" not in ORCHESTRATABLE_METHODS
+    methods = _catalog()["methods"]
+    for name, required in (
+        ("agent_session_model_set", ["id", "provider", "model"]),
+        ("agent_session_permissions_set", ["id", "permission_mode"]),
+        ("agent_session_reasoning_set", ["id", "reasoning_effort"]),
+    ):
+        assert methods[name]["handler"] == "native:agent", name
+        assert methods[name]["inputSchema"]["required"] == required, name
+        assert name not in ORCHESTRATABLE_METHODS
+
+    permissions = methods["agent_session_permissions_set"]["inputSchema"]["properties"]
+    reasoning = methods["agent_session_reasoning_set"]["inputSchema"]["properties"]
+    assert permissions["permission_mode"]["enum"] == ["ask", "auto", "full"]
+    assert reasoning["reasoning_effort"]["enum"] == ["minimal", "low", "medium", "high", "xhigh", "max"]
 
 
-def test_agent_profile_color_accepts_legacy_calls_and_rejects_non_hex_colors():
+def test_agent_profile_optional_fields_accept_legacy_calls_and_validate_bounds():
     import jsonschema
 
     schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
     params = {"name": "Revisor", "instructions": "Revisa documentos"}
     jsonschema.validate(params, schema)
-    for color in ("", "#0E7490", "#aabbCC"):
-        jsonschema.validate({**params, "color": color}, schema)
-    for color in (None, 12, "#fff", "red", "url(https://example.com)", "#0E7490\n"):
-        with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({**params, "color": color}, schema)
-
-
-def test_agent_profile_proposal_id_is_optional_and_bounded():
-    import jsonschema
-
-    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
-    params = {"name": "Revisor", "instructions": "Revisa documentos"}
-    jsonschema.validate(params, schema)
-    jsonschema.validate({**params, "proposal_id": "a" * 64}, schema)
-    for invalid in (None, "constructor", "a" * 63, "a" * 64 + "\n"):
-        with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({**params, "proposal_id": invalid}, schema)
-
-
-def test_agent_profile_house_rules_are_optional_and_bounded():
-    import jsonschema
-
-    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
-    params = {"name": "Revisor", "instructions": "Revisa documentos"}
-    jsonschema.validate(params, schema)
-    for rules in ("", "x" * 2000):
-        jsonschema.validate({**params, "house_rules": rules}, schema)
-    for invalid in (None, [], "x" * 2001):
-        with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({**params, "house_rules": invalid}, schema)
-
-
-def test_agent_profile_tools_deny_is_an_optional_list_of_names():
-    import jsonschema
-
-    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
-    params = {"name": "Revisor", "instructions": "Revisa documentos"}
-    for tools_deny in ([], ["shell_run"]):
-        jsonschema.validate({**params, "tools_deny": tools_deny}, schema)
-    for tools_deny in (None, "shell_run", [1]):
-        with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({**params, "tools_deny": tools_deny}, schema)
+    validator = jsonschema.validators.validator_for(schema)(schema)
+    for field, valid, invalid in (
+        ("color", ("", "#0E7490", "#aabbCC"), (None, 12, "#fff", "red", "url(https://example.com)", "#0E7490\n")),
+        ("proposal_id", ("a" * 64,), (None, "constructor", "a" * 63, "a" * 64 + "\n")),
+        ("house_rules", ("", "x" * 2000), (None, [], "x" * 2001)),
+        ("tools_deny", ([], ["shell_run"]), (None, "shell_run", [1])),
+        ("daily_tokens", (None, 1000, 200000, 100000000), (0, 999, 1500.5, "2000", 100000001)),
+        ("max_routines", (None, 1, 10), (0, 11, 1.5, "1")),
+        ("routine_min_minutes", (None, 5, 1440), (4, 1441, 5.5, "5")),
+    ):
+        for value in valid:
+            validator.validate({**params, field: value})
+        for value in invalid:
+            assert not validator.is_valid({**params, field: value}), (field, value)
 
 
 def test_agent_profile_routing_fields_are_optional_and_bounded():
@@ -452,18 +434,6 @@ def test_agent_profile_routing_fields_are_optional_and_bounded():
     for extra in ({"fallback_models": [model] * 4}, {"fallback_models": [None]}, {"internal_model": {"provider": "xai"}}):
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({**legacy, **extra}, schema)
-
-
-def test_agent_profile_daily_tokens_is_a_bounded_integer_or_null():
-    import jsonschema
-
-    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
-    params = {"name": "Revisor", "instructions": "Revisa documentos"}
-    for daily_tokens in (None, 1000, 200000, 100000000):
-        jsonschema.validate({**params, "daily_tokens": daily_tokens}, schema)
-    for daily_tokens in (0, 999, 1500.5, "2000", 100000001):
-        with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({**params, "daily_tokens": daily_tokens}, schema)
 
 
 def test_agent_daily_usage_is_read_only_from_renderer():
@@ -490,22 +460,6 @@ def test_agent_daily_usage_is_read_only_from_renderer():
     for limit in (0, -1, "1"):
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({"name": "Bot", "instructions": "", "daily_usd": limit}, save)
-
-
-@pytest.mark.parametrize(
-    ("field", "minimum", "maximum"), [("max_routines", 1, 10), ("routine_min_minutes", 5, 1440)]
-)
-def test_agent_profile_routine_limits_are_optional_bounded_integers_or_null(field, minimum, maximum):
-    import jsonschema
-
-    schema = _catalog()["methods"]["agent_profile_save"]["inputSchema"]
-    params = {"name": "Revisor", "instructions": "Revisa documentos"}
-    jsonschema.validate(params, schema)
-    for value in (None, minimum, maximum):
-        jsonschema.validate({**params, field: value}, schema)
-    for value in (minimum - 1, maximum + 1, minimum + 0.5, str(minimum)):
-        with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({**params, field: value}, schema)
 
 
 def test_agent_profile_memory_scope_accepts_only_known_scopes():
@@ -542,16 +496,6 @@ def test_agent_approve_accepts_optional_remember_for_always_allow():
             jsonschema.validate({"approval_id": "ap-1", field: "true"}, schema)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({}, schema)
-
-
-def test_agent_permission_selection_is_a_renderer_command_not_an_agent_tool():
-    from backend.core.ipc_catalog import ORCHESTRATABLE_METHODS
-
-    entry = _catalog()["methods"]["agent_session_permissions_set"]
-    assert entry["handler"] == "native:agent"
-    assert entry["inputSchema"]["required"] == ["id", "permission_mode"]
-    assert entry["inputSchema"]["properties"]["permission_mode"]["enum"] == ["ask", "auto", "full"]
-    assert "agent_session_permissions_set" not in ORCHESTRATABLE_METHODS
 
 
 def test_agent_policy_preview_is_an_optional_renderer_only_read():
@@ -603,16 +547,6 @@ def test_agent_broker_rules_and_undo_have_explicit_contracts():
         assert methods[name]["handler"] == "backend:agent_internal"
         assert methods[name]["internal"] is True
         assert methods[name]["inputSchema"]["required"]
-
-
-def test_agent_reasoning_selection_is_a_renderer_command_not_an_agent_tool():
-    from backend.core.ipc_catalog import ORCHESTRATABLE_METHODS
-
-    entry = _catalog()["methods"]["agent_session_reasoning_set"]
-    assert entry["handler"] == "native:agent"
-    assert entry["inputSchema"]["required"] == ["id", "reasoning_effort"]
-    assert entry["inputSchema"]["properties"]["reasoning_effort"]["enum"] == ["minimal", "low", "medium", "high", "xhigh", "max"]
-    assert "agent_session_reasoning_set" not in ORCHESTRATABLE_METHODS
 
 
 def test_agent_message_delivery_is_optional():
@@ -713,15 +647,6 @@ def test_lane_and_handler_projections() -> None:
     assert SYNC_METHODS.isdisjoint(HEAVY_METHODS)
 
 
-def test_catalog_declares_only_known_timeout_tiers() -> None:
-    catalog = _catalog()
-    tiers = set(catalog["timeouts"])
-    assert tiers == {"normal", "long", "heavy"}
-    for name, entry in catalog["methods"].items():
-        tier = entry.get("timeout", "normal")
-        assert tier in tiers, f"{name}: timeout tier desconocido {tier}"
-
-
 @pytest.mark.parametrize(
     "method,expected_ms",
     [
@@ -768,6 +693,8 @@ def test_catalog_full_projection_matches_json() -> None:
 
     catalog = _catalog()
     methods = catalog["methods"]
+    tiers = set(catalog["timeouts"])
+    assert tiers == {"normal", "long", "heavy"}
 
     for name, entry in methods.items():
         if "fileTokens" in entry:
@@ -781,6 +708,7 @@ def test_catalog_full_projection_matches_json() -> None:
             ), f"{name}: writePathKeys mal formado"
 
         tier = entry.get("timeout", "normal")
+        assert tier in tiers, f"{name}: timeout tier desconocido {tier}"
         assert timeout_ms_for(name) == catalog["timeouts"][tier]
         assert is_idempotent(name) == (entry.get("idempotent") is True)
         assert allows_raw_output_path(name) == (entry.get("rawOutputPath") is True)

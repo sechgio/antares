@@ -1,14 +1,16 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 
-def test_reused_sqlite_connection_uses_bounded_default_settings(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize(("temp_store", "expected"), [(None, 1), ("MEMORY", 2)])
+def test_reused_sqlite_connection_uses_bounded_settings(tmp_path, monkeypatch, temp_store, expected) -> None:
     from backend.core.repository import close_connection, get_connection
 
-    monkeypatch.delenv("ANTARES_SQLITE_TEMP_STORE", raising=False)
+    if temp_store is None:
+        monkeypatch.delenv("ANTARES_SQLITE_TEMP_STORE", raising=False)
+    else:
+        monkeypatch.setenv("ANTARES_SQLITE_TEMP_STORE", temp_store)
     db_path = tmp_path / "test.db"
     try:
         conn = get_connection(db_path)
@@ -16,19 +18,8 @@ def test_reused_sqlite_connection_uses_bounded_default_settings(tmp_path, monkey
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1
         assert -16000 <= conn.execute("PRAGMA cache_size").fetchone()[0] <= -4000
-        assert conn.execute("PRAGMA temp_store").fetchone()[0] == 1
+        assert conn.execute("PRAGMA temp_store").fetchone()[0] == expected
         assert conn.execute("PRAGMA mmap_size").fetchone()[0] <= 16 * 1024 * 1024
-    finally:
-        close_connection()
-
-
-def test_sqlite_temp_store_can_be_configured_to_use_memory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from backend.core.repository import close_connection, get_connection
-
-    monkeypatch.setenv("ANTARES_SQLITE_TEMP_STORE", "MEMORY")
-    try:
-        conn = get_connection(tmp_path / "mem.db")
-        assert conn.execute("PRAGMA temp_store").fetchone()[0] == 2
     finally:
         close_connection()
 
@@ -58,10 +49,12 @@ def test_read_connection_is_readonly(tmp_path) -> None:
 
 
 def test_batch_lookup_respects_sqlite_param_limit(tmp_path, monkeypatch) -> None:
+    import sqlite3
+
     from backend.core import database as db
     from backend.core.config_fields import save_fields
     from backend.core.database import buscar_por_columna
-    from backend.core.repository import _db_lock, close_connection, get_connection
+    from backend.core.repository import _db_lock, close_connection, get_connection, get_read_connection
 
     db_file = tmp_path / "test_audit.db"
     monkeypatch.setattr(db, "get_db_path", lambda: db_file)
@@ -81,11 +74,12 @@ def test_batch_lookup_respects_sqlite_param_limit(tmp_path, monkeypatch) -> None
         conn.executemany("INSERT INTO imagenes (codigo) VALUES (?)", values)
         conn.commit()
 
+        get_read_connection(db_file).setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
         codes = [f"CODE_{i:04d}" for i in range(2000)]
         with _db_lock:
             result = buscar_por_columna(codes, "codigo")
 
-        assert len(result) == 1000, f"Expected 1000 results, got {len(result)}"
+        assert set(result) == {code for (code,) in values}
     finally:
         close_connection()
 
@@ -108,23 +102,23 @@ def test_get_all_does_not_renormalize_stored_items(tmp_path) -> None:
     assert calls == 0
 
 
-def test_warm_prewarms_history_schema_without_pandas_sync() -> None:
+def test_post_ready_warm_orders_recovery_and_defers_heavy_imports() -> None:
     import inspect
 
     from backend.handlers import HandlerRegistry
 
-    post_ready = inspect.getsource(HandlerRegistry.warm_post_ready)
-    assert "self._warm_history_schema()" in post_ready
-    post_ready += inspect.getsource(HandlerRegistry._warm_history_schema)
-    post_ready += inspect.getsource(HandlerRegistry._recover_canvas_store)
-    assert "_ensure_table" in post_ready
-    post_ready_imports = [
-        ln.strip() for ln in post_ready.splitlines() if ln.strip().startswith("import ")
-    ]
-    assert not any("pandas" in ln or "openpyxl" in ln for ln in post_ready_imports)
-
-    assert "write_pdf_sanitized" not in post_ready
-    assert "pdf_html" not in post_ready
+    warm = inspect.getsource(HandlerRegistry.warm_post_ready)
+    recovery = inspect.getsource(HandlerRegistry._recover_canvas_store)
+    history = inspect.getsource(HandlerRegistry._warm_history_schema)
+    assert warm.index("WARM_CRITICAL_DONE.set()") < warm.index("self._recover_canvas_store(")
+    assert "list_documents" in recovery
+    assert "self._warm_history_schema()" in warm
+    assert "_ensure_table()" in history
+    for source in (warm, recovery, history):
+        imports = [line.strip() for line in source.splitlines() if line.strip().startswith(("import ", "from "))]
+        assert not any("pandas" in line or "openpyxl" in line for line in imports)
+        assert "pdf_html" not in source
+        assert "write_pdf_sanitized" not in source
 
 
 def test_cold_imports_are_serialized_against_cextension_deadlock() -> None:
@@ -166,7 +160,6 @@ def test_cold_imports_are_serialized_against_cextension_deadlock() -> None:
 
 def test_cold_import_requests_wait_for_warm_critical(monkeypatch) -> None:
     import backend.main as main
-    from backend.handlers import HandlerRegistry
 
     assert "db_import" in main._WARM_WAIT_METHODS
     assert "preview" in main._WARM_WAIT_METHODS
@@ -175,14 +168,6 @@ def test_cold_import_requests_wait_for_warm_critical(monkeypatch) -> None:
     assert "canvas_get" not in main._WARM_WAIT_METHODS
     assert "version" not in main._WARM_WAIT_METHODS
     assert "process_status" not in main._WARM_WAIT_METHODS
-
-    import inspect
-
-    source = inspect.getsource(HandlerRegistry.warm_post_ready)
-    assert "WARM_CRITICAL_DONE.set()" in source
-    assert "self._recover_canvas_store(" in source
-    assert source.index("WARM_CRITICAL_DONE.set()") < source.index("self._recover_canvas_store(")
-    assert "list_documents" in inspect.getsource(HandlerRegistry._recover_canvas_store)
 
     waited: list[float | None] = []
 

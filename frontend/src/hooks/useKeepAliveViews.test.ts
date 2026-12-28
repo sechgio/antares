@@ -17,7 +17,6 @@ describe('bumpKeepAliveOrder', () => {
     expect(order).toEqual(['formatos', 'convert', 'espacios']);
     order = bumpKeepAliveOrder(order, 'padron');
     expect(order).toEqual(['padron', 'formatos', 'convert']);
-    expect(order).not.toContain('espacios');
     expect(order.length).toBe(KEEP_ALIVE_LIMIT);
   });
 

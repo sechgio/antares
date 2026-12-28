@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import re
 
 from pypdf import PdfReader, PdfWriter
 
@@ -13,18 +14,6 @@ def _minimal_pdf_bytes() -> bytes:
     buf = io.BytesIO()
     writer.write(buf)
     return buf.getvalue()
-
-
-def test_simple_overlay_generate_page_count() -> None:
-    strategy = get_strategy("simple_overlay")
-    template = _minimal_pdf_bytes()
-    pdf_bytes = strategy.generate(template, 1, 2, mapping=None)
-    assert pdf_bytes.startswith(b"%PDF")
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    assert len(reader.pages) == 2
-    for index, page in enumerate(reader.pages):
-        assert f"000000{index + 1}" in (page.extract_text() or "")
-    assert "0000002" not in (reader.pages[0].extract_text() or "")
 
 
 def test_simple_overlay_preserves_default_mapping_and_pdf_bytes() -> None:
@@ -104,19 +93,7 @@ def _bundled_template(name: str) -> bytes:
     return base64.b64decode(b64.read_text(encoding="ascii").strip())
 
 
-def test_visual_overlay_generate_stamps_each_page() -> None:
-    strategy = get_strategy("visual_overlay")
-    pdf_bytes = strategy.generate(_minimal_pdf_bytes(), 1, 3, mapping=_visual_mapping())
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    assert len(reader.pages) == 3
-    stamps = ["0000001", "0000002", "0000003"]
-    for index, page in enumerate(reader.pages):
-        text = page.extract_text() or ""
-        assert stamps[index] in text
-        assert [other for other in stamps if other != stamps[index] and other in text] == []
-
-
-def test_overlay_strategies_read_the_template_once(monkeypatch) -> None:
+def test_overlays_read_template_once_and_stamp_each_page(monkeypatch) -> None:
     import backend.core.format_strategies.visual_overlay as overlay_module
 
     template = _minimal_pdf_bytes()
@@ -133,45 +110,52 @@ def test_overlay_strategies_read_the_template_once(monkeypatch) -> None:
     for strategy_name, mapping in (("visual_overlay", _visual_mapping()), ("simple_overlay", None)):
         template_reads = 0
         pdf_bytes = get_strategy(strategy_name).generate(template, 1, 3, mapping=mapping)
-        assert len(PdfReader(io.BytesIO(pdf_bytes)).pages) == 3
         assert template_reads == 1
+        assert pdf_bytes.startswith(b"%PDF")
+        pages = PdfReader(io.BytesIO(pdf_bytes)).pages
+        stamps = ["0000001", "0000002", "0000003"]
+        assert len(pages) == len(stamps)
+        for page, expected in zip(pages, stamps, strict=True):
+            text = page.extract_text() or ""
+            assert [stamp for stamp in stamps if stamp in text] == [expected]
 
 
-def test_visual_overlay_blank_rect_with_ot_badge() -> None:
+def test_visual_overlay_redraws_badge_or_top_border_over_blank_rect() -> None:
     strategy = get_strategy("visual_overlay")
-    mapping = _visual_mapping(
-        blank_x=40,
-        blank_y=25,
-        blank_width=120,
-        blank_height=22,
-        redraw_ot_badge=True,
-    )
-    pdf_bytes = strategy.generate(_minimal_pdf_bytes(), 7, 7, mapping=mapping)
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    assert len(reader.pages) == 1
-    assert "0000007" in (reader.pages[0].extract_text() or "")
+    template = _minimal_pdf_bytes()
+    rect = _visual_mapping(blank_x=40, blank_y=25, blank_width=120, blank_height=22)
+    badge = strategy.generate(template, 7, 7, mapping={**rect, "redraw_ot_badge": True})
+    (page,) = PdfReader(io.BytesIO(badge)).pages
+    text = page.extract_text() or ""
+    assert "0000007" in text and "OT:" in text
 
-
-def test_visual_overlay_blank_rect_with_top_border() -> None:
-    strategy = get_strategy("visual_overlay")
-    mapping = _visual_mapping(
-        blank_x=40,
-        blank_y=25,
-        blank_width=120,
-        blank_height=22,
-        redraw_top_border=True,
-    )
-    pdf_bytes = strategy.generate(_minimal_pdf_bytes(), 9, 9, mapping=mapping)
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    assert len(reader.pages) == 1
+    border = strategy.generate(template, 9, 9, mapping={**rect, "redraw_top_border": True})
+    (page,) = PdfReader(io.BytesIO(border)).pages
+    assert "0000009" in (page.extract_text() or "")
+    assert ([], b"S") in page.get_contents().operations
 
 
 def test_visual_overlay_blank_mcids_en_template_real() -> None:
     strategy = get_strategy("visual_overlay")
-    mapping = _visual_mapping(blank_mcids=[63])
-    pdf_bytes = strategy.generate(_bundled_template("template-d"), 1, 1, mapping=mapping)
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    assert len(reader.pages) == 1
+    template = _bundled_template("template-d")
+
+    def marked_text(mcids):
+        pdf_bytes = strategy.generate(template, 1, 1, mapping=_visual_mapping(blank_mcids=mcids))
+        (page,) = PdfReader(io.BytesIO(pdf_bytes)).pages
+        for ref in page["/Resources"]["/XObject"].get_object().values():
+            obj = ref.get_object()
+            if obj.get("/Subtype") == "/Form":
+                data = obj.get_data()
+                marker = re.search(rb"MCID\s+63\s*>>\s*BDC", data)
+                if marker:
+                    section = data[marker.end():].split(b"EMC", 1)[0]
+                    text = re.search(rb"\(([^)]*)\)\s*Tj", section)
+                    assert text is not None
+                    return text[1]
+        raise AssertionError("No se encontró el texto de MCID 63")
+
+    assert marked_text(None) == b"\x00\x1f\x00\x0b"
+    assert marked_text([63]) == b"\x00\x03"
 
 
 def test_legacy_xobject_generate_con_template_bundled() -> None:

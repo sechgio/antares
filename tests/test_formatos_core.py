@@ -53,7 +53,7 @@ def catalog_env(monkeypatch, tmp_path):
     return tmp_path
 
 
-def test_list_formats_filters_disabled_and_sets_has_mapping(catalog_env) -> None:
+def test_format_list_and_detail_expose_mapping_without_mutating_catalog(catalog_env) -> None:
     formatos._formats.update(
         {
             "a": _entry("a", mapping={"x": 1}),
@@ -66,9 +66,6 @@ def test_list_formats_filters_disabled_and_sets_has_mapping(catalog_env) -> None
     assert listed["a"]["has_mapping"] is True
     assert listed["c"]["has_mapping"] is False
 
-
-def test_get_format_returns_copy_or_none(catalog_env) -> None:
-    formatos._formats["a"] = _entry("a", mapping={"x": 1})
     got = formatos.get_format("a")
     assert got is not None and got["has_mapping"] is True
     got["mapping"] = None
@@ -79,17 +76,6 @@ def test_get_format_returns_copy_or_none(catalog_env) -> None:
 def test_resolve_path_rejects_traversal_in_uploaded(catalog_env) -> None:
     with pytest.raises(ValueError, match="fuera de directorio"):
         formatos._resolve_path(_entry(storage_path="../evil.pdf"))
-
-
-def test_resolve_path_prefers_builtin_then_data_dir(catalog_env) -> None:
-    builtin_dir = formatos._BUILTIN_DIR
-    builtin_dir.mkdir()
-    (builtin_dir / "t.b64").write_text("eQ==", encoding="ascii")
-    fmt = _entry(origen="builtin", storage_path="t.b64")
-    assert formatos._resolve_path(fmt) == builtin_dir / "t.b64"
-
-    fmt2 = _entry(origen="builtin", storage_path="missing.b64")
-    assert formatos._resolve_path(fmt2) == formatos._DATA_DIR / "missing.b64"
 
 
 def test_load_template_bytes_modes(catalog_env) -> None:
@@ -104,7 +90,10 @@ def test_load_template_bytes_modes(catalog_env) -> None:
     builtin_dir.mkdir()
     (builtin_dir / "enc.b64").write_text(base64.b64encode(b"DECODED").decode(), encoding="ascii")
     builtin = _entry(origen="builtin", storage_path="enc.b64")
+    assert formatos._resolve_path(builtin) == builtin_dir / "enc.b64"
     assert formatos._load_template_bytes(builtin) == b"DECODED"
+    missing = _entry(origen="builtin", storage_path="missing.b64")
+    assert formatos._resolve_path(missing) == formatos._DATA_DIR / "missing.b64"
 
 
 def test_get_template_pdf_unknown_and_ok(catalog_env) -> None:
@@ -182,14 +171,11 @@ def test_add_uploaded_format_happy_path_registers_entry(catalog_env) -> None:
     assert not formatos._CATALOG_PATH.exists()
 
 
-def test_add_uploaded_format_rejects_too_many_pages(catalog_env, monkeypatch) -> None:
+def test_add_uploaded_format_rejects_page_counts_outside_limits(catalog_env, monkeypatch) -> None:
     monkeypatch.setattr(formatos, "MAX_UPLOAD_PDF_PAGES", 1)
-    with pytest.raises(ValueError, match="páginas"):
+    with pytest.raises(ValueError, match="máximo de 1 páginas"):
         formatos.add_uploaded_format("n", "a.pdf", _minimal_pdf(pages=2), persisted=False)
-
-
-def test_add_uploaded_format_rejects_pdf_sin_paginas(catalog_env) -> None:
-    with pytest.raises(ValueError, match="páginas"):
+    with pytest.raises(ValueError, match="no tiene páginas"):
         formatos.add_uploaded_format("n", "a.pdf", _minimal_pdf(pages=0), persisted=False)
 
 

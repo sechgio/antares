@@ -19,27 +19,24 @@ def _load_bench():
     return mod
 
 
-def test_nearest_rank_percentile() -> None:
-    bench = _load_bench()
-    values = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0]
-    assert bench.nearest_rank_percentile(values, 0.50) == 50.0
-    assert bench.nearest_rank_percentile(values, 0.95) == 100.0
-
-
-def test_summarize_excludes_first_from_stable_percentiles() -> None:
+@pytest.mark.parametrize(("stable", "p50", "p95"), [
+    ([1.0, 2.0, 3.0, 4.0, 5.0], 3.0, 5.0),
+    ([100.0, 10.0, 90.0, 20.0, 80.0, 30.0, 70.0, 40.0, 60.0, 50.0], 50.0, 100.0),
+])
+def test_summarize_excludes_first_from_stable_percentiles(stable, p50, p95) -> None:
     bench = _load_bench()
     summary = bench.summarize_latencies(
         method="version",
         first_ms=5000.0,
-        stable_ms=[1.0, 2.0, 3.0, 4.0, 5.0],
+        stable_ms=stable,
         timeouts=0,
         errors=0,
         route_status="success",
     )
     assert summary["first_ms"] == 5000.0
-    assert summary["n"] == 5
-    assert summary["p50_ms"] == 3.0
-    assert summary["p95_ms"] == 5.0
+    assert summary["n"] == len(stable)
+    assert summary["p50_ms"] == p50
+    assert summary["p95_ms"] == p95
     assert summary["p95_ms"] < summary["first_ms"]
 
 

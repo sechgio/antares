@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageFont
 from pypdf import PdfWriter
 
 import backend.handlers.ubicaciones as hub
@@ -17,10 +17,7 @@ from backend.core.ubicaciones.cache import (
     _clear_ubicaciones_caches,
     _get_cached_map_screenshot,
 )
-from backend.core.ubicaciones.client import (
-    _redact_url_for_log,
-    fetch_static_map,
-)
+from backend.core.ubicaciones.client import fetch_static_map
 from backend.core.ubicaciones.composer import (
     _compose_ubicacion_image,
     _dimensions_for,
@@ -36,16 +33,6 @@ def _create_dummy_pdf(path: str) -> None:
     img = Image.new("RGB", (100, 100), (200, 50, 50))
     img.save(path, "PDF")
     img.close()
-
-
-def test_client_redact_url() -> None:
-    url = "https://example.com/map?key=secret123&token=tok456&access_token=acc789&apikey=api000&foo=bar"
-    redacted = _redact_url_for_log(url)
-    assert "secret123" not in redacted
-    assert "tok456" not in redacted
-    assert "acc789" not in redacted
-    assert "api000" not in redacted
-    assert "foo=bar" in redacted
 
 
 def test_composer_pdf_replaces_file_only_after_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -67,7 +54,13 @@ def test_composer_pdf_replaces_file_only_after_success(tmp_path: Path, monkeypat
     assert output.read_bytes().startswith(b"%PDF")
 
 
-def test_cache_clear_empties_all() -> None:
+def test_cache_clear_empties_all(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(u_cache._map_screenshot_store, ("map",), b"map")
+    monkeypatch.setitem(u_cache._font_cache, ("test", 10), ImageFont.load_default())
+    monkeypatch.setitem(u_cache._footer_cache, (1, 2, 3), None)
+    monkeypatch.setitem(u_cache._excel_cache, "book.xlsx", ((1, 2, 3), None, (), 1))
+    monkeypatch.setitem(u_cache._preview_composed_cache, ("preview",), {"image": "preview"})
+
     _clear_ubicaciones_caches()
     assert len(u_cache._map_screenshot_store) == 0
     assert len(u_cache._font_cache) == 0

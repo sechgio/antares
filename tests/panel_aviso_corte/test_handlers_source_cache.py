@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
 from io import BytesIO
 
 import openpyxl
-import pytest
 
 from backend.handlers import panel_aviso_corte as handler_module
 
@@ -42,39 +42,19 @@ def _match_params(**extra: object) -> dict[str, object]:
     }
 
 
-@pytest.fixture(autouse=True)
-def _empty_cache() -> None:
-    handler_module._source_cache.clear()
-
-
-def test_compute_match_con_source_id_equivale_a_enviar_rows() -> None:
+def test_compute_match_usa_fuente_hasta_su_expulsion_y_recupera_con_filas(monkeypatch) -> None:
+    monkeypatch.setattr(handler_module, "_source_cache", OrderedDict())
     parsed = _parse(_ROWS)
-    source_id = parsed["sourceId"]
-    assert isinstance(source_id, str) and source_id
-    by_rows = handler_module.panel_aviso_corte_compute_match(_match_params(rows=parsed["rows"]))
-    by_id = handler_module.panel_aviso_corte_compute_match(_match_params(source_id=source_id))
-    assert by_id == by_rows
-    assert by_id["summary"]["matched_images"] == 3
+    first = parsed["sourceId"]
+    assert isinstance(first, str) and first
 
+    match = handler_module.panel_aviso_corte_compute_match
+    by_rows = match(_match_params(rows=parsed["rows"]))
+    assert by_rows["summary"]["matched_images"] == 3
+    assert match(_match_params(source_id=first)) == by_rows
 
-def test_compute_match_source_id_desconocido_sin_rows_pide_reenviar() -> None:
-    assert handler_module.panel_aviso_corte_compute_match(_match_params(source_id="no-existe")) == {
-        "sourceMissing": True,
-    }
-
-
-def test_compute_match_source_id_desconocido_con_rows_usa_rows() -> None:
-    parsed = _parse(_ROWS)
-    handler_module._source_cache.clear()
-    result = handler_module.panel_aviso_corte_compute_match(
-        _match_params(source_id=parsed["sourceId"], rows=parsed["rows"]),
-    )
-    assert result["summary"]["matched_images"] == 3
-
-
-def test_cache_descarta_la_fuente_mas_antigua() -> None:
-    first = _parse(_ROWS)["sourceId"]
     second = _parse(_ROWS)["sourceId"]
     third = _parse(_ROWS)["sourceId"]
     assert list(handler_module._source_cache) == [second, third]
-    assert handler_module.panel_aviso_corte_compute_match(_match_params(source_id=first)) == {"sourceMissing": True}
+    assert match(_match_params(source_id=first)) == {"sourceMissing": True}
+    assert match(_match_params(source_id=first, rows=parsed["rows"])) == by_rows

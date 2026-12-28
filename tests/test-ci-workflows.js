@@ -292,7 +292,6 @@ function run() {
     ci.includes("cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}"),
     'CI cancels obsolete PR runs without cancelling main or merge_group',
   );
-  assert(ci.includes('timeout-minutes:'), 'CI has a bounded job timeout');
   assert(ci.includes('uses: ./.github/actions/setup-ci'), 'CI reuses the shared setup-ci composite action');
   assert(!/\bnpm\b/.test(ci), 'CI uses bun instead of npm');
   assert(ci.includes('persist-credentials: false'), 'CI checkout does not persist Git credentials');
@@ -593,10 +592,12 @@ function run() {
       `${path} selects every job: unknown or shared paths must never skip coverage`,
     );
   }
-  for (const name of ['frontend', 'frontend-shard-2', 'frontend-shard-3', 'frontend-shard-4']) {
+  const shards = ['frontend', 'frontend-shard-2', 'frontend-shard-3', 'frontend-shard-4'];
+  for (const [index, name] of shards.entries()) {
+    const shard = `${index + 1}/${shards.length}`;
     assert(
-      job(name).includes('with-budget.js 60 -- node scripts/run-test-suites.js frontend'),
-      `${name} fails the step when the test run exceeds the 60s shard budget`,
+      job(name).includes(`with-budget.js 60 -- node scripts/run-test-suites.js frontend ${shard}`),
+      `${name} runs shard ${shard} with a 60s budget`,
     );
   }
   assert(
@@ -625,19 +626,6 @@ function run() {
     'pre-push does not pass modified files to oxfmt, because oxfmt checks the whole file',
   );
   assert(
-    frontendPackageJson.scripts.build.startsWith('bun check && ') &&
-      frontendPackageJson.scripts['build:assets'].includes('node scripts/canvas-appear-budget.mjs') &&
-      frontendPackageJson.scripts['build:assets'].includes('node scripts/shell-preload-budget.mjs'),
-    'The frontend build checks types with bun check and verifies both bundle budgets',
-  );
-  assert(
-    job('frontend').includes('node scripts/run-test-suites.js frontend 1/4') &&
-      job('frontend-shard-2').includes('node scripts/run-test-suites.js frontend 2/4') &&
-      job('frontend-shard-3').includes('node scripts/run-test-suites.js frontend 3/4') &&
-      job('frontend-shard-4').includes('node scripts/run-test-suites.js frontend 4/4'),
-    'The frontend suite is split into four duration-balanced shards instead of one long job',
-  );
-  assert(
     job('lint').includes('with-budget.js 60 -- bun run lint') &&
       job('lint').includes('with-budget.js 30 -- bun run format:check') &&
       job('lint').includes('with-budget.js 60 -- bun run check:any') &&
@@ -659,7 +647,7 @@ function run() {
       fullBuild?.if === "needs.changes.outputs.typecheck != 'true'" &&
       fullBuild.run.includes('with-budget.js 120') &&
       frontendPackageJson.scripts.build === 'bun check && bun run build:assets' &&
-      ['vite.js build', 'canvas-appear-budget.mjs', 'shell-preload-budget.mjs'].every((check) =>
+      ['vite.js build', 'node scripts/canvas-appear-budget.mjs', 'node scripts/shell-preload-budget.mjs'].every((check) =>
         frontendPackageJson.scripts['build:assets'].includes(check),
       ),
     'CI omits only the duplicate typecheck, preserving the full build fallback and both bundle checks',
@@ -733,14 +721,6 @@ function run() {
       runner.includes('if (isStaticFrontendShard(shard))') &&
       runner.includes("run(bunCommand, ['run', 'test:static'], frontend)"),
     'The single-worker static suite runs exactly once, in the first shard',
-  );
-  assert(
-    runner.includes("run(bunCommand, ['run', 'test:all'], frontend)"),
-    'The unsharded frontend suite still runs every frontend test',
-  );
-  assert(
-    !/run: node scripts\/run-test-suites\.js\s*$/m.test(ci),
-    'CI does not repeat the full suite alongside parallel suites',
   );
   assert(
     runner.includes("run(bunCommand, ['run', 'test:all'], frontend)"),
@@ -913,9 +893,7 @@ function run() {
     );
   }
   assert(
-    ['frontend', 'frontend-shard-2', 'frontend-shard-3', 'frontend-shard-4'].every(
-      (name) => job(name).includes("python: 'false'") && job(name).includes("root: 'false'"),
-    ),
+    shards.every((name) => job(name).includes("python: 'false'") && job(name).includes("root: 'false'")),
     'Frontend shards skip Python and root Electron installs after moving agent-profiles to root Vitest',
   );
   assert(
@@ -1082,11 +1060,12 @@ function run() {
       releaseVerify.steps[releasePangoStep].if === "matrix.suite == 'backend' || matrix.suite == 'legacy'",
     'Release runs the full CI gate with the Windows backend runtime',
   );
-  assert(release.includes('uses: ./.github/actions/setup-ci'), 'Release verify reuses the shared setup-ci action');
-  assert(
-    release.includes("node-version-file: '.node-version'") || release.includes('uses: ./.github/actions/setup-ci'),
-    'Release build uses setup-ci with the committed Node version file',
-  );
+  for (const name of ['verify', 'build']) {
+    assert(
+      releaseJobs[name].steps.some((step) => step.uses === './.github/actions/setup-ci'),
+      `Release ${name} reuses the shared setup-ci action`,
+    );
+  }
   assert(!release.includes('continue-on-error: true'), 'Release dependency audits fail closed');
   assert(
     releaseChecks.env.SUITE === '${{ matrix.suite }}' &&

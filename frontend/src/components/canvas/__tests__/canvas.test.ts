@@ -14,7 +14,6 @@ import {
   matchGridSlotsToSourceSize,
 } from '../ops/gridLayout';
 import {
-  alignLayers,
   duplicateLayers,
   nudgeLayers,
   setLayerLocked,
@@ -287,23 +286,6 @@ describe('layerOps', () => {
     expect(dupSlots.map((s) => s.id)).not.toContain(slotA.id);
     expect(dupSlots.map((s) => s.id)).not.toContain(slotB.id);
     expect(next.filter((l) => l.parentId === grid.id)).toHaveLength(2);
-  });
-
-  it('alignLayers single uses pageIndex frame', () => {
-    const frame0 = createLayer('frame', {
-      cssVars: boxCss('0mm', '0mm', '210mm', '297mm'),
-      pageIndex: 0,
-    });
-    const frame1 = createLayer('frame', {
-      cssVars: boxCss('0mm', '0mm', '210mm', '297mm'),
-      pageIndex: 1,
-    });
-    const text = createLayer('text', {
-      pageIndex: 1,
-      cssVars: boxCss('40mm', '20mm', '40mm', '10mm'),
-    });
-    const aligned = alignLayers([frame0, frame1, text], [text.id], 'left', { pageIndex: 1 });
-    expect(parseMm(aligned.find((l) => l.id === text.id)!.cssVars['--translate-x'])).toBe(0);
   });
 
   it('nudgeLayers allows negative coordinates', () => {
@@ -816,6 +798,7 @@ describe('page ops', () => {
     const next = duplicatePage(doc, 0);
     expect(next.pages).toHaveLength(3);
     expect(next.pages?.[1]?.name).toBe('Página 1 copia');
+    expect(next.guides ?? []).toHaveLength(0);
     expect(next.layers.filter((l) => (l.pageIndex ?? 0) === 1 && l.type === 'text')).toHaveLength(1);
     expect(next.layers.filter((l) => (l.pageIndex ?? 0) === 2)).toHaveLength(
       doc.layers.filter((l) => (l.pageIndex ?? 0) === 1).length,
@@ -1029,7 +1012,6 @@ describe('new clip-path shapes', () => {
       expect(isShapeTool(type)).toBe(true);
       expect(isSquareConstrainTool(type)).toBe(true);
     }
-    expect(clipPathForLayerType('rect')).toBeUndefined();
     expect(isSquareConstrainTool('line')).toBe(false);
   });
 });

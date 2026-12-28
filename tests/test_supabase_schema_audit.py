@@ -17,22 +17,7 @@ def test_priority_reconciliation_preserves_existing_values_and_scopes_the_check(
     assert "IF NOT EXISTS (SELECT 1 FROM public.tareas WHERE priority NOT IN" in migration
 
 
-EXPECTED_PUBLIC_AUTHENTICATED_RPCS = {
-    "is_active_user",
-    "is_admin",
-    "admin_list_users",
-    "admin_set_admin",
-    "admin_toggle_disabled",
-    "admin_delete_user",
-    "canvas_append_document_version",
-    "canvas_push_document_lww",
-    "canvas_push_document_lww_v2",
-    "canvas_delete_document_lww_v2",
-    "seed_default_board_columns",
-    "team_list_members",
-}
-
-EXPECTED_PRIVATE_AUTHENTICATED_FNS = {
+EXPECTED_AUTHENTICATED_RPCS = {
     "is_active_user",
     "is_admin",
     "admin_list_users",
@@ -63,13 +48,15 @@ EXPECTED_PUBLICATION_TABLES = {
     "user_profiles",
 }
 
-EXPECTED_CANVAS_DOCUMENT_TRIGGERS = {
-    "canvas_documents_lww_trigger",
-    "canvas_documents_snapshot_trigger",
-    "canvas_documents_preserve_created_by",
-    "canvas_documents_force_attribution",
-    "canvas_documents_content_hash_trigger",
-    "canvas_documents_storage_guard_trigger",
+EXPECTED_GUARD_TRIGGERS = {
+    ("public.canvas_documents", "canvas_documents_lww_trigger"),
+    ("public.canvas_documents", "canvas_documents_snapshot_trigger"),
+    ("public.canvas_documents", "canvas_documents_preserve_created_by"),
+    ("public.canvas_documents", "canvas_documents_force_attribution"),
+    ("public.canvas_documents", "canvas_documents_content_hash_trigger"),
+    ("public.canvas_documents", "canvas_documents_storage_guard_trigger"),
+    ("public.user_profiles", "user_profiles_guard_privilege_columns"),
+    ("public.board_columns", "board_columns_prevent_system_delete"),
 }
 
 COLLAB_INVARIANTS_SQL = (
@@ -371,13 +358,10 @@ def test_no_table_privileges_for_public_or_anon() -> None:
     assert not offenders, f"privilegios de tabla para PUBLIC/anon: {sorted(offenders)}"
 
 
-def test_authenticated_rpc_surface_is_exact() -> None:
-    assert STATE.function_names("public", "authenticated") == EXPECTED_PUBLIC_AUTHENTICATED_RPCS
-    assert STATE.function_names("private", "authenticated") == EXPECTED_PRIVATE_AUTHENTICATED_FNS
-
-
-def test_service_role_surface_is_exact() -> None:
-    expected = EXPECTED_PUBLIC_AUTHENTICATED_RPCS | EXPECTED_SERVICE_ROLE_ONLY_RPCS
+def test_rpc_surface_is_exact_for_each_role_and_schema() -> None:
+    assert STATE.function_names("public", "authenticated") == EXPECTED_AUTHENTICATED_RPCS
+    assert STATE.function_names("private", "authenticated") == EXPECTED_AUTHENTICATED_RPCS
+    expected = EXPECTED_AUTHENTICATED_RPCS | EXPECTED_SERVICE_ROLE_ONLY_RPCS
     assert STATE.function_names("public", "service_role") == expected
 
 
@@ -401,29 +385,18 @@ def test_every_security_definer_function_sets_search_path() -> None:
 
 def test_client_rpc_names_exist_as_public_functions() -> None:
     public_names = {name for (sch, name, _sig) in STATE.functions if sch == "public"}
-    missing = EXPECTED_PUBLIC_AUTHENTICATED_RPCS - public_names
+    missing = EXPECTED_AUTHENTICATED_RPCS - public_names
     assert not missing, f"RPCs que el cliente invoca pero no existen: {sorted(missing)}"
 
 
-def test_no_tautological_policies() -> None:
-    offenders = {
-        f"{table}:{name}"
-        for (table, name), pol in STATE.policies.items()
-        if re.search(r"using\s*\(\s*true\s*\)", pol.expr)
-        or re.search(r"with\s+check\s*\(\s*true\s*\)", pol.expr)
-    }
-    assert not offenders, f"políticas USING/CHECK (true): {sorted(offenders)}"
-
-
-def test_policies_do_not_depend_on_public_auth_helpers() -> None:
-    offenders = {
-        f"{table}:{name}"
-        for (table, name), pol in STATE.policies.items()
-        if "public.is_active_user()" in pol.expr or "public.is_admin()" in pol.expr
-    }
-    assert not offenders, (
-        f"políticas que dependen de helpers públicos en vez de private.*: {sorted(offenders)}"
-    )
+def test_policies_reject_unconditional_access_and_public_auth_helpers() -> None:
+    offenders = set()
+    for (table, name), pol in STATE.policies.items():
+        if re.search(r"(?:using|with\s+check)\s*\(\s*true\s*\)", pol.expr):
+            offenders.add(f"{table}:{name} USING/CHECK (true)")
+        if "public.is_active_user()" in pol.expr or "public.is_admin()" in pol.expr:
+            offenders.add(f"{table}:{name} helper público")
+    assert not offenders, f"políticas inseguras: {sorted(offenders)}"
 
 
 def test_user_profiles_has_no_insert_or_delete_policy() -> None:
@@ -492,18 +465,9 @@ def test_realtime_publication_membership_is_exact() -> None:
     assert STATE.publication == EXPECTED_PUBLICATION_TABLES
 
 
-def test_canvas_guard_triggers_exist() -> None:
-    doc_triggers = {name for (table, name) in STATE.triggers if table == "public.canvas_documents"}
-    missing = EXPECTED_CANVAS_DOCUMENT_TRIGGERS - doc_triggers
-    assert not missing, f"triggers de guarda ausentes en canvas_documents: {sorted(missing)}"
-
-
-def test_user_profiles_privilege_guard_trigger_exists() -> None:
-    assert ("public.user_profiles", "user_profiles_guard_privilege_columns") in STATE.triggers
-
-
-def test_board_columns_system_delete_guard_exists() -> None:
-    assert ("public.board_columns", "board_columns_prevent_system_delete") in STATE.triggers
+def test_guard_triggers_exist_on_the_expected_tables() -> None:
+    missing = EXPECTED_GUARD_TRIGGERS - STATE.triggers
+    assert not missing, f"triggers de guarda ausentes: {sorted(missing)}"
 
 
 def test_board_columns_system_columns_cannot_be_updated() -> None:
@@ -581,16 +545,12 @@ def test_canvas_documents_update_policy_is_owner_scoped() -> None:
         assert "private.is_active_user()" in pol.expr
 
 
-def test_canvas_version_append_rpc_is_owner_scoped() -> None:
+def test_canvas_version_append_rpc_checks_owner_and_reuses_pruning_and_dedup_helper() -> None:
     definition = STATE.functions[("private", "canvas_append_document_version", ("uuid", "jsonb"))].lower()
     assert "from public.canvas_documents" in definition, "busca el documento antes de anexar"
     assert "is distinct from auth.uid()" in definition and "private.is_admin()" in definition, (
         "anexar versiones exige creador o administrador"
     )
-
-
-def test_canvas_version_append_rpc_reuses_pruning_and_dedup_helper() -> None:
-    definition = STATE.functions[("private", "canvas_append_document_version", ("uuid", "jsonb"))].lower()
     assert "return private.canvas_record_document_version" in definition
     assert "insert into public.canvas_document_versions" not in definition
     assert "private.canvas_assert_document_within_limit" in definition

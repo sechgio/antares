@@ -36,51 +36,45 @@ describe('api cache dedupe', () => {
     }
   });
 
-  it('dedupes concurrent templatesList calls', async () => {
-    mockInvoke.mockImplementation(async () => ({ templates: [] }));
-    const [a, b] = await Promise.all([api.templatesList(), api.templatesList()]);
-    expect(mockInvoke).toHaveBeenCalledTimes(1);
-    expect(mockInvoke).toHaveBeenCalledWith('templates_list', undefined);
-    expect(a).toEqual({ templates: [] });
-    expect(b).toEqual({ templates: [] });
-  });
-
-  it('reserva el último número de formatos incluso al invalidar la caché', async () => {
-    mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'a' }, { id: 'b' }] });
-    await api.formatosList();
-    invalidateApiCache('formatos_list');
-    expect(formatPlaceholderCount()).toBe(2);
-    mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'a' }] });
-    await api.formatosList();
-    expect(formatPlaceholderCount()).toBe(1);
+  it.each([
+    { method: 'templates_list', read: api.templatesList, reply: { templates: [] } },
+    { method: 'rename_patterns_get', read: api.getRenamePatterns, reply: { patterns: [] } },
+  ])('dedupes concurrent $method calls', async ({ method, read, reply }) => {
+    mockInvoke.mockResolvedValue(reply);
+    await expect(Promise.all([read(), read()])).resolves.toEqual([reply, reply]);
+    expect(mockInvoke).toHaveBeenCalledExactlyOnceWith(method, undefined);
   });
 
   it('shares formatos reads until each mutation invalidates the list', async () => {
-    const firstList = { formats: [{ id: 'f1' }] };
-    mockInvoke.mockResolvedValueOnce(firstList);
-    await expect(Promise.all([api.formatosList(), api.formatosList()])).resolves.toEqual([firstList, firstList]);
-    await expect(api.formatosList()).resolves.toEqual(firstList);
+    const single = { formats: [{ id: 'f1' }] };
+    const pair = { formats: [{ id: 'f1' }, { id: 'f2' }] };
+    mockInvoke.mockResolvedValueOnce(pair);
+    await expect(Promise.all([api.formatosList(), api.formatosList()])).resolves.toEqual([pair, pair]);
+    await expect(api.formatosList()).resolves.toEqual(pair);
     expect(mockInvoke).toHaveBeenCalledExactlyOnceWith('formatos_list', undefined);
-    mockInvoke.mockResolvedValueOnce({ format: { id: 'f2' } });
-    await api.formatosUpload({ nombre: 'n', filename: 'f.pdf', content_b64: 'x' });
-    expect(mockInvoke).toHaveBeenCalledTimes(2);
-    mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'f1' }, { id: 'f2' }] });
-    await api.formatosList();
-    expect(mockInvoke).toHaveBeenCalledTimes(3);
+    invalidateApiCache('formatos_list');
     expect(formatPlaceholderCount()).toBe(2);
-    mockInvoke.mockResolvedValueOnce({ deleted: true });
-    await api.formatosDelete('f2');
-    expect(mockInvoke).toHaveBeenCalledTimes(4);
-    mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'f1' }] });
-    await api.formatosList();
-    expect(mockInvoke).toHaveBeenCalledTimes(5);
+    mockInvoke.mockResolvedValueOnce(single);
+    await expect(api.formatosList()).resolves.toEqual(single);
     expect(formatPlaceholderCount()).toBe(1);
-    mockInvoke.mockResolvedValueOnce({ format: { id: 'f1' } });
+
+    mockInvoke.mockResolvedValueOnce({ format: { id: 'f2' } }).mockResolvedValueOnce(pair);
+    await api.formatosUpload({ nombre: 'n', filename: 'f.pdf', content_b64: 'x' });
+    await expect(api.formatosList()).resolves.toEqual(pair);
+    expect(formatPlaceholderCount()).toBe(2);
+    mockInvoke.mockResolvedValueOnce({ deleted: true }).mockResolvedValueOnce(single);
+    await api.formatosDelete('f2');
+    await expect(api.formatosList()).resolves.toEqual(single);
+    expect(formatPlaceholderCount()).toBe(1);
+    mockInvoke.mockResolvedValueOnce({ format: { id: 'f1' } }).mockResolvedValueOnce(single);
     await api.formatosUpdateMapping('f1', {} as never);
-    expect(mockInvoke).toHaveBeenCalledTimes(6);
-    mockInvoke.mockResolvedValueOnce({ formats: [{ id: 'f1' }] });
-    await api.formatosList();
-    expect(mockInvoke).toHaveBeenCalledTimes(7);
+    await expect(api.formatosList()).resolves.toEqual(single);
+    expect(mockInvoke.mock.calls.map(([method]) => method)).toEqual([
+      'formatos_list', 'formatos_list',
+      'formatos_upload', 'formatos_list',
+      'formatos_delete', 'formatos_list',
+      'formatos_update_mapping', 'formatos_list',
+    ]);
   });
 
   it('shares concurrent field reads and refreshes the cache on demand', async () => {
@@ -93,14 +87,6 @@ describe('api cache dedupe', () => {
     mockInvoke.mockResolvedValueOnce(refreshed);
     await expect(api.getFields()).resolves.toEqual(refreshed);
     expect(mockInvoke).toHaveBeenCalledTimes(2);
-  });
-
-  it('dedupes concurrent getRenamePatterns calls', async () => {
-    mockInvoke.mockResolvedValue({ patterns: [] });
-    const [a, b] = await Promise.all([api.getRenamePatterns(), api.getRenamePatterns()]);
-    expect(mockInvoke).toHaveBeenCalledTimes(1);
-    expect(a).toEqual({ patterns: [] });
-    expect(b).toEqual({ patterns: [] });
   });
 
   it('shares in-flight column reads and discards their stale cache entry after import', async () => {

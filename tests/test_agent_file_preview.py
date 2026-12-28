@@ -132,8 +132,6 @@ def test_csv_preserves_unicode_quoted_delimiters_and_newlines(tmp_path: Path, en
     result = file_preview.render_file(path, {})
     assert result["kind"] == "spreadsheet" and result["rows"] == [["Nombre", "Detalle"], ["Peña", f"Uno{delimiter}dos\ntres"]]
     assert result["total_rows"] == 2 and result["pages"] == 1
-    with pytest.raises(ValueError, match="hoja"):
-        file_preview.render_file(path, {"sheet": 1})
 
 
 def test_csv_row_limit_and_pagination(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -141,6 +139,8 @@ def test_csv_row_limit_and_pagination(tmp_path: Path, monkeypatch: pytest.Monkey
     path.write_text("\n".join(f"{number},valor" for number in range(55)), encoding="utf-8")
     result = file_preview.render_file(path, {"page": 1})
     assert result["row_start"] == 51 and len(result["rows"]) == 5
+    with pytest.raises(ValueError, match="hoja"):
+        file_preview.render_file(path, {"sheet": 1})
     monkeypatch.setattr(file_preview, "MAX_ROWS", 51)
     limited = file_preview.render_file(path, {"page": 1})
     assert limited["truncated"] and limited["total_rows"] == 51 and len(limited["rows"]) == 1

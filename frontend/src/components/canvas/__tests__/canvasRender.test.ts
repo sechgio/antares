@@ -50,8 +50,8 @@ describe('canvas renderHtml', () => {
     expect(html).toContain('210mm');
   });
 
-  it('renders screen preview in px', () => {
-    const doc = createEmptyDocument('Test');
+  it('renders screen text in pixels with the LayerNode box model', () => {
+    const doc = createEmptyDocument('Text parity');
     doc.layers.push({
       id: newId(),
       type: 'text',
@@ -59,18 +59,6 @@ describe('canvas renderHtml', () => {
       value: 'Hola',
       cssVars: boxCss('10mm', '20mm', '40mm', '8mm', { '--color': '#000' }),
     });
-    const html = renderCanvasHtml(
-      doc,
-      { data: {}, images: [], logoLeft: null, logoRight: null },
-      { forScreen: true },
-    );
-    expect(html).toContain('Hola');
-    expect(html).toContain('px');
-    expect(html).not.toMatch(/left:\d+(\.\d+)?mm/);
-  });
-
-  it('matches LayerNode text box model (padding, justify, pre-wrap, line-height)', () => {
-    const doc = createEmptyDocument('Text parity');
     doc.layers.push({
       id: 'text-center',
       type: 'text',
@@ -83,6 +71,9 @@ describe('canvas renderHtml', () => {
       { data: {}, images: [], logoLeft: null, logoRight: null },
       { forScreen: true },
     );
+    expect(html).toContain('Hola');
+    expect(html).toContain('px');
+    expect(html).not.toMatch(/left:\d+(\.\d+)?mm/);
     const style = html.match(/data-layer="text-center"[^>]*style="([^"]*)"/)?.[1] ?? '';
     expect(style).toContain('padding:2px 6px');
     expect(style).toContain('justify-content:center');
@@ -327,42 +318,23 @@ describe('canvas renderHtml', () => {
     expect(style).toMatch(/border-radius:\s*0/);
   });
 
-  it('renders distinct left and right logos when sides differ', () => {
+  it.each(['right', 'left'] as const)('renders each logo by its side when the second is %s', (side) => {
     const doc = createEmptyDocument('Logos');
     doc.layers.push(
-      createLayer('logo', {
-        meta: { side: 'left' },
-        cssVars: boxCss('5mm', '5mm', '30mm', '12mm'),
-      }),
-      createLayer('logo', {
-        meta: { side: 'right' },
-        cssVars: boxCss('160mm', '5mm', '30mm', '12mm'),
-      }),
+      createLayer('logo', { meta: { side: 'left' }, cssVars: boxCss('5mm', '5mm', '30mm', '12mm') }),
+      createLayer('logo', { meta: { side }, cssVars: boxCss('160mm', '5mm', '30mm', '12mm') }),
     );
-    const html = renderCanvasHtml(doc, {
-      data: {},
-      images: [],
-      logoLeft: 'data:image/png;base64,LEFT',
-      logoRight: 'data:image/png;base64,RIGHT',
-    });
-    expect(html).toContain('data:image/png;base64,LEFT');
-    expect(html).toContain('data:image/png;base64,RIGHT');
-  });
-
-  it('uses logoLeft for both layers when they share side left', () => {
-    const doc = createEmptyDocument('Conflict');
-    doc.layers.push(
-      createLayer('logo', { meta: { side: 'left' } }),
-      createLayer('logo', { meta: { side: 'left' } }),
-    );
-    const html = renderCanvasHtml(doc, {
-      data: {},
-      images: [],
-      logoLeft: 'data:image/png;base64,SAME',
-      logoRight: 'data:image/png;base64,OTHER',
-    });
-    expect(html.match(/data:image\/png;base64,SAME/g)?.length).toBe(2);
-    expect(html).not.toContain('data:image/png;base64,OTHER');
+    const logoLeft = 'data:image/png;base64,LEFT';
+    const logoRight = 'data:image/png;base64,RIGHT';
+    const html = renderCanvasHtml(doc, { data: {}, images: [], logoLeft, logoRight });
+    const images = new DOMParser().parseFromString(html, 'text/html').querySelectorAll('img');
+    expect(Array.from(images, (img) => img.getAttribute('src'))).toEqual([
+      logoLeft, side === 'right' ? logoRight : logoLeft,
+    ]);
+    if (side === 'left') {
+      expect(html.split(logoLeft)).toHaveLength(3);
+      expect(html).not.toContain(logoRight);
+    }
   });
 });
 

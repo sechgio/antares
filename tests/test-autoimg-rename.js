@@ -1,30 +1,23 @@
 
 
+const { deepEqual } = require('node:assert/strict');
 const { assertOrExit: assert } = require('./helpers/harness');
 
 const {
   normalizeSgio,
   normalizeDestino,
-  buildSgioFilename,
   buildNisMetaMap,
   buildRenameJobs,
   uniqueDestinos,
 } = require('../electron/autoimg-rename');
 
-assert(normalizeSgio('70942759') === '70942759', 'SGIO 8 dígitos');
 assert(normalizeSgio(' 70942759 ') === '70942759', 'SGIO con espacios');
 assert(normalizeSgio('SGIO:70942759') === '70942759', 'SGIO embebido');
 assert(normalizeSgio('6553447') === null, '7 dígitos no es SGIO');
-assert(normalizeSgio('') === null, 'vacío');
 
 assert(normalizeDestino('  ZONA NORTE  ') === 'ZONA NORTE', 'DESTINO trim');
 assert(normalizeDestino('A/B\\C') === 'A-B-C', 'DESTINO sin slash');
-assert(normalizeDestino('') === null, 'DESTINO vacío');
 assert(normalizeDestino('   ') === null, 'DESTINO solo espacios');
-
-assert(buildSgioFilename('70942759', 1, '6553447_1.jpg') === '70942759_1.jpg', 'rename _1.jpg');
-assert(buildSgioFilename('70942759', 2, '6553447-2.JPEG') === '70942759_2.jpeg', 'rename jpeg');
-assert(buildSgioFilename('70942759', 3, '6553447-3C.png') === '70942759_3.png', 'rename png');
 
 const meta = buildNisMetaMap([
   ['NIS', 'SGIO', 'DESTINO'],
@@ -46,7 +39,7 @@ const { jobs, skipped } = buildRenameJobs(
       count: 3,
       files: [
         { id: 'a', name: '6553447_1.jpg', slot: 1 },
-        { id: 'b', name: '6553447-2.jpeg', slot: 2 },
+        { id: 'b', name: '6553447-2.JPEG', slot: 2 },
         { id: 'c', name: '6553447-3C.png', slot: 3 },
       ],
     },
@@ -79,10 +72,13 @@ const { jobs, skipped } = buildRenameJobs(
 );
 
 assert(jobs.length === 6, '3+3 jobs con SGIO y DESTINO');
-assert(jobs.every((j) => j.destino), 'cada job tiene destino');
 assert(jobs.filter((j) => j.destino === 'SECTOR A').length === 3, 'SECTOR A');
 assert(jobs.filter((j) => j.destino === 'SECTOR B').length === 3, 'SECTOR B');
-assert(jobs[0].toName === '70942759_1.jpg', 'job 1 nombre');
+deepEqual(
+  jobs.slice(0, 3).map((job) => job.toName),
+  ['70942759_1.jpg', '70942759_2.jpeg', '70942759_3.png'],
+  'nombres SGIO con slot y extensión en minúsculas',
+);
 assert(skipped.some((s) => s.nis === '1111111' && s.reason === 'sin_sgio'), 'skip sin SGIO');
 assert(skipped.some((s) => s.nis === '2222222' && s.reason === 'sin_destino'), 'skip sin DESTINO');
 

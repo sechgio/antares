@@ -166,20 +166,6 @@ def test_summary_excludes_totals_and_keeps_merged_dvd_and_duplicate_orders(tmp_p
         selected({"cuadro": str(path), "items": [rows[1]], "files": ["9002_1.jpg"]})
 
 
-def test_dvd_column_does_not_reorder_a_complete_summary(tmp_path: Path):
-    path = tmp_path / "cuadro.xlsx"
-    book = Workbook()
-    book.active.append(HEADERS)
-    for item, ot in enumerate([110, 109, 110], 1):
-        row = _row(item)
-        row[2] = ot
-        book.active.append(row)
-    book.save(path)
-    rows = review(read(path), [])
-    pairs = selected({"cuadro": str(path), "files": [], "items": rows[::-1]})
-    assert [(r.text("OT"), r.text("Informe")) for r, _ in pairs] == [("110", "001"), ("109", "002"), ("110", "003")]
-
-
 @pytest.mark.parametrize("header", ["Nº Orden", "N.° DE ORDEN", "Número de orden"])
 def test_order_number_is_independent_of_status_and_report(tmp_path: Path, header: str):
     path = tmp_path / "ordenes.xlsx"
@@ -441,7 +427,7 @@ def test_repeated_photo_positions_stay_available_for_manual_review(tmp_path: Pat
     assert selected(params)[0][1] == [Path(files[i]) for i in (2, 0, 3)]
 
 
-def test_auxiliary_id_list_cannot_replace_the_full_summary(tmp_path: Path):
+def test_full_summary_keeps_report_order_despite_dvd_and_auxiliary_ids(tmp_path: Path):
     path = tmp_path / "completo.xlsx"
     book = Workbook()
     book.active.title = "Catálogo"
@@ -449,9 +435,15 @@ def test_auxiliary_id_list_cannot_replace_the_full_summary(tmp_path: Path):
     book.active.append(["X", 9001])
     sheet = book.create_sheet("CUADRO")
     sheet.append([*HEADERS, "Fecha de entrega"])
-    sheet.append([*_row(1), date(2026, 12, 1)])
+    for item, ot in enumerate([110, 109, 110], 1):
+        row = _row(item)
+        row[2] = ot
+        sheet.append([*row, date(2026, 12, 1)])
     book.save(path)
-    (row,) = review(read(path), ["X_1.jpg", "9001_1.jpg"])
-    assert row["values"]["Informe"] == "001"
-    assert row["iso"] == "2026-11-25"
-    assert row["photos"] == [1]
+    files = ["X_1.jpg", "9001_1.jpg"]
+    rows = review(read(path), files)
+    assert rows[0]["values"]["Informe"] == "001"
+    assert rows[0]["iso"] == "2026-11-25"
+    assert rows[0]["photos"] == [1]
+    pairs = selected({"cuadro": str(path), "files": files, "items": rows[::-1]})
+    assert [(r.text("OT"), r.text("Informe")) for r, _ in pairs] == [("110", "001"), ("109", "002"), ("110", "003")]

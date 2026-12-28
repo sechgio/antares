@@ -150,7 +150,7 @@ describe('subscribeDueNotifications', () => {
     expect(onStatus).toHaveBeenCalledWith('live');
   });
 
-  it('invokes onChange when postgres_changes fires', () => {
+  it('forwards both table updates and primary-key-only task deletions', () => {
     const onChange = vi.fn();
     const handlers: Array<(payload: unknown) => void> = [];
     channel.on.mockImplementation(function (this: unknown, _event: string, _filter: unknown, cb: (payload: unknown) => void) {
@@ -160,23 +160,14 @@ describe('subscribeDueNotifications', () => {
 
     subscribeDueNotifications(onChange);
     expect(handlers).toHaveLength(2);
+    handlers[0]({ eventType: 'DELETE', new: {}, old: { id: 't1' } });
     handlers[0]({ eventType: 'UPDATE', new: { id: 't1', due_date: '2026-07-09' }, old: {} });
     handlers[1]({ eventType: 'UPDATE', new: { id: 'c1', name: 'En curso' }, old: {} });
-    expect(onChange).toHaveBeenCalledTimes(2);
-  });
 
-  it('forwards primary-key-only DELETE payloads to onChange', () => {
-    const onChange = vi.fn();
-    const handlers: Array<(payload: unknown) => void> = [];
-    channel.on.mockImplementation(function (this: unknown, _event: string, _filter: unknown, cb: (payload: unknown) => void) {
-      handlers.push(cb);
-      return this;
-    });
-
-    subscribeDueNotifications(onChange);
-    handlers[0]({ eventType: 'DELETE', new: {}, old: { id: 't1' } });
-    expect(onChange).toHaveBeenCalledWith(
-      expect.objectContaining({ eventType: 'DELETE', table: 'tareas' }),
-    );
+    expect(onChange.mock.calls.map(([change]) => change)).toEqual([
+      { table: 'tareas', eventType: 'DELETE', new: {}, old: { id: 't1' } },
+      { table: 'tareas', eventType: 'UPDATE', new: { id: 't1', due_date: '2026-07-09' }, old: {} },
+      { table: 'board_columns', eventType: 'UPDATE', new: { id: 'c1', name: 'En curso' }, old: {} },
+    ]);
   });
 });

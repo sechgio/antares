@@ -34,18 +34,6 @@ def catalog(db_path, config_path):
 
 
 class TestInitDb:
-    def test_crea_tabla_si_no_existe(self, db_path, monkeypatch, tmp_path) -> None:
-        monkeypatch.setattr(
-            "backend.core.config_fields._config_file",
-            lambda: tmp_path / "fields_config.json",
-        )
-        save_fields([
-            {"name": "codigo", "type": "TEXT", "required": True, "unique": True},
-            {"name": "nombre", "type": "TEXT"},
-        ])
-        db.init_db()
-        assert db_path.exists()
-
     def test_init_db_tolera_campo_id_en_config_antigua(self, db_path, monkeypatch, tmp_path) -> None:
         import json
         import sqlite3
@@ -77,74 +65,8 @@ class TestInitDb:
             conn.close()
         assert cols == ["id", "nombre"]
 
-    def test_migra_datos_cuando_cambia_esquema(self, db_path, catalog) -> None:
-        import sqlite3
-        conn = sqlite3.connect(str(db_path))
-        conn.execute("INSERT INTO imagenes (codigo, nombre) VALUES (?, ?)", ("1", "Test"))
-        conn.commit()
-        conn.close()
-
-        save_fields([
-            {"name": "codigo", "type": "TEXT", "required": True},
-            {"name": "nombre", "type": "TEXT"},
-            {"name": "marca", "type": "TEXT"},
-        ])
-        db.init_db()
-
-        lote = db.buscar_lote_por_codigos(["1"])
-        assert "1" in lote
-        assert lote["1"]["codigo"] == "1"
-        assert lote["1"]["nombre"] == "Test"
-
-    def test_aborta_migracion_si_vaciaria_catalogo(self, db_path, monkeypatch, tmp_path) -> None:
-        from backend.core.exceptions import DatabaseError
-
-        config_path = tmp_path / "fields_config.json"
-        monkeypatch.setattr(
-            "backend.core.config_fields._config_file",
-            lambda: config_path,
-        )
-        save_fields([
-            {"name": "codigo", "type": "TEXT", "required": True},
-            {"name": "nombre", "type": "TEXT"},
-        ])
-        db.init_db()
-        import sqlite3
-        conn = sqlite3.connect(str(db_path))
-        conn.execute("INSERT INTO imagenes (codigo, nombre) VALUES (?, ?)", ("KEEP", "Intact"))
-        conn.commit()
-        conn.close()
-
-        save_fields([
-            {"name": "archivo", "type": "TEXT", "required": True},
-            {"name": "cliente", "type": "TEXT"},
-        ])
-        with pytest.raises(DatabaseError, match=r"vacía|vaciar|abortada|catálogo"):
-            db.init_db()
-
-        save_fields([
-            {"name": "codigo", "type": "TEXT", "required": True},
-            {"name": "nombre", "type": "TEXT"},
-        ])
-        rows = db.obtener_todos()
-        assert rows == [{"codigo": "KEEP", "nombre": "Intact"}]
-
 
 class TestBuscarLotePorCodigos:
-    def test_encuentra_registro(self, db_path, catalog) -> None:
-
-        import sqlite3
-        conn = sqlite3.connect(str(db_path))
-        conn.execute("INSERT INTO imagenes (codigo, nombre) VALUES (?, ?)", ("ABC", "Producto"))
-        conn.commit()
-        conn.close()
-
-        resultado = db.buscar_lote_por_codigos(["ABC"])
-        assert "ABC" in resultado
-        assert resultado["ABC"]["codigo"] == "ABC"
-        assert resultado["ABC"]["nombre"] == "Producto"
-        assert set(resultado["ABC"].keys()) == {"codigo", "nombre"}
-
     def test_busca_case_insensitive(self, db_path, catalog) -> None:
         import sqlite3
         conn = sqlite3.connect(str(db_path))
@@ -152,30 +74,22 @@ class TestBuscarLotePorCodigos:
         conn.commit()
         conn.close()
 
-        lote = db.buscar_lote_por_codigos(["abc"])
-        assert "abc" in lote
-        assert lote["abc"]["codigo"] == "ABC"
+        for codigo in ("ABC", "abc"):
+            assert db.buscar_lote_por_codigos([codigo]) == {codigo: {"codigo": "ABC", "nombre": "Producto"}}
 
         por_col = db.buscar_por_columna(["abc"], "codigo")
         assert "abc" in por_col
         assert por_col["abc"]["nombre"] == "Producto"
         assert db.contar_por_columna(["abc", "ABC"], "codigo") == 1
 
-    def test_no_encuentra_retorna_vacio(self, db_path, config_path) -> None:
-        save_fields([
-            {"name": "codigo", "type": "TEXT", "required": True},
-        ])
-        db.init_db()
+    def test_busqueda_en_catalogo_vacio_y_con_codigo_espaciado(self, db_path, config_path) -> None:
+        import sqlite3
 
+        save_fields([{"name": "codigo", "type": "TEXT", "required": True}])
+        db.init_db()
+        assert db.obtener_todos() == []
         assert db.buscar_lote_por_codigos(["NO_EXISTE"]) == {}
 
-    def test_strip_en_busqueda(self, db_path, config_path) -> None:
-        save_fields([
-            {"name": "codigo", "type": "TEXT", "required": True},
-        ])
-        db.init_db()
-
-        import sqlite3
         conn = sqlite3.connect(str(db_path))
         conn.execute("INSERT INTO imagenes (codigo) VALUES (?)", ("XYZ",))
         conn.commit()
@@ -208,44 +122,22 @@ class TestBuscarLotePorCodigos:
         assert resultado["69466481"]["codigo"] == "1"
         assert resultado["69466481"]["nombre"] == "69466481"
 
-    def test_buscar_por_columna_obsoleta_retorna_vacio(self, db_path, config_path) -> None:
-        save_fields([
-            {"name": "archivo", "type": "TEXT", "required": True},
-            {"name": "cliente", "type": "TEXT"},
-        ])
-        db.init_db()
-
-        assert db.buscar_por_columna(["IMG-001"], "codigo") == {}
-
-    def test_buscar_por_columna_duplicado_conserva_primero_y_avisa(self, db_path, caplog, catalog) -> None:
-
+    @pytest.mark.parametrize("column", ["codigo", None], ids=["por_columna", "por_lote"])
+    def test_duplicado_conserva_primero_y_avisa(self, caplog, catalog, column) -> None:
+        import logging
         import sqlite3
-        conn = sqlite3.connect(str(db_path))
+
+        conn = sqlite3.connect(str(catalog))
         conn.execute("INSERT INTO imagenes (codigo, nombre) VALUES (?, ?)", ("DUP", "primero"))
         conn.execute("INSERT INTO imagenes (codigo, nombre) VALUES (?, ?)", ("DUP", "segundo"))
         conn.commit()
         conn.close()
 
-        import logging
         with caplog.at_level(logging.WARNING, logger="backend.core.database"):
-            resultado = db.buscar_por_columna(["DUP"], "codigo")
-
-        assert "DUP" in resultado
-        assert resultado["DUP"]["nombre"] == "primero"
-        assert any("DUP" in rec.message for rec in caplog.records)
-
-    def test_buscar_lote_por_codigos_duplicado_conserva_primero_y_avisa(self, db_path, caplog, catalog) -> None:
-
-        import sqlite3
-        conn = sqlite3.connect(str(db_path))
-        conn.execute("INSERT INTO imagenes (codigo, nombre) VALUES (?, ?)", ("DUP", "primero"))
-        conn.execute("INSERT INTO imagenes (codigo, nombre) VALUES (?, ?)", ("DUP", "segundo"))
-        conn.commit()
-        conn.close()
-
-        import logging
-        with caplog.at_level(logging.WARNING, logger="backend.core.database"):
-            resultado = db.buscar_lote_por_codigos(["DUP"])
+            if column is None:
+                resultado = db.buscar_lote_por_codigos(["DUP"])
+            else:
+                resultado = db.buscar_por_columna(["DUP"], column)
 
         assert resultado["DUP"]["nombre"] == "primero"
         assert any("DUP" in rec.message for rec in caplog.records)
@@ -329,11 +221,8 @@ class TestImportarExcel:
             "modelo": "Modelo 2024",
         }]
 
-    def test_importacion_reporta_skipped_en_filas_invalidas(self, db_path, tmp_path, config_path) -> None:
-        save_fields([
-            {"name": "codigo", "type": "TEXT", "required": True},
-            {"name": "nombre", "type": "TEXT"},
-        ])
+    def test_importacion_reporta_skipped_en_filas_invalidas(self, catalog, tmp_path) -> None:
+        import sqlite3
 
         excel_path = tmp_path / "mixed.xlsx"
         _write_excel(excel_path, [
@@ -343,9 +232,7 @@ class TestImportarExcel:
             {"codigo": "OK2", "nombre": "Otro"},
         ])
 
-        db.init_db()
-        import sqlite3
-        conn = sqlite3.connect(str(db_path))
+        conn = sqlite3.connect(str(catalog))
         conn.execute("INSERT INTO imagenes (codigo, nombre) VALUES (?, ?)", ("OLD", "viejo"))
         conn.commit()
         conn.close()
@@ -355,7 +242,6 @@ class TestImportarExcel:
         rows = db.obtener_todos()
         assert len(rows) == 2
         assert {r["codigo"] for r in rows} == {"OK1", "OK2"}
-        assert all(r["codigo"] != "OLD" for r in rows)
 
     def test_importacion_sincroniza_esquema_con_columnas_del_excel(self, db_path, tmp_path, config_path) -> None:
         save_fields([
@@ -373,6 +259,7 @@ class TestImportarExcel:
 
         assert imported == {"inserted": 1, "skipped": 0}
         assert [f["name"] for f in load_fields()] == ["archivo", "cliente"]
+        assert db.buscar_por_columna(["IMG-001.jpg"], "codigo") == {}
         assert db.obtener_todos() == [{"archivo": "IMG-001.jpg", "cliente": "Cliente Norte"}]
 
 
@@ -426,13 +313,6 @@ class TestGenerarPlantillaExcel:
         assert not list(tmp_path.glob("plantilla.xlsx.*.tmp"))
 
 
-class TestObtenerTodos:
-    def test_retorna_lista_vacia(self, db_path, config_path) -> None:
-        save_fields([{"name": "codigo", "type": "TEXT"}])
-        db.init_db()
-        assert db.obtener_todos() == []
-
-
 class TestLowerExpressionIndexes:
 
     def _setup_fields(self, monkeypatch, tmp_path) -> None:
@@ -446,25 +326,13 @@ class TestLowerExpressionIndexes:
             {"name": "nombre", "type": "TEXT"},
         ])
 
-    def test_init_db_crea_indices_lower(self, db_path, monkeypatch, tmp_path) -> None:
-        self._setup_fields(monkeypatch, tmp_path)
-        db.init_db()
-
+    @staticmethod
+    def _indexes(db_path):
         import sqlite3
+        from contextlib import closing
 
-        conn = sqlite3.connect(str(db_path))
-        try:
-            names = {
-                row[1]
-                for row in conn.execute("PRAGMA index_list(imagenes)").fetchall()
-            }
-        finally:
-            conn.close()
-
-        assert "idx_imagenes_codigo" in names
-        assert "idx_imagenes_nombre" not in names
-        assert "idx_imagenes_lower_codigo" in names
-        assert "idx_imagenes_lower_nombre" in names
+        with closing(sqlite3.connect(str(db_path))) as conn:
+            return {row[1]: row[2] for row in conn.execute("PRAGMA index_list(imagenes)")}
 
     def test_segundo_init_db_no_ejecuta_ddl_en_estado_estable(self, db_path, monkeypatch, tmp_path) -> None:
         self._setup_fields(monkeypatch, tmp_path)
@@ -488,16 +356,14 @@ class TestLowerExpressionIndexes:
         assert statements, "el trace debe capturar las lecturas del init para ser una prueba válida"
 
     def test_init_db_reconcilia_indices_en_delta(self, db_path, monkeypatch, tmp_path) -> None:
-        config_path = tmp_path / "fields_config.json"
-        monkeypatch.setattr(
-            "backend.core.config_fields._config_file",
-            lambda: config_path,
-        )
-        save_fields([
-            {"name": "codigo", "type": "TEXT", "required": True, "unique": True},
-            {"name": "nombre", "type": "TEXT"},
-        ])
+        self._setup_fields(monkeypatch, tmp_path)
         db.init_db()
+        assert db_path.exists()
+        initial = self._indexes(db_path)
+        assert initial["idx_imagenes_codigo"] == 1
+        assert "idx_imagenes_nombre" not in initial
+        assert "idx_imagenes_lower_codigo" in initial
+        assert "idx_imagenes_lower_nombre" in initial
 
         save_fields([
             {"name": "codigo", "type": "TEXT", "required": True},
@@ -506,53 +372,16 @@ class TestLowerExpressionIndexes:
         ])
         db.init_db()
 
-        import sqlite3
-
-        conn = sqlite3.connect(str(db_path))
-        try:
-            names = {
-                row[1]
-                for row in conn.execute("PRAGMA index_list(imagenes)").fetchall()
-            }
-        finally:
-            conn.close()
-
+        names = self._indexes(db_path)
         assert "idx_imagenes_codigo" not in names
         assert "idx_imagenes_lower_codigo" in names
         assert "idx_imagenes_lower_nombre" in names
         assert "idx_imagenes_lower_marca" in names
 
-    def test_init_db_crea_indice_unique_al_hacerse_unique_el_campo(self, db_path, monkeypatch, tmp_path) -> None:
-        config_path = tmp_path / "fields_config.json"
-        monkeypatch.setattr(
-            "backend.core.config_fields._config_file",
-            lambda: config_path,
-        )
-        save_fields([
-            {"name": "codigo", "type": "TEXT", "required": True},
-            {"name": "nombre", "type": "TEXT"},
-        ])
+    def test_init_db_crea_indice_unique_al_hacerse_unique_el_campo(self, catalog, monkeypatch, tmp_path) -> None:
+        self._setup_fields(monkeypatch, tmp_path)
         db.init_db()
-
-        save_fields([
-            {"name": "codigo", "type": "TEXT", "required": True, "unique": True},
-            {"name": "nombre", "type": "TEXT"},
-        ])
-        db.init_db()
-
-        import sqlite3
-
-        conn = sqlite3.connect(str(db_path))
-        try:
-            indexes = {
-                row[1]: row[2]
-                for row in conn.execute("PRAGMA index_list(imagenes)").fetchall()
-            }
-        finally:
-            conn.close()
-
-        assert "idx_imagenes_codigo" in indexes
-        assert indexes["idx_imagenes_codigo"] == 1
+        assert self._indexes(catalog)["idx_imagenes_codigo"] == 1
 
     def test_buscar_casefold_con_datos_mixtos(self, db_path, monkeypatch, tmp_path) -> None:
         self._setup_fields(monkeypatch, tmp_path)
@@ -639,19 +468,33 @@ class TestMigrationStreaming:
 
         rows = db.obtener_todos()
         assert len(rows) == 1500
+        match = db.buscar_lote_por_codigos(["CODE-0001"])["CODE-0001"]
+        assert match["codigo"] == "CODE-0001"
+        assert match["nombre"] == "Name 1"
         assert rows[0]["codigo"] == "CODE-0000"
         assert rows[1499]["codigo"] == "CODE-1499"
         assert all(r["nombre"] == f"Name {i}" for i, r in enumerate(rows))
 
-    def test_migracion_wipe_con_muchas_filas(self, db_path, catalog) -> None:
-        self._seed(db_path, 1200)
+    def test_migracion_solo_vacia_catalogo_con_autorizacion(self, catalog) -> None:
+        from backend.core.exceptions import DatabaseError
 
-        save_fields([
+        self._seed(catalog, 1200)
+        original = load_fields()
+        nuevo = [
             {"name": "archivo", "type": "TEXT", "required": True},
             {"name": "cliente", "type": "TEXT"},
-        ])
-        db.init_db(allow_catalog_wipe=True)
+        ]
+        save_fields(nuevo)
+        with pytest.raises(DatabaseError, match=r"vacía|vaciar|abortada|catálogo"):
+            db.init_db()
 
+        save_fields(original)
+        assert db.obtener_todos() == [
+            {"codigo": f"CODE-{i:04d}", "nombre": f"Name {i}"} for i in range(1200)
+        ]
+
+        save_fields(nuevo)
+        db.init_db(allow_catalog_wipe=True)
         assert db.obtener_todos() == []
 
 

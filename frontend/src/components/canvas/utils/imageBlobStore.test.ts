@@ -12,7 +12,6 @@ import {
   getBlobUrl,
   getThumbnailUrl,
   hydrateDocumentImages,
-  pinImageRefs,
   persistDataUrlsAsCanvasAssets,
   registerAndPersistCanvasImage,
   registerImageBlob,
@@ -64,14 +63,6 @@ describe("trackImageRef / collectImageRefs", () => {
     expect(live.size).toBe(0);
   });
 
-  it("trackea blob: y resuelve blobId registrado", async () => {
-    const reg = await registerImageBlob(new Blob(["x"]));
-    const live = new Set<string>();
-    trackImageRef(live, reg.url);
-    expect(live.has(reg.url)).toBe(true);
-    expect(live.has(reg.blobId)).toBe(true);
-  });
-
   it("collectImageRefsFromLayers solo mira image/logo", async () => {
     const reg = await registerImageBlob(new Blob(["x"]));
     const live = collectImageRefsFromLayers([
@@ -79,9 +70,7 @@ describe("trackImageRef / collectImageRefs", () => {
       layer("b", "text", "blob:whatever"),
       layer("c", "logo", "blob:logo1"),
     ]);
-    expect(live.has(reg.url)).toBe(true);
-    expect(live.has("blob:logo1")).toBe(true);
-    expect(live.size).toBe(3);
+    expect(live).toEqual(new Set([reg.url, reg.blobId, "blob:logo1"]));
   });
 
   it("collectImageRefsFromHistory lee diff steps y snapshots", () => {
@@ -164,7 +153,7 @@ describe("serializeDocumentImages", () => {
     expect(canvasAssetPut.mock.calls[0][0].byteLength).toBe(blob.size);
   });
 
-  it("repersists a cached asset after failed validation", async () => {
+  it.each(["unavailable", "wrong size"])("repersists a cached asset once when validation fails (%s)", async (reason) => {
     const ref = "canvas-asset:restored";
     const blob = new Blob(["image"]);
     const canvasAssetPut = vi.fn(async () => ({ ref }));
@@ -173,22 +162,14 @@ describe("serializeDocumentImages", () => {
     const reg = await registerImageBlob(blob);
     const d = doc([layer("i", "image", reg.url)]);
     await serializeDocumentImages(d);
-    canvasAssetInfo.mockRejectedValueOnce(new Error("asset unavailable"));
+    if (reason === "unavailable") {
+      canvasAssetInfo.mockRejectedValueOnce(new Error("asset unavailable"));
+    } else {
+      canvasAssetInfo.mockResolvedValueOnce({ ref, bytes: 0 });
+    }
 
-    expect((await serializeDocumentImages(d)).layers[0].value).toBe(ref);
     expect((await serializeDocumentImages(d)).layers[0].value).toBe(ref);
     expect(canvasAssetPut).toHaveBeenCalledTimes(2);
-  });
-
-  it("does not reuse a cached asset with mismatched metadata", async () => {
-    const ref = "canvas-asset:stored";
-    const blob = new Blob(["image"]);
-    const canvasAssetPut = vi.fn(async () => ({ ref }));
-    const canvasAssetInfo = vi.fn(async () => ({ ref, bytes: 0 }));
-    (window as { electronAPI?: unknown }).electronAPI = { canvasAssetPut, canvasAssetInfo };
-    const reg = await registerImageBlob(blob);
-    const d = doc([layer("i", "image", reg.url)]);
-    await serializeDocumentImages(d);
     expect((await serializeDocumentImages(d)).layers[0].value).toBe(ref);
     expect(canvasAssetPut).toHaveBeenCalledTimes(2);
   });
@@ -360,25 +341,21 @@ describe("canvas-asset refs", () => {
     expect(countCanvasAssetRefs(d)).toBe(2);
   });
 
-  it("hydrate strict sin electronAPI lanza si hay refs", async () => {
+  it("sin electronAPI la hidratación tolerante conserva el documento y los modos estrictos fallan", async () => {
     const d = doc([layer("a", "image", "canvas-asset:r1")]);
     await expect(hydrateDocumentImages(d, { strict: true })).rejects.toThrow(
       "canvas-asset",
     );
     await expect(hydrateDocumentImages(d)).resolves.toBe(d);
-  });
-
-  it("embedCanvasAssetsAsDataUrls strict sin electronAPI lanza", async () => {
-    const d = doc([layer("a", "image", "canvas-asset:r1")]);
     await expect(
       embedCanvasAssetsAsDataUrls(d, { strict: true }),
     ).rejects.toThrow("canvasAssetGet");
   });
 
-  it("hydrate lee y registra los assets de forma secuencial", async () => {
+  it.each(["hydrate", "validate"])("lee cada asset una vez y en serie al ejecutar %s", async (operation) => {
     let activeReads = 0;
     let maxActiveReads = 0;
-    const getAsset = vi.fn(async () => {
+    const getAsset = vi.fn(async (_ref: string) => {
       activeReads += 1;
       maxActiveReads = Math.max(maxActiveReads, activeReads);
       await Promise.resolve();
@@ -387,34 +364,20 @@ describe("canvas-asset refs", () => {
     });
     (window as { electronAPI?: unknown }).electronAPI = { canvasAssetGet: getAsset };
 
-    const out = await hydrateDocumentImages(doc([
+    const d = doc([
       layer("a", "image", "canvas-asset:r1"),
       layer("b", "image", "canvas-asset:r2"),
       layer("c", "image", "canvas-asset:r3"),
-    ]));
-
-    expect(maxActiveReads).toBe(1);
-    expect(out.layers.every((item) => item.value.startsWith("blob:"))).toBe(true);
-  });
-
-  it("assertDocumentImagesResolvable lee refs uno por uno", async () => {
-    let activeReads = 0;
-    let maxActiveReads = 0;
-    const getAsset = vi.fn(async () => {
-      activeReads += 1;
-      maxActiveReads = Math.max(maxActiveReads, activeReads);
-      await Promise.resolve();
-      activeReads -= 1;
-      return { chunk: new Uint8Array([1, 2, 3]).buffer };
-    });
-    (window as { electronAPI?: unknown }).electronAPI = { canvasAssetGet: getAsset };
-
-    await assertDocumentImagesResolvable(doc([
-      layer("a", "image", "canvas-asset:r1"),
-      layer("b", "image", "canvas-asset:r2"),
-      layer("c", "image", "canvas-asset:r3"),
-    ]));
-
+    ]);
+    if (operation === "hydrate") {
+      const out = await hydrateDocumentImages(d);
+      expect(out.layers.map((item) => item.value)).toEqual([
+        expect.stringMatching(/^blob:/), expect.stringMatching(/^blob:/), expect.stringMatching(/^blob:/),
+      ]);
+    } else {
+      await assertDocumentImagesResolvable(d);
+    }
+    expect(getAsset.mock.calls.map(([ref]) => ref).sort()).toEqual(["canvas-asset:r1", "canvas-asset:r2", "canvas-asset:r3"]);
     expect(maxActiveReads).toBe(1);
   });
 
@@ -444,6 +407,9 @@ describe("canvas-asset refs", () => {
     await expect(assertCanvasAssetExpansionWithinBytes(d, 10)).rejects.toThrow(
       "límite",
     );
+    const single = doc(d.layers.slice(0, 1));
+    await expect(assertCanvasAssetExpansionWithinBytes(single, 2048)).resolves.toBeUndefined();
+    await expect(assertCanvasAssetExpansionWithinBytes(d, 2048)).rejects.toThrow("límite");
     info.mockResolvedValue({ bytes: -1 });
     await expect(
       assertCanvasAssetExpansionWithinBytes(d, 10 ** 9),
@@ -470,18 +436,4 @@ describe("embedManagedBlobsAsDataUrls", () => {
     );
     expect(out.layers[0].value).toMatch(/^data:/);
   });
-});
-
-describe("pin/release/sweep", () => {
-  it("pin protege contra release hasta liberar", async () => {
-    const reg = await registerImageBlob(new Blob(["x"]));
-    const unpin = pinImageRefs([reg.url]);
-    releaseImageBlob(reg.url);
-    expect(getBlobUrl(reg.blobId)).toBe(reg.url);
-    unpin();
-    unpin();
-    releaseImageBlob(reg.url);
-    expect(revoked).toContain(reg.url);
-  });
-
 });

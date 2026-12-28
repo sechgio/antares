@@ -38,19 +38,7 @@ def _valid_payload() -> dict[str, Any]:
 
 class TestSerializeReturnsJsonFriendlyDict:
 
-    def test_nested_imagenes_is_list_of_dicts(self) -> None:
-        panel = Panel(
-            cuadrante="CUAD-1",
-            fecha_corte="2024-01-15",
-            motivo="M",
-            imagenes=(_ref(1), _ref(2)),
-        )
-        data = serialize_panel(panel)
-        assert isinstance(data["imagenes"], list)
-        for item in data["imagenes"]:
-            assert type(item) is dict
-
-    def test_output_is_json_dumps_compatible(self) -> None:
+    def test_json_round_trip_preserves_iso_date_and_source_row(self) -> None:
         panel = Panel(
             cuadrante="Cuadrante Ñandú",
             fecha_corte="2024-01-15",
@@ -64,6 +52,10 @@ class TestSerializeReturnsJsonFriendlyDict:
         reloaded = json.loads(encoded)
         assert reloaded["cuadrante"] == "Cuadrante Ñandú"
         assert reloaded["imagenes"][0]["position"] == 1
+        result = deserialize_panel(reloaded)
+        assert result == panel
+        assert result.source_row_index == 42
+        assert result.fecha_corte == "2024-01-15"
 
 
 class TestRoundTripFixedExamples:
@@ -96,19 +88,6 @@ class TestRoundTripFixedExamples:
         assert len(result.imagenes) == 4
         assert tuple(r.position for r in result.imagenes) == (1, 2, 3, 4)
 
-    def test_round_trip_iso_fecha_with_source_row_index(self) -> None:
-        panel = Panel(
-            cuadrante="CUAD-7",
-            fecha_corte="2024-06-15",
-            motivo="Trabajos",
-            imagenes=(_ref(1),),
-            source_row_index=7,
-        )
-        result = deserialize_panel(serialize_panel(panel))
-        assert result == panel
-        assert result.source_row_index == 7
-        assert result.fecha_corte == "2024-06-15"
-
     def test_round_trip_unicode_in_cuadrante_motivo_and_captions(self) -> None:
         panel = Panel(
             cuadrante="Ñuñoa — Sector 4°",
@@ -119,7 +98,11 @@ class TestRoundTripFixedExamples:
                 _ref(2, direccion="Pasaje Ñirehuao s/n"),
             ),
         )
-        result = deserialize_panel(serialize_panel(panel))
+        data = serialize_panel(panel)
+        assert isinstance(data["imagenes"], list)
+        assert len(data["imagenes"]) == 2
+        assert all(type(item) is dict for item in data["imagenes"])
+        result = deserialize_panel(data)
         assert result == panel
         assert result.cuadrante == "Ñuñoa — Sector 4°"
         assert result.motivo.endswith("(área crítica)")

@@ -59,7 +59,7 @@ def test_failed_index_commit_keeps_last_restorable_bytes(layout, monkeypatch):
     assert artifact_versions.read_file(base, "s1", "a1", digest, 16) == (b"v1", "file.pdf")
 
 
-def test_record_captures_bytes_and_provenance(layout):
+def test_record_preserves_provenance_and_restores_exact_bytes(layout):
     base, drafts = layout
     digest, pdf_path = _write(drafts, "reporte.pdf", b"version-1")
     created = artifact_versions.record(base, "s1", _artifact("a1", "reporte.pdf", digest, pdf_path), drafts, {"method": "document_generate"})
@@ -73,18 +73,13 @@ def test_record_captures_bytes_and_provenance(layout):
     assert listed["tombstoned"] is False
     assert listed["tombstoned_at"] is None
 
-
-def test_restore_brings_back_exact_bytes(layout):
-    base, drafts = layout
-    first, pdf_path = _write(drafts, "reporte.pdf", b"version-1")
-    artifact_versions.record(base, "s1", _artifact("a1", "reporte.pdf", first, pdf_path), drafts)
     second, _p = _write(drafts, "reporte.pdf", b"version-2")
     artifact_versions.record(base, "s1", _artifact("a1", "reporte.pdf", second, pdf_path), drafts)
     assert (drafts / "reporte.pdf").read_bytes() == b"version-2"
     outcome = artifact_versions.restore(base, "s1", "a1", 1, drafts)
     assert outcome["restored"] == 1
     assert (drafts / "reporte.pdf").read_bytes() == b"version-1"
-    assert hashlib.sha256((drafts / "reporte.pdf").read_bytes()).hexdigest() == first
+    assert hashlib.sha256((drafts / "reporte.pdf").read_bytes()).hexdigest() == digest
 
 
 def test_restore_refuses_unknown_or_incomplete_revision(layout):

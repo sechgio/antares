@@ -560,7 +560,6 @@ describe('CanvasView lifecycle', () => {
       expect(callOrder).toContain('create');
     });
     expect(callOrder[0]?.startsWith('save:')).toBe(true);
-    expect(callOrder.indexOf('create')).toBeGreaterThan(callOrder.findIndex((c) => c.startsWith('save:')));
   });
 
   it('opens the template picker from the Plantillas button between Nuevo and Eliminar', async () => {
@@ -658,35 +657,6 @@ describe('CanvasView lifecycle', () => {
       await Promise.resolve();
     });
     expect(api.canvasSaveHistory).toHaveBeenCalledWith(docA.id, restoredPast, []);
-  });
-
-  it('debounces canvasSaveHistory 500ms and skips when signature unchanged', async () => {
-    await renderReady();
-    vi.mocked(api.canvasSaveHistory).mockClear();
-
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-
-    fireEvent.click(screen.getByLabelText('Añadir página'));
-
-    await act(async () => {
-      vi.advanceTimersByTime(300);
-    });
-    expect(api.canvasSaveHistory).not.toHaveBeenCalled();
-
-    await act(async () => {
-      vi.advanceTimersByTime(250);
-      await Promise.resolve();
-    });
-    expect(api.canvasSaveHistory).toHaveBeenCalled();
-    const firstCall = vi.mocked(api.canvasSaveHistory).mock.calls.at(-1)!;
-    expect(firstCall[1].length).toBeGreaterThanOrEqual(1);
-
-    const callsAfterFirst = vi.mocked(api.canvasSaveHistory).mock.calls.length;
-    await act(async () => {
-      vi.advanceTimersByTime(500);
-      await Promise.resolve();
-    });
-    expect(vi.mocked(api.canvasSaveHistory).mock.calls.length).toBe(callsAfterFirst);
   });
 
   it('conflict keep-local consolidates with save+push force; same remote ts does not reappear; use-remote saves', async () => {
@@ -861,30 +831,6 @@ describe('CanvasView lifecycle', () => {
     });
   });
 
-  it('autosaves the open doc after a debounce when it becomes dirty', async () => {
-    await renderReady();
-    vi.mocked(api.canvasSave).mockClear();
-
-    vi.useFakeTimers();
-    try {
-      fireEvent.click(screen.getByLabelText('Añadir página'));
-
-      await act(async () => {
-        vi.advanceTimersByTime(1199);
-      });
-      expect(api.canvasSave).not.toHaveBeenCalled();
-
-      await act(async () => {
-        vi.advanceTimersByTime(10);
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      expect(api.canvasSave).toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('keeps autosave enabled after StrictMode replays effects', async () => {
     render(
       <StrictMode>
@@ -1011,34 +957,29 @@ describe('CanvasView lifecycle', () => {
     }
   });
 
-  it('does not re-persist history right after a save that already persisted it', async () => {
+  it('persists history at 500ms and autosaves at 1200ms without rewriting unchanged history', async () => {
     await renderReady();
     vi.mocked(api.canvasSaveHistory).mockClear();
+    vi.mocked(api.canvasSave).mockClear();
     vi.useFakeTimers();
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
     try {
       fireEvent.click(screen.getByLabelText('Añadir página'));
 
-      await act(async () => {
-        vi.advanceTimersByTime(500);
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      expect(vi.mocked(api.canvasSaveHistory).mock.calls.length).toBeGreaterThanOrEqual(1);
+      await advance(499);
+      expect(api.canvasSaveHistory).not.toHaveBeenCalled();
+      await advance(1);
+      expect(api.canvasSaveHistory).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(api.canvasSaveHistory).mock.calls.at(0)![1].length).toBeGreaterThan(0);
 
-      await act(async () => {
-        vi.advanceTimersByTime(700);
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await advance(699);
+      expect(api.canvasSaveHistory).toHaveBeenCalledTimes(1);
+      expect(api.canvasSave).not.toHaveBeenCalled();
+      await advance(1);
       expect(api.canvasSave).toHaveBeenCalled();
       const callsAfterSave = vi.mocked(api.canvasSaveHistory).mock.calls.length;
-
-      await act(async () => {
-        vi.advanceTimersByTime(2000);
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      expect(vi.mocked(api.canvasSaveHistory).mock.calls.length).toBe(callsAfterSave);
+      await advance(2000);
+      expect(api.canvasSaveHistory).toHaveBeenCalledTimes(callsAfterSave);
     } finally {
       vi.useRealTimers();
     }

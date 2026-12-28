@@ -10,11 +10,14 @@ import backend.utils.atomic_write as atomic_write
 from backend.utils.atomic_write import atomic_output_file
 
 
-def test_writes_bytes_to_destination(tmp_path: Path) -> None:
-    with atomic_output_file(tmp_path / "salida.pdf", extension=".pdf") as target:
+def test_publishes_bytes_in_missing_directory_and_removes_named_temp(tmp_path: Path) -> None:
+    dest = tmp_path / "sub" / "dir" / "salida.pdf"
+    with atomic_output_file(dest, extension=".pdf") as target:
+        assert target.tmp_path.name.startswith("salida.pdf.")
+        assert target.tmp_path.name.endswith(".tmp")
         target.tmp_path.write_bytes(b"pdf-bytes")
 
-    assert (tmp_path / "salida.pdf").read_bytes() == b"pdf-bytes"
+    assert dest.read_bytes() == b"pdf-bytes"
     assert not target.tmp_path.exists()
 
 
@@ -41,7 +44,7 @@ def test_sanitizes_destination_name(tmp_path: Path) -> None:
     assert target.destination.exists()
 
 
-def test_rejects_existing_destination_without_overwrite(tmp_path: Path) -> None:
+def test_existing_destination_requires_explicit_overwrite(tmp_path: Path) -> None:
     dest = tmp_path / "salida.pdf"
     dest.write_bytes(b"old")
 
@@ -50,20 +53,12 @@ def test_rejects_existing_destination_without_overwrite(tmp_path: Path) -> None:
 
     assert dest.read_bytes() == b"old"
 
-
-def test_custom_exists_message(tmp_path: Path) -> None:
-    dest = tmp_path / "salida.pdf"
-    dest.write_bytes(b"old")
-
     with pytest.raises(FileExistsError, match="mensaje propio"), atomic_output_file(
         dest, extension=".pdf", exists_message="mensaje propio {path}"
     ):
         pass
 
-
-def test_overwrite_replaces_existing(tmp_path: Path) -> None:
-    dest = tmp_path / "salida.pdf"
-    dest.write_bytes(b"old")
+    assert dest.read_bytes() == b"old"
 
     with atomic_output_file(dest, extension=".pdf", overwrite=True) as target:
         target.tmp_path.write_bytes(b"new")
@@ -106,13 +101,6 @@ def test_tmp_paths_are_unique(tmp_path: Path) -> None:
 
     assert (tmp_path / "a.pdf").exists()
     assert (tmp_path / "b.pdf").exists()
-
-
-def test_tmp_name_keeps_destination_prefix(tmp_path: Path) -> None:
-    with atomic_output_file(tmp_path / "salida.pdf", extension=".pdf") as target:
-        assert target.tmp_path.name.startswith("salida.pdf.")
-        assert target.tmp_path.name.endswith(".tmp")
-        target.tmp_path.write_bytes(b"x")
 
 
 def test_symlink_destination_rejected(tmp_path: Path) -> None:
@@ -178,13 +166,6 @@ def test_symlink_destination_created_during_write_rejected_before_publish(tmp_pa
 
     assert dest.is_symlink()
     assert real.read_bytes() == b"real"
-
-
-def test_creates_missing_parent_dirs(tmp_path: Path) -> None:
-    with atomic_output_file(tmp_path / "sub" / "dir" / "salida.pdf", extension=".pdf") as target:
-        target.tmp_path.write_bytes(b"x")
-
-    assert (tmp_path / "sub" / "dir" / "salida.pdf").exists()
 
 
 def test_write_token_uses_resolved_path_verbatim(tmp_path: Path) -> None:

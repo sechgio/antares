@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from docx import Document
@@ -16,6 +17,7 @@ from backend.core.evidencia_volanteo import (
     render_docx,
     render_pdf,
     render_pdf_html,
+    rendering,
 )
 from backend.core.evidencia_volanteo.layout import (
     BORDER_PT,
@@ -24,13 +26,7 @@ from backend.core.evidencia_volanteo.layout import (
     PHOTO_TABLE_COLS,
     PHOTO_TABLE_ROWS,
 )
-from backend.core.evidencia_volanteo.rendering import (
-    _environment,
-    _serialize_pages,
-    layout_context,
-)
 from backend.utils.image_data import build_image_uris as _build_image_uris
-from backend.utils.image_data import prepare_logos
 from tests.weasyprint_env import weasyprint_native_available
 
 requires_weasyprint = pytest.mark.skipif(
@@ -58,42 +54,23 @@ def _make_document() -> EvidenciaDocument:
     )
 
 
-def test_render_pdf_empty_pages_raises() -> None:
+@pytest.mark.parametrize("render", [render_pdf, render_docx])
+def test_render_empty_pages_raises(render) -> None:
     doc = EvidenciaDocument(title="T", cuadrante="C", pages=())
     with pytest.raises(RenderingError, match="No hay páginas"):
-        render_pdf(doc, {}, {})
+        render(doc, {}, {})
 
 
-def test_render_pdf_rejects_over_max_pages(monkeypatch: pytest.MonkeyPatch) -> None:
-    import backend.core.evidencia_volanteo.rendering as rendering_mod
-
-    monkeypatch.setattr(rendering_mod, "MAX_PAGES", 2)
+@pytest.mark.parametrize("render", [render_pdf, render_docx])
+def test_render_rejects_over_max_pages(monkeypatch: pytest.MonkeyPatch, render) -> None:
+    monkeypatch.setattr(rendering, "MAX_PAGES", 2)
     doc = EvidenciaDocument(
         title="T",
         cuadrante="C",
         pages=tuple(EvidenciaPage(images=()) for _ in range(3)),
     )
     with pytest.raises(RenderingError, match="máximo de 2 páginas"):
-        render_pdf(doc, {}, {})
-
-
-def test_render_docx_rejects_over_max_pages(monkeypatch: pytest.MonkeyPatch) -> None:
-    import backend.core.evidencia_volanteo.rendering as rendering_mod
-
-    monkeypatch.setattr(rendering_mod, "MAX_PAGES", 2)
-    doc = EvidenciaDocument(
-        title="T",
-        cuadrante="C",
-        pages=tuple(EvidenciaPage(images=()) for _ in range(3)),
-    )
-    with pytest.raises(RenderingError, match="máximo de 2 páginas"):
-        render_docx(doc, {}, {})
-
-
-def test_render_docx_empty_pages_raises() -> None:
-    doc = EvidenciaDocument(title="T", cuadrante="C", pages=())
-    with pytest.raises(RenderingError, match="No hay páginas"):
-        render_docx(doc, {}, {})
+        render(doc, {}, {})
 
 
 @requires_weasyprint
@@ -120,9 +97,11 @@ def test_render_pdf_per_page_cuadrante() -> None:
     pdf_bytes, _ = render_pdf(doc, {}, {})
     reader = PdfReader(BytesIO(pdf_bytes))
     assert len(reader.pages) == 2
+    for page, zone in zip(reader.pages, ("ZONA A", "ZONA B"), strict=True):
+        assert zone in page.extract_text()
 
 
-def test_docx_border_width_matches_preview() -> None:
+def test_docx_borders_and_photo_grid_match_preview() -> None:
     doc = _make_document()
     docx_bytes, _ = render_docx(doc, {}, {})
     document = Document(BytesIO(docx_bytes))
@@ -133,6 +112,8 @@ def test_docx_border_width_matches_preview() -> None:
     assert top is not None
     assert top.get(qn("w:sz")) == expected_sz
     assert len(document.tables) >= 3
+    assert len(document.tables[2].columns) == PHOTO_TABLE_COLS
+    assert len(document.tables[2].rows) == PHOTO_TABLE_ROWS
     spacer_borders = document.tables[1]._tbl.tblPr.find(qn("w:tblBorders"))
     assert spacer_borders is not None
     assert spacer_borders.find(qn("w:top")).get(qn("w:val")) == "nil"
@@ -169,131 +150,36 @@ def test_docx_info_row_grows_and_preserves_long_cuadrante() -> None:
     assert len(document.tables) == 3
 
 
-def test_empty_cuadrante_shows_placeholder_in_docx() -> None:
+def _pdf_markup(doc: EvidenciaDocument, images: dict[str, str]) -> str:
+    with patch.object(rendering, "write_pdf_sanitized", return_value=b"") as write:
+        render_pdf(doc, {}, images)
+    write.assert_called_once()
+    return write.call_args.args[0]
+
+
+@pytest.mark.parametrize(("zone", "label", "visible", "expected"), [
+    ("", "CUADRANTE AFECTADO:", True, EMPTY_CUADRANTE_PLACEHOLDER),
+    ("zona norte", "CUADRANTE AFECTADO:", True, "ZONA NORTE"),
+    ("ZONA A", "SECTOR INTERVENIDO:", True, "ZONA A"),
+    ("zona b", "CUADRANTE AFECTADO:", False, "ZONA B"),
+])
+def test_cuadrante_in_docx_and_pdf_markup(zone: str, label: str, visible: bool, expected: str) -> None:
     doc = EvidenciaDocument(
         title="TEST",
         cuadrante="",
-        pages=(EvidenciaPage(images=(), cuadrante=""),),
+        pages=(EvidenciaPage(images=(), cuadrante=zone),),
+        cuadrante_label=label,
+        show_cuadrante_label=visible,
     )
     docx_bytes, _ = render_docx(doc, {}, {})
-    document = Document(BytesIO(docx_bytes))
-    info_text = document.tables[0].cell(1, 1).paragraphs[0].text
-    assert EMPTY_CUADRANTE_PLACEHOLDER in info_text
-
-
-def test_docx_custom_cuadrante_label() -> None:
-    doc = EvidenciaDocument(
-        title="TEST",
-        cuadrante="ZONA A",
-        pages=(EvidenciaPage(images=(), cuadrante="ZONA A"),),
-        cuadrante_label="SECTOR INTERVENIDO:",
-        show_cuadrante_label=True,
-    )
-    docx_bytes, _ = render_docx(doc, {}, {})
-    document = Document(BytesIO(docx_bytes))
-    info_text = document.tables[0].cell(1, 1).paragraphs[0].text
-    assert "SECTOR INTERVENIDO:" in info_text
-    assert "CUADRANTE AFECTADO:" not in info_text
-    assert "ZONA A" in info_text
-
-
-def test_docx_hides_cuadrante_label_when_disabled() -> None:
-    doc = EvidenciaDocument(
-        title="TEST",
-        cuadrante="ZONA B",
-        pages=(EvidenciaPage(images=(), cuadrante="ZONA B"),),
-        show_cuadrante_label=False,
-    )
-    docx_bytes, _ = render_docx(doc, {}, {})
-    document = Document(BytesIO(docx_bytes))
-    info_text = document.tables[0].cell(1, 1).paragraphs[0].text
-    assert "CUADRANTE AFECTADO:" not in info_text
-    assert "ZONA B" in info_text
-
-
-def test_pdf_html_cuadrante_matches_preview() -> None:
-    doc = EvidenciaDocument(
-        title="TEST",
-        cuadrante="",
-        pages=(EvidenciaPage(images=(), cuadrante="zona norte"),),
-    )
-    template = _environment().get_template("evidencia-volanteo.html")
-    pages_data = _serialize_pages(doc, _build_image_uris({}, None))
-    html = template.render({
-        "title": doc.title,
-        "cuadrante": doc.cuadrante,
-        "pages": pages_data,
-        "logo_left": prepare_logos({})[0],
-        "logo_right": prepare_logos({})[1],
-        **layout_context(),
-    })
-    assert "ZONA NORTE" in html
-    assert "0.75pt solid #000" in html
-
-
-def test_empty_cuadrante_shows_placeholder_in_pdf_html() -> None:
-    doc = EvidenciaDocument(
-        title="TEST",
-        cuadrante="",
-        pages=(EvidenciaPage(images=(), cuadrante=""),),
-    )
-    template = _environment().get_template("evidencia-volanteo.html")
-    pages_data = _serialize_pages(doc, _build_image_uris({}, None))
-    html = template.render({
-        "title": doc.title,
-        "cuadrante": doc.cuadrante,
-        "pages": pages_data,
-        "logo_left": None,
-        "logo_right": None,
-        **layout_context(),
-    })
-    assert EMPTY_CUADRANTE_PLACEHOLDER in html
-
-
-def test_pdf_html_custom_and_hidden_cuadrante_label() -> None:
-    doc = EvidenciaDocument(
-        title="TEST",
-        cuadrante="",
-        pages=(EvidenciaPage(images=(), cuadrante="zona norte"),),
-        cuadrante_label="AREA AFECTADA:",
-        show_cuadrante_label=True,
-    )
-    template = _environment().get_template("evidencia-volanteo.html")
-    pages_data = _serialize_pages(doc, _build_image_uris({}, None))
-    html = template.render({
-        "title": doc.title,
-        "cuadrante": doc.cuadrante,
-        "pages": pages_data,
-        "logo_left": None,
-        "logo_right": None,
-        **layout_context(),
-        "cuadrante_label": doc.cuadrante_label,
-        "show_cuadrante_label": doc.show_cuadrante_label,
-    })
-    assert "AREA AFECTADA:" in html
-    assert "CUADRANTE AFECTADO:" not in html
-
-    html_hidden = template.render({
-        "title": doc.title,
-        "cuadrante": doc.cuadrante,
-        "pages": pages_data,
-        "logo_left": None,
-        "logo_right": None,
-        **layout_context(),
-        "cuadrante_label": "CUADRANTE AFECTADO:",
-        "show_cuadrante_label": False,
-    })
-    assert "CUADRANTE AFECTADO:" not in html_hidden
-    assert "ZONA NORTE" in html_hidden
-
-
-@requires_weasyprint
-def test_render_pdf_html_from_preview_markup() -> None:
-    html = """<!DOCTYPE html><html><head><meta charset='utf-8'></head>
-    <body><div style='width:210mm;height:297mm'>Preview</div></body></html>"""
-    pdf_bytes, filename = render_pdf_html(html)
-    assert filename.endswith('.pdf')
-    assert pdf_bytes.startswith(b'%PDF')
+    info = Document(BytesIO(docx_bytes)).tables[0].cell(1, 1).paragraphs[0].text
+    html = _pdf_markup(doc, {})
+    for output in (info, html):
+        assert expected in output
+        if visible:
+            assert label in output
+        if not visible or label != "CUADRANTE AFECTADO:":
+            assert "CUADRANTE AFECTADO:" not in output
 
 
 def test_build_image_uris_embeds_disk_paths_as_data_uri(tmp_path: Path) -> None:
@@ -347,13 +233,7 @@ def test_build_image_uris_preserves_gif_mime(tmp_path: Path) -> None:
 def test_render_pdf_html_six_images_one_a4_page() -> None:
     tiny = _tiny_png()
     data_uri = f"data:image/png;base64,{tiny}"
-    row1 = "".join(
-        f'<td style="border:0.75pt solid #000;height:12cm;overflow:hidden;padding:0">'
-        f'<img src="{data_uri}" style="width:100%;height:12cm;object-fit:contain;display:block;'
-        f'max-height:12cm"/></td>'
-        for _ in range(3)
-    )
-    row2 = "".join(
+    row = "".join(
         f'<td style="border:0.75pt solid #000;height:12cm;overflow:hidden;padding:0">'
         f'<img src="{data_uri}" style="width:100%;height:12cm;object-fit:contain;display:block;'
         f'max-height:12cm"/></td>'
@@ -367,27 +247,21 @@ def test_render_pdf_html_six_images_one_a4_page() -> None:
     }}
     </style></head><body>
     <div class="ev-sheet-page"><table style="width:19.4cm;border-collapse:collapse;table-layout:fixed">
-    <tr style="height:12cm">{row1}</tr>
+    <tr style="height:12cm">{row}</tr>
     <tr style="height:0.6cm"><td colspan="3" style="border:0.75pt solid #000"></td></tr>
-    <tr style="height:12cm">{row2}</tr>
+    <tr style="height:12cm">{row}</tr>
     </table></div></body></html>"""
-    pdf_bytes, _ = render_pdf_html(html)
+    pdf_bytes, filename = render_pdf_html(html)
+    assert filename.endswith(".pdf")
+    assert pdf_bytes.startswith(b"%PDF")
     reader = PdfReader(BytesIO(pdf_bytes))
     assert len(reader.pages) == 1
 
 
 def test_pdf_html_photo_layout() -> None:
     doc = _make_document()
-    template = _environment().get_template("evidencia-volanteo.html")
-    pages_data = _serialize_pages(doc, _build_image_uris({"img1.jpg": _tiny_png()}, None))
-    html = template.render({
-        "title": doc.title,
-        "cuadrante": doc.cuadrante,
-        "pages": pages_data,
-        "logo_left": None,
-        "logo_right": None,
-        **layout_context(),
-    })
+    html = _pdf_markup(doc, {"img1.jpg": _tiny_png()})
+    assert "0.75pt solid #000" in html
     assert "object-fit: fill" in html
     assert "object-position: center" in html
     assert f'colspan="{PHOTO_TABLE_COLS}"' in html
@@ -395,14 +269,8 @@ def test_pdf_html_photo_layout() -> None:
     assert f"width: {PHOTO_GAP_CM}cm" in html
 
 
-def test_docx_photos_table_has_gap_columns() -> None:
+def test_docx_embeds_both_photos() -> None:
     doc = _make_document()
-    docx_bytes, _ = render_docx(doc, {}, {})
-    document = Document(BytesIO(docx_bytes))
-    photos_table = document.tables[2]
-    assert len(photos_table.columns) == PHOTO_TABLE_COLS
-    assert len(photos_table.rows) == PHOTO_TABLE_ROWS
-
     images = {"img1.jpg": _tiny_png(), "img2.jpg": _tiny_png()}
     docx_bytes, filename = render_docx(doc, {}, images)
     assert filename.endswith(".docx")

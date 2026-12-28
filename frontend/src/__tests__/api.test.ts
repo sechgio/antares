@@ -127,15 +127,6 @@ it('forgets a deleted Canvas document history after deletion succeeds', async ()
 });
 
 describe('API Client', () => {
-  it('should call version endpoint', async () => {
-    mockInvoke.mockResolvedValue({ version: '0.3.6' });
-    
-    const result = await api.version();
-    
-    expect(mockInvoke).toHaveBeenCalledWith('version', undefined);
-    expect(result.version).toBe('0.3.6');
-  });
-
   it('should propagate IPC errors without frontend retries', async () => {
     mockInvoke.mockRejectedValue(new Error('Backend no disponible'));
 
@@ -151,33 +142,23 @@ describe('API Client', () => {
     );
   }, 30000);
 
-  it('should preserve code and category from structured IPC errors', async () => {
-    mockInvoke.mockRejectedValue({
-      message: 'Archivo bloqueado',
-      code: -32002,
-      category: 'RESOURCE_LOCKED',
-      details: { path: 'C:\\out.jpg' },
-    });
-
-    try {
-      await api.version();
-      expect.unreachable('expected AntaresAPIError');
-    } catch (err) {
-      expect(err).toBeInstanceOf(AntaresAPIError);
-      const apiErr = err as AntaresAPIError;
-      expect(apiErr.message).toBe('Archivo bloqueado');
-      expect(apiErr.code).toBe(-32002);
-      expect(apiErr.category).toBe('RESOURCE_LOCKED');
-      expect(apiErr.details).toEqual({ path: 'C:\\out.jpg' });
-      expect(mockReportRendererError).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: 'api_error',
-          view: 'api:version',
-          name: 'AntaresAPIError[RESOURCE_LOCKED]',
-          message: 'Archivo bloqueado',
-        }),
-      );
-    }
+  it.each([
+    { message: 'Archivo bloqueado', code: -32002, category: 'RESOURCE_LOCKED', details: { path: 'C:\\out.jpg' } },
+    { message: 'boom', code: -32000, category: 'INTERNAL_ERROR' },
+  ])('preserves structured $category errors without retrying', async (failure) => {
+    mockInvoke.mockRejectedValue({ ...failure });
+    const result = api.version();
+    await expect(result).rejects.toBeInstanceOf(AntaresAPIError);
+    await expect(result).rejects.toMatchObject(failure);
+    expect(mockInvoke).toHaveBeenCalledTimes(1);
+    expect(mockReportRendererError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'api_error',
+        view: 'api:version',
+        name: `AntaresAPIError[${failure.category}]`,
+        message: failure.message,
+      }),
+    );
   });
 
   it('should decode ANTARES_IPC_ERROR payloads wrapped by Electron invoke', async () => {
@@ -271,16 +252,6 @@ describe('API Client', () => {
     expect(result.filename).toBe('informe_RPT-0001.pdf');
   });
 
-  it('should clear the IPC timeout timer on success (no leak)', async () => {
-    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
-    mockInvoke.mockResolvedValue({ version: '1' });
-
-    await api.version();
-
-    expect(clearTimeoutSpy).toHaveBeenCalled();
-    clearTimeoutSpy.mockRestore();
-  });
-
   it('should call startProcess with correct params', async () => {
     mockInvoke.mockResolvedValue({ started: true });
     const body = {
@@ -357,19 +328,23 @@ describe('API Client', () => {
     setTimeoutSpy.mockRestore();
   });
 
-  it('drops the startup buffer once the backend answered a backend method', async () => {
+  it('clears version timers and drops the startup budget after the first response', async () => {
     _resetBackendReadyForTests();
-    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
-    mockInvoke.mockResolvedValue({ version: '1' });
-
-    await api.version();
-    expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 100_000);
-
-    setTimeoutSpy.mockClear();
-    await api.version();
-    expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 40_000);
-    expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 100_000);
-    setTimeoutSpy.mockRestore();
+    mockInvoke.mockResolvedValue({ version: '0.3.6' });
+    vi.useFakeTimers();
+    const timer = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      for (const budget of [100_000, 40_000]) {
+        timer.mockClear();
+        await expect(api.version()).resolves.toMatchObject({ version: '0.3.6' });
+        expect(mockInvoke).toHaveBeenLastCalledWith('version', undefined);
+        expect(timer).toHaveBeenCalledExactlyOnceWith(expect.any(Function), budget);
+        expect(vi.getTimerCount()).toBe(0);
+      }
+    } finally {
+      timer.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it.each(['backend.starting', 'backend.restarting', 'status', 'manual restart'])('restores the startup budget after %s', async (signal) => {
@@ -411,17 +386,6 @@ describe('API Client', () => {
     expect(result.version).toBe('0.3.6');
   });
 
-  it('should not retry non-retryable errors', async () => {
-    mockInvoke.mockRejectedValue({
-      message: 'boom',
-      code: -32000,
-      category: 'INTERNAL_ERROR',
-    });
-
-    await expect(api.version()).rejects.toThrow('boom');
-    expect(mockInvoke).toHaveBeenCalledTimes(1);
-  });
-
   it('should propagate the error when the retry also fails', async () => {
     mockInvoke.mockRejectedValue({
       message: 'Backend ocupado',
@@ -453,22 +417,12 @@ describe('API Client', () => {
 });
 
 describe('apiRetryAfterMs', () => {
-  it('honors retry_after_ms for memory pressure', () => {
-    expect(
-      apiRetryAfterMs({ category: 'MEMORY_PRESSURE', details: { retry_after_ms: 2500 } }),
-    ).toBe(2500);
-  });
-
-  it('returns a default delay for retryable capacity errors', () => {
-    expect(
-      apiRetryAfterMs({ category: 'CAPACITY_EXCEEDED', details: { retryable: true } }),
-    ).toBe(2000);
-  });
-
-  it('caps the server-provided delay', () => {
-    expect(
-      apiRetryAfterMs({ category: 'MEMORY_PRESSURE', details: { retry_after_ms: 999_999 } }),
-    ).toBe(60_000);
+  it.each([
+    ['MEMORY_PRESSURE', { retry_after_ms: 2500 }, 2500],
+    ['CAPACITY_EXCEEDED', { retryable: true }, 2000],
+    ['MEMORY_PRESSURE', { retry_after_ms: 999_999 }, 60_000],
+  ])('delays %s with %j by %i ms', (category, details, expected) => {
+    expect(apiRetryAfterMs({ category, details })).toBe(expected);
   });
 
   it('returns null for non-retryable errors', () => {

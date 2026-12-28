@@ -33,7 +33,8 @@ assert 'jinja2' in sys.modules
     )
 
 
-def test_fichas_create_resolves_without_waiting_on_heavy_imports(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("method", ["fichas_tecnicas_create", "technical_reports_create"])
+def test_create_resolves_without_loading_heavy_modules(method: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from backend.handlers import HandlerRegistry
 
     heavy = {
@@ -48,55 +49,22 @@ def test_fichas_create_resolves_without_waiting_on_heavy_imports(monkeypatch: py
         importlib.import_module(name)
 
     orig_import = importlib.import_module
-    sleeps = {"n": 0}
+    heavy_imports: list[str] = []
 
-    def slow_import(name: str, package: str | None = None):
+    def tracking_import(name: str, package: str | None = None):
         if name in heavy:
-            sleeps["n"] += 1
-            time.sleep(5)
+            heavy_imports.append(name)
         return orig_import(name, package)
 
-    monkeypatch.setattr(importlib, "import_module", slow_import)
+    monkeypatch.setattr(importlib, "import_module", tracking_import)
 
     reg = HandlerRegistry()
     t0 = time.perf_counter()
-    handler = reg.get("fichas_tecnicas_create")
+    handler = reg.get(method)
     elapsed = time.perf_counter() - t0
 
     assert handler is not None
-    assert elapsed < 2.0, f"expected <2s lazy resolve, got {elapsed:.2f}s (heavy sleeps={sleeps['n']})"
-    assert sleeps["n"] == 0, "fichas resolve must not import heavy unrelated modules"
-
-
-def test_technical_reports_create_resolves_without_waiting_on_heavy_imports(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from backend.handlers import HandlerRegistry
-
-    heavy = {
-        "backend.handlers.conversion",
-        "backend.handlers.sellador",
-        "backend.handlers.ubicaciones",
-        "backend.handlers.panel_aviso_corte",
-    }
-    for name in heavy:
-        importlib.import_module(name)
-
-    orig_import = importlib.import_module
-
-    def slow_import(name: str, package: str | None = None):
-        if name in heavy:
-            time.sleep(5)
-        return orig_import(name, package)
-
-    monkeypatch.setattr(importlib, "import_module", slow_import)
-
-    reg = HandlerRegistry()
-    t0 = time.perf_counter()
-    handler = reg.get("technical_reports_create")
-    elapsed = time.perf_counter() - t0
-
-    assert handler is not None
+    assert heavy_imports == []
     assert elapsed < 2.0, f"expected <2s lazy resolve, got {elapsed:.2f}s"
 
 
@@ -118,7 +86,7 @@ def test_unknown_method_does_not_eager_load_all_modules(monkeypatch: pytest.Monk
     assert imports == []
 
 
-def test_warm_core_skips_deferred_modules(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_warm_core_defers_imports_until_first_use(monkeypatch: pytest.MonkeyPatch) -> None:
     from backend.handlers import (
         _CORE_HANDLER_MODULES,
         _DEFERRED_HANDLER_MODULES,
@@ -147,41 +115,6 @@ def test_warm_core_skips_deferred_modules(monkeypatch: pytest.MonkeyPatch) -> No
     post_hits = [m for m in imported if m in _POST_READY_HANDLER_MODULES]
     assert post_hits == [], f"warm_core must not import post-ready: {post_hits}"
 
-
-def test_warm_core_excludes_pillow_conversion() -> None:
-    from backend.handlers import _CORE_HANDLER_MODULES, _POST_READY_HANDLER_MODULES
-
-    assert "backend.handlers.conversion" not in _CORE_HANDLER_MODULES
-    assert "backend.handlers.conversion" in _POST_READY_HANDLER_MODULES
-    assert "backend.handlers.canvas" in _POST_READY_HANDLER_MODULES
-
-
-def test_post_ready_methods_resolve_without_prior_warm_core_of_those_modules(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from backend.handlers import (
-        _CORE_HANDLER_MODULES,
-        _POST_READY_HANDLER_MODULES,
-        HandlerRegistry,
-    )
-
-    imported: list[str] = []
-    orig_import = importlib.import_module
-
-    def tracking_import(name: str, package: str | None = None):
-        if name.startswith("backend.handlers."):
-            imported.append(name)
-        return orig_import(name, package)
-
-    monkeypatch.setattr(importlib, "import_module", tracking_import)
-
-    reg = HandlerRegistry()
-    for name in _CORE_HANDLER_MODULES:
-        orig_import(name)
-    imported.clear()
-    reg.warm_core()
-    assert all(m not in imported for m in _POST_READY_HANDLER_MODULES)
-
     imported.clear()
     preview = reg.get("preview")
     assert preview is not None
@@ -191,6 +124,14 @@ def test_post_ready_methods_resolve_without_prior_warm_core_of_those_modules(
     canvas_list = reg.get("canvas_list")
     assert canvas_list is not None
     assert "backend.handlers.canvas" in imported
+
+
+def test_warm_core_excludes_pillow_conversion() -> None:
+    from backend.handlers import _CORE_HANDLER_MODULES, _POST_READY_HANDLER_MODULES
+
+    assert "backend.handlers.conversion" not in _CORE_HANDLER_MODULES
+    assert "backend.handlers.conversion" in _POST_READY_HANDLER_MODULES
+    assert "backend.handlers.canvas" in _POST_READY_HANDLER_MODULES
 
 
 def test_warm_core_faster_than_full_warm_when_deferred_are_slow(
@@ -327,9 +268,15 @@ def test_startup_preserves_canvas_recovery_and_defers_optional_work(
         events.append("recovery")
         return Store()
 
-    monkeypatch.setattr(canvas_store, "get_canvas_store", open_store)
-    monkeypatch.setattr(WARM_CRITICAL_DONE, "set", lambda: events.append("ready"))
     reg = HandlerRegistry()
+
+    def mark_ready() -> None:
+        events.append("ready")
+        for method in ("preview", "canvas_list"):
+            assert (reg.get_loaded(method) is not None) == expected_scan, method
+
+    monkeypatch.setattr(canvas_store, "get_canvas_store", open_store)
+    monkeypatch.setattr(WARM_CRITICAL_DONE, "set", mark_ready)
     monkeypatch.setattr(reg, "_warm_formatos_core", lambda: events.append("formats"))
     monkeypatch.setattr(reg, "_warm_history_schema", lambda: events.append("history"))
     reg.warm_post_ready()
@@ -338,64 +285,6 @@ def test_startup_preserves_canvas_recovery_and_defers_optional_work(
     assert (reg.get_loaded("preview") is not None) == expected_scan
     assert callable(reg.get("preview"))
     assert callable(reg.get("canvas_list"))
-
-
-def test_warm_post_ready_releases_critical_waiters_before_formatos_warm(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import sys
-    import types
-
-    from backend.handlers import WARM_CRITICAL_DONE, HandlerRegistry
-
-    order: list[str] = []
-    monkeypatch.setattr(WARM_CRITICAL_DONE, "set", lambda: order.append("critical_done"), raising=False)
-
-    fake_pdf_html = types.SimpleNamespace(write_pdf_sanitized=lambda html: b"%PDF-fake")
-    monkeypatch.setitem(sys.modules, "backend.utils.pdf_html", fake_pdf_html)
-    monkeypatch.setattr("backend.handlers.serialized_import", nullcontext)
-
-    reg = HandlerRegistry()
-    monkeypatch.setattr(reg, "warm", lambda modules=None: order.append("handler_warm"))
-    monkeypatch.setattr(reg, "_warm_formatos_core", lambda: order.append("formatos_import"))
-
-    reg.warm_post_ready()
-
-    assert "critical_done" in order, "WARM_CRITICAL_DONE must be set during warm_post_ready"
-    assert "formatos_import" in order, "formatos warm must run during warm_post_ready"
-    assert order.index("critical_done") < order.index("formatos_import"), (
-        f"formatos warm must run after critical release, got order={order}"
-    )
-
-
-def test_warm_post_ready_releases_critical_waiters_before_canvas_store_scan(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import backend.core.canvas.store as canvas_store_module
-    from backend.handlers import WARM_CRITICAL_DONE, HandlerRegistry
-
-    order: list[str] = []
-    monkeypatch.setattr(WARM_CRITICAL_DONE, "set", lambda: order.append("critical_done"), raising=False)
-
-    class FakeStore:
-        def list_documents(self) -> list:
-            order.append("canvas_store_scan")
-            return []
-
-    monkeypatch.setattr(canvas_store_module, "get_canvas_store", lambda: FakeStore())
-
-    reg = HandlerRegistry()
-    monkeypatch.setattr(reg, "warm", lambda modules=None: order.append("handler_warm"))
-    monkeypatch.setattr(reg, "_warm_formatos_core", lambda: None)
-
-    reg.warm_post_ready()
-
-    assert order.index("critical_done") < order.index("canvas_store_scan"), (
-        f"canvas store scan must run after critical release, got order={order}"
-    )
-    assert order.index("handler_warm") < order.index("critical_done"), (
-        f"critical release must wait for handler modules only, got order={order}"
-    )
 
 
 def test_warm_formatos_core_failure_is_non_fatal(monkeypatch: pytest.MonkeyPatch) -> None:

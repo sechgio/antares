@@ -17,19 +17,6 @@ def _normalize(item: dict[str, object]) -> dict[str, object]:
     return {"id": str(item["id"]), "value": item.get("value", "")}
 
 
-def test_legacy_store_is_imported_when_user_store_is_missing(tmp_path: Path) -> None:
-    target = tmp_path / "user" / "informes_v2.json"
-    legacy = tmp_path / "data" / "informes_v2.json"
-    legacy.parent.mkdir()
-    legacy.write_text(json.dumps({"R-1": {"id": "R-1", "value": "legacy"}}), encoding="utf-8")
-
-    store = JsonDocumentStore(target, _normalize, legacy_path=legacy)
-
-    assert store.get("R-1") == {"id": "R-1", "value": "legacy"}
-    assert json.loads(legacy.read_text(encoding="utf-8"))["R-1"]["value"] == "legacy"
-    assert target.exists()
-
-
 def test_legacy_store_repairs_empty_user_store_created_by_previous_release(tmp_path: Path) -> None:
     target = tmp_path / "user" / "informes_v2.json"
     legacy = tmp_path / "data" / "informes_v2.json"
@@ -51,6 +38,8 @@ def test_legacy_migration_is_idempotent_and_does_not_resurrect_after_clear(tmp_p
 
     first = JsonDocumentStore(target, _normalize, legacy_path=legacy)
     first_bytes = target.read_bytes()
+    assert first.get("R-1") == {"id": "R-1", "value": "legacy"}
+    assert json.loads(legacy.read_text(encoding="utf-8"))["R-1"]["value"] == "legacy"
     first.clear_all()
 
     second = JsonDocumentStore(target, _normalize, legacy_path=legacy)

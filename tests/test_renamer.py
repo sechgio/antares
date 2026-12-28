@@ -1,63 +1,27 @@
+import pytest
+
 from backend.core.renamer import RenamerEngine
 from tests.conftest import patch_field_names
 
 
 class TestRenamerEngine:
 
-    def test_aplicar_con_datos_completos(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo", "nombre")
-
-        engine = RenamerEngine("{codigo}_{nombre}{ext}", secuencia_inicial=1)
-        archivo = tmp_path / "1.jpg"
-        archivo.write_text("dummy")
-
-        resultado = engine.aplicar(archivo, codigo_manual="1", datos_bd={"codigo": "1", "nombre": "2454514245"})
-
-        assert resultado == "1_2454514245.jpg"
-
-    def test_aplicar_otros_campos_vacios_si_no_estan_en_bd(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo", "nombre")
-
-        engine = RenamerEngine("{codigo}_{nombre}{ext}", secuencia_inicial=1)
-        archivo = tmp_path / "1.jpg"
-        archivo.write_text("dummy")
-
-        resultado = engine.aplicar(archivo, codigo_manual="1", datos_bd={"codigo": "1"})
-
-        assert resultado == "1.jpg"
-
-    def test_aplicar_no_propaga_stem_como_dato(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo", "nombre")
-
-        engine = RenamerEngine("{codigo}_{nombre}{ext}", secuencia_inicial=1)
-        archivo = tmp_path / "1_1.jpg"
-        archivo.write_text("dummy")
-
-        resultado = engine.aplicar(archivo, codigo_manual="1")
-
-        assert resultado == "1.jpg"
-
-    def test_limpia_separadores_repetidos_al_faltar_datos(self, monkeypatch, tmp_path) -> None:
+    def test_patron_por_defecto_usa_los_dos_primeros_campos(self, monkeypatch, tmp_path) -> None:
         patch_field_names(monkeypatch, "codigo", "nombre", "categoria")
+        engine = RenamerEngine(patron=None)
+        assert engine.patron == "{codigo}_{nombre}{ext}"
+        datos = {"codigo": "1", "nombre": "2454514245"}
+        assert engine.aplicar(tmp_path / "1.jpg", codigo_manual="1", datos_bd=datos) == "1_2454514245.jpg"
 
-        engine = RenamerEngine("{codigo} - {nombre} - {categoria}{ext}", secuencia_inicial=1)
-        archivo = tmp_path / "1.jpg"
-        archivo.write_text("dummy")
-
-        resultado = engine.aplicar(archivo, codigo_manual="1", datos_bd={"codigo": "1"})
-
-        assert resultado == "1.jpg"
-
-    def test_secuencia_autoincremental(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo")
-
-        engine = RenamerEngine("img_{seq}{ext}", secuencia_inicial=5)
-        archivo = tmp_path / "a.jpg"
-        archivo.write_text("dummy")
-
-        assert engine.aplicar(archivo) == "img_005.jpg"
-        assert engine.aplicar(archivo) == "img_006.jpg"
-        assert engine.aplicar(archivo) == "img_007.jpg"
+    @pytest.mark.parametrize(("patron", "archivo", "datos"), [
+        ("{codigo}_{nombre}{ext}", "1.jpg", {"codigo": "1"}),
+        ("{codigo}_{nombre}{ext}", "1_1.jpg", None),
+        ("{codigo} - {nombre} - {categoria}{ext}", "1.jpg", {"codigo": "1"}),
+    ], ids=["sin-nombre", "sin-propagar-stem", "sin-separadores"])
+    def test_aplicar_omite_campos_ausentes_y_separadores(self, monkeypatch, tmp_path, patron, archivo, datos) -> None:
+        patch_field_names(monkeypatch, "codigo", "nombre", "categoria")
+        engine = RenamerEngine(patron)
+        assert engine.aplicar(tmp_path / archivo, codigo_manual="1", datos_bd=datos) == "1.jpg"
 
     def test_ext_mantiene_extension_original(self, monkeypatch, tmp_path) -> None:
         patch_field_names(monkeypatch, "codigo")
@@ -81,31 +45,21 @@ class TestRenamerEngine:
 
         resultado = engine.aplicar(archivo, codigo_manual="A", datos_bd={"codigo": "A", "nombre": "prod<1>"})
 
-        assert "<" not in resultado
-        assert ">" not in resultado
         assert resultado == "prod_1_.jpg"
 
-    def test_preview_lote_no_mutua_secuencia(self, monkeypatch, tmp_path) -> None:
+    def test_preview_lote_restaura_secuencia_autoincremental(self, monkeypatch, tmp_path) -> None:
         patch_field_names(monkeypatch, "codigo")
-
-        engine = RenamerEngine("{seq}{ext}", secuencia_inicial=10)
+        engine = RenamerEngine("img_{seq}{ext}", secuencia_inicial=8)
         a = tmp_path / "a.jpg"
         b = tmp_path / "b.jpg"
-        a.write_text("d")
-        b.write_text("d")
 
         previews = engine.preview_lote([a, b], lookup_fn=lambda c: None)
 
-        assert len(previews) == 2
-        assert engine.secuencia == 10
-        assert engine.aplicar(a, codigo_manual="x") == "010.jpg"
-
-    def test_patron_por_defecto(self, monkeypatch) -> None:
-        patch_field_names(monkeypatch, "codigo", "nombre", "categoria")
-
-        engine = RenamerEngine(patron=None, secuencia_inicial=1)
-
-        assert engine.patron == "{codigo}_{nombre}{ext}"
+        assert [item[1] for item in previews] == ["img_008.jpg", "img_009.jpg"]
+        assert engine.secuencia == 8
+        assert engine.aplicar(a) == "img_008.jpg"
+        assert engine.aplicar(a) == "img_009.jpg"
+        assert engine.aplicar(a) == "img_010.jpg"
 
     def test_patron_por_defecto_sin_campos_usa_secuencia(self, monkeypatch, tmp_path) -> None:
         monkeypatch.setattr(
@@ -191,32 +145,9 @@ class TestRenamerEngine:
         assert [item[1] for item in preview] == ["69841274_001.jpg", "69841274_002.jpg"]
         assert engine.aplicar(a, datos_bd=fila, sequence_group="4210502") == "69841274_001.jpg"
 
-    def test_aplicar_valor_bd_con_token_queda_literal(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo", "nombre")
-        engine = RenamerEngine("{codigo}_{nombre}{ext}", secuencia_inicial=1)
-        archivo = tmp_path / "f.jpg"
-        archivo.write_text("x")
+    def test_aplicar_tokens_repetidos_y_solapados_no_reinterpreta_datos(self, monkeypatch, tmp_path) -> None:
+        patch_field_names(monkeypatch, "codigo", "codigo_nombre", "nombre")
+        engine = RenamerEngine("{codigo}_{codigo_nombre}_{codigo}_{nombre}{ext}")
+        datos = {"codigo": "A", "codigo_nombre": "B", "nombre": "{seq}"}
 
-        resultado = engine.aplicar(archivo, datos_bd={"codigo": "A", "nombre": "{seq}"})
-
-        assert resultado == "A_{seq}.jpg"
-
-    def test_aplicar_tokens_repetidos_se_sustituyen_todos(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo")
-        engine = RenamerEngine("{codigo}_{codigo}{ext}")
-        archivo = tmp_path / "f.jpg"
-        archivo.write_text("x")
-
-        resultado = engine.aplicar(archivo, datos_bd={"codigo": "X"})
-
-        assert resultado == "X_X.jpg"
-
-    def test_aplicar_placeholders_solapados_no_se_corrompen(self, monkeypatch, tmp_path) -> None:
-        patch_field_names(monkeypatch, "codigo", "codigo_nombre")
-        engine = RenamerEngine("{codigo}_{codigo_nombre}{ext}")
-        archivo = tmp_path / "f.jpg"
-        archivo.write_text("x")
-
-        resultado = engine.aplicar(archivo, datos_bd={"codigo": "A", "codigo_nombre": "B"})
-
-        assert resultado == "A_B.jpg"
+        assert engine.aplicar(tmp_path / "f.jpg", datos_bd=datos) == "A_B_A_{seq}.jpg"

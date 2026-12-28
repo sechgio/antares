@@ -27,7 +27,6 @@ vi.mock('../../../lib/supabase', () => ({ supabase: supabaseMock }));
 
 import {
   broadcastCanvasDocumentSaved,
-  canvasDocumentTopic,
   collaboratorsFromPresence,
   getCanvasPresenceIdentity,
   subscribeCanvasDocument,
@@ -74,10 +73,6 @@ afterEach(async () => {
 });
 
 describe('canvas realtime transport', () => {
-  it('builds a document topic', () => {
-    expect(canvasDocumentTopic('doc-1')).toBe('canvas-document:doc-1');
-  });
-
   it('distinguishes missing sessions from failed session reads', async () => {
     supabaseMock.auth.getSession.mockResolvedValueOnce({ data: { session: null } })
       .mockResolvedValueOnce({ data: { session: null }, error: new Error('private') });

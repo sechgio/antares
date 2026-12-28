@@ -76,7 +76,7 @@ def pdf(tmp_path, store):
     return path
 
 
-def test_output_name_is_written_in_the_conversation_drafts(store, calls, pdf):
+def test_draft_is_listed_and_reusable_only_in_its_conversation(store, calls, pdf):
     result = _approved_run("c1", "sellador_apply", {"pdf_path": str(pdf), "output_path": "informe-sellado.pdf"})
     draft = store.drafts_dir("s1") / "informe-sellado.pdf"
     assert result["saved_path"] == str(draft)
@@ -84,7 +84,15 @@ def test_output_name_is_written_in_the_conversation_drafts(store, calls, pdf):
     assert file["pages"] == 1 and Path(file["path"]).read_bytes() == draft.read_bytes()
     assert file["path"] != str(draft)
     assert pdf.read_bytes() == b"%PDF original"
-    listed = _read("c2", "drafts_list", {})
+
+    result = _read("c2", "sellador_inspect_pdf", {"pdf_path": str(draft)})
+    assert result == {"ok": True}
+    assert calls[-1] == ("sellador_inspect_pdf", {"pdf_path": str(draft)})
+    result = _read("c3", "sellador_inspect_pdf", {"pdf_path": str(draft)}, session_id="s2")
+    assert "no está autorizado" in result["error"]
+    assert len(calls) == 2
+
+    listed = _read("c4", "drafts_list", {})
     assert {d["name"] for d in listed["drafts"]} == {"informe-sellado.pdf", file["name"]}
 
 
@@ -93,17 +101,6 @@ def test_outputs_outside_the_drafts_are_rejected(store, calls, pdf, output):
     result = _approved_run("c1", "sellador_apply", {"pdf_path": str(pdf), "output_path": output})
     assert result.get("error")
     assert calls == []
-
-
-def test_a_draft_can_feed_another_tool(store, calls, pdf):
-    _approved_run("c1", "sellador_apply", {"pdf_path": str(pdf), "output_path": "sellado.pdf"})
-    draft = store.drafts_dir("s1") / "sellado.pdf"
-    result = _read("c2", "sellador_inspect_pdf", {"pdf_path": str(draft)})
-    assert result == {"ok": True}
-    assert calls[-1] == ("sellador_inspect_pdf", {"pdf_path": str(draft)})
-    result = _read("c3", "sellador_inspect_pdf", {"pdf_path": str(draft)}, session_id="s2")
-    assert "no está autorizado" in result["error"]
-    assert len(calls) == 2
 
 
 def test_save_draft_needs_approval_and_never_overwrites_implicitly(store, calls, pdf, tmp_path):

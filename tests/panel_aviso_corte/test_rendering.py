@@ -18,7 +18,6 @@ from backend.core.panel_aviso_corte import (
     render_pdf,
 )
 from backend.core.panel_aviso_corte.errors import RenderingError
-from backend.core.panel_aviso_corte.matcher import match_image_to_row
 from backend.core.panel_aviso_corte.models import ExcelSource, MatchRule
 from backend.core.panel_aviso_corte.rendering import ROW_HEIGHTS_CM, resolve_panel_template_file
 
@@ -100,35 +99,23 @@ def test_resolve_panel_template_file_rejects_unknown_template() -> None:
         resolve_panel_template_file("missing-template")
 
 
-def test_render_pdf_empty_panels_raises() -> None:
+@pytest.mark.parametrize("render", [render_pdf, render_docx])
+def test_render_empty_panels_raises(render) -> None:
     with pytest.raises(RenderingError, match="No hay paneles"):
-        render_pdf(panels=(), logos={}, images={}, export_mode="include_empty")
+        render(panels=(), logos={}, images={}, export_mode="include_empty")
 
 
-def test_render_pdf_rejects_over_max_panels(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("render", [render_pdf, render_docx])
+def test_render_rejects_over_max_panels(monkeypatch: pytest.MonkeyPatch, render) -> None:
     import backend.core.panel_aviso_corte.rendering as rendering_mod
 
     monkeypatch.setattr(rendering_mod, "MAX_PANELS", 2)
     panels = tuple(_make_panel() for _ in range(3))
     with pytest.raises(RenderingError, match="máximo de 2 paneles"):
-        render_pdf(panels=panels, logos={}, images={}, export_mode="include_empty")
+        render(panels=panels, logos={}, images={}, export_mode="include_empty")
 
 
-def test_render_docx_rejects_over_max_panels(monkeypatch: pytest.MonkeyPatch) -> None:
-    import backend.core.panel_aviso_corte.rendering as rendering_mod
-
-    monkeypatch.setattr(rendering_mod, "MAX_PANELS", 2)
-    panels = tuple(_make_panel() for _ in range(3))
-    with pytest.raises(RenderingError, match="máximo de 2 paneles"):
-        render_docx(panels=panels, logos={}, images={}, export_mode="include_empty")
-
-
-def test_render_docx_empty_panels_raises() -> None:
-    with pytest.raises(RenderingError, match="No hay paneles"):
-        render_docx(panels=(), logos={}, images={}, export_mode="include_empty")
-
-
-def test_render_pdf_skip_empty_omits_panels_without_images() -> None:
+def test_render_pdf_only_keeps_panels_without_images_in_include_empty_mode() -> None:
     empty_panel = Panel(
         cuadrante="C002",
         fecha_corte="2025-06-16",
@@ -139,15 +126,6 @@ def test_render_pdf_skip_empty_omits_panels_without_images() -> None:
     with pytest.raises(RenderingError, match="No hay paneles"):
         render_pdf(panels=(empty_panel,), logos={}, images={}, export_mode="skip_empty")
 
-
-def test_render_pdf_include_empty_keeps_panels_without_images() -> None:
-    empty_panel = Panel(
-        cuadrante="C002",
-        fecha_corte="2025-06-16",
-        motivo="Sin fotos",
-        imagenes=(),
-        source_row_index=1,
-    )
     pdf_bytes, filename = render_pdf(
         panels=(empty_panel,),
         logos={},
@@ -156,6 +134,7 @@ def test_render_pdf_include_empty_keeps_panels_without_images() -> None:
     )
     assert pdf_bytes.startswith(b"%PDF")
     assert filename.endswith(".pdf")
+    assert "C002" in PdfReader(BytesIO(pdf_bytes)).pages[0].extract_text()
 
 
 def test_pdf_template_photos_fill_their_cells() -> None:
@@ -186,76 +165,48 @@ def test_render_pdf_accepts_disk_backed_images(tmp_path: Path) -> None:
     assert any(page.images for page in reader.pages), "disk-backed image missing from PDF"
 
 
-def test_render_docx_with_logo() -> None:
-    panel = _make_panel()
-    images = {"img1.jpg": _tiny_png()}
-    logos = {"left": _tiny_png(), "right": None}
-    docx_bytes, filename = render_docx(
-        panels=(panel,),
-        logos=logos,
-        images=images,
-        export_mode="include_empty",
-    )
-    assert docx_bytes[:4] == b"PK\x03\x04"
-    assert filename.endswith(".docx")
-
-
-def test_render_docx_multiple_panels() -> None:
-    p1 = _make_panel()
-    p2 = Panel(
+def test_render_docx_repeats_logo_and_keeps_panel_without_photos() -> None:
+    empty = Panel(
         cuadrante="C002",
         fecha_corte="2025-06-16",
         motivo="Reparación",
         imagenes=(),
         source_row_index=1,
     )
-    images = {"img1.jpg": _tiny_png(), "img2.jpg": _tiny_png()}
     docx_bytes, filename = render_docx(
-        panels=(p1, p2),
-        logos={},
-        images=images,
+        panels=(_make_panel(), empty),
+        logos={"left": _png_b64(20, 10), "right": None},
+        images={"img1.jpg": _tiny_png()},
         export_mode="include_empty",
     )
-    assert docx_bytes[:4] == b"PK\x03\x04"
+    assert docx_bytes.startswith(b"PK\x03\x04")
     assert filename.endswith(".docx")
+    with ZipFile(BytesIO(docx_bytes)) as archive:
+        root = ET.fromstring(archive.read("word/document.xml"))
+    first, second = root.findall(".//w:tbl", _W_NS)
+    for table, zone in ((first, "C001"), (second, "C002")):
+        assert zone in "".join(table.itertext())
+        assert table.find("./w:tr[1]//wp:extent", {**_W_NS, **_WP_NS}) is not None
+    assert len(first.findall(".//wp:extent", _WP_NS)) == 2
+    assert len(second.findall(".//wp:extent", _WP_NS)) == 1
 
 
-def test_render_pdf_fixture_keeps_four_images_per_page(tmp_path: Path) -> None:
+@pytest.mark.parametrize("square_logo", [False, True])
+def test_render_pdf_fixture_keeps_four_images_per_page(square_logo: bool) -> None:
     panels, images = _fixture_panels_and_images()
-
+    assert [len(panel.imagenes) for panel in panels] == [4, 4]
+    logos = {"left": _png_b64(2000, 2000), "right": None} if square_logo else {}
     pdf_bytes, filename = render_pdf(
         panels=panels,
-        logos={},
+        logos=logos,
         images=images,
         export_mode="include_empty",
     )
-
     assert pdf_bytes.startswith(b"%PDF")
     assert filename.endswith(".pdf")
-    output = tmp_path / "fixture-panel-aviso.pdf"
-    output.write_bytes(pdf_bytes)
-    assert [len(panel.imagenes) for panel in panels] == [4, 4]
-    pages = PdfReader(str(output)).pages
+    pages = PdfReader(BytesIO(pdf_bytes)).pages
     assert len(pages) == 2
     assert all(page.images for page in pages)
-
-
-def test_render_pdf_fixture_with_square_logo_keeps_one_panel_per_page(
-    tmp_path: Path,
-) -> None:
-    panels, images = _fixture_panels_and_images()
-
-    pdf_bytes, _ = render_pdf(
-        panels=panels,
-        logos={"left": _png_b64(2000, 2000), "right": None},
-        images=images,
-        export_mode="include_empty",
-    )
-
-    output = tmp_path / "fixture-panel-aviso-with-logo.pdf"
-    output.write_bytes(pdf_bytes)
-    assert [len(panel.imagenes) for panel in panels] == [4, 4]
-    assert len(PdfReader(str(output)).pages) == 2
 
 
 def test_render_docx_limits_photo_height_and_crops_to_image_row() -> None:
@@ -292,14 +243,6 @@ def test_render_docx_limits_photo_height_and_crops_to_image_row() -> None:
     assert cropped is not None, "esperaba un srcRect con recorte inferior (b > 0)"
     assert cropped.attrib.get("l", "0") == "0"
     assert cropped.attrib.get("r", "0") == "0"
-
-
-def test_match_image_to_row_empty_key_matches_nothing() -> None:
-    for strategy in ("prefix", "contains"):
-        rule = MatchRule(key_column="ID", strategy=strategy)
-        assert match_image_to_row(rule, "", "1001.jpg") is False
-        assert match_image_to_row(rule, "   ", "1001.jpg") is False
-        assert match_image_to_row(rule, "1001", "1001.jpg") is True
 
 
 def test_build_panels_empty_key_row_does_not_steal_images() -> None:

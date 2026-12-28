@@ -71,6 +71,7 @@ def test_empty_slide_list_falls_back_to_a_title_slide() -> None:
 
 def test_render_html_escapes_model_text_and_rejects_css_injection() -> None:
     html = render_html(normalize_document(_hostile_payload()))
+    assert html.count("<section") == 2
     assert "<script>" not in html
     assert "&lt;script&gt;" in html
     assert "javascript:" not in html
@@ -109,11 +110,6 @@ def test_render_html_emits_one_section_per_slide_at_the_preset_size() -> None:
     html = render_html(doc)
     assert html.count("<section") == 2
     assert "size: 338.667mm 190.5mm" in html
-
-
-def test_render_html_falls_back_to_the_default_layout() -> None:
-    html = render_html(normalize_document({"slides": [{"layout": "secreto", "title": "X"}]}))
-    assert html.count("<section") == 1
 
 
 def test_tool_spec_describes_only_known_layouts_and_presets() -> None:
@@ -355,54 +351,43 @@ def test_review_turn_returns_the_critique_when_there_are_defects(monkeypatch):
     assert len(images) == 1
 
 
-def test_slide_images_rasterizes_every_page(tmp_path):
+def test_slide_images_rasterizes_every_page_up_to_the_cap() -> None:
     import backend.core.design.generate as generate_module
+    from backend.utils.pdf_html import write_pdf_sanitized
 
     document = normalize_document(
         {
             "page": {"preset": "16x9"},
-            "slides": [{"layout": "title", "title": f"Diapositiva {n}"} for n in range(3)],
+            "slides": [{"layout": "title", "title": f"Diapositiva {n}"} for n in range(4)],
         }
     )
-    from backend.core.design.render import render_html
-    from backend.utils.pdf_html import write_pdf_sanitized
-
-    images = generate_module._slide_images(write_pdf_sanitized(render_html(document)), 8)
-    assert len(images) == 3
+    pdf = write_pdf_sanitized(render_html(document))
+    images = generate_module._slide_images(pdf, 8)
+    assert len(images) == 4
     assert all(img["media_type"] == "image/png" for img in images)
     assert all(img["data_b64"] for img in images)
     assert images[0]["data_b64"].startswith("iVBORw0KGgo")
+    assert generate_module._slide_images(pdf, 3) == images[:3]
 
-
-def test_slide_images_respects_the_cap():
-    import backend.core.design.generate as generate_module
-    from backend.core.design.render import render_html
-    from backend.utils.pdf_html import write_pdf_sanitized
-
-    document = normalize_document(
-        {"page": {"preset": "16x9"}, "slides": [{"layout": "title", "title": f"S{n}"} for n in range(6)]}
-    )
-    images = generate_module._slide_images(write_pdf_sanitized(render_html(document)), 3)
-    assert len(images) == 3
 
 def test_render_hides_notes_by_default_and_shows_them_on_demand() -> None:
     document = normalize_document(
         {
             "page": {"preset": "16x9"},
-            "slides": [{"layout": "title", "title": "P", "notes": "Abrir con la anécdota del cliente."}],
+            "slides": [
+                {"layout": "title", "title": "P", "notes": "Abrir con la anécdota del cliente."},
+                {"layout": "title", "notes": "<script>x</script>"},
+            ],
         }
     )
-    assert 'class="notes"' not in render_html(document)
+    hidden = render_html(document)
+    assert 'class="notes"' not in hidden
+    assert "Abrir con la anécdota del cliente." not in hidden
     with_notes = render_html(document, notes=True)
     assert "Abrir con la anécdota del cliente." in with_notes
     assert 'class="notes-on"' in with_notes
-
-
-def test_render_escapes_notes() -> None:
-    document = normalize_document({"slides": [{"layout": "title", "notes": "<script>x</script>"}]})
-    html = render_html(document, notes=True)
-    assert "<script>" not in html
-    assert "&lt;script&gt;" in html
+    assert "<script>" not in with_notes
+    assert "&lt;script&gt;x&lt;/script&gt;" in with_notes
 
 
 def test_consecutive_run_lengths_groups_repeats() -> None:

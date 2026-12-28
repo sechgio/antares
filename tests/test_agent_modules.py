@@ -21,7 +21,7 @@ def test_module_ids_match_navigation_or_known_groups():
     assert set(modules.catalog()) <= navigation | extra
 
 
-def test_tool_specs_carry_module_and_spanish_label():
+def test_tool_specs_expose_labeled_tools_and_exclude_internal_channels():
     specs = {s["name"]: s for s in agent_chat.tool_specs()}
     assert specs["sellador_apply"]["module"] == "sellador"
     assert specs["sellador_apply"]["description"].startswith("Sellador · ")
@@ -30,6 +30,9 @@ def test_tool_specs_carry_module_and_spanish_label():
     assert specs["is_video"]["module"] == "conversion"
     assert specs["is_video"]["gated"] is False
     assert specs["design_memory_update"]["gated"] is True
+    for method in ("ai_providers_list", "ai_provider_save", "mcp_servers_list", "mcp_server_tools",
+                   "mcp_server_add", "telemetry", "connections_token_refresh", "db_clear"):
+        assert method not in specs
 
 
 def test_mentions_resolve_aliases_accents_and_ignore_emails():
@@ -93,10 +96,3 @@ def test_aliases_are_unique_across_modules():
                 clashes.append((alias, seen[key], module_id))
             seen[key] = module_id
     assert clashes == []
-
-
-def test_configuration_and_internal_channels_are_not_agent_tools():
-    names = {s["name"] for s in agent_chat.tool_specs()}
-    for method in ("ai_providers_list", "ai_provider_save", "mcp_servers_list", "mcp_server_tools",
-                   "mcp_server_add", "telemetry", "connections_token_refresh", "db_clear"):
-        assert method not in names

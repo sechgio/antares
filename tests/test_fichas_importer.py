@@ -25,18 +25,15 @@ def _xlsx_bytes(rows: list[list[object]], number_formats: dict[tuple[int, int], 
     return buf.getvalue()
 
 
-def test_parse_csv_normalizes_cp1252_headers_and_skips_blank_rows() -> None:
-    content = "Cliente;Distrito\nJosé — ACME\u2019 Norte;Lima\n;\n".encode("cp1252")
-
-    rows = parse_csv_bytes(content)
-
-    assert rows == [{"cliente": "José — ACME\u2019 Norte", "distrito": "Lima"}]
-
-
-def test_parse_csv_falls_back_to_latin1_for_non_cp1252_bytes() -> None:
-    rows = parse_csv_bytes(b"a,b\n\xff,\x81\n")
-
-    assert rows == [{"a": "ÿ", "b": "\x81"}]
+@pytest.mark.parametrize(("content", "expected"), [
+    (
+        "Cliente;Distrito\nJosé — ACME\u2019 Norte;Lima\n;\n".encode("cp1252"),
+        [{"cliente": "José — ACME\u2019 Norte", "distrito": "Lima"}],
+    ),
+    (b"a,b\n\xff,\x81\n", [{"a": "ÿ", "b": "\x81"}]),
+], ids=["cp1252-sin-vacias", "latin1"])
+def test_parse_csv_normalizes_headers_and_decodes_legacy_encodings(content, expected) -> None:
+    assert parse_csv_bytes(content) == expected
 
 
 def test_parse_xlsx_normaliza_y_omite_vacias() -> None:
@@ -57,10 +54,7 @@ def test_parse_xlsx_normaliza_y_omite_vacias() -> None:
 
 
 def test_parse_xlsx_sin_filas_devuelve_vacio() -> None:
-    wb = Workbook()
-    buf = io.BytesIO()
-    wb.save(buf)
-    assert parse_xlsx_bytes(buf.getvalue()) == []
+    assert parse_xlsx_bytes(_xlsx_bytes([])) == []
 
 
 def test_import_fichas_rechaza_extension_desconocida_y_vacio() -> None:

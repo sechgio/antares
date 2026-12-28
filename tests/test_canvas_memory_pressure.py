@@ -132,19 +132,26 @@ def test_spill_written_in_same_clock_tick_survives_restart(
         assert recovered.get(doc_id)["name"] == "Última edición"
 
 
-def test_delete_cleans_document_and_history_spills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("persisted", [False, True])
+def test_delete_cleans_document_and_history_spills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, persisted: bool,
+) -> None:
     store = CanvasStore(tmp_path)
     _install_store(monkeypatch, store)
-    document = store.create(name="Delete me")
+    document = store.create(name="Delete me") if persisted else create_empty_document(name="Pending delete")
     document_id = str(document["id"])
     document_spill = Path(canvas_handlers._spill_payload(document_id, document) or "")
     history_spill = Path(canvas_handlers._spill_payload(document_id, {"past": [], "future": []}, "_history.json") or "")
     assert document_spill.is_file()
     assert history_spill.is_file()
 
-    result = canvas_handlers.canvas_delete({"id": document_id})
+    if persisted:
+        result = canvas_handlers.canvas_delete({"id": document_id})
+        assert result == {"success": True, "deleted_id": document_id}
+    else:
+        with pytest.raises(NotFoundError):
+            canvas_handlers.canvas_delete({"id": document_id})
 
-    assert result == {"success": True, "deleted_id": document_id}
     assert not document_spill.exists()
     assert not history_spill.exists()
 
@@ -202,34 +209,17 @@ def test_delete_waits_for_an_in_progress_spill(
     assert CanvasStore(tmp_path).get(doc_id) is None
 
 
-def test_delete_cleans_spills_when_document_is_not_persisted(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    store = CanvasStore(tmp_path)
-    _install_store(monkeypatch, store)
-    document = create_empty_document(name="Pending delete")
-    document_id = str(document["id"])
-    document_spill = Path(canvas_handlers._spill_payload(document_id, document) or "")
-    history_spill = Path(
-        canvas_handlers._spill_payload(document_id, {"past": [], "future": []}, "_history.json") or "",
-    )
-
-    with pytest.raises(NotFoundError):
-        canvas_handlers.canvas_delete({"id": document_id})
-
-    assert not document_spill.exists()
-    assert not history_spill.exists()
-
-
 def test_failed_spill_removes_partial_temp_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = CanvasStore(tmp_path)
     _install_store(monkeypatch, store)
 
     original_write_bytes = Path.write_bytes
+    partial: list[Path] = []
 
     def fail_write(self: Path, data: bytes) -> int:
         if self.suffix == ".tmp":
+            original_write_bytes(self, data[:1])
+            partial.append(self)
             raise OSError("disk full")
         return original_write_bytes(self, data)
 
@@ -237,45 +227,16 @@ def test_failed_spill_removes_partial_temp_file(tmp_path: Path, monkeypatch: pyt
 
     assert canvas_handlers._spill_payload("doc-temp", {"name": "pending"}) is None
     spill_dir = tmp_path / "spill"
+    assert partial
     assert list(spill_dir.glob("*.tmp")) == []
 
 
-def test_new_store_recovers_pending_document_spill(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    store = CanvasStore(tmp_path)
-    _install_store(monkeypatch, store)
-    document = create_empty_document(name="Recover me")
-
-    spill_path = Path(canvas_handlers._spill_payload(str(document["id"]), document) or "")
-    assert spill_path.is_file()
-
-    recovered = CanvasStore(tmp_path, migrate_legacy=False)
-
-    assert recovered.get(str(document["id"])) == document
-    assert not spill_path.exists()
-
-
-def test_new_store_recovers_pending_history_spill(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    store = CanvasStore(tmp_path)
-    _install_store(monkeypatch, store)
-    document = store.create(name="Recover history")
-    payload = {"past": [create_empty_document(name="Past")], "future": []}
-
-    spill_path = Path(
-        canvas_handlers._spill_payload(str(document["id"]), payload, "_history.json") or "",
-    )
-    assert spill_path.is_file()
-
-    recovered = CanvasStore(tmp_path, migrate_legacy=False)
-
-    history = recovered.get_history(str(document["id"]))
-    assert history["past"][0]["name"] == "Past"
-    assert not spill_path.exists()
-
-
+@pytest.mark.parametrize("temporary", [False, True], ids=["published", "temporary"])
 @pytest.mark.parametrize("spill_kind", ["document", "history"])
-def test_new_store_recovers_complete_spill_temp_before_cleanup(
+def test_new_store_recovers_spill_before_cleanup(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    temporary: bool,
     spill_kind: str,
 ) -> None:
     store = CanvasStore(tmp_path)
@@ -291,15 +252,17 @@ def test_new_store_recovers_complete_spill_temp_before_cleanup(
         spill_path = Path(canvas_handlers._spill_payload(document_id, payload, "_history.json") or "")
     assert spill_path.is_file()
 
-    tmp_spill = spill_path.with_name(f"{spill_path.name}.0123456789abcdef0123456789abcdef.tmp")
-    spill_path.replace(tmp_spill)
+    pending = spill_path
+    if temporary:
+        pending = spill_path.with_name(f"{spill_path.name}.0123456789abcdef0123456789abcdef.tmp")
+        spill_path.replace(pending)
     recovered = CanvasStore(tmp_path, migrate_legacy=False)
 
     if spill_kind == "document":
         assert recovered.get(document_id) == document
     else:
         assert recovered.get_history(document_id)["past"][0]["name"] == "Past"
-    assert not tmp_spill.exists()
+    assert not pending.exists()
 
 
 def test_document_and_history_spills_do_not_collide_for_suffix_ids(

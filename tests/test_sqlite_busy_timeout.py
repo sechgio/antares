@@ -8,26 +8,17 @@ from pathlib import Path
 from backend.core import repository
 
 
-def test_sqlite_busy_timeout_pragma_applied(tmp_path: Path) -> None:
-    db_path = tmp_path / "test_busy.db"
-    conn = repository.get_connection(db_path)
-    try:
-        busy_timeout = conn.execute("PRAGMA busy_timeout;").fetchone()[0]
-        assert busy_timeout == 30000
-
-        read_conn = repository.get_read_connection(db_path)
-        read_busy_timeout = read_conn.execute("PRAGMA busy_timeout;").fetchone()[0]
-        assert read_busy_timeout == 30000
-    finally:
-        repository.close_connection()
-
-
 def test_sqlite_busy_timeout_wait_behavior(tmp_path: Path) -> None:
     db_path = tmp_path / "test_lock.db"
 
     init_conn = repository.get_connection(db_path)
-    init_conn.execute("CREATE TABLE test (id INTEGER PRIMARY KEY, val TEXT);")
-    repository.close_connection()
+    try:
+        assert init_conn.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+        init_conn.execute("CREATE TABLE test (id INTEGER PRIMARY KEY, val TEXT);")
+        read_conn = repository.get_read_connection(db_path)
+        assert read_conn.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+    finally:
+        repository.close_connection()
 
     repo_conn = repository.get_connection(db_path)
     other_conn = sqlite3.connect(

@@ -15,6 +15,31 @@ def test_create_empty_report_defaults() -> None:
     assert report["valvulas"]["conduccion"]["diametros"]["16"] == 0
     assert report["linea"]["impulsion_rebombeo"]["oper"] == 0
     assert report["medidas"]["tirante_limpieza"] == ""
+    assert report["plantilla"] == "clasica"
+    assert report["header"]["contratista"] == ""
+    assert report["header"]["cod_infraestructura"] == ""
+    assert report["reservorios2"]["inspeccion"]["loza_techo_interior"] == {
+        "normal": False,
+        "critico": False,
+        "observaciones": "",
+        "sugerencias": "",
+    }
+    assert report["reservorios2"]["valvulas"]["desague"]["diametros"] == {
+        d: 0 for d in R2_VALVULA_DIAMETERS
+    }
+    assert report["reservorios2"]["canastilla"]["desague"]["diametros"]["14"] == 0
+    assert report["reservorios2"]["medidas"] == {
+        "diametro": "",
+        "diametro_interno": "",
+        "altura_util": "",
+        "altura_total": "",
+        "etiqueta_diametro": "DIAMETRO",
+        "etiqueta_diametro_interno": "DIAMETRO INTERNO",
+        "etiqueta_altura_util": "ALTURA UTIL",
+        "etiqueta_altura_total": "ALTURA TOTAL",
+    }
+    assert report["reservorios2"]["valvulas_totales"] == {"oper": None, "no_op": None}
+    assert report["reservorios2"]["canastilla_totales"] == {"oper": None, "no_op": None}
 
 
 def test_normalize_keeps_empty_photo_id() -> None:
@@ -58,35 +83,6 @@ def test_normalize_classic_diameters_accepts_legacy_flat_rows() -> None:
     assert list(report["valvulas"]["conduccion"]["diametros"].items()) == [
         ("2", 3), ("4", 0), ("6", 0), ("8", 0), ("10", 0), ("12", 0), ("14", 0), ("16", -2),
     ]
-
-
-def test_create_empty_report_defaults_to_clasica_with_reservorios2_block() -> None:
-    report = create_empty_report(4)
-    assert report["plantilla"] == "clasica"
-    assert report["header"]["contratista"] == ""
-    assert report["header"]["cod_infraestructura"] == ""
-    assert report["reservorios2"]["inspeccion"]["loza_techo_interior"] == {
-        "normal": False,
-        "critico": False,
-        "observaciones": "",
-        "sugerencias": "",
-    }
-    assert report["reservorios2"]["valvulas"]["desague"]["diametros"] == {
-        d: 0 for d in R2_VALVULA_DIAMETERS
-    }
-    assert report["reservorios2"]["canastilla"]["desague"]["diametros"]["14"] == 0
-    assert report["reservorios2"]["medidas"] == {
-        "diametro": "",
-        "diametro_interno": "",
-        "altura_util": "",
-        "altura_total": "",
-        "etiqueta_diametro": "DIAMETRO",
-        "etiqueta_diametro_interno": "DIAMETRO INTERNO",
-        "etiqueta_altura_util": "ALTURA UTIL",
-        "etiqueta_altura_total": "ALTURA TOTAL",
-    }
-    assert report["reservorios2"]["valvulas_totales"] == {"oper": None, "no_op": None}
-    assert report["reservorios2"]["canastilla_totales"] == {"oper": None, "no_op": None}
 
 
 def test_normalize_resolv_plantilla_desconocida_a_clasica() -> None:

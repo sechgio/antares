@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+from urllib.parse import parse_qs, urlsplit
+
 from backend.core.ubicaciones.client import _redact_url_for_log
 
 
-def test_redact_url_strips_key_query_param() -> None:
-    url = "https://maps.example/static?center=1,2&key=super-secret-key&zoom=18"
+def test_redact_url_masks_provider_credentials_and_keeps_public_params() -> None:
+    url = (
+        "https://maps.example/static?center=1,2&key=super-secret-key&zoom=18"
+        "&token=tok456&access_token=acc789&apikey=api000&api_key=api001&foo=bar"
+    )
     redacted = _redact_url_for_log(url)
-    assert "super-secret-key" not in redacted
-    assert "key=%2A%2A%2A" in redacted or "key=***" in redacted
+    for value in ("super-secret-key", "tok456", "acc789", "api000", "api001"):
+        assert value not in redacted
+    query = parse_qs(urlsplit(redacted).query)
+    for key in ("key", "token", "access_token", "apikey", "api_key"):
+        assert query[key] == ["***"]
+    assert query["foo"] == ["bar"]
 
 
 def test_redact_url_hides_geocoding_query() -> None:

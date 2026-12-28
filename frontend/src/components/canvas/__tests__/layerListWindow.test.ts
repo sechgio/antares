@@ -19,7 +19,6 @@ describe('layerVirtualWindow', () => {
     expect(window.start).toBe(0);
     expect(window.end).toBe(5);
     expect(window.scrollTop).toBe(0);
-    expect(window.end - window.start).toBeGreaterThan(0);
   });
 
   it('clamps the window to the current row count after collapsing or deleting', () => {

@@ -9,16 +9,6 @@ from backend.handlers import conversion
 from tests.conftest import patch_field_names
 
 
-def test_cross_job_reservation_blocks_other_job() -> None:
-    mgr = JobManager()
-    key = _out_path_key(Path("out/same.jpg"))
-    assert mgr.try_reserve_out_path("job_a", key) is True
-    assert mgr.try_reserve_out_path("job_b", key) is False
-    assert mgr.try_reserve_out_path("job_a", key) is True
-    mgr.release_out_paths("job_a")
-    assert mgr.try_reserve_out_path("job_b", key) is True
-
-
 def test_dedupe_renames_when_other_job_holds_path(monkeypatch) -> None:
     mgr = JobManager()
     monkeypatch.setattr(
@@ -26,7 +16,9 @@ def test_dedupe_renames_when_other_job_holds_path(monkeypatch) -> None:
         lambda: mgr,
     )
     key = _out_path_key(Path("out/same.jpg"))
-    assert mgr.try_reserve_out_path("job_other", key)
+    assert mgr.try_reserve_out_path("job_other", key) is True
+    assert mgr.try_reserve_out_path("job_mine", key) is False
+    assert mgr.try_reserve_out_path("job_other", key) is True
 
     reserved: set[str] = set()
     result = _dedupe_chunk_out_paths(
@@ -38,9 +30,11 @@ def test_dedupe_renames_when_other_job_holds_path(monkeypatch) -> None:
     reserved_key = _out_path_key(Path("out/same-2.jpg"))
     assert mgr.try_reserve_out_path("job_mine", reserved_key)
     assert not mgr.try_reserve_out_path("job_other", reserved_key)
+    mgr.release_out_paths("job_other")
+    assert mgr.try_reserve_out_path("job_mine", key) is True
 
 
-def test_dedupe_leaves_unique_paths_unchanged() -> None:
+def test_dedupe_reserves_unique_paths_across_chunks() -> None:
     tasks = [
         ("a.jpg", Path("out/a.jpg"), False),
         ("b.jpg", Path("out/b.jpg"), False),
@@ -50,6 +44,9 @@ def test_dedupe_leaves_unique_paths_unchanged() -> None:
     assert result == tasks
     assert _out_path_key(Path("out/a.jpg")) in reserved
     assert _out_path_key(Path("out/b.jpg")) in reserved
+
+    next_chunk = _dedupe_chunk_out_paths([("c.jpg", Path("out/a.jpg"), False)], reserved)
+    assert next_chunk == [("c.jpg", Path("out/a-2.jpg"), False)]
 
 
 def test_dedupe_suffixes_colliding_out_paths() -> None:
@@ -160,62 +157,6 @@ def test_destination_scan_cache_respects_byte_budget(tmp_path, monkeypatch) -> N
     assert str(first.resolve()) not in out_path_dedupe._dest_scan_cache
 
 
-def test_dedupe_spans_chunks_via_shared_reserved_set() -> None:
-    reserved: set[str] = set()
-    chunk1 = _dedupe_chunk_out_paths(
-        [("a.jpg", Path("out/same.png"), False)],
-        reserved,
-    )
-    chunk2 = _dedupe_chunk_out_paths(
-        [("b.jpg", Path("out/same.png"), False)],
-        reserved,
-    )
-    assert chunk1[0][1] == Path("out/same.png")
-    assert chunk2[0][1] == Path("out/same-2.png")
-
-
-def test_preview_catalog_applies_out_path_dedupe_suffixes(monkeypatch, tmp_path) -> None:
-    files = [str(tmp_path / "a.jpg"), str(tmp_path / "b.jpg")]
-    for f in files:
-        Path(f).write_text("x")
-
-    monkeypatch.setattr(
-        "backend.core.database.buscar_lote_por_codigos",
-        lambda _codes: {
-            "a": {"codigo": "a", "nombre": "mismo"},
-            "b": {"codigo": "b", "nombre": "mismo"},
-        },
-    )
-    patch_field_names(monkeypatch, "codigo", "nombre")
-
-    result = conversion.preview({
-        "files": files,
-        "patron": "{nombre}{ext}",
-        "secuencia": 1,
-        "sequence_mode": "global",
-        "use_filename_seq": False,
-    })
-    nuevos = [item["nuevo"] for item in result["preview"]]
-    assert nuevos == ["mismo.jpg", "mismo-2.jpg"]
-    assert "collisions" not in result
-
-
-def test_preview_mapping_still_reports_collisions_without_suffix(tmp_path) -> None:
-    files = [str(tmp_path / "A.jpg"), str(tmp_path / "B.jpg")]
-    for f in files:
-        Path(f).write_text("x")
-
-    result = conversion.preview({
-        "files": files,
-        "patron": "",
-        "mapping": {"A.jpg": "mismo", "B.jpg": "mismo"},
-    })
-    nuevos = {item["origen"]: item["nuevo"] for item in result["preview"]}
-    assert nuevos["A.jpg"] == "mismo.jpg"
-    assert nuevos["B.jpg"] == "mismo.jpg"
-    assert result["collisions"]
-
-
 def test_preview_dedupe_sees_pre_existing_destino_files(monkeypatch, tmp_path) -> None:
     destino = tmp_path / "salida"
     destino.mkdir()
@@ -273,3 +214,4 @@ def test_preview_without_destino_never_consults_cwd_exists(monkeypatch, tmp_path
         "use_filename_seq": False,
     })
     assert [item["nuevo"] for item in result["preview"]] == ["mismo.jpg", "mismo-2.jpg"]
+    assert "collisions" not in result

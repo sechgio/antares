@@ -7,18 +7,6 @@ from backend.core.agent import agent_chat
 PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
 
-def test_openai_wire_turns_images_into_image_url_parts() -> None:
-    wire = agent_chat._openai_wire(
-        [{"role": "user", "content": "revisa estas", "images": [{"media_type": "image/png", "data_b64": PNG_1X1}]}],
-        "system",
-    )
-    content = wire[1]["content"]
-    assert isinstance(content, list)
-    assert content[0] == {"type": "text", "text": "revisa estas"}
-    assert content[1]["type"] == "image_url"
-    assert content[1]["image_url"]["url"].startswith("data:image/png;base64,")
-
-
 def test_openai_wire_without_images_stays_a_plain_string() -> None:
     wire = agent_chat._openai_wire([{"role": "user", "content": "hola"}], "system")
     assert wire[1]["content"] == "hola"
@@ -35,10 +23,14 @@ def test_anthropic_wire_turns_images_into_base64_blocks() -> None:
     assert blocks[1]["source"]["data"] == PNG_1X1
 
 
-def test_sanitize_images_drops_bad_media_types_and_empty_data() -> None:
+def test_sanitize_images_keeps_only_valid_attachments() -> None:
+    valid = {"media_type": "image/png", "data_b64": PNG_1X1}
+    huge = {"media_type": "image/png", "data_b64": "A" * (agent_chat._MAX_IMAGE_B64_CHARS + 1)}
+    assert agent_chat._sanitize_images([huge]) == []
     cleaned = agent_chat._sanitize_images(
         [
-            {"media_type": "image/png", "data_b64": PNG_1X1},
+            huge,
+            valid,
             {"media_type": "application/x-sh", "data_b64": "AAAA"},
             {"media_type": "image/png", "data_b64": ""},
             {"media_type": "image/png"},
@@ -46,7 +38,7 @@ def test_sanitize_images_drops_bad_media_types_and_empty_data() -> None:
             None,
         ]
     )
-    assert [c["media_type"] for c in cleaned] == ["image/png"]
+    assert cleaned == [{"media_type": "image/png", "data_b64": PNG_1X1}]
 
 
 def test_sanitize_images_caps_the_attachment_count() -> None:
@@ -56,11 +48,6 @@ def test_sanitize_images_caps_the_attachment_count() -> None:
     assert len(cleaned) == agent_chat._MAX_IMAGES_PER_MESSAGE
 
 
-def test_sanitize_images_rejects_an_oversized_payload() -> None:
-    huge = "A" * (agent_chat._MAX_IMAGE_B64_CHARS + 1)
-    assert agent_chat._sanitize_images([{"media_type": "image/png", "data_b64": huge}]) == []
-
-
 def test_sanitize_images_handles_absent_or_non_list() -> None:
     assert agent_chat._sanitize_images(None) == []
     assert agent_chat._sanitize_images({"media_type": "image/png"}) == []
@@ -68,7 +55,7 @@ def test_sanitize_images_handles_absent_or_non_list() -> None:
 
 def test_wire_functions_keep_history_intact_with_images() -> None:
     messages: list[dict[str, Any]] = [
-        {"role": "user", "content": "haz un deck", "images": [{"media_type": "image/png", "data_b64": PNG_1X1}]},
+        {"role": "user", "content": "revisa estas", "images": [{"media_type": "image/png", "data_b64": PNG_1X1}]},
         {
             "role": "assistant",
             "content": "uso la herramienta",
@@ -78,7 +65,11 @@ def test_wire_functions_keep_history_intact_with_images() -> None:
     ]
     openai_wire = agent_chat._openai_wire(messages, "system")
     assert len(openai_wire) == 4
-    assert openai_wire[3]["role"] == "tool"
+    content = openai_wire[1]["content"]
+    assert isinstance(content, list)
+    assert content[0] == {"type": "text", "text": "revisa estas"}
+    assert content[1] == {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{PNG_1X1}"}}
+    assert openai_wire[3]["role"] == "tool" and openai_wire[3]["tool_call_id"] == "c1"
 
     anthropic_wire = agent_chat._anthropic_wire(messages)
     assert len(anthropic_wire) == 3

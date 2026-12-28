@@ -260,7 +260,7 @@ def test_dispatch_uses_heavy_scheduler_for_heavy_methods(monkeypatch) -> None:
     ]
 
 
-def test_maybe_log_ipc_timing_logs_slow_handlers(monkeypatch) -> None:
+def test_maybe_log_ipc_timing_logs_slow_handlers_and_fast_ones_in_verbose_mode(monkeypatch) -> None:
     logged: list[tuple] = []
     monkeypatch.delenv("ANTARES_IPC_TELEMETRY", raising=False)
     monkeypatch.setattr(
@@ -283,16 +283,8 @@ def test_maybe_log_ipc_timing_logs_slow_handlers(monkeypatch) -> None:
     assert fields["reason"] == "slow"
     assert "elapsed_ms" in fields["message"]
 
-
-def test_maybe_log_ipc_timing_verbose_logs_fast_handlers(monkeypatch) -> None:
-    logged: list[tuple] = []
+    logged.clear()
     monkeypatch.setenv("ANTARES_IPC_TELEMETRY", "1")
-    monkeypatch.setattr(
-        backend_main,
-        "log_event",
-        lambda _logger, level, event, **fields: logged.append((level, event, fields)),
-    )
-
     backend_main._maybe_log_ipc_timing("version", 2.0, ok=True)
     assert len(logged) == 1
     _level, event, fields = logged[0]
@@ -759,6 +751,15 @@ def test_heavy_deps_trigger_warms_only_deps_of_the_method(monkeypatch) -> None:
     backend_main._trigger_heavy_deps_warm("db_export")
     assert warmed[-1] == ("openpyxl",)
 
+    warmed.clear()
+    backend_main._trigger_heavy_deps_warm("db_clear")
+    backend_main._trigger_heavy_deps_warm("spreadsheet_get_rows")
+    backend_main._trigger_heavy_deps_warm("metodo_inexistente")
+    assert warmed == [], "métodos sin deps no deben disparar warm"
+
+    backend_main._trigger_heavy_deps_warm("canvas_export_cmyk_pdf")
+    assert warmed == [("pymupdf",)]
+
 
 def test_excel_warms_only_when_an_ot_review_starts_on_windows(monkeypatch) -> None:
     from backend.core.informes_ot import excel
@@ -781,25 +782,6 @@ def test_excel_warms_only_when_an_ot_review_starts_on_windows(monkeypatch) -> No
     worker.warm_up.side_effect = backend_main.AntaresBaseException("Excel no disponible")
     backend_main._trigger_heavy_deps_warm("informes_ot_review")
     handlers.warm_heavy_deps.assert_called_once_with(("openpyxl",))
-
-
-def test_heavy_deps_trigger_skips_methods_without_deps(monkeypatch) -> None:
-    warmed: list[tuple[str, ...]] = []
-
-    class FakeHandlers:
-        def warm_heavy_deps(self, deps: tuple[str, ...]) -> None:
-            warmed.append(deps)
-
-    monkeypatch.setattr(backend_main, "HANDLERS", FakeHandlers())
-    monkeypatch.setattr(backend_main.threading, "Thread", _ImmediateThread)
-
-    backend_main._trigger_heavy_deps_warm("db_clear")
-    backend_main._trigger_heavy_deps_warm("spreadsheet_get_rows")
-    backend_main._trigger_heavy_deps_warm("metodo_inexistente")
-    assert warmed == [], "métodos sin deps no deben disparar warm"
-
-    backend_main._trigger_heavy_deps_warm("canvas_export_cmyk_pdf")
-    assert warmed == [("pymupdf",)]
 
 
 def test_heavy_deps_mapping_covers_every_heavy_method_with_known_modules() -> None:

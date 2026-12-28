@@ -29,21 +29,11 @@ def imagen_rgba(tmp_path):
 
 
 class TestBuildSaveKwargs:
-    def test_jpeg_high_quality_omits_optimize_by_default(self) -> None:
+    def test_quality_and_jpeg_optimization(self) -> None:
         img = Image.new("RGB", (10, 10))
-        kwargs = _build_save_kwargs("JPEG", 95, False, img)
-        assert kwargs == {"quality": 95}
-        assert "optimize" not in kwargs
-
-    def test_jpeg_optimize_true_includes_optimize(self) -> None:
-        img = Image.new("RGB", (10, 10))
-        kwargs = _build_save_kwargs("JPEG", 95, False, img, optimize=True)
-        assert kwargs == {"quality": 95, "optimize": True}
-
-    def test_webp_high_quality_omits_optimize(self) -> None:
-        img = Image.new("RGB", (10, 10))
-        kwargs = _build_save_kwargs("WEBP", 95, False, img)
-        assert kwargs == {"quality": 95}
+        assert _build_save_kwargs("JPEG", 95, False, img) == {"quality": 95}
+        assert _build_save_kwargs("JPEG", 95, False, img, optimize=True) == {"quality": 95, "optimize": True}
+        assert _build_save_kwargs("WEBP", 95, False, img) == {"quality": 95}
 
 
 class TestObtenerFormatos:
@@ -55,19 +45,12 @@ class TestObtenerFormatos:
 
 
 class TestConvertirImagen:
-    def test_convierte_png_a_jpeg(self, imagen_rgb, tmp_path) -> None:
-        salida = tmp_path / "salida.jpg"
-        resultado = convertir_imagen(imagen_rgb, salida, "JPEG", calidad=90)
-        assert resultado == salida
-        assert salida.exists()
-        with Image.open(salida) as img:
-            assert img.format == "JPEG"
-
     def test_convierte_rgba_a_jpeg_con_fondo_blanco(self, imagen_rgba, tmp_path) -> None:
         salida = tmp_path / "salida.jpg"
         convertir_imagen(imagen_rgba, salida, "JPEG")
         with Image.open(salida) as img:
             assert img.mode == "RGB"
+            assert img.getpixel((50, 50)) == pytest.approx((127, 255, 127), abs=2)
 
     def test_redimensiona(self, imagen_rgb, tmp_path) -> None:
         salida = tmp_path / "salida.jpg"
@@ -106,33 +89,19 @@ class TestConvertirImagen:
             return original(source)
 
         monkeypatch.setattr(converter.ImageOps, "exif_transpose", spy)
+        save_calls = _spy_on_save(monkeypatch)
         convertir_imagen(origen, salida, "JPEG")
         assert calls, "exif_transpose must run when Orientation requires transpose"
+        assert save_calls, "oriented source must re-encode (bake pixels)"
         with Image.open(salida) as out:
             assert out.size == (10, 20)
 
-    def test_skips_exif_transpose_when_upright(self, tmp_path, monkeypatch) -> None:
-        from backend.core import converter
-
-        origen = tmp_path / "upright.jpg"
-        Image.new("RGB", (20, 10), color=(255, 0, 0)).save(origen, "JPEG")
-        salida = tmp_path / "out.jpg"
-
-        calls: list[bool] = []
-
-        def spy(source: Image.Image) -> Image.Image | None:
-            calls.append(True)
-            return source
-
-        monkeypatch.setattr(converter.ImageOps, "exif_transpose", spy)
-        convertir_imagen(origen, salida, "JPEG")
-        assert not calls, "exif_transpose must be skipped for upright images"
-        assert salida.exists()
-
-    def test_calidad_limitada_rango(self, imagen_rgb, tmp_path) -> None:
+    def test_calidad_limitada_rango(self, imagen_rgb, tmp_path, monkeypatch) -> None:
         salida = tmp_path / "salida.jpg"
+        calls = _spy_on_save(monkeypatch)
         convertir_imagen(imagen_rgb, salida, "JPEG", calidad=150)
         assert salida.exists()
+        assert calls[0]["quality"] == 100
 
     def test_archivo_no_existe(self, tmp_path) -> None:
         with pytest.raises(FileNotFoundError):
@@ -180,6 +149,8 @@ class TestConvertirImagen:
         resultado = convertir_imagen(imagen_rgb, salida, "JPEG", calidad=90)
         assert resultado == salida
         assert salida.exists()
+        with Image.open(salida) as img:
+            assert img.format == "JPEG"
         assert not list(tmp_path.glob("*.antares-tmp"))
         assert len(replace_calls) == 1
         src, dst = replace_calls[0]
@@ -188,25 +159,6 @@ class TestConvertirImagen:
         assert src_path.name.endswith(".antares-tmp")
         assert src_path.name != salida.name
         assert Path(dst) == salida
-
-    def test_ensure_dir_false_writes_when_parent_exists(self, imagen_rgb, tmp_path, monkeypatch) -> None:
-        out_dir = tmp_path / "already_there"
-        out_dir.mkdir()
-        salida = out_dir / "out.jpg"
-
-        mkdir_calls: list[Path] = []
-        real_mkdir = Path.mkdir
-
-        def tracking_mkdir(self, *args, **kwargs):
-            mkdir_calls.append(self)
-            return real_mkdir(self, *args, **kwargs)
-
-        monkeypatch.setattr(Path, "mkdir", tracking_mkdir)
-
-        resultado = convertir_imagen(imagen_rgb, salida, "JPEG", ensure_dir=False)
-        assert resultado == salida
-        assert salida.exists()
-        assert salida.parent not in mkdir_calls
 
     def test_animated_gif_converts_only_first_frame(self, tmp_path) -> None:
         f0 = Image.new("RGB", (8, 8), (255, 0, 0))
@@ -237,7 +189,7 @@ def _spy_on_save(monkeypatch) -> list:
     real_save = Image.Image.save
 
     def spy_save(self, *args, **kwargs):
-        save_calls.append(1)
+        save_calls.append(kwargs)
         return real_save(self, *args, **kwargs)
 
     monkeypatch.setattr(Image.Image, "save", spy_save)
@@ -252,146 +204,86 @@ class TestFastCopy:
         img.save(ruta, "JPEG", quality=quality)
         return ruta
 
-    def test_copia_byte_identica_jpeg_mismo_formato(self, tmp_path, monkeypatch) -> None:
-
+    @pytest.mark.parametrize("formato", ["JPEG", "JPG"])
+    def test_copia_jpeg_sin_rotar_ni_recodificar(self, tmp_path, monkeypatch, formato) -> None:
+        from PIL import ImageOps
 
         origen = self._make_jpeg(tmp_path)
         salida = tmp_path / "out.jpg"
 
+        def unexpected_transpose(*args, **kwargs):
+            pytest.fail("Una imagen sin orientación EXIF no requiere transposición")
+
+        monkeypatch.setattr(ImageOps, "exif_transpose", unexpected_transpose)
         save_calls = _spy_on_save(monkeypatch)
-        convertir_imagen(origen, salida, "JPEG", calidad=95)
-        assert not save_calls, "fast-path must skip re-encode"
-        assert salida.read_bytes() == origen.read_bytes()
-
-    def test_copia_byte_identica_con_alias_jpg(self, tmp_path, monkeypatch) -> None:
-
-
-        origen = self._make_jpeg(tmp_path, name="src.jpg")
-        salida = tmp_path / "out.jpg"
-        save_calls = _spy_on_save(monkeypatch)
-        convertir_imagen(origen, salida, "JPG", calidad=95)
+        convertir_imagen(origen, salida, formato, calidad=95)
         assert not save_calls
         assert salida.read_bytes() == origen.read_bytes()
 
-    def test_no_fast_path_cuando_calidad_baja(self, tmp_path, monkeypatch) -> None:
-
-
-        origen = self._make_jpeg(tmp_path, quality=95)
+    @pytest.mark.parametrize(("options", "size"), [
+        ({"calidad": 80}, (64, 48)),
+        ({"calidad": 95, "resize": (32, 24)}, (32, 24)),
+        ({"calidad": 95, "optimize": True}, (64, 48)),
+    ], ids=["quality", "resize", "optimize"])
+    def test_jpeg_options_require_reencoding(self, tmp_path, monkeypatch, options, size) -> None:
+        origen = self._make_jpeg(tmp_path)
         salida = tmp_path / "out.jpg"
         save_calls = _spy_on_save(monkeypatch)
-        convertir_imagen(origen, salida, "JPEG", calidad=80)
-        assert save_calls, "quality < 95 must re-encode"
+        convertir_imagen(origen, salida, "JPEG", **options)
+        assert save_calls
         assert salida.read_bytes() != origen.read_bytes()
-
-    def test_no_fast_path_con_resize(self, tmp_path, monkeypatch) -> None:
-
-
-        origen = self._make_jpeg(tmp_path)
-        salida = tmp_path / "out.jpg"
-        save_calls = _spy_on_save(monkeypatch)
-        convertir_imagen(origen, salida, "JPEG", calidad=95, resize=(32, 24))
-        assert save_calls, "resize must re-encode"
         with Image.open(salida) as out:
-            assert out.size == (32, 24)
+            assert out.size == size
 
-    def test_no_fast_path_con_optimize(self, tmp_path, monkeypatch) -> None:
-
-
-        origen = self._make_jpeg(tmp_path)
-        salida = tmp_path / "out.jpg"
-        save_calls = _spy_on_save(monkeypatch)
-        convertir_imagen(origen, salida, "JPEG", calidad=95, optimize=True)
-        assert save_calls, "optimize=True must re-encode"
-
-    def test_no_fast_path_con_exif_y_keep_exif_false(self, tmp_path, monkeypatch) -> None:
-
-
+    def test_keep_exif_controls_lossless_copy(self, tmp_path, monkeypatch) -> None:
         origen = tmp_path / "con_exif.jpg"
         img = Image.new("RGB", (10, 10))
         exif = img.getexif()
         exif[0x010F] = "TestMake"
         img.save(origen, "JPEG", exif=exif)
         with Image.open(origen) as src:
-            assert src.getexif(), "fixture must carry parseable EXIF"
-        salida = tmp_path / "out.jpg"
+            assert src.getexif()[0x010F] == "TestMake"
+
         save_calls = _spy_on_save(monkeypatch)
-        convertir_imagen(origen, salida, "JPEG", calidad=95, keep_exif=False)
-        assert save_calls, "EXIF strip contract requires re-encode"
-        with Image.open(salida) as out:
+        kept = tmp_path / "kept.jpg"
+        convertir_imagen(origen, kept, "JPEG", calidad=95, keep_exif=True)
+        assert not save_calls
+        assert kept.read_bytes() == origen.read_bytes()
+        with Image.open(kept) as out:
+            assert out.getexif()[0x010F] == "TestMake"
+
+        stripped = tmp_path / "stripped.jpg"
+        convertir_imagen(origen, stripped, "JPEG", calidad=95, keep_exif=False)
+        assert save_calls
+        with Image.open(stripped) as out:
             assert "exif" not in out.info
 
-    def test_fast_path_con_exif_y_keep_exif_true(self, tmp_path, monkeypatch) -> None:
-
-
-        origen = tmp_path / "con_exif.jpg"
-        img = Image.new("RGB", (10, 10))
-        exif = img.getexif()
-        exif[0x010F] = "TestMake"
-        img.save(origen, "JPEG", exif=exif)
-        with Image.open(origen) as src:
-            assert src.getexif(), "fixture must carry parseable EXIF"
-        salida = tmp_path / "out.jpg"
+    def test_png_copy_requires_matching_format(self, imagen_rgb, tmp_path, monkeypatch) -> None:
         save_calls = _spy_on_save(monkeypatch)
-        convertir_imagen(origen, salida, "JPEG", calidad=95, keep_exif=True)
+        png = tmp_path / "out.png"
+        convertir_imagen(imagen_rgb, png, "PNG", calidad=95)
         assert not save_calls
-        with Image.open(salida) as out:
-            assert "exif" in out.info
-        assert salida.read_bytes() == origen.read_bytes()
+        assert png.read_bytes() == imagen_rgb.read_bytes()
 
-    def test_no_fast_path_con_orientacion(self, tmp_path, monkeypatch) -> None:
-
-
-        origen = tmp_path / "oriented.jpg"
-        img = Image.new("RGB", (20, 10), color=(255, 0, 0))
-        exif = img.getexif()
-        exif[0x0112] = 6
-        img.save(origen, "JPEG", exif=exif)
-        salida = tmp_path / "out.jpg"
-
-        save_calls = _spy_on_save(monkeypatch)
-        convertir_imagen(origen, salida, "JPEG", calidad=95)
-        assert save_calls, "oriented source must re-encode (bake pixels)"
-        with Image.open(salida) as out:
-            assert out.size == (10, 20)
-
-    def test_no_fast_path_png_a_jpeg(self, tmp_path, monkeypatch) -> None:
-
-
-        origen = tmp_path / "src.png"
-        Image.new("RGB", (10, 10), color=(1, 2, 3)).save(origen)
-        salida = tmp_path / "out.jpg"
-        save_calls = _spy_on_save(monkeypatch)
-        convertir_imagen(origen, salida, "JPEG", calidad=95)
+        convertir_imagen(imagen_rgb, tmp_path / "out.jpg", "JPEG", calidad=95)
         assert save_calls
 
-    def test_fast_path_png_a_png(self, tmp_path, monkeypatch) -> None:
 
+@pytest.mark.parametrize(("operation", "name", "args"), [
+    (convertir_imagen, "out.jpg", ("JPEG",)),
+    (copiar_archivo, "copied.png", ()),
+])
+def test_ensure_dir_false_skips_mkdir(imagen_rgb, tmp_path, monkeypatch, operation, name, args) -> None:
+    destino = tmp_path / "existing" / name
+    destino.parent.mkdir()
+    mkdir_calls: list[Path] = []
+    real_mkdir = Path.mkdir
 
-        origen = tmp_path / "src.png"
-        Image.new("RGB", (10, 10), color=(1, 2, 3)).save(origen)
-        salida = tmp_path / "out.png"
-        save_calls = _spy_on_save(monkeypatch)
-        convertir_imagen(origen, salida, "PNG", calidad=95)
-        assert not save_calls
-        assert salida.read_bytes() == origen.read_bytes()
+    def tracking_mkdir(self, *args, **kwargs):
+        mkdir_calls.append(self)
+        return real_mkdir(self, *args, **kwargs)
 
-
-class TestCopiarArchivo:
-    def test_ensure_dir_false_skips_mkdir(self, imagen_rgb, tmp_path, monkeypatch) -> None:
-        out_dir = tmp_path / "copy_dest"
-        out_dir.mkdir()
-        destino = out_dir / "copied.png"
-
-        mkdir_calls: list[Path] = []
-        real_mkdir = Path.mkdir
-
-        def tracking_mkdir(self, *args, **kwargs):
-            mkdir_calls.append(self)
-            return real_mkdir(self, *args, **kwargs)
-
-        monkeypatch.setattr(Path, "mkdir", tracking_mkdir)
-
-        resultado = copiar_archivo(imagen_rgb, destino, ensure_dir=False)
-        assert resultado == destino
-        assert destino.exists()
-        assert destino.parent not in mkdir_calls
+    monkeypatch.setattr(Path, "mkdir", tracking_mkdir)
+    assert operation(imagen_rgb, destino, *args, ensure_dir=False) == destino
+    assert destino.is_file()
+    assert destino.parent not in mkdir_calls

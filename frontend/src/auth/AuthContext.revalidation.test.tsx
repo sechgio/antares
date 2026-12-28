@@ -132,27 +132,7 @@ describe('AuthProvider session revalidation', () => {
     expect(result.current.user).toBeNull();
   });
 
-  it('revalidates the session on window focus and signs out a newly disabled profile', async () => {
-    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
-
-    await waitFor(() => {
-      expect(result.current.user?.id).toBe('u1');
-    });
-
-    mockProfile({ display_name: 'A', is_admin: false, is_disabled: true });
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'));
-      await Promise.resolve();
-    });
-
-    await waitFor(() => {
-      expect(result.current.user).toBeNull();
-    });
-    expect(supabase!.auth.signOut).toHaveBeenCalled();
-    expect(result.current.error).toMatch(/desactivad/i);
-  });
-
-  it('revalidates the session when the profile channel reports CHANNEL_ERROR', async () => {
+  it.each(['focus', 'CHANNEL_ERROR'])('revalidates on %s and signs out a newly disabled profile', async (event) => {
     let statusCallback: ((status: string) => void) | null = null;
     const channel = {
       on: vi.fn().mockReturnThis(),
@@ -172,14 +152,17 @@ describe('AuthProvider session revalidation', () => {
 
     mockProfile({ display_name: 'A', is_admin: false, is_disabled: true });
     await act(async () => {
-      statusCallback?.('CHANNEL_ERROR');
+      if (event === 'focus') window.dispatchEvent(new Event('focus'));
+      else statusCallback?.('CHANNEL_ERROR');
       await Promise.resolve();
     });
 
     await waitFor(() => {
       expect(result.current.user).toBeNull();
     });
-    expect(supabase!.auth.signOut).toHaveBeenCalled();
+    expect(supabase!.auth.getSession).toHaveBeenCalledTimes(2);
+    expect(supabase!.from).toHaveBeenCalledTimes(2);
+    expect(supabase!.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
     expect(result.current.error).toMatch(/desactivad/i);
   });
 

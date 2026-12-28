@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from backend.core.jobs import DEFAULT_JOB_ID, Job, JobManager, resolve_job_id
 from backend.core.state import ProcessState
 
@@ -32,6 +34,10 @@ class TestProcessState:
 
 class TestJob:
     def test_to_dict_returns_summary(self):
+        idle = Job(id="idle", job_type="conversion").to_dict()
+        assert idle["running"] is False
+        assert idle["progress"] == 0
+
         state = ProcessState(running=True, progress=42, total=100, ok_count=5, err_count=1)
         job = Job(id="test_job", job_type="conversion", state=state)
         d = job.to_dict()
@@ -68,23 +74,14 @@ class TestJob:
         assert status["params"]["destino"] == "C:/out"
         del mgr._jobs["status_slim"]
 
-    def test_to_dict_shows_not_running_by_default(self):
-        job = Job(id="idle", job_type="conversion")
-        d = job.to_dict()
-        assert d["running"] is False
-        assert d["progress"] == 0
-
 
 class TestJobManager:
-    def test_cancel_nonexistent_job(self):
+    def test_missing_job_cannot_be_cancelled(self):
         mgr = JobManager()
+        assert mgr.get_job("nonexistent") is None
         result = mgr.cancel_job("nonexistent")
         assert result["cancelled"] is False
         assert result["reason"] == "job_not_found"
-
-    def test_get_nonexistent_job(self):
-        mgr = JobManager()
-        assert mgr.get_job("nope") is None
 
     def test_cleanup_preserves_default_job(self):
         mgr = JobManager()
@@ -105,48 +102,29 @@ class TestJobManager:
         assert removed == 3
         assert len(mgr._jobs) == 2
 
-    def test_slim_completed_job_keeps_only_status_allowlist(self):
-        files = [f"C:/tmp/{i}.jpg" for i in range(50)]
+    @pytest.mark.parametrize(("count", "formato"), [(50, "JPEG"), (75, "jpg")])
+    def test_completed_job_preserves_only_status_fields(self, monkeypatch, count, formato):
+        from backend.core.jobs import get_job_manager
+        from backend.handlers.conversion import process_status
+
         job = Job(
             id="slim_allowlist",
             job_type="conversion",
             params={
-                "files": files,
+                "files": [f"C:/tmp/{i}.jpg" for i in range(count)],
                 "destino": "C:/out",
-                "formato": "JPEG",
+                "formato": formato,
                 "mapping": {str(i): f"col_{i}" for i in range(100)},
                 "rename_patterns": ["a", "b", "c"],
                 "extra_blob": "x" * 10_000,
             },
         )
         JobManager._slim_completed_job(job)
-        assert set(job.params) == {"file_count", "destino", "formato", "files"}
-        assert job.params["files"] == []
-        assert job.params["file_count"] == 50
-        assert job.params["destino"] == "C:/out"
-        assert job.params["formato"] == "JPEG"
+        expected = {"file_count": count, "destino": "C:/out", "formato": formato}
+        assert job.params == {**expected, "files": []}
 
-    def test_process_status_uses_stored_file_count_after_slim(self):
-        from backend.core.jobs import get_job_manager
-        from backend.handlers.conversion import process_status
-
-        files = [f"C:/tmp/{i}.jpg" for i in range(75)]
-        job = Job(
-            id="status_after_slim",
-            job_type="conversion",
-            params={"files": files, "destino": "C:/out", "formato": "jpg"},
-        )
-        JobManager._slim_completed_job(job)
-        mgr = get_job_manager()
-        mgr._jobs["status_after_slim"] = job
-        try:
-            status = process_status({"job_id": "status_after_slim"})
-            assert status["params"]["file_count"] == 75
-            assert status["params"]["destino"] == "C:/out"
-            assert status["params"]["formato"] == "jpg"
-            assert "files" not in (status.get("params") or {})
-        finally:
-            del mgr._jobs["status_after_slim"]
+        monkeypatch.setitem(get_job_manager()._jobs, job.id, job)
+        assert process_status({"job_id": job.id})["params"] == expected
 
     def test_create_job_slims_params_after_finish(self):
         import time

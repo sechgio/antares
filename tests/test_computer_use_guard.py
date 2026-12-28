@@ -28,16 +28,20 @@ def test_mouse_breaks_lease_ignora_movimiento_e_inyectado():
 
 
 class _FakeUser32:
-    def __init__(self, hooks_ok: bool = True):
-        self.calls = {"hook": 0, "unhook": 0}
-        self._hooks_ok = hooks_ok
+    def __init__(self, *, failed_hook=None, fail_first_removal=False):
+        self.failed_hook = failed_hook
+        self.fail_first_removal = fail_first_removal
+        self.hooks = []
+        self.removed = []
 
-    def SetWindowsHookExW(self, *_args):
-        self.calls["hook"] += 1
-        return 7 if self._hooks_ok else 0
+    def SetWindowsHookExW(self, kind, *_args):
+        self.hooks.append(kind)
+        return 0 if self.failed_hook in (0, len(self.hooks)) else 100 + len(self.hooks)
 
-    def UnhookWindowsHookEx(self, *_args):
-        self.calls["unhook"] += 1
+    def UnhookWindowsHookEx(self, handle):
+        self.removed.append(handle)
+        if self.fail_first_removal and len(self.removed) == 1:
+            raise OSError("private")
         return 1
 
     def CallNextHookEx(self, *_args):
@@ -48,8 +52,9 @@ class _FakeUser32:
 
 
 @pytest.mark.windows_only(reason="Callbacks de hooks Win32 mediante ctypes.WINFUNCTYPE")
-def test_guard_instala_y_desinstala_los_dos_hooks(monkeypatch):
-    fake = _FakeUser32()
+@pytest.mark.parametrize("fail_first", [False, True], ids=["normal", "fallo-al-retirar"])
+def test_guard_retira_ambos_hooks_incluso_si_falla_el_primero(monkeypatch, caplog, fail_first):
+    fake = _FakeUser32(fail_first_removal=fail_first)
     monkeypatch.setattr(input_guard, "_user32", lambda: fake)
     guard = input_guard.InputGuard()
     guard.begin()
@@ -57,26 +62,9 @@ def test_guard_instala_y_desinstala_los_dos_hooks(monkeypatch):
         assert guard.broken is False
     finally:
         guard.end()
-    assert fake.calls == {"hook": 2, "unhook": 2}
-
-
-@pytest.mark.windows_only(reason="Callbacks de hooks Win32 mediante ctypes.WINFUNCTYPE")
-def test_guard_limpia_el_segundo_hook_si_falla_el_primero(monkeypatch, caplog):
-    fake = _FakeUser32()
-
-    def unhook(*_args):
-        fake.calls["unhook"] += 1
-        if fake.calls["unhook"] == 1:
-            raise OSError("private")
-        return 1
-
-    monkeypatch.setattr(fake, "UnhookWindowsHookEx", unhook)
-    monkeypatch.setattr(input_guard, "_user32", lambda: fake)
-    guard = input_guard.InputGuard()
-    guard.begin()
-    guard.end()
-    assert fake.calls["unhook"] == 2
-    assert "hook de entrada" in caplog.text
+    assert sorted(fake.hooks) == [13, 14]
+    assert sorted(fake.removed) == [101, 102]
+    assert ("hook de entrada" in caplog.text) is fail_first
     assert "private" not in caplog.text
 
 
@@ -89,22 +77,17 @@ def test_guard_rechaza_sin_windows(monkeypatch):
 
 
 @pytest.mark.windows_only(reason="Callbacks de hooks Win32 mediante ctypes.WINFUNCTYPE")
-@pytest.mark.parametrize("failed_hook", [0, 1, 2])
-def test_guard_rechaza_hooks_fallidos_y_limpia_instalaciones_parciales(monkeypatch, failed_hook):
-    fake = _FakeUser32()
-
-    def install(*_args):
-        fake.calls["hook"] += 1
-        return 0 if failed_hook in (0, fake.calls["hook"]) else 7
-
-    monkeypatch.setattr(fake, "SetWindowsHookExW", install)
+@pytest.mark.parametrize(("failed_hook", "expected_removed"), [(0, []), (1, [102]), (2, [101])])
+def test_guard_rechaza_hooks_fallidos_y_limpia_instalaciones_parciales(monkeypatch, failed_hook, expected_removed):
+    fake = _FakeUser32(failed_hook=failed_hook)
     monkeypatch.setattr(input_guard, "_user32", lambda: fake)
     guard = input_guard.InputGuard()
     try:
         with pytest.raises(DriverRefused):
             guard.begin()
         assert guard.broken is True
-        assert fake.calls["unhook"] == (0 if failed_hook == 0 else 1)
+        assert sorted(fake.hooks) == [13, 14]
+        assert fake.removed == expected_removed
     finally:
         guard.end()
 
@@ -169,17 +152,14 @@ def _preparar_entorno(monkeypatch, order, elevated: bool = False):
     return guard
 
 
-def test_perform_action_envuelve_la_accion_en_lease_y_devuelve_rect(monkeypatch):
+def test_perform_action_solo_ejecuta_con_lease_intacto(monkeypatch):
     order: list[str] = []
-    _preparar_entorno(monkeypatch, order)
+    guard = _preparar_entorno(monkeypatch, order)
     result = driver.perform_action("w1", "click", "e0", {"button": "left"})
     assert order == ["begin", "action", "end"]
     assert result["window_rect"] == [10, 20, 300, 200]
 
-
-def test_perform_action_rechaza_si_el_lease_se_rompio(monkeypatch):
-    order: list[str] = []
-    guard = _preparar_entorno(monkeypatch, order)
+    order.clear()
     guard.broken = True
     with pytest.raises(DriverRefused, match="entrada física"):
         driver.perform_action("w1", "click", "e0", {})
@@ -260,30 +240,22 @@ class _ContextCache:
         return self._element
 
 
-def test_approval_context_describe_ventana_y_elemento(monkeypatch):
+@pytest.mark.parametrize(("process", "title", "role", "name", "expected"), [
+    ("notepad.exe", "Sin título - Bloc de notas", "Edit", "Búsqueda", "Edit «Búsqueda»"),
+    ("calc.exe", "Calculadora", "Button", "", "Button"),
+])
+def test_approval_context_describe_ventana_y_elemento(monkeypatch, process, title, role, name, expected):
     monkeypatch.setattr(driver, "_CACHE", _ContextCache(
-        window={"process": "notepad.exe", "title": "Sin título - Bloc de notas"},
-        element={"role": "Edit", "name": "Búsqueda"},
+        window={"process": process, "title": title},
+        element={"role": role, "name": name},
     ))
-    info = driver.approval_context({"window_id": "w1a2b", "element_id": "e3"})
-    assert info == {"app": "notepad.exe", "window": "Sin título - Bloc de notas", "element": "Edit «Búsqueda»"}
+    info = driver.approval_context({"window_id": "w1", "element_id": "e3"})
+    assert info == {"app": process, "window": title, "element": expected}
 
 
-def test_approval_context_elemento_sin_nombre(monkeypatch):
-    monkeypatch.setattr(driver, "_CACHE", _ContextCache(
-        window={"process": "calc.exe", "title": "Calculadora"},
-        element={"role": "Button", "name": ""},
-    ))
-    assert driver.approval_context({"window_id": "w1", "element_id": "e1"}) == {
-        "app": "calc.exe", "window": "Calculadora", "element": "Button"}
-
-
-def test_approval_context_responde_al_alias_de_app(monkeypatch):
-    assert driver.approval_context({"app": "Notepad"}) == {"app": "notepad.exe"}
-
-
-def test_approval_context_vacio_si_no_hay_nada_conocido(monkeypatch):
+def test_approval_context_sin_ventana_conocida_solo_resuelve_el_alias(monkeypatch):
     monkeypatch.setattr(driver, "_CACHE", _ContextCache())
+    assert driver.approval_context({"app": "Notepad"}) == {"app": "notepad.exe"}
     assert driver.approval_context({"window_id": "wf", "element_id": "e9"}) == {}
     assert driver.approval_context({}) == {}
 
@@ -315,7 +287,8 @@ def test_action_keeps_observed_identity_and_rechecks_password(monkeypatch, curre
         driver.perform_action("w1", "set_value", "e0", {"value": "texto"})
         assert selected == ["save"]
     else:
-        with pytest.raises((DriverError, DriverRefused)):
+        error, reason = (DriverRefused, "contraseña") if current[0].get("is_password") else (DriverError, "obsoleto")
+        with pytest.raises(error, match=reason):
             driver.perform_action("w1", "set_value", "e0", {"value": "texto"})
         assert selected == []
 

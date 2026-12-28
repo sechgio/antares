@@ -43,29 +43,17 @@ describe('measureGuideDistances', () => {
   });
 
   it('mide al borde de objeto más cercano a cada lado de la guía', () => {
-    const box = rect(10, 20, 30, 40);
-    const labels = measureGuideDistances('x', 50, [box], PAGE);
-    const objLeft = labels.find((l) => l.id === 'guide-object-left')!;
-    expect(objLeft.x1).toBe(40);
-    expect(objLeft.x2).toBe(50);
-    expect(objLeft.valueMm).toBe(10);
-    expect(objLeft.y).toBe(40);
-  });
-
-  it('con varias cajas elige el borde más cercano', () => {
-    const near = rect(30, 0, 10, 10);
     const far = rect(0, 0, 10, 10);
-    const labels = measureGuideDistances('x', 50, [far, near], PAGE);
-    expect(labels.find((l) => l.id === 'guide-object-left')!.valueMm).toBe(10);
-  });
-
-  it('caja a la derecha de la guía produce guide-object-right', () => {
-    const box = rect(80, 5, 20, 20);
-    const labels = measureGuideDistances('x', 50, [box], PAGE);
-    const objRight = labels.find((l) => l.id === 'guide-object-right')!;
-    expect(objRight.x1).toBe(50);
-    expect(objRight.x2).toBe(80);
-    expect(objRight.valueMm).toBe(30);
+    const left = rect(10, 20, 30, 40);
+    const right = rect(80, 5, 20, 20);
+    const fromLeft = measureGuideDistances('x', 50, [far, left], PAGE);
+    const fromRight = measureGuideDistances('x', 50, [right], PAGE);
+    expect(fromLeft.find((l) => l.id === 'guide-object-left')).toMatchObject({
+      x1: 40, x2: 50, valueMm: 10, y: 40,
+    });
+    expect(fromRight.find((l) => l.id === 'guide-object-right')).toMatchObject({
+      x1: 50, x2: 80, valueMm: 30,
+    });
   });
 });
 
@@ -89,16 +77,15 @@ describe('measureSelectionGaps', () => {
     expect(ids).toContain('page-bottom');
   });
 
-  it('mide hueco horizontal solo con cajas que solapan en Y', () => {
+  it('mide ambos huecos horizontales solo con cajas que solapan en Y', () => {
     const sel = rect(50, 50, 20, 20);
     const aligned = rect(100, 55, 20, 20);
-    const offAxis = rect(100, 200, 20, 20);
-    const labels = measureSelectionGaps(sel, [aligned, offAxis], PAGE);
-    const obj = labels.find((l) => l.id === 'obj-right')!;
-    expect(obj.valueMm).toBe(30);
-    expect(obj.x1).toBe(70);
-    expect(obj.x2).toBe(100);
-    expect(labels.filter((l) => l.id.startsWith('obj-x-') && l.id.includes('200'))).toEqual([]);
+    const left = rect(20, 50, 20, 20);
+    const offAxis = rect(80, 200, 10, 20);
+    const labels = measureSelectionGaps(sel, [aligned, offAxis, left], PAGE);
+    expect(labels.find((l) => l.id === 'obj-left')?.valueMm).toBe(10);
+    expect(labels.find((l) => l.id === 'obj-right')).toMatchObject({ x1: 70, x2: 100, valueMm: 30 });
+    expect(labels.filter((l) => l.id.startsWith('obj-'))).toHaveLength(2);
   });
 
   it('mide hueco vertical entre selección y caja debajo', () => {
@@ -128,25 +115,10 @@ describe('measureHoverGap', () => {
     );
   });
 
-  it('target separado a la derecha produce hover-x con el gap', () => {
-    const sel = rect(50, 50, 20, 20);
-    const target = rect(100, 50, 20, 20);
-    const labels = measureHoverGap(sel, target, PAGE);
-    const gap = labels.find((l) => l.id === 'hover-x')!;
-    expect(gap.valueMm).toBe(30);
-    expect(gap.x1).toBe(70);
-    expect(gap.x2).toBe(100);
+  it.each([[50, 100], [100, 50]])('mide hover-x desde %i hasta %i sin hueco vertical', (x, targetX) => {
+    const labels = measureHoverGap(rect(x, 50, 20, 20), rect(targetX, 50, 20, 20), PAGE);
+    expect(labels.find((l) => l.id === 'hover-x')).toMatchObject({ x1: 70, x2: 100, valueMm: 30 });
     expect(labels.find((l) => l.id === 'hover-y')).toBeUndefined();
-  });
-
-  it('target separado a la izquierda invierte los extremos', () => {
-    const sel = rect(100, 50, 20, 20);
-    const target = rect(50, 50, 20, 20);
-    const labels = measureHoverGap(sel, target, PAGE);
-    const gap = labels.find((l) => l.id === 'hover-x')!;
-    expect(gap.x1).toBe(70);
-    expect(gap.x2).toBe(100);
-    expect(gap.valueMm).toBe(30);
   });
 
   it('target solapado en X emite deltas de bordes en vez de gap', () => {
@@ -163,6 +135,7 @@ describe('measureHoverGap', () => {
     const target = rect(50, 110, 20, 20);
     const labels = measureHoverGap(sel, target, PAGE);
     const gap = labels.find((l) => l.id === 'hover-y')!;
+    expect(labels.filter((l) => l.axis === 'x')).toHaveLength(0);
     expect(gap.valueMm).toBe(40);
     expect(gap.y1).toBe(70);
     expect(gap.y2).toBe(110);

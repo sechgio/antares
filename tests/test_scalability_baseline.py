@@ -92,16 +92,17 @@ def test_measurement_records_bounded_errors_and_partial_results_without_error_te
     assert "do-not-serialize" not in json.dumps(result)
 
 
-def test_serialization_is_json_safe_and_preserves_metadata() -> None:
+def test_serialization_preserves_metadata_and_stays_bounded_without_a_full_run() -> None:
     collector = MetricCollector("images", "10x")
-    collector.observe(duration_ms=1.25)
+    collector.observe(duration_ms=1.25, ipc_bytes=0, request_count=1)
     payload = serialize_result(
-        fixtures=generate_fixtures("10x", seed=1),
+        fixtures=generate_fixtures("10x", seed=3),
         measurements=[collector.finish(peak_rss_bytes=99)],
         metadata={"python": "3.14-test", "machine": "synthetic"},
     )
 
-    encoded = json.dumps(payload, sort_keys=True)
+    encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
+    assert len(encoded) < 64 * 1024 * 1024
     decoded = json.loads(encoded)
     assert decoded["metadata"]["machine"] == "synthetic"
     assert decoded["measurements"][0]["scale"] == "10x"
@@ -152,19 +153,6 @@ def test_offline_baseline_executes_all_named_scenarios_with_representative_fixtu
     assert payloads["canvas_sync"]["next_revision"] == 2
     assert payloads["espacios"]["assignee"]["display_name"] == "Synthetic User 0000"
     assert payloads["autoimg"]["source_checksum"] == "synthetic-checksum-017-0000"
-
-
-def test_serialized_payload_stays_bounded_without_the_full_baseline_run() -> None:
-    collector = MetricCollector("images", "10x")
-    collector.observe(duration_ms=1.0, ipc_bytes=0, request_count=1)
-    result = serialize_result(
-        fixtures=generate_fixtures("10x", seed=3),
-        measurements=[collector.finish(peak_rss_bytes=64)],
-        metadata={"machine": "synthetic"},
-    )
-
-    encoded = json.dumps(result, sort_keys=True).encode("utf-8")
-    assert len(encoded) < 64 * 1024 * 1024
 
 
 @pytest.mark.slow

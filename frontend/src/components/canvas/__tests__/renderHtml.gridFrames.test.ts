@@ -74,63 +74,33 @@ function styleOf(html: string, layerId: string): string {
 }
 
 describe('renderHtml grid frames (Generar preview/export)', () => {
-  it('preset grid keeps its panel frame in export (no images)', () => {
-    const doc = docWithPresetGrid();
-    const gridId = doc.layers.find((l) => l.type === 'grid')!.id;
-    const html = renderMultiPageHtml(
-      doc,
-      { data: {}, images: [], logoLeft: null, logoRight: null },
-      { forScreen: true },
-    );
-    const gridStyle = styleOf(html, gridId);
-    expect(gridStyle).toContain('border:2px solid #333333');
-  });
-
-  it('keeps both the panel frame and the slot stroke when preset slots are filled', () => {
+  it('preserves the preset frame and slot paint before and after filling', () => {
     const doc = docWithPresetGrid();
     const grid = doc.layers.find((l) => l.type === 'grid')!;
     const slot = doc.layers.find((l) => l.type === 'imageSlot' && l.meta?.index === 0)!;
-    const html = renderMultiPageHtml(
-      doc,
-      {
-        data: {},
-        images: ['data:image/png;base64,AAA', 'data:image/png;base64,BBB'],
-        logoLeft: null,
-        logoRight: null,
-      },
-      { forScreen: true },
-    );
-    expect(styleOf(html, grid.id)).toContain('border:2px solid #333333');
-    const slotStyle = styleOf(html, slot.id);
-    expect(slotStyle).toContain('border:1px solid #E0E0E0');
-    expect(slotStyle.toLowerCase()).toContain('#fafafa');
+    for (const images of [[], ['data:image/png;base64,AAA', 'data:image/png;base64,BBB']]) {
+      const html = renderMultiPageHtml(doc, { data: {}, images, logoLeft: null, logoRight: null }, { forScreen: true });
+      expect(styleOf(html, grid.id)).toContain('border:2px solid #333333');
+      const slotStyle = styleOf(html, slot.id);
+      expect(slotStyle).toContain('border:1px solid #E0E0E0');
+      expect(slotStyle.toLowerCase()).toContain('#fafafa');
+    }
   });
 
-  it('drawn grid keeps placeholder frame in export (WYSIWYG)', () => {
+  it('preserves the drawn frame and slot paint before and after filling', () => {
     const doc = docWithDrawnGrid();
     const gridId = doc.layers.find((l) => l.type === 'grid')!.id;
-    const html = renderMultiPageHtml(
-      doc,
-      { data: {}, images: [], logoLeft: null, logoRight: null },
-      { forScreen: true },
-    );
-    const gridStyle = styleOf(html, gridId);
-    expect(gridStyle).toContain('dashed');
-    expect(gridStyle).toMatch(/(?:^|;)\s*border:/);
-  });
-
-  it('filled drawn slots keep placeholder frame in export (WYSIWYG)', () => {
-    const doc = docWithDrawnGrid();
     const slot = doc.layers.find((l) => l.type === 'imageSlot' && l.meta?.index === 0)!;
-    const html = renderMultiPageHtml(
-      doc,
-      { data: {}, images: ['data:image/png;base64,AAA'], logoLeft: null, logoRight: null },
-      { forScreen: true },
-    );
-    const slotStyle = styleOf(html, slot.id);
-    expect(slotStyle).toContain('dashed');
-    expect(slotStyle).toMatch(/(?:^|;)\s*border:/);
-    expect(slotStyle.toLowerCase()).toContain('#f1f5f9');
+    for (const images of [[], ['data:image/png;base64,AAA']]) {
+      const html = renderMultiPageHtml(doc, { data: {}, images, logoLeft: null, logoRight: null }, { forScreen: true });
+      const gridStyle = styleOf(html, gridId);
+      expect(gridStyle).toContain('dashed');
+      expect(gridStyle).toMatch(/(?:^|;)\s*border:/);
+      const slotStyle = styleOf(html, slot.id);
+      expect(slotStyle).toContain('dashed');
+      expect(slotStyle).toMatch(/(?:^|;)\s*border:/);
+      expect(slotStyle.toLowerCase()).toContain('#f1f5f9');
+    }
   });
 });
 

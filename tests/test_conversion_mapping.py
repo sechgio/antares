@@ -65,6 +65,7 @@ def test_preview_reports_collisions(tmp_path) -> None:
         "mapping": {"A.jpg": "mismo", "B.jpg": "mismo"},
     })
 
+    assert {item["origen"]: item["nuevo"] for item in result["preview"]} == {"A.jpg": "mismo.jpg", "B.jpg": "mismo.jpg"}
     assert len(result["collisions"]) == 1
     assert result["collisions"][0]["output"] == "mismo.jpg"
     assert set(result["collisions"][0]["sources"]) == {"A.jpg", "B.jpg"}
@@ -272,65 +273,37 @@ def test_run_conversion_job_with_mapping_rename_only(monkeypatch, tmp_path) -> N
     )
 
 
-def test_run_conversion_job_with_mapping_path_and_columns(monkeypatch, tmp_path) -> None:
-    excel = tmp_path / "map.xlsx"
-    write_table(excel, ["Archivo", "Codigo", "NuevoNombre"], [("IMG_0001.jpg", "codigo_001", "fachada_norte")])
-    _assert_rename_job(
-        monkeypatch, tmp_path, "IMG_0001.jpg", "mapping-path-columns", "fachada_norte.jpg",
-        patron="", mapping_path=str(excel), id_column="archivo", rename_column="nuevonombre",
-    )
-
-
-def test_preview_with_mapping_path_and_columns(tmp_path) -> None:
+def test_preview_and_job_use_explicit_mapping_columns(monkeypatch, tmp_path) -> None:
     file_path = tmp_path / "IMG_0001.jpg"
     file_path.write_text("x")
 
     excel = tmp_path / "map.xlsx"
     write_table(excel, ["Archivo", "Codigo", "NuevoNombre"], [("IMG_0001.jpg", "codigo_001", "fachada_norte")])
 
-    result = conversion.preview({
-        "files": [str(file_path)],
+    options = {
         "patron": "",
         "mapping_path": str(excel),
         "id_column": "archivo",
         "rename_column": "nuevonombre",
-    })
-
+    }
+    result = conversion.preview({"files": [str(file_path)], **options})
     assert len(result["preview"]) == 1
     assert result["preview"][0]["origen"] == "IMG_0001.jpg"
     assert result["preview"][0]["nuevo"] == "fachada_norte.jpg"
     assert result["preview"][0]["en_bd"] is True
+    _assert_rename_job(monkeypatch, tmp_path, file_path.name, "mapping-path-columns", "fachada_norte.jpg", **options)
 
 
-def test_preview_mapping_path_auto_detects_columns(tmp_path) -> None:
+def test_preview_auto_detects_excel_columns_unless_mapping_is_inline(tmp_path) -> None:
     file_path = tmp_path / "IMG_0001.jpg"
     file_path.write_text("x")
-
     excel = tmp_path / "map.xlsx"
     write_table(excel, ["ID", "RENOMBRE"], [("IMG_0001.jpg", "fachada_norte")])
+    options = {"files": [str(file_path)], "patron": "", "mapping_path": str(excel)}
 
-    result = conversion.preview({
-        "files": [str(file_path)],
-        "patron": "",
-        "mapping_path": str(excel),
-    })
-
+    result = conversion.preview(options)
     assert result["preview"][0]["nuevo"] == "fachada_norte.jpg"
     assert result["preview"][0]["en_bd"] is True
 
-
-def test_preview_inline_mapping_takes_precedence_over_mapping_path(tmp_path) -> None:
-    file_path = tmp_path / "IMG_0001.jpg"
-    file_path.write_text("x")
-
-    excel = tmp_path / "map.xlsx"
-    write_table(excel, ["ID", "RENOMBRE"], [("IMG_0001.jpg", "desde_excel")])
-
-    result = conversion.preview({
-        "files": [str(file_path)],
-        "patron": "",
-        "mapping": {"IMG_0001.jpg": "desde_inline"},
-        "mapping_path": str(excel),
-    })
-
+    result = conversion.preview({**options, "mapping": {"IMG_0001.jpg": "desde_inline"}})
     assert result["preview"][0]["nuevo"] == "desde_inline.jpg"

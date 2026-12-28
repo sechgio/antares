@@ -394,4 +394,3 @@ def test_context_applies_mmr_decay_and_user_budget(store):
     mem.remember("s1", {"kind": "preference", "title": "Preferencia adicional", "content": "y" * 700})
     capped = mem.context("s1", "", VERSIONS)["context"]
     assert ("Preferencia extensa" in capped) != ("Preferencia adicional" in capped)
-    assert "Preferencia extensa" not in capped or "Preferencia adicional" not in capped

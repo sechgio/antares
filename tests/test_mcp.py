@@ -69,7 +69,7 @@ def _fake_stdio(mcp_root):
     return str(sys.executable), [str(script)]
 
 
-def test_add_and_list_servers(mcp_root):
+def test_add_list_and_remove_server_with_secrets(mcp_root):
     server = mcp_servers.add_server(
         "GitHub",
         "stdio",
@@ -83,6 +83,12 @@ def test_add_and_list_servers(mcp_root):
     assert len(listed) == 1
     assert listed[0]["args"] == ["-y", "@modelcontextprotocol/server-github"]
     assert "secreto" not in json.dumps(listed)
+
+    secrets_path = mcp_root / "mcp" / f"{server['id']}-secrets.json"
+    assert secrets_path.exists()
+    mcp_servers.remove_server(server["id"])
+    assert mcp_servers.list_servers() == []
+    assert not secrets_path.exists()
 
 
 def test_reused_server_name_does_not_inherit_orphaned_credentials(mcp_root):
@@ -154,15 +160,6 @@ def test_add_server_http_requires_tls_or_loopback(mcp_root):
         server = mcp_servers.add_server("Local", "http", url=url)
         assert server["id"]
     assert mcp_servers.add_server("TLS", "http", url="https://mcp.ejemplo.com/mcp")["id"]
-
-
-def test_remove_server_deletes_secrets(mcp_root):
-    server = mcp_servers.add_server("S", "stdio", command="x", secrets={"env": {"K": "v"}})
-    secrets_path = mcp_root / "mcp" / f"{server['id']}-secrets.json"
-    assert secrets_path.exists()
-    mcp_servers.remove_server(server["id"])
-    assert mcp_servers.list_servers() == []
-    assert not secrets_path.exists()
 
 
 def test_stdio_tools_list_and_call(mcp_root):
@@ -531,26 +528,32 @@ def test_discovery_does_not_include_credentials_in_model_tool_metadata(mcp_root,
     assert secret not in json.dumps(specs)
 
 
-@pytest.mark.parametrize("mode", ["oversize", "flood", "notifications"])
-def test_stdio_bounds_frames_pending_messages_and_notification_timeout(mcp_root, monkeypatch, mode):
-    monkeypatch.setattr(mcp_client, "_STDIO_TIMEOUT_S", 0.5)
+@pytest.mark.parametrize(("mode", "expected"), [
+    ("oversize", "tamaño máximo"),
+    ("flood", "mensajes pendientes"),
+    ("burst", "no respondió"),
+    ("notifications", "no respondió"),
+])
+def test_stdio_bounds_frames_pending_messages_and_notification_timeout(mcp_root, monkeypatch, mode, expected):
+    monkeypatch.setattr(mcp_client, "_STDIO_TIMEOUT_S", 0.5 if mode in {"burst", "notifications"} else 2.0)
     script = mcp_root / "noisy.py"
     action = {
         "oversize": "sys.stdout.write('{'+('x'*1048576)+'\\n'); sys.stdout.flush(); time.sleep(5)",
-        "flood": "sys.stdout.write((json.dumps({'method':'notification'})+'\\n')*50000); sys.stdout.flush(); time.sleep(5)",
+        "flood": "for i in range(50000): print(json.dumps({'id':i, 'method':'unknown'}), flush=True)\ntime.sleep(5)",
+        "burst": "sys.stdout.write((json.dumps({'method':'notification'})+'\\n')*50000); sys.stdout.flush(); time.sleep(5)",
         "notifications": "while True:\n sys.stdout.write(json.dumps({'method':'notification'})+'\\n'); sys.stdout.flush(); time.sleep(.01)",
     }[mode]
     script.write_text("import sys,time,json\nsys.stdin.readline()\n" + action, encoding="utf-8")
     started = time.monotonic()
     argv = [str(script)]
     approval = mcp_stdio.inspect_command(sys.executable, argv)
-    with pytest.raises(mcp_client.McpError, match=r"tamaño máximo|mensajes pendientes|no respondió"):
+    with pytest.raises(mcp_client.McpError, match=expected):
         mcp_client.list_tools_stdio(sys.executable, argv, {}, approved=approval)
     assert time.monotonic() - started < 3
 
 
 
-def test_failed_server_backs_off_instead_of_hammering(mcp_root, monkeypatch):
+def test_failed_server_backs_off_until_successful_retry(mcp_root, monkeypatch):
     monkeypatch.setattr(mcp_servers, "_tools_cache", {})
     monkeypatch.setattr(mcp_servers, "_tools_status", {})
     server = mcp_servers.add_server("Inestable", "http", url="https://example.test/mcp")
@@ -579,14 +582,6 @@ def test_failed_server_backs_off_instead_of_hammering(mcp_root, monkeypatch):
     assert entry["failures"] == 2
     assert entry["backoff_seconds"] >= 8, "el backoff crece exponencialmente"
 
-
-def test_success_resets_backoff_and_reports_healthy(mcp_root, monkeypatch):
-    monkeypatch.setattr(mcp_servers, "_tools_cache", {})
-    monkeypatch.setattr(mcp_servers, "_tools_status", {})
-    server = mcp_servers.add_server("Recuperable", "http", url="https://example.test/mcp")
-    monkeypatch.setattr(mcp_client, "list_tools_http", lambda *args: (_ for _ in ()).throw(RuntimeError("caído")))
-    with pytest.raises(ValueError):
-        mcp_servers.list_tools(server["id"])
     monkeypatch.setattr(mcp_client, "list_tools_http", lambda *args: [{"name": "echo"}])
     tools = mcp_servers.list_tools(server["id"], force=True)
     assert tools[0]["name"] == "echo"

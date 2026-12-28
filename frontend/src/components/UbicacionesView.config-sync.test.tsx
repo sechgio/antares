@@ -158,19 +158,6 @@ describe('UbicacionesView config sync', () => {
     expect(localStorage.getItem('antares:ubicaciones:recipe:v1')).toBeNull();
   });
 
-  it('sends updated formato to preview when orientation changes', async () => {
-    renderView();
-    await uploadExcel();
-
-    mockPreview.mockClear();
-    previewPayloads.length = 0;
-    fireEvent.click(screen.getByRole('button', { name: /Horizontal/i }));
-
-    await waitFor(() => {
-      expect(previewPayloads.some((p) => p.formato === 'horizontal')).toBe(true);
-    });
-  });
-
   it('sends full config to generarUbicaciones', async () => {
     renderView();
     await uploadExcel();
@@ -276,20 +263,22 @@ describe('UbicacionesView config sync', () => {
     });
   });
 
-  it('preview and generate share map/style config from the same state', async () => {
+  it('previews horizontal orientation and generates with the same map and style settings', async () => {
     renderView();
     await uploadExcel();
-    await selectOutputFolder();
 
+    previewPayloads.length = 0;
     fireEvent.click(screen.getByRole('button', { name: /Horizontal/i }));
-    await waitFor(() => previewPayloads.some((p) => p.formato === 'horizontal'));
+    await waitFor(() => expect(previewPayloads.at(-1)?.formato).toBe('horizontal'));
+    const preview = previewPayloads.at(-1)!;
+
+    await selectOutputFolder();
 
     mockGenerate.mockClear();
     await reviewAndGenerate();
 
     await waitFor(() => expect(mockGenerate).toHaveBeenCalled());
 
-    const preview = previewPayloads.find((p) => p.formato === 'horizontal')!;
     const generate = generatePayloads.at(-1)!;
 
     expect(generate.formato).toBe(preview.formato);
@@ -364,18 +353,6 @@ describe('UbicacionesView config sync', () => {
     });
   });
 
-  it('does not preview manual coords until both are valid', async () => {
-    renderView();
-
-    fireEvent.click(screen.getByRole('button', { name: /Manual/i }));
-    mockPreview.mockClear();
-
-    fireEvent.change(screen.getByPlaceholderText('-12.3456'), { target: { value: '-12.04' } });
-    await new Promise((r) => setTimeout(r, 500));
-
-    expect(mockPreview).not.toHaveBeenCalled();
-  });
-
   it('loads manual preview on mount when coords are already saved', async () => {
     localStorage.setItem('antares:ubicaciones:inputMode', 'manual');
     localStorage.setItem(
@@ -398,17 +375,23 @@ describe('UbicacionesView config sync', () => {
     expect(last.excelPath).toBeNull();
   });
 
-  it('shows loading then preview after entering both manual coords', async () => {
+  it('waits for both manual coordinates before showing the preview', async () => {
     renderView();
 
     fireEvent.click(screen.getByRole('button', { name: /Manual/i }));
     mockPreview.mockClear();
     previewPayloads.length = 0;
 
+    fireEvent.change(screen.getByPlaceholderText('-12.3456'), { target: { value: '-12.04' } });
+    await new Promise((r) => setTimeout(r, 500));
+
+    expect(mockPreview).not.toHaveBeenCalled();
+
     fireEvent.change(screen.getByPlaceholderText('-12.3456'), { target: { value: '-12.0464' } });
     fireEvent.change(screen.getByPlaceholderText('-77.1234'), { target: { value: '-77.0428' } });
 
     await waitFor(() => expect(mockPreview).toHaveBeenCalled());
+    expect(previewPayloads.at(-1)?.manualData).toMatchObject({ lat: '-12.0464', lon: '-77.0428' });
     await waitFor(() => {
       expect(screen.getByAltText(/Ubicacion/i)).toBeInTheDocument();
     });

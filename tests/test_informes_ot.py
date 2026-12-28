@@ -77,13 +77,7 @@ def lot(tmp_path: Path) -> Job:
     )
 
 
-def test_review(lot: Job):
-    rows = lot.params["items"]
-    assert len(rows) == 3
-    assert rows[0]["photos"] == [1, 0, 2]
-    assert not rows[1]["photos"]
-    assert all("OT duplicada" in r["notes"] for r in rows[1:])
-    assert rows[0]["values"]["Fecha"] == "14/05/2026"
+def test_check_nis():
     assert check_nis("0123456", "0123457") == ["NIS no coincide"]
     assert not check_nis("0123456", "0123456")
     assert check_nis("123456") and check_nis("12345678")
@@ -133,7 +127,14 @@ def test_original_pixels_and_orientation(tmp_path: Path):
     assert jpeg.read_bytes() == before
 
 
-def test_excel_and_archive(lot: Job, tmp_path: Path):
+def test_review_excel_and_archive(lot: Job, tmp_path: Path):
+    rows = lot.params["items"]
+    assert len(rows) == 3
+    assert rows[0]["photos"] == [1, 0, 2]
+    assert not rows[1]["photos"]
+    assert all("OT duplicada" in r["notes"] for r in rows[1:])
+    assert rows[0]["values"]["Fecha"] == "14/05/2026"
+
     run(lot)
     assert lot.result and not lot.result["errors"] and not lot.result["differences"]
     folder = Path(lot.result["folder"])

@@ -57,68 +57,8 @@ def _make_job(tmp_path, files, **extra):
     return Job(id="audit", job_type="conversion", params=params), src, dst, real_files
 
 
-def test_preview_works_with_correct_keycolumn(monkeypatch, tmp_path):
-    _setup_fields(monkeypatch, tmp_path, [
-        {"name": "nis", "type": "TEXT", "required": False, "unique": False},
-        {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
-    ])
-
-    f = tmp_path / "69841274_001.jpg"
-    f.write_text("x")
-
-    _patch_catalog_lookup(
-        monkeypatch,
-        lambda codes, col: {"69841274": {"nis": "ABC", "sgio": "454654001"}} if col == "sgio" else {},
-    )
-
-    result = conversion.preview({
-        "files": [str(f)],
-        "patron": "{sgio}{sep}{seq}{ext}",
-        "word_separator": "_",
-        "key_column": "sgio",
-        "use_filename_seq": True,
-        "secuencia": 1,
-    })
-
-    assert result["preview"][0]["en_bd"] is True
-    assert result["preview"][0]["nuevo"] == "454654001_001.jpg"
-
-
-def test_fix_preview_auto_detects_correct_keycolumn(monkeypatch, tmp_path):
-    _setup_fields(monkeypatch, tmp_path, [
-        {"name": "nis", "type": "TEXT", "required": False, "unique": False},
-        {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
-    ])
-
-    f = tmp_path / "69841274_001.jpg"
-    f.write_text("x")
-
-    def mock_buscar(codes, col):
-        if col == "nis":
-            return {}
-        if col == "sgio":
-            return {"69841274": {"nis": "ABC", "sgio": "454654001"}}
-        return {}
-
-    _patch_catalog_lookup(monkeypatch, mock_buscar)
-
-    result = conversion.preview({
-        "files": [str(f)],
-        "patron": "{sgio}{sep}{seq}{ext}",
-        "word_separator": "_",
-        "key_column": "nis",
-        "use_filename_seq": True,
-        "secuencia": 1,
-    })
-
-    assert result["preview"][0]["en_bd"] is True
-    assert result["preview"][0]["nuevo"] == "454654001_001.jpg", (
-        f"Auto-detection should find sgio, got: {result['preview'][0]['nuevo']}"
-    )
-
-
 @pytest.mark.parametrize("key_column", ["sgio", "nis", ""], ids=["explicit", "auto-detected", "legacy"])
-def test_rename_process_uses_catalog_code(monkeypatch, tmp_path, key_column):
+def test_preview_and_rename_process_use_catalog_code(monkeypatch, tmp_path, key_column):
     _setup_fields(monkeypatch, tmp_path, [
         {"name": "nis", "type": "TEXT", "required": False, "unique": False},
         {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
@@ -143,27 +83,23 @@ def test_rename_process_uses_catalog_code(monkeypatch, tmp_path, key_column):
         )
 
     job, *_ = _make_job(tmp_path, ["69841274_001.jpg"], key_column=key_column)
+    preview = conversion.preview(dict(job.params))
+    assert preview["preview"][0]["en_bd"] is True
+    assert preview["preview"][0]["nuevo"] == "454654001_001.jpg"
+    if key_column == "nis":
+        assert preview["detected_key_column"] == "sgio"
+        assert preview["detected_key_column_matches"] == 1
+
     conversion._run_conversion_job(job)
 
     assert len(scheduler.submitted) == 1
     _src, out_path, _is_video = scheduler.submitted[0]
-    assert out_path.name == "454654001_001.jpg"
+    assert out_path.name == preview["preview"][0]["nuevo"]
     assert len(copied) == 1
     assert Path(copied[0][1]).name == "454654001_001.jpg"
 
 
-def _mock_nis_sgio_buscar(codes, col):
-    if col == "nis":
-        return {}
-    if col == "sgio":
-        return {
-            "69841274": {"nis": "ABC", "sgio": "454654001"},
-            "69841275": {"nis": "DEF", "sgio": "454654002"},
-        }
-    return {}
-
-
-def test_preview_empty_key_uses_lote_process_semantics(monkeypatch, tmp_path):
+def test_preview_empty_explicit_and_detected_keys_agree(monkeypatch, tmp_path):
     _setup_fields(monkeypatch, tmp_path, [
         {"name": "nis", "type": "TEXT", "required": False, "unique": False},
         {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
@@ -175,69 +111,32 @@ def test_preview_empty_key_uses_lote_process_semantics(monkeypatch, tmp_path):
     f2.write_text("x")
     file_paths = [str(f1), str(f2)]
 
-    _patch_catalog_lookup(monkeypatch, _mock_nis_sgio_buscar)
-    monkeypatch.setattr(
-        "backend.core.database.buscar_lote_por_codigos",
-        lambda codes: {
-            "69841274": {"nis": "ABC", "sgio": "454654001"},
-            "69841275": {"nis": "DEF", "sgio": "454654002"},
-        },
-    )
+    records = {
+        "69841274": {"nis": "ABC", "sgio": "454654001"},
+        "69841275": {"nis": "DEF", "sgio": "454654002"},
+    }
 
-    preview_empty = conversion.preview({
+    def lookup(codes):
+        return {code: records[code] for code in codes if code in records}
+
+    _patch_catalog_lookup(monkeypatch, lambda codes, col: lookup(codes) if col == "sgio" else {})
+    monkeypatch.setattr("backend.core.database.buscar_lote_por_codigos", lookup)
+
+    params = {
         "files": file_paths,
         "patron": "{sgio}{sep}{seq}{ext}",
         "word_separator": "_",
         "use_filename_seq": True,
         "secuencia": 1,
-    })
-    preview_explicit = conversion.preview({
-        "files": file_paths,
-        "patron": "{sgio}{sep}{seq}{ext}",
-        "word_separator": "_",
-        "key_column": "sgio",
-        "use_filename_seq": True,
-        "secuencia": 1,
-    })
+    }
+    empty = conversion.preview(params)
+    explicit = conversion.preview({**params, "key_column": "sgio"})
+    detected = conversion.preview({**params, "key_column": "nis"})
 
-    assert all(row["en_bd"] for row in preview_empty["preview"])
-    assert all(row["en_bd"] for row in preview_explicit["preview"])
-    assert preview_empty["preview"][0]["nuevo"] == "454654001_001.jpg"
-    assert preview_explicit["preview"][0]["nuevo"] == "454654001_001.jpg"
-    assert "detected_key_column" not in preview_empty
-
-
-def test_preview_default_key_column_exposes_detect_fields(monkeypatch, tmp_path):
-    _setup_fields(monkeypatch, tmp_path, [
-        {"name": "nis", "type": "TEXT", "required": False, "unique": False},
-        {"name": "sgio", "type": "TEXT", "required": False, "unique": False},
-    ])
-
-    f = tmp_path / "69841274_001.jpg"
-    f.write_text("x")
-    file_paths = [str(f)]
-
-    _patch_catalog_lookup(monkeypatch, _mock_nis_sgio_buscar)
-
-    preview = conversion.preview({
-        "files": file_paths,
-        "patron": "{sgio}{sep}{seq}{ext}",
-        "word_separator": "_",
-        "key_column": "nis",
-        "use_filename_seq": True,
-        "secuencia": 1,
-    })
-    preview_resolved = conversion.preview({
-        "files": file_paths,
-        "patron": "{sgio}{sep}{seq}{ext}",
-        "word_separator": "_",
-        "key_column": "sgio",
-        "use_filename_seq": True,
-        "secuencia": 1,
-    })
-
-    assert preview["preview"] == preview_resolved["preview"]
-    assert preview["preview"][0]["en_bd"] is True
-    assert preview["preview"][0]["nuevo"] == "454654001_001.jpg"
-    assert preview["detected_key_column"] == "sgio"
-    assert preview["detected_key_column_matches"] == 2
+    for result in (empty, explicit, detected):
+        assert [row["en_bd"] for row in result["preview"]] == [True, True]
+        assert [row["nuevo"] for row in result["preview"]] == ["454654001_001.jpg", "454654002_001.jpg"]
+    assert detected["preview"] == explicit["preview"]
+    assert detected["detected_key_column"] == "sgio"
+    assert detected["detected_key_column_matches"] == 2
+    assert "detected_key_column" not in empty

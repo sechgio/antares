@@ -93,9 +93,11 @@ describe('perfiles portables', () => {
     expect(readProfileSkill(loaded, { skill_id: 'profile:review' }).content).toContain('Instrucciones cargables.');
   }, 30000);
 
-  it('lee SOUL.md y USER.md opcionales con límite de tamaño', () => {
-    expect(loadAgentProfile('reviewer')).not.toHaveProperty('soul');
-    expect(loadAgentProfile('reviewer')).not.toHaveProperty('user');
+  it('lee SOUL.md y USER.md opcionales, comprueba su límite y admite perfiles sin hooks.json', () => {
+    const plain = loadAgentProfile('reviewer');
+    expect(plain).not.toHaveProperty('soul');
+    expect(plain).not.toHaveProperty('user');
+    expect(plain.hooks).toEqual([]);
     write('reviewer/SOUL.md', '﻿Tono cercano y directo.\n');
     write('reviewer/USER.md', 'Se llama Ana y prefiere tablas.');
     expect(loadAgentProfile('reviewer')).toMatchObject({
@@ -137,30 +139,16 @@ describe('perfiles portables', () => {
     }
   });
 
-  it('4: falla con la ruta si falta agent.json', () => {
-    fs.unlinkSync(path.join(home, 'reviewer/agent.json'));
-    expect(() => loadAgentProfile('reviewer')).toThrow(/agent\.json.*ENOENT/);
-  });
-
-  it('4: rechaza el slug que no coincide con su carpeta', () => {
-    profile('reviewer', { slug: 'other' });
-    expect(() => loadAgentProfile('reviewer')).toThrow(/slug.*other.*carpeta.*reviewer/);
-  });
-
   it.each([
-    'Sin frontmatter',
-    '---\nname: review\n---\nTexto',
-    '---\ndescription: Revisa\n---\nTexto',
-    '---\nname: review\ndescription: []\n---\nTexto',
-    '---\nname: [\n---\nTexto',
-  ])('4: rechaza SKILL.md inválido: %s', (content) => {
-    write('reviewer/skills/review/SKILL.md', content);
-    expect(() => loadAgentProfile('reviewer')).toThrow(/SKILL\.md.*(?:frontmatter|description|name)/);
-  });
-
-  it('4: valida también las skills compartidas', () => {
-    write('_shared/skills/broken/SKILL.md', 'Sin frontmatter');
-    expect(() => loadAgentProfile('reviewer')).toThrow(/SKILL\.md.*frontmatter/);
+    ['reviewer/skills/review', 'Sin frontmatter', /SKILL\.md.*falta frontmatter/],
+    ['_shared/skills/broken', 'Sin frontmatter', /SKILL\.md.*falta frontmatter/],
+    ['reviewer/skills/review', '---\nname: review\n---\nTexto', /SKILL\.md.*falta un description/],
+    ['reviewer/skills/review', '---\ndescription: Revisa\n---\nTexto', /SKILL\.md.*falta un name/],
+    ['reviewer/skills/review', '---\nname: review\ndescription: []\n---\nTexto', /SKILL\.md.*falta un description/],
+    ['reviewer/skills/review', '---\nname: [\n---\nTexto', /SKILL\.md.*frontmatter YAML inválido/],
+  ])('4: rechaza SKILL.md inválido en %s: %s', (directory, content, error) => {
+    write(directory + '/SKILL.md', content);
+    expect(() => loadAgentProfile('reviewer')).toThrow(error);
   });
 
   it('5: no ejecuta scripts ni instrucciones al registrar o leer skills', () => {
@@ -217,7 +205,11 @@ describe('perfiles portables', () => {
     expect(() => loadAgentProfile('reviewer')).toThrow(/duplicado: review/);
   });
 
-  it('rechaza JSON inválido, metadatos incompletos y AGENTS.md ausente', () => {
+  it('rechaza los archivos ausentes, JSON inválido, metadatos incompletos y slugs discordantes', () => {
+    fs.unlinkSync(path.join(home, 'reviewer/agent.json'));
+    expect(() => loadAgentProfile('reviewer')).toThrow(/agent\.json.*ENOENT/);
+    profile('reviewer', { slug: 'other' });
+    expect(() => loadAgentProfile('reviewer')).toThrow(/slug.*other.*carpeta.*reviewer/);
     write('reviewer/agent.json', '{');
     expect(() => loadAgentProfile('reviewer')).toThrow(/agent\.json.*JSON inválido/);
     profile('reviewer', { model: '' });
@@ -256,12 +248,12 @@ describe('perfiles portables', () => {
   });
 
   it.each([
-    ['nombre', `name: ${'n'.repeat(65)}\ndescription: Texto`],
-    ['descripción', `name: review\ndescription: ${'d'.repeat(1025)}`],
-    ['frontmatter', `name: review\ndescription: Texto\nextra: ${'x'.repeat(8192)}`],
-  ])('acota %s', (_label, header) => {
+    ['nombre', `name: ${'n'.repeat(65)}\ndescription: Texto`, /name excede 64/],
+    ['descripción', `name: review\ndescription: ${'d'.repeat(1025)}`, /description excede 1024/],
+    ['frontmatter', `name: review\ndescription: Texto\nextra: ${'x'.repeat(8192)}`, /frontmatter excede 8192/],
+  ])('acota %s', (_label, header, reason) => {
     write('reviewer/skills/review/SKILL.md', `---\n${header}\n---\nTexto`);
-    expect(() => loadAgentProfile('reviewer')).toThrow(/64|1024|8192/);
+    expect(() => loadAgentProfile('reviewer')).toThrow(reason);
   });
 
   it('rechaza UTF-8 inválido y catálogos con más de 256 skills', () => {
@@ -355,10 +347,6 @@ describe('perfiles portables', () => {
     ]);
   });
 
-  it('sin hooks.json el perfil no declara hooks', () => {
-    expect(loadAgentProfile('reviewer').hooks).toEqual([]);
-  });
-
   it.each([
     ['JSON inválido', '{', /hooks\.json.*JSON inválido/],
     ['raíz no objeto', '[]', /objeto con «hooks»/],
@@ -419,10 +407,12 @@ describe('perfiles portables', () => {
         { event: 'postToolUse', context: 'Cierre.', tools: ['otra'] },
       ],
     };
-    expect(hooks.contextFor(profile, 'preToolUse', 'canvas_list')).toContain('Ámbito general.');
-    expect(hooks.contextFor(profile, 'preToolUse', 'canvas_list')).toContain('Solo canvas.');
-    expect(hooks.contextFor(profile, 'preToolUse', 'otra')).toContain('Ámbito general.');
-    expect(hooks.contextFor(profile, 'preToolUse', 'otra')).not.toContain('Solo canvas.');
+    const canvas = hooks.contextFor(profile, 'preToolUse', 'canvas_list');
+    const other = hooks.contextFor(profile, 'preToolUse', 'otra');
+    expect(canvas).toContain('Ámbito general.');
+    expect(canvas).toContain('Solo canvas.');
+    expect(other).toContain('Ámbito general.');
+    expect(other).not.toContain('Solo canvas.');
     expect(hooks.contextFor(profile, 'postToolUse', 'canvas_list')).toBe('');
     expect(hooks.contextFor({ hooks: [] }, 'preToolUse', 'x')).toBe('');
     expect(hooks.contextFor(null, 'subagentStart')).toBe('');

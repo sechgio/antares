@@ -148,14 +148,16 @@ def test_rejects_symlinked_support_files(store, tmp_path):
         run(store, "skills_read", skill_id=skill_id, file_path="link.txt")
 
 
-def test_read_paginates_without_losing_unicode_content(store):
-    target = install(store.base_dir / "skills", body="áéíóú ñ\n" * 1600)
+@pytest.mark.parametrize("body", ["áéíóú ñ\n" * 1600, "\x01" * 6000], ids=["unicode", "control"])
+def test_read_paginates_within_the_tool_budget_without_losing_content(store, body):
+    target = install(store.base_dir / "skills", body=body)
     skill_id = run(store, "skills_list")["skills"][0]["id"]
     chunks = []
     offset = 0
     while offset is not None:
         page = run(store, "skills_read", skill_id=skill_id, offset=offset)
-        assert len(page["content"]) <= 4000
+        assert 0 < len(page["content"]) <= 4000
+        assert len(json.dumps(page, ensure_ascii=False)) <= 5600
         chunks.append(page["content"])
         offset = page["next_offset"]
     assert "".join(chunks) == target.read_bytes().decode("utf-8")
@@ -169,19 +171,6 @@ def test_catalog_accepts_yaml_multiline_metadata_and_ignores_broken_entries(stor
     assert [skill["name"] for skill in result["skills"]] == [valid.parent.name]
     assert result["skills"][0]["description"] == "Revisa PDFs con firmas"
     assert result["warnings"]
-
-
-def test_control_characters_fit_the_tool_budget_without_losing_pagination(store):
-    target = install(store.base_dir / "skills", body="\x01" * 6000)
-    skill_id = run(store, "skills_list")["skills"][0]["id"]
-    chunks = []
-    offset = 0
-    while offset is not None:
-        page = run(store, "skills_read", skill_id=skill_id, offset=offset)
-        assert len(json.dumps(page, ensure_ascii=False)) <= 5600
-        chunks.append(page["content"])
-        offset = page["next_offset"]
-    assert "".join(chunks) == target.read_bytes().decode("utf-8")
 
 
 def test_duplicate_names_are_distinguishable_and_ids_survive_reopening(store):
@@ -240,18 +229,6 @@ def test_skills_list_handler_lists_library_metadata_for_the_ui(store, monkeypatc
     assert "INSTRUCCION_PRIVADA" not in json.dumps(result)
 
 
-def test_create_writes_skill_visible_in_catalog_and_readable(store):
-    entry = skills.create(store.base_dir / "skills", "pdf-review", "Revisa documentos PDF", "Revisa cada página.")
-    assert entry["name"] == "pdf-review" and entry["description"] == "Revisa documentos PDF"
-    catalog = skills.library_catalog(store.base_dir / "skills")
-    assert catalog["warnings"] == []
-    assert {key: catalog["skills"][0][key] for key in entry} == entry
-    assert catalog["skills"][0]["review_status"] == "approved"
-    text = (store.base_dir / "skills" / "pdf-review" / "SKILL.md").read_text(encoding="utf-8")
-    assert text.startswith("---\nname: pdf-review\ndescription: Revisa documentos PDF\n---\n")
-    assert "Revisa cada página." in text
-
-
 def test_create_rejects_duplicates_invalid_names_empty_description_and_oversized_body(store):
     library = store.base_dir / "skills"
     skills.create(library, "pdf-review", "Revisa PDFs")
@@ -269,17 +246,18 @@ def test_create_rejects_duplicates_invalid_names_empty_description_and_oversized
 def test_create_does_not_overwrite_a_skill_that_appears_during_the_write(store, monkeypatch):
     library = store.base_dir / "skills"
     real_target = skills.create_target
+    original = b"---\nname: pdf-review\ndescription: Original\n---\nORIGINAL\n"
 
     def racing_target(name, path):
         target = real_target(name, path)
         target.parent.mkdir(parents=True)
-        target.write_text("---\nname: pdf-review\ndescription: Original\n---\nORIGINAL\n", encoding="utf-8")
+        target.write_bytes(original)
         return target
 
     monkeypatch.setattr(skills, "create_target", racing_target)
     with pytest.raises(ValueError, match="ya existe"):
         skills.create(library, "pdf-review", "Revisa PDFs", "Nueva")
-    assert "ORIGINAL" in (library / "pdf-review" / "SKILL.md").read_text(encoding="utf-8")
+    assert (library / "pdf-review" / "SKILL.md").read_bytes() == original
 
 
 def test_skill_create_handler_writes_catalog_entry_and_wraps_errors(store, monkeypatch):
@@ -289,9 +267,16 @@ def test_skill_create_handler_writes_catalog_entry_and_wraps_errors(store, monke
     monkeypatch.setattr(agent_internal, "_store", lambda: store)
     handler = agent_internal.HANDLERS["agent_skill_create"]
     result = handler({"name": "pdf-review", "description": "Revisa documentos PDF", "body": "Revisa cada página."})
-    assert result["skill"]["name"] == "pdf-review"
-    listed = agent_internal.HANDLERS["agent_skills_list"]({})["skills"]
-    assert [entry["id"] for entry in listed] == [result["skill"]["id"]]
+    entry = result["skill"]
+    assert entry["name"] == "pdf-review" and entry["description"] == "Revisa documentos PDF"
+    catalog = agent_internal.HANDLERS["agent_skills_list"]({})
+    assert [item["id"] for item in catalog["skills"]] == [entry["id"]]
+    assert catalog["warnings"] == []
+    assert {key: catalog["skills"][0][key] for key in entry} == entry
+    assert catalog["skills"][0]["review_status"] == "approved"
+    text = (store.base_dir / "skills" / "pdf-review" / "SKILL.md").read_text(encoding="utf-8")
+    assert text.startswith("---\nname: pdf-review\ndescription: Revisa documentos PDF\n---\n")
+    assert "Revisa cada página." in text
     with pytest.raises(ValidationError, match="ya existe"):
         handler({"name": "pdf-review", "description": "Duplicada"})
     with pytest.raises(ValidationError, match="nombre"):
@@ -457,6 +442,8 @@ def test_manifest_version_and_requirements_are_exposed_in_catalog(store):
 
 def test_manifest_validation_rejects_bad_version_and_requirements(store):
     install_manifest(store.base_dir / "skills", "mala-version", "description: x\nversion: no-es-semver")
+    install_manifest(store.base_dir / "skills", "version-corta", "description: x\nversion: '1.2'")
+    install_manifest(store.base_dir / "skills", "modulo-inventado", "description: x\nrequires_modules: [inexistente]")
     install_manifest(store.base_dir / "skills", "mal-requires", "description: x\nrequires_tools: [123]")
     install_manifest(store.base_dir / "skills", "requerimientos-largos",
                      "description: x\nrequires_tools: [" + ", ".join(f"herramienta-{i}" for i in range(25)) + "]")

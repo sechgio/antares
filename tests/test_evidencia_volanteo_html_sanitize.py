@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pymupdf
 import pytest
 
 from backend.core.evidencia_volanteo.rendering import render_pdf_html
@@ -29,3 +30,6 @@ def test_render_pdf_html_benign_data_uri_produces_pdf() -> None:
     assert filename.endswith(".pdf")
     assert pdf_bytes.startswith(b"%PDF")
     assert len(pdf_bytes) > 500
+    with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
+        assert "Preview evidencia" in pdf[0].get_text()
+        assert [(image["width"], image["height"]) for image in pdf[0].get_image_info()] == [(1, 1)]

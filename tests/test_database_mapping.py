@@ -41,32 +41,11 @@ class TestParseIdRenameMapping:
         with pytest.raises(ValueError, match=r"ID duplicado 'A\.jpg' en la fila 3"):
             db.parse_id_rename_mapping(str(excel))
 
-    def test_rename_header_alias(self, tmp_path) -> None:
+    @pytest.mark.parametrize("alias", ["Rename", "new_name", "nuevo_nombre"])
+    def test_rename_header_alias(self, tmp_path, alias: str) -> None:
         excel = tmp_path / "map.xlsx"
-        _write_mapping_excel(excel, [("A.jpg", "nuevo")], headers=("ID", "Rename"))
-        result = db.parse_id_rename_mapping(str(excel))
-        assert result == {"A.jpg": "nuevo"}
-
-    def test_rename_header_alias_con_guion_bajo(self, tmp_path) -> None:
-        excel = tmp_path / "map.xlsx"
-        _write_mapping_excel(excel, [("A.jpg", "nuevo")], headers=("ID", "new_name"))
-        result = db.parse_id_rename_mapping(str(excel))
-        assert result == {"A.jpg": "nuevo"}
-
-        excel2 = tmp_path / "map2.xlsx"
-        _write_mapping_excel(excel2, [("B.jpg", "nuevo")], headers=("ID", "nuevo_nombre"))
-        result2 = db.parse_id_rename_mapping(str(excel2))
-        assert result2 == {"B.jpg": "nuevo"}
-
-    def test_explicit_columns_used(self, tmp_path) -> None:
-        excel = tmp_path / "map.xlsx"
-        _write_mapping_excel(
-            excel,
-            [("A.jpg", "desc_a", "nuevo_a")],
-            headers=("Archivo", "Descripcion", "NuevoNombre"),
-        )
-        result = db.parse_id_rename_mapping(str(excel), id_column="archivo", rename_column="nuevonombre")
-        assert result == {"A.jpg": "nuevo_a"}
+        _write_mapping_excel(excel, [("A.jpg", "nuevo")], headers=("ID", alias))
+        assert db.parse_id_rename_mapping(str(excel)) == {"A.jpg": "nuevo"}
 
     def test_auto_detect_custom_columns(self, tmp_path) -> None:
         excel = tmp_path / "map.xlsx"
@@ -85,44 +64,6 @@ class TestParseIdRenameMapping:
             db.parse_id_rename_mapping(str(excel))
 
 
-class TestParseIdRenameMappingFull:
-
-    def test_auto_detect_returns_chosen_columns(self, tmp_path) -> None:
-        excel = tmp_path / "map.xlsx"
-        _write_mapping_excel(
-            excel,
-            [("IMG_0001.jpg", "fachada", "categoria1", "fachada_norte")],
-            headers=("ID", "TIPO", "CATEGORIA", "RENOMBRE"),
-        )
-        result = db.parse_id_rename_mapping_full(str(excel))
-        assert result["mapping"] == {"IMG_0001.jpg": "fachada_norte"}
-        assert result["id_column"] == "id"
-        assert result["rename_column"] == "renombre"
-        assert result["columns"] == ["id", "tipo", "categoria", "renombre"]
-
-    def test_explicit_columns_returned_as_is(self, tmp_path) -> None:
-        excel = tmp_path / "map.xlsx"
-        _write_mapping_excel(
-            excel,
-            [("A.jpg", "desc_a", "nuevo_a")],
-            headers=("Archivo", "Descripcion", "NuevoNombre"),
-        )
-        result = db.parse_id_rename_mapping_full(
-            str(excel), id_column="archivo", rename_column="nuevonombre"
-        )
-        assert result["mapping"] == {"A.jpg": "nuevo_a"}
-        assert result["id_column"] == "archivo"
-        assert result["rename_column"] == "nuevonombre"
-        assert result["columns"] == ["archivo", "descripcion", "nuevonombre"]
-
-    def test_full_and_simple_are_consistent(self, tmp_path) -> None:
-        excel = tmp_path / "map.xlsx"
-        _write_mapping_excel(excel, [("A.jpg", "nuevo_a")])
-        full = db.parse_id_rename_mapping_full(str(excel))
-        simple = db.parse_id_rename_mapping(str(excel))
-        assert full["mapping"] == simple
-
-
 class TestDbParseMappingHandler:
 
     def test_auto_detect_response_includes_columns(self, tmp_path) -> None:
@@ -131,14 +72,15 @@ class TestDbParseMappingHandler:
         excel = tmp_path / "map.xlsx"
         _write_mapping_excel(
             excel,
-            [("IMG_0001.jpg", "fachada", "fachada_norte")],
-            headers=("ID", "TIPO", "RENOMBRE"),
+            [("IMG_0001.jpg", "fachada", "categoria1", "fachada_norte")],
+            headers=("ID", "TIPO", "CATEGORIA", "RENOMBRE"),
         )
         result = db_parse_mapping({"path": str(excel), "files": []})
         assert result["mapping"] == {"IMG_0001.jpg": "fachada_norte"}
         assert result["id_column"] == "id"
         assert result["rename_column"] == "renombre"
-        assert result["columns"] == ["id", "tipo", "renombre"]
+        assert result["columns"] == ["id", "tipo", "categoria", "renombre"]
+        assert db.parse_id_rename_mapping(str(excel)) == result["mapping"]
 
     def test_explicit_columns_echoed_in_response(self, tmp_path) -> None:
         from backend.handlers.database import db_parse_mapping
@@ -146,13 +88,13 @@ class TestDbParseMappingHandler:
         excel = tmp_path / "map.xlsx"
         _write_mapping_excel(
             excel,
-            [("A.jpg", "desc", "nuevo_a")],
-            headers=("Archivo", "Descripcion", "NuevoNombre"),
+            [("A.jpg", "desc", "nuevo_a", "B.jpg", "otro")],
+            headers=("Archivo", "Descripcion", "NuevoNombre", "ID", "RENOMBRE"),
         )
-        result = db_parse_mapping(
-            {"path": str(excel), "files": [], "id_column": "archivo", "rename_column": "nuevonombre"}
-        )
+        columns = {"id_column": "archivo", "rename_column": "nuevonombre"}
+        result = db_parse_mapping({"path": str(excel), "files": [], **columns})
+        assert result["mapping"] == {"A.jpg": "nuevo_a"}
         assert result["id_column"] == "archivo"
         assert result["rename_column"] == "nuevonombre"
-        assert result["columns"] == ["archivo", "descripcion", "nuevonombre"]
-
+        assert result["columns"] == ["archivo", "descripcion", "nuevonombre", "id", "renombre"]
+        assert db.parse_id_rename_mapping(str(excel), **columns) == result["mapping"]

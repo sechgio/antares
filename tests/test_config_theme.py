@@ -11,8 +11,10 @@ from backend.core.config_theme import (
 from tests.conftest import BACKEND_ROOT as REPO_ROOT
 
 
-def test_save_and_load_theme_roundtrip(tmp_path, monkeypatch) -> None:
+def test_load_save_and_reset_theme_on_disk(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(config_theme, "_CONFIG_PATH", tmp_path / "theme_config.json")
+    assert load_theme() == DEFAULT_THEME
+
     theme = dict(DEFAULT_THEME)
     theme["name"] = "Vanta Black"
     theme["accent"] = "#00FF88"
@@ -30,9 +32,7 @@ def test_save_and_load_theme_roundtrip(tmp_path, monkeypatch) -> None:
     assert loaded["pointer_cursors"] == "true"
     assert loaded["name"] == "Vanta Black"
 
-
-def test_load_theme_missing_file_returns_default(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(config_theme, "_CONFIG_PATH", tmp_path / "does_not_exist.json")
+    assert reset_theme() == DEFAULT_THEME
     assert load_theme() == DEFAULT_THEME
 
 
@@ -53,17 +53,6 @@ def test_load_theme_merges_partial_file_over_defaults(tmp_path, monkeypatch) -> 
     assert loaded["accent"] == "#123456"
     assert loaded["mode"] == "light"
     assert loaded["name"] == DEFAULT_THEME["name"]
-
-
-def test_reset_theme_restores_defaults_on_disk(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(config_theme, "_CONFIG_PATH", tmp_path / "theme_config.json")
-    custom = dict(DEFAULT_THEME)
-    custom["accent"] = "#00FF88"
-    save_theme(custom)
-
-    reset = reset_theme()
-    assert reset == DEFAULT_THEME
-    assert load_theme() == DEFAULT_THEME
 
 
 def test_all_presets_define_required_theme_keys() -> None:

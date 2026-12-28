@@ -148,18 +148,6 @@ def test_render_reservorios2_uses_global_oper_totals_without_row_attribution() -
     assert aduccion and "<td>5</td>" not in aduccion.group(1)
 
 
-def test_render_consolidated_groups_reports_by_plantilla() -> None:
-    clasico = create_empty_report(1)
-    clasico["header"]["estacion"] = "CLASICO"
-    r2 = _reservorios2_report()
-    html = render_consolidated_html([clasico, r2, create_empty_report(3)])
-
-    assert html.count('class="page"') == 3
-    assert "DIAMETRO DE VALVULAS" in html
-    assert "DIÁMETRO DE VÁLVULAS" in html
-    assert "San Juan de Miraflores" in html
-
-
 def test_render_consolidated_preserves_order_across_plantillas() -> None:
     first = create_empty_report(1)
     first["header"]["estacion"] = "REPORT-1"
@@ -170,6 +158,10 @@ def test_render_consolidated_preserves_order_across_plantillas() -> None:
 
     html = render_consolidated_html([first, middle, last])
 
+    assert html.count('class="page"') == 3
+    assert "DIAMETRO DE VALVULAS" in html
+    assert "DIÁMETRO DE VÁLVULAS" in html
+    assert "San Juan de Miraflores" in html
     assert html.index("REPORT-1") < html.index("REPORT-2") < html.index("REPORT-3")
 
 

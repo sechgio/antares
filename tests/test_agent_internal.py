@@ -55,7 +55,7 @@ def test_file_preview_checks_grants_workspace_drafts_and_revocation(store, tmp_p
         preview({"session_id": session, "resource": "../private.txt"})
 
 
-def test_file_info_reports_size_only_for_authorized_files(store, tmp_path):
+def test_file_info_and_resolve_only_expose_authorized_files(store, tmp_path):
     info = agent_internal.HANDLERS["agent_internal_file_info"]
     session = "info-session"
     draft = store.drafts_dir(session) / "valorizacion.xlsx"
@@ -71,15 +71,7 @@ def test_file_info_reports_size_only_for_authorized_files(store, tmp_path):
     with pytest.raises(ValidationError):
         info({"session_id": session, "resources": ["a.pdf"] * 21})
 
-
-def test_file_resolve_returns_path_only_for_authorized_files(store, tmp_path):
     resolve = agent_internal.HANDLERS["agent_internal_file_resolve"]
-    session = "resolve-session"
-    draft = store.drafts_dir(session) / "valorizacion.xlsx"
-    draft.parent.mkdir(parents=True, exist_ok=True)
-    draft.write_bytes(b"x")
-    external = tmp_path / "privado.pdf"
-    external.write_bytes(b"secreto")
     assert resolve({"session_id": session, "resource": str(draft)}) == {"path": str(draft.resolve()), "name": "valorizacion.xlsx"}
     for resource in (str(external), str(draft.parent), "falta.pdf"):
         with pytest.raises(ValidationError):
@@ -272,8 +264,12 @@ def test_provider_wire_base_url_per_style(monkeypatch):
     assert ollama["base_url"].endswith("/v1")
     assert ollama["auth_type"] == "none" and ollama["api_key"] is None
     assert ollama["style"] == "openai_chat"
+    with pytest.raises(ValidationError, match="clave"):
+        _provider_info("openai")
+    with pytest.raises(ValidationError, match="desconocido"):
+        _provider_info("proveedor-inexistente")
+    monkeypatch.setattr(ai_providers, "get_config", lambda p: {"api_key": "sk-test"})
     for name in ("openai", "openrouter"):
-        monkeypatch.setattr(ai_providers, "get_config", lambda p, k="sk-test": {"api_key": k})
         info = _provider_info(name)
         assert info["style"] == "openai_chat"
         assert info["base_url"].endswith("/v1") or info["base_url"].endswith("/api/v1")
@@ -293,31 +289,6 @@ def test_provider_wire_base_url_strips_the_responses_path(tmp_path, monkeypatch)
     info = _provider_info(provider)
     assert info["style"] == "openai_responses"
     assert info["base_url"] == "https://gateway.example.com/v1"
-
-
-def test_provider_requires_key_and_known_provider(monkeypatch):
-    monkeypatch.setattr(ai_providers, "get_config", lambda provider: None)
-    with pytest.raises(ValidationError):
-        _provider_info("openai")
-    with pytest.raises(ValidationError):
-        _provider_info("proveedor-inexistente")
-
-
-def test_approval_ensure_is_idempotent_per_call(store):
-    params = {"session_id": "s1", "call_id": "c1", "method": "db_clear", "params": {}}
-    first = agent_internal.HANDLERS["agent_internal_approval_ensure"](params)["approval"]
-    again = agent_internal.HANDLERS["agent_internal_approval_ensure"](params)["approval"]
-    assert first["id"] == again["id"]
-    pending = agent_internal.HANDLERS["agent_internal_approvals_pending"]({"session_id": "s1"})["approvals"]
-    assert [a["id"] for a in pending] == [first["id"]]
-    decided = agent_internal.HANDLERS["agent_internal_approval_decide"](
-        {"approval_id": first["id"], "approve": True}
-    )["approval"]
-    assert decided["status"] == "approved"
-    with pytest.raises(ValidationError):
-        agent_internal.HANDLERS["agent_internal_approval_decide"](
-            {"approval_id": first["id"], "approve": False}
-        )
 
 
 def test_concurrent_approval_ensure_creates_one_approval(store, monkeypatch):
@@ -394,14 +365,19 @@ def test_dispatch_gated_requires_bound_approved_approval(store, monkeypatch):
     assert denied.get("error")
     assert executed == []
 
-    approval = agent_internal.HANDLERS["agent_internal_approval_ensure"](
-        {"session_id": "s1", "call_id": "c1", "method": "db_clear", "params": {}}
-    )["approval"]
+    ensure = agent_internal.HANDLERS["agent_internal_approval_ensure"]
+    request = {"session_id": "s1", "call_id": "c1", "method": "db_clear", "params": {}}
+    approval = ensure(request)["approval"]
+    assert ensure(request)["approval"]["id"] == approval["id"]
+    pending = agent_internal.HANDLERS["agent_internal_approvals_pending"]({"session_id": "s1"})["approvals"]
+    assert [a["id"] for a in pending] == [approval["id"]]
     still = json.loads(_dispatch(**{**params, "approval_id": approval["id"]})["result"])
     assert still.get("error")
-    agent_internal.HANDLERS["agent_internal_approval_decide"](
-        {"approval_id": approval["id"], "approve": True}
-    )
+    assert executed == []
+    decide = agent_internal.HANDLERS["agent_internal_approval_decide"]
+    assert decide({"approval_id": approval["id"], "approve": True})["approval"]["status"] == "approved"
+    with pytest.raises(ValidationError):
+        decide({"approval_id": approval["id"], "approve": False})
     assert _dispatch(**{**params, "approval_id": approval["id"]})["result"] is None
     assert json.loads(_wait_result("c1")["result"]) == {"ok": 1}
     assert executed == ["db_clear"]
@@ -418,25 +394,19 @@ def test_artifacts_expose_the_effect_receipt(store):
     assert artifact["receipt"] == {"channel": "documents", "approval_source": "none", "status": "succeeded"}
 
 
-def test_dispatch_running_at_restart_becomes_uncertain(store, tmp_path, monkeypatch):
-    outcome, record = store.dispatch_claim("s1", "c9", "db_clear", {}, None)
-    assert outcome == "new" and record["status"] == "running"
-    reloaded = agent.AgentStore(tmp_path)
-    record = reloaded.get_dispatch("s1", "c9")
-    assert record["status"] == "uncertain"
-    assert "incierto" in json.loads(record["result"])["error"]
-    monkeypatch.setattr(agent, "get_agent_store", lambda: reloaded)
-    observed = _dispatch_result("c9")
-    assert observed["dispatch"]["status"] == "uncertain"
-    assert "incierto" in json.loads(observed["result"])["error"]
-
-
 def test_interrupted_idempotent_read_restarts_once_and_keeps_effects_uncertain(store, tmp_path, monkeypatch):
     intent = agent_internal._intent("s1", "canvas_list", {})
     _, old = store.dispatch_claim("s1", "read", "canvas_list", intent, None)
-    store.dispatch_claim("s1", "write", "db_clear", {}, None)
+    outcome, record = store.dispatch_claim("s1", "write", "db_clear", {}, None)
+    assert outcome == "new" and record["status"] == "running"
     reloaded = agent.AgentStore(tmp_path)
+    record = reloaded.get_dispatch("s1", "write")
+    assert record["status"] == "uncertain"
+    assert "incierto" in json.loads(record["result"])["error"]
     monkeypatch.setattr(agent, "get_agent_store", lambda: reloaded)
+    observed = _dispatch_result("write")
+    assert observed["dispatch"]["status"] == "uncertain"
+    assert "incierto" in json.loads(observed["result"])["error"]
     executed = []
     runner = agent.AgentRunner(reloaded, lambda name: lambda params: executed.append(name) or {"documents": []})
     monkeypatch.setattr(agent, "get_agent_runner", lambda: runner)
@@ -567,19 +537,7 @@ def test_dispatch_result_reports_running_output_until_it_finishes(store, monkeyp
     assert "output" not in _wait_result("c1")
 
 
-def test_same_call_id_with_other_intent_is_a_conflict(store, monkeypatch):
-    executed = []
-    runner = agent.AgentRunner(store, lambda name: lambda params: executed.append(params) or {"ok": 1})
-    monkeypatch.setattr(agent, "get_agent_runner", lambda: runner)
-    monkeypatch.setattr(agent_internal._agent_chat, "readonly_methods", lambda: ["lectura"])
-    _dispatch(session_id="s1", call_id="c1", name="lectura", params={"a": 1})
-    _wait_result("c1")
-    conflict = _dispatch(session_id="s1", call_id="c1", name="lectura", params={"a": 2})
-    assert "otra intención" in json.loads(conflict["result"])["error"]
-    assert executed == [{"a": 1}]
-
-
-def test_repeated_call_id_in_another_conversation_is_independent(store, monkeypatch):
+def test_call_id_rejects_conflicting_intents_only_in_the_same_conversation(store, monkeypatch):
     executed = []
     runner = agent.AgentRunner(store, lambda name: lambda params: executed.append(params) or {"n": params["n"]})
     monkeypatch.setattr(agent, "get_agent_runner", lambda: runner)
@@ -588,7 +546,9 @@ def test_repeated_call_id_in_another_conversation_is_independent(store, monkeypa
     _dispatch(session_id="s2", call_id="call-1", name="lectura", params={"n": 2})
     assert json.loads(_wait_result("call-1", session_id="s1")["result"]) == {"n": 1}
     assert json.loads(_wait_result("call-1", session_id="s2")["result"]) == {"n": 2}
-    assert len(executed) == 2
+    conflict = _dispatch(session_id="s1", call_id="call-1", name="lectura", params={"n": 2})
+    assert "otra intención" in json.loads(conflict["result"])["error"]
+    assert sorted(call["n"] for call in executed) == [1, 2]
 
 
 def test_approval_from_another_conversation_or_with_other_params_is_rejected(store, monkeypatch):
@@ -1080,17 +1040,6 @@ def _cua_ensure(call_id, method="cua_click", computer=None, **extra):
          "params": {"pid": 42, "window_id": 7, "element_token": "s00000001:0"}, **extra})["approval"]
 
 
-def test_cua_approval_usa_la_concesion_por_app(store):
-    first = _cua_ensure("c-cua")
-    assert first["status"] == "pending" and first["context"]["computer"]["app"] == "Notepad.exe"
-    decided = agent_internal.HANDLERS["agent_internal_approval_decide"](
-        {"approval_id": first["id"], "approve": True, "grant_app": True})["approval"]
-    assert decided["source"] == "manual"
-    next_approval = _cua_ensure("c-cua-2", "cua_type_text")
-    assert next_approval["status"] == "approved" and next_approval["source"] == "rule"
-    assert _cua_ensure("c-cua-3", computer={"app": "Calc.exe"})["status"] == "pending"
-
-
 def test_cua_approval_remember_concede_la_app(store):
     first = _cua_ensure("c-cua-r1")
     agent_internal.HANDLERS["agent_internal_approval_decide"](
@@ -1114,13 +1063,17 @@ def test_cua_nativa_exige_su_contexto_actual(store):
 
 def test_cua_grant_se_agota_y_recordar_lo_renueva(store):
     first = _cua_ensure("c-cua-cap")
-    agent_internal.HANDLERS["agent_internal_approval_decide"](
-        {"approval_id": first["id"], "approve": True, "grant_app": True})
+    assert first["status"] == "pending" and first["context"]["computer"]["app"] == "Notepad.exe"
+    decided = agent_internal.HANDLERS["agent_internal_approval_decide"](
+        {"approval_id": first["id"], "approve": True, "grant_app": True})["approval"]
+    assert decided["source"] == "manual"
     app_key = f"app:{os.path.normcase(first['context']['computer']['app'])}"
     grant = store.grants_for("s1")[app_key]
     assert grant["max_uses"] == agent.COMPUTER_APP_GRANT_MAX_USES
     assert grant["uses"] == 0
-    assert _cua_ensure("c-cua-cap2", "cua_type_text")["status"] == "approved"
+    next_approval = _cua_ensure("c-cua-cap2", "cua_type_text")
+    assert next_approval["status"] == "approved" and next_approval["source"] == "rule"
+    assert _cua_ensure("c-cua-other", computer={"app": "Calc.exe"})["status"] == "pending"
     outcomes = [store.consume_computer_app_grant("s1", app_key) for _ in range(grant["max_uses"])]
     assert outcomes.count(False) == 1 and outcomes[-1] is False
     assert _cua_ensure("c-cua-cap3", "cua_type_text")["status"] == "pending"

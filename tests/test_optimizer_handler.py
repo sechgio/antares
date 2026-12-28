@@ -8,34 +8,29 @@ from backend.handlers.optimizer import image_optimizer_save_files
 
 
 def test_image_optimizer_save_files_writes_safe_basenames_to_chosen_folder(tmp_path) -> None:
-    payload = {
-        "output_folder": str(tmp_path),
-        "files": [
-            {
-                "filename": "C:/clientes/lote-a/foto.jpg",
-                "content_b64": base64.b64encode(b"jpg").decode("ascii"),
-            },
-            {
-                "filename": r"D:\clientes\lote-b\logo.png",
-                "content_b64": base64.b64encode(b"png").decode("ascii"),
-            },
-            {
-                "filename": "../temporal/icono.webp",
-                "content_b64": base64.b64encode(b"webp").decode("ascii"),
-            },
-        ],
-    }
+    sources = [
+        ("C:/clientes/lote-a/foto.jpg", "foto.jpg", b"jpg"),
+        (r"D:\clientes\lote-b\logo.png", "logo.png", b"png"),
+        ("../temporal/icono.webp", "icono.webp", b"webp"),
+        ("../../etc/passwd", "passwd", b"x"),
+        ("valid.png", "valid.png", b"ok"),
+        ("CON.txt", "_CON.txt", b"con"),
+        ("aux.png", "_aux.png", b"aux"),
+    ]
+    output = tmp_path / "destino" / "imagenes"
+    files = [
+        {"filename": name, "content_b64": base64.b64encode(data).decode("ascii")}
+        for name, _, data in sources
+    ]
+    result = image_optimizer_save_files({"output_folder": str(output), "files": files})
 
-    result = image_optimizer_save_files(payload)
-
-    assert result["saved_count"] == 3
+    assert result["saved_count"] == len(sources)
     assert result["skipped_count"] == 0
-    assert result["saved_path"] == str(tmp_path.resolve())
-    saved_names = {entry["filename"] for entry in result["saved"]}
-    assert saved_names == {"foto.jpg", "logo.png", "icono.webp"}
-    assert (tmp_path / "foto.jpg").read_bytes() == b"jpg"
-    assert (tmp_path / "logo.png").read_bytes() == b"png"
-    assert (tmp_path / "icono.webp").read_bytes() == b"webp"
+    assert result["saved_path"] == str(output.resolve())
+    assert {entry["filename"] for entry in result["saved"]} == {name for _, name, _ in sources}
+    for _, name, data in sources:
+        assert (output / name).read_bytes() == data
+    assert not (tmp_path / "etc" / "passwd").exists()
 
 
 def test_image_optimizer_save_files_streams_resolved_file_tokens(tmp_path) -> None:
@@ -59,101 +54,23 @@ def test_image_optimizer_save_files_streams_resolved_file_tokens(tmp_path) -> No
 def test_image_optimizer_save_files_never_overwrites_existing_files(tmp_path) -> None:
     (tmp_path / "foto.jpg").write_bytes(b"old")
 
-    payload = {
-        "output_folder": str(tmp_path),
-        "files": [
-            {
-                "filename": "foto.jpg",
-                "content_b64": base64.b64encode(b"new").decode("ascii"),
-            },
-            {
-                "filename": "foto.jpg",
-                "content_b64": base64.b64encode(b"new2").decode("ascii"),
-            },
-        ],
-    }
+    for pair in [(b"new", b"new2"), (b"new-a", b"new-b")]:
+        files = [{"filename": "foto.jpg", "content_b64": base64.b64encode(data).decode("ascii")} for data in pair]
+        result = image_optimizer_save_files({"output_folder": str(tmp_path), "files": files})
+        assert result["saved_count"] == 2
+        assert result["skipped_count"] == 0
 
-    result = image_optimizer_save_files(payload)
-
-    assert result["saved_count"] == 2
     assert (tmp_path / "foto.jpg").read_bytes() == b"old"
     assert (tmp_path / "foto-2.jpg").read_bytes() == b"new"
     assert (tmp_path / "foto-3.jpg").read_bytes() == b"new2"
+    assert (tmp_path / "foto-4.jpg").read_bytes() == b"new-a"
+    assert (tmp_path / "foto-5.jpg").read_bytes() == b"new-b"
 
 
 def test_image_optimizer_save_files_rejects_missing_output_folder() -> None:
     payload = {"files": [{"filename": "x.jpg", "content_b64": "eA=="}]}
     with pytest.raises(ValueError, match="output_folder"):
         image_optimizer_save_files(payload)
-
-
-def test_image_optimizer_save_files_sanitizes_path_traversal_attempts(tmp_path) -> None:
-    payload = {
-        "output_folder": str(tmp_path),
-        "files": [
-            {
-                "filename": "../../etc/passwd",
-                "content_b64": base64.b64encode(b"x").decode("ascii"),
-            },
-            {
-                "filename": "valid.png",
-                "content_b64": base64.b64encode(b"ok").decode("ascii"),
-            },
-        ],
-    }
-
-    result = image_optimizer_save_files(payload)
-
-    assert result["saved_count"] == 2
-    assert (tmp_path / "passwd").read_bytes() == b"x"
-    assert (tmp_path / "valid.png").read_bytes() == b"ok"
-    assert not (tmp_path.parent.parent / "etc" / "passwd").exists()
-
-
-def test_image_optimizer_save_files_sanitizes_windows_reserved_names(tmp_path) -> None:
-    payload = {
-        "output_folder": str(tmp_path),
-        "files": [
-            {
-                "filename": "CON.txt",
-                "content_b64": base64.b64encode(b"con").decode("ascii"),
-            },
-            {
-                "filename": "aux.png",
-                "content_b64": base64.b64encode(b"aux").decode("ascii"),
-            },
-        ],
-    }
-
-    result = image_optimizer_save_files(payload)
-
-    assert result["saved_count"] == 2
-    assert (tmp_path / "_CON.txt").read_bytes() == b"con"
-    assert (tmp_path / "_aux.png").read_bytes() == b"aux"
-
-
-def test_image_optimizer_save_files_dedupes_when_multiple_preexisting_files_collide(tmp_path) -> None:
-    (tmp_path / "foto.jpg").write_bytes(b"old-1")
-    (tmp_path / "foto-2.jpg").write_bytes(b"old-2")
-    (tmp_path / "foto-3.jpg").write_bytes(b"old-3")
-
-    payload = {
-        "output_folder": str(tmp_path),
-        "files": [
-            {"filename": "foto.jpg", "content_b64": base64.b64encode(b"new-a").decode("ascii")},
-            {"filename": "foto.jpg", "content_b64": base64.b64encode(b"new-b").decode("ascii")},
-        ],
-    }
-
-    result = image_optimizer_save_files(payload)
-
-    assert result["saved_count"] == 2
-    assert result["skipped_count"] == 0
-    assert (tmp_path / "foto.jpg").read_bytes() == b"old-1"
-    assert (tmp_path / "foto-2.jpg").read_bytes() == b"old-2"
-    assert (tmp_path / "foto-3.jpg").read_bytes() == b"old-3"
-    assert (tmp_path / "foto-4.jpg").read_bytes() == b"new-a"
-    assert (tmp_path / "foto-5.jpg").read_bytes() == b"new-b"
 
 
 def test_image_optimizer_save_files_skips_when_too_many_collisions_preexist(tmp_path) -> None:
@@ -199,7 +116,8 @@ def test_image_optimizer_save_files_skips_malformed_base64_instead_of_aborting(t
     assert not (tmp_path / "bad.jpg").exists()
 
 
-def test_image_optimizer_rejects_symlinked_output_folder(tmp_path) -> None:
+@pytest.mark.parametrize("subfolder", ["", "salidas"], ids=["output", "ancestor"])
+def test_image_optimizer_rejects_symlinked_output_path(tmp_path, subfolder) -> None:
     real = tmp_path / "real-destino"
     real.mkdir()
     link = tmp_path / "atajo"
@@ -209,35 +127,8 @@ def test_image_optimizer_rejects_symlinked_output_folder(tmp_path) -> None:
         pytest.skip("crear symlink requiere privilegio en este entorno")
 
     with pytest.raises(ValueError, match="symlink"):
-        image_optimizer_save_files(
-            {
-                "output_folder": str(link),
-                "files": [
-                    {"filename": "foto.jpg", "content_b64": base64.b64encode(b"jpg").decode("ascii")},
-                ],
-            }
-        )
-    assert not (real / "foto.jpg").exists()
-
-
-def test_image_optimizer_rejects_symlinked_ancestor_of_output_folder(tmp_path) -> None:
-    base = tmp_path / "base"
-    base.mkdir()
-    real = tmp_path / "real-destino"
-    real.mkdir()
-    link = base / "enlace"
-    try:
-        link.symlink_to(real, target_is_directory=True)
-    except OSError:
-        pytest.skip("crear symlink requiere privilegio en este entorno")
-
-    with pytest.raises(ValueError, match="symlink"):
-        image_optimizer_save_files(
-            {
-                "output_folder": str(link / "salidas"),
-                "files": [
-                    {"filename": "foto.jpg", "content_b64": base64.b64encode(b"jpg").decode("ascii")},
-                ],
-            }
-        )
-    assert not (real / "salidas").exists()
+        image_optimizer_save_files({
+            "output_folder": str(link / subfolder),
+            "files": [{"filename": "foto.jpg", "content_b64": base64.b64encode(b"jpg").decode("ascii")}],
+        })
+    assert not list(real.iterdir())

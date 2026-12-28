@@ -11,6 +11,7 @@ from check_any_guard import scan_text
 def test_fixture_negativo_limpio():
     text = (
         "from typing import TypedDict\n"
+        "x = 1\n"
         "\n"
         "class Payload(TypedDict):\n"
         "    nombre: str\n"
@@ -21,21 +22,13 @@ def test_fixture_negativo_limpio():
     assert scan_text(text) == [], "el fixture bien tipado no debe disparar la guarda"
 
 
-def test_fixture_positivo_dispara():
-    text = "def parse(data: dict[str, Any]) -> None:\n    pass\n"
-    hits = scan_text(text)
-    assert len(hits) == 1, "el fixture con dict[str, Any] desnudo debe disparar la guarda"
-    line_no, _line, occurrences, allowlisted = hits[0]
-    assert line_no == 1
-    assert occurrences == 1
-    assert allowlisted is False
-
-
-def test_varias_ocurrencias_en_una_linea_cuentan_todas():
-    text = "def f(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]: ...\n"
-    hits = scan_text(text)
-    assert len(hits) == 1
-    assert hits[0][2] == 3, "cada ocurrencia de la línea se cuenta por separado"
+def test_cuenta_las_ocurrencias_de_any_por_linea():
+    single = "def parse(data: dict[str, Any]) -> None:"
+    multiple = "def f(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]: ..."
+    assert scan_text(f"{single}\n    pass\n{multiple}\n") == [
+        (1, single, 1, False),
+        (3, multiple, 3, False),
+    ]
 
 
 def test_allowlist_exime():
@@ -48,10 +41,6 @@ def test_allowlist_exime():
         hits = scan_text(text)
         assert len(hits) == 1
         assert hits[0][3] is True, f"el marcador {marker!r} exime la línea"
-
-
-def test_sin_any_no_hay_hits():
-    assert scan_text("x = 1\n") == []
 
 
 def test_control_de_habla_sobre_backend_real():

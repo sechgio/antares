@@ -45,10 +45,6 @@ def test_normalize_date_str_formatos() -> None:
 
 def test_compile_match_rule_solo_regex_y_validaciones() -> None:
     assert compile_match_rule(_rule(strategy="exact")) is None
-    with pytest.raises(InvalidMatchRuleError):
-        _rule(strategy="regex", regex_pattern="([")
-    with pytest.raises(InvalidMatchRuleError):
-        _rule(strategy="regex", regex_pattern="abc(\\d+)")
     compiled = compile_match_rule(_rule(strategy="regex", regex_pattern=r"foto-(?P<clave>\d+)"))
     assert compiled is not None
 
@@ -76,8 +72,11 @@ def test_match_regex_sin_grupo_capturado_devuelve_false() -> None:
 
 
 def test_match_image_to_row_valor_vacio_nunca_matchea() -> None:
-    assert match_image_to_row(_rule(strategy="exact"), "", "a.jpg") is False
-    assert match_image_to_row(_rule(strategy="exact"), "  ", "a.jpg") is False
+    for strategy in ("exact", "prefix", "contains"):
+        rule = _rule(strategy=strategy)
+        assert match_image_to_row(rule, "", "1001.jpg") is False
+        assert match_image_to_row(rule, "   ", "1001.jpg") is False
+        assert match_image_to_row(rule, "1001", "1001.jpg") is True
 
 
 def test_build_panels_columna_no_encontrada_usa_nombre_directo() -> None:

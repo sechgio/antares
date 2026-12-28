@@ -110,13 +110,27 @@ describe('RadioWidget artist credits', () => {
 });
 
 describe('RadioWidget player lifecycle', () => {
-  it('does not autoplay on mount and releases the stream on dispose, ignoring late media events', async () => {
-    const fetch = vi.fn();
-    vi.stubGlobal('fetch', fetch);
+  function mockAudio() {
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
     vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
     vi.stubGlobal('AudioContext', undefined);
+  }
+
+  async function startLiveStream() {
+    mockAudio();
+    const player = createPlayer();
+    await player.play();
+    const media = document.querySelector('audio')!;
+    media.dispatchEvent(new Event('playing'));
+    expect(player.status.get()).toBe('live');
+    return { player, media };
+  }
+
+  it('does not autoplay on mount and releases the stream on dispose, ignoring late media events', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    mockAudio();
 
     const player = createPlayer();
     expect(player.status.get()).toBe('paused');
@@ -146,11 +160,8 @@ describe('RadioWidget player lifecycle', () => {
   });
 
   it('keeps playback working after StrictMode effect replays', async () => {
-    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
-    vi.stubGlobal('AudioContext', undefined);
-    const { getByRole } = render(
+    mockAudio();
+    const { getByRole, unmount } = render(
       <StrictMode>
         <RadioWidget />
       </StrictMode>,
@@ -159,21 +170,15 @@ describe('RadioWidget player lifecycle', () => {
       fireEvent.click(getByRole('button', { name: 'Reproducir radio' }));
     });
     expect(document.querySelector('audio')).not.toBeNull();
+    unmount();
+    expect(document.querySelector('audio')).toBeNull();
   });
 
   it('reconnects the same station after a stall instead of stopping', async () => {
     vi.useFakeTimers();
     try {
-      vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
-      vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
-      vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
-      vi.stubGlobal('AudioContext', undefined);
-
-      const player = createPlayer();
-      await player.play();
-      const media = document.querySelector('audio')!;
-      media.dispatchEvent(new Event('playing'));
-      expect(player.status.get()).toBe('live');
+      const { player, media } = await startLiveStream();
+      const stationUrl = media.src;
 
       media.dispatchEvent(new Event('waiting'));
       expect(player.status.get()).toBe('connecting');
@@ -183,6 +188,7 @@ describe('RadioWidget player lifecycle', () => {
       const retried = document.querySelector('audio');
       expect(retried).not.toBeNull();
       expect(retried).not.toBe(media);
+      expect(retried!.src).toBe(stationUrl);
       expect(player.status.get()).toBe('connecting');
 
       retried!.dispatchEvent(new Event('playing'));
@@ -198,16 +204,7 @@ describe('RadioWidget player lifecycle', () => {
   it('stops with error once reconnect attempts are exhausted', async () => {
     vi.useFakeTimers();
     try {
-      vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
-      vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
-      vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
-      vi.stubGlobal('AudioContext', undefined);
-
-      const player = createPlayer();
-      await player.play();
-      const media = document.querySelector('audio')!;
-      media.dispatchEvent(new Event('playing'));
-      expect(player.status.get()).toBe('live');
+      const { player } = await startLiveStream();
 
       for (let attempt = 0; attempt < 2; attempt++) {
         const dead = document.querySelector('audio')!;
