@@ -80,7 +80,6 @@
   },
   "devDependencies": {
     "@babel/parser": "7.29.15",
-    "@csstools/css-tokenizer": "4.0.2",
     "electron": "^44.9.3",
     "electron-builder": "^26.15.3",
     "esbuild": "0.28.2",
@@ -95,12 +94,14 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
+    "@csstools/css-tokenizer": "4.0.2",
     "@earendil-works/chord": "1.0.4",
     "@earendil-works/pi-ai": "1.0.4",
     "@earendil-works/pi-durable": "1.0.4",
     "ajv": "8.20.0",
     "electron-updater": "^6.8.9",
     "js-yaml": "^4.3.2",
+    "parse5": "8.1.1",
     "postal-mime": "4.2.1"
   },
   "overrides": {

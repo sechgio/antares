@@ -2,173 +2,102 @@ from __future__ import annotations
 
 import re
 
+import tinycss2
+from lxml import etree
+from lxml import html as html_parser
+
 CSP_META = (
     '<meta http-equiv="Content-Security-Policy" '
     'content="default-src \'none\'; style-src \'unsafe-inline\'; '
     'img-src data: file:; font-src data:;">'
 )
 
-SAFE_DATA_URI_PREFIXES = (
-    "data:image/png",
-    "data:image/jpeg",
-    "data:image/jpg",
-    "data:image/gif",
-    "data:image/bmp",
-    "data:image/webp",
-    "data:image/x-icon",
-)
-
-
-_URL_ENTITY_RE = re.compile(r"&(?:#([xX][0-9a-fA-F]+|\d+);?|([a-zA-Z][a-zA-Z0-9]*);)")
-_NAMED_URL_ENTITIES = {
-    "colon": ":", "tab": "\t", "newline": "\n", "sol": "/", "bsol": "\\",
-    "period": ".", "amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'",
+_IMAGE = r"data:image/(?:png|jpe?g|gif|bmp|webp|x-icon)"
+_SRCSET = re.compile(_IMAGE + r";base64,[a-z0-9+/=]+(?:\s+[\d.]+[wx])?", re.I)
+_DROP = {
+    "script", "iframe", "object", "embed", "base", "frame", "frameset", "noscript", "template", "link",
+    "animate", "set", "animatetransform", "animatemotion", "discard",
 }
+_URL_ATTRS = {"href", "src", "poster", "action", "formaction", "background", "cite", "longdesc", "xlink:href"}
+_CSS_ATTRS = {"style", "fill", "stroke", "filter", "clip-path", "mask", "cursor", "marker-start", "marker-mid", "marker-end"}
 
 
 def is_safe_data_url(url: str) -> bool:
-    lowered = str(url).strip().lower()
-    return any(lowered.startswith(prefix) for prefix in SAFE_DATA_URI_PREFIXES)
+    return bool(re.match(_IMAGE + "[;,]", str(url).strip(), re.I))
 
 
-def _decode_url_entities(value: str) -> str:
-    def _sub(match: re.Match[str]) -> str:
-        num, name = match.group(1), match.group(2)
-        if num is not None:
-            try:
-                code = int(num[1:], 16) if num[0].lower() == "x" else int(num, 10)
-            except ValueError:
-                return match.group(0)
-            return chr(code) if 0 <= code <= 0x10FFFF else match.group(0)
-        mapped = _NAMED_URL_ENTITIES.get(name.lower())
-        return mapped if mapped is not None else match.group(0)
-
-    return _URL_ENTITY_RE.sub(_sub, str(value))
+def _safe_resource(value: str) -> bool:
+    return value.strip().startswith("#") or is_safe_data_url(value)
 
 
-def _collapse_unsafe_url(match: re.Match[str]) -> str:
-    url_value = _decode_url_entities(match.group(2))
-    if is_safe_data_url(url_value):
-        return match.group(0)
-    return "url('')"
+def _unsafe_css(token) -> bool:
+    if token.type == "url":
+        return not _safe_resource(token.value)
+    if token.type != "function":
+        return False
+    if token.lower_name == "url":
+        args = [arg for arg in token.arguments if arg.type not in ("whitespace", "comment")]
+        return len(args) != 1 or args[0].type != "string" or not _safe_resource(args[0].value)
+    return token.lower_name in ("image", "image-set", "-webkit-image-set", "src", "expression")
 
 
-def _neutralize_url_attr(match: re.Match[str]) -> str:
-    attr = match.group(1)
-    quote = match.group(2) or ""
-    url_value = _decode_url_entities(match.group(3))
-    import urllib.parse
-
-    cleaned = re.sub(r"\s+", "", url_value.strip()).lower()
-    cleaned = re.sub(r"\s*:\s*", ":", cleaned)
-    try:
-        parsed = urllib.parse.urlparse(cleaned)
-        scheme = parsed.scheme.lower()
-    except Exception:
-        scheme = ""
-    if cleaned.startswith("data:"):
-        if not is_safe_data_url(url_value):
-            return f"{attr}={quote}{quote}"
-        if cleaned.startswith("data:text/html"):
-            return f"{attr}={quote}{quote}"
-        return match.group(0)
-    if scheme in ("javascript", "vbscript") or cleaned.startswith(("javascript:", "vbscript:")):
-        return f"{attr}={quote}{quote}"
-    if cleaned.startswith("//"):
-        return f"{attr}={quote}{quote}"
-    if scheme in ("http", "https", "file"):
-        return f"{attr}={quote}{quote}"
-    if any(cleaned.startswith(p) for p in ("javascript:", "vbscript:", "http:", "https:", "file:")):
-        return f"{attr}={quote}{quote}"
-    return match.group(0)
-
-
-def _neutralize_srcset_attr(match: re.Match[str]) -> str:
-    attr = match.group(1)
-    quote = match.group(2) or ""
-    decoded = _decode_url_entities(match.group(3))
-    for candidate in decoded.split(","):
-        parts = candidate.split()
-        url = parts[0] if parts else ""
-        cleaned = re.sub(r"\s+", "", url).lower()
-        if cleaned.startswith("data:"):
-            if not is_safe_data_url(url) or cleaned.startswith("data:text/html"):
-                return f"{attr}={quote}{quote}"
+def _css_tokens(items):
+    tokens = iter(items)
+    for token in tokens:
+        if token.type == "at-keyword" and token.lower_value == "import":
+            for part in tokens:
+                if part.type == "literal" and part.value == ";":
+                    break
             continue
-        scheme_match = re.match(r"^([a-z][a-z0-9+.-]*):", cleaned)
-        scheme = scheme_match.group(1) if scheme_match else ""
-        if scheme in ("javascript", "vbscript", "http", "https", "file"):
-            return f"{attr}={quote}{quote}"
-        if cleaned.startswith("//"):
-            return f"{attr}={quote}{quote}"
-    return match.group(0)
+        if _unsafe_css(token) or (token.type == "error" and token.kind == "bad-url"):
+            yield tinycss2.ast.URLToken(token.source_line, token.source_column, "", "url('')")
+            continue
+        if token.type == "error":
+            continue
+        if token.type == "function":
+            token.arguments = list(_css_tokens(token.arguments))
+        elif hasattr(token, "content"):
+            token.content = list(_css_tokens(token.content))
+        yield token
 
 
-def _dispatch_url_attr(match: re.Match[str]) -> str:
-    if str(match.group(1)).lower() == "srcset":
-        return _neutralize_srcset_attr(match)
-    return _neutralize_url_attr(match)
+def _sanitize_css(css: str) -> str:
+    return str(tinycss2.serialize(_css_tokens(tinycss2.parse_component_value_list(css))))
 
 
-def _neutralize_import_statement(match: re.Match[str]) -> str:
-    url_value = _decode_url_entities(match.group(2))
-    if is_safe_data_url(url_value):
-        return match.group(0)
-    return ""
+def _keep_attribute(name: str, value: str) -> bool:
+    if "&" in name or name.startswith("on") or name in ("srcdoc", "ping", "imagesrcset"):
+        return False
+    if name == "srcset":
+        return all(_SRCSET.fullmatch(item.strip()) for item in re.split(r",\s*(?=data:)", value, flags=re.I))
+    if name in _URL_ATTRS:
+        return _safe_resource(value) or (name in ("src", "href") and value.strip().lower().startswith("blob:"))
+    return True
+
+
+def _sanitize_elements(root: etree._Element) -> None:
+    for node in list(root.iter()):
+        if not isinstance(node, html_parser.HtmlElement) or not isinstance(node.tag, str):
+            continue
+        if node.tag in _DROP or (node.tag == "meta" and "http-equiv" in node.attrib):
+            node.drop_tree()
+            continue
+        for name, value in node.items():
+            if not _keep_attribute(name, value):
+                if name == "src":
+                    node.set(name, "")
+                else:
+                    del node.attrib[name]
+            elif name in _CSS_ATTRS:
+                node.set(name, _sanitize_css(value))
+        if node.tag == "style" and node.text:
+            node.text = _sanitize_css(node.text)
 
 
 def sanitize_html_for_pdf(html: str) -> str:
-    stripped = str(html)
-    stripped = re.sub(r"<!--[\s\S]*?-->", "", stripped)
-    stripped = re.sub(r'<meta[^>]+http-equiv=["\']?Content-Security-Policy["\']?[^>]*>', "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"<meta[^>]*http-equiv[^>]*>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"<base[^>]*>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"</base>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"<script[^>]*>[\s\S]*?</script>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"<iframe[^>]*>[\s\S]*?</iframe>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"<object[^>]*>[\s\S]*?</object>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"<embed[^>]*>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"<link[^>]*>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(
-        r"<(animate|set)\b[^>]*attributeName\s*=\s*['\"]?\s*(?:xlink:)?href\s*['\"]?[^>]*>",
-        "",
-        stripped,
-        flags=re.IGNORECASE,
-    )
-    stripped = re.sub(r"<script[^>]*>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"</script>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"<iframe[^>]*>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"</iframe>", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r'\son[a-z]+\s*=\s*"[^"]*"', "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"\son[a-z]+\s*=\s*'[^']*'", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"\son[a-z]+\s*=\s*`[^`]*`", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"\son[a-z]+\s*=\s*[^\s>]+", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(r"\son[a-z]+\b(?=\s|>|/)", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(
-        r'(href|src|xlink:href|srcset|poster|action|formaction|background|cite|ping|longdesc)\s*=\s*(["\']?)\s*([^"\'>]+)\2',
-        _dispatch_url_attr,
-        stripped,
-        flags=re.IGNORECASE,
-    )
-    stripped = re.sub(
-        r'@import\s+(["\'])([^"\']*)\1\s*;?',
-        _neutralize_import_statement,
-        stripped,
-        flags=re.IGNORECASE,
-    )
-    stripped = re.sub(r"expression\s*\(", "", stripped, flags=re.IGNORECASE)
-    stripped = re.sub(
-        r"url\(\s*(['\"]?)\s*(?:javascript|vbscript):[^'\")\s]*\1\s*\)",
-        "url('')",
-        stripped,
-        flags=re.IGNORECASE,
-    )
-    stripped = re.sub(
-        r"url\(\s*(['\"]?)([^'\")]+?)\1\s*\)",
-        _collapse_unsafe_url,
-        stripped,
-        flags=re.IGNORECASE,
-    )
-    if re.search(r"(^|[\s>])<head\b([^>]*)>", stripped, flags=re.IGNORECASE):
-        return re.sub(r"(^|[\s>])<head\b([^>]*)>", rf"\1<head\2>{CSP_META}", stripped, count=1, flags=re.IGNORECASE)
-    return CSP_META + stripped
+    parser = html_parser.HTMLParser(no_network=True, remove_comments=True)
+    root = etree.fromstring(str(html), parser=parser)
+    if root is None:
+        return CSP_META
+    _sanitize_elements(root)
+    return CSP_META + str(html_parser.tostring(root, encoding="unicode"))

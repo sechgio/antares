@@ -40,6 +40,13 @@ function throwsPrivate(url) {
       'http://192.168.1.1/admin',
       'http://169.254.169.254/latest/meta-data',
       'http://100.64.0.1/',
+      'http://192.0.0.8/',
+      'http://192.0.2.1/',
+      'http://192.88.99.1/',
+      'http://198.18.0.0/',
+      'http://198.19.255.255/',
+      'http://198.51.100.1/',
+      'http://203.0.113.1/',
       'http://224.0.0.1/',
       'http://2130706433/',
       'http://0x7f000001/',
@@ -82,7 +89,11 @@ function throwsPrivate(url) {
       'privadas, esquemas locales y basura se bloquean',
     );
 
+    for (const ip of ['198.17.255.255', '198.20.0.0', '192.0.0.9', '192.0.0.10']) {
+      assert(!isPrivateHostname(ip), 'se conserva la dirección pública ' + ip);
+    }
     lookupBehavior = async (host) => {
+      if (host === 'benchmark.example') return [{ address: '198.19.0.1', family: 4 }];
       if (host === 'dual.example')
         return [
           { address: '93.184.216.34', family: 4 },
@@ -94,6 +105,7 @@ function throwsPrivate(url) {
     };
 
     assert((await isPublicResolution('https://ok.example/a')) === true, 'un dominio que resuelve público navega');
+    assert(!(await isPublicResolution('https://benchmark.example')), 'DNS también excluye el rango de pruebas');
     assert(dnsLoaded, 'la primera resolución de dominio carga el módulo DNS');
     assert(
       (await isPublicResolution('https://evil.example/a')) === false,

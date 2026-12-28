@@ -1,0 +1,25 @@
+[
+  {
+    "id": "empty-comment",
+    "html": "<!-- comentario -->",
+    "present": ["Content-Security-Policy"],
+    "absent": ["comentario"]
+  },
+  {
+    "id": "css-and-attributes",
+    "html": "<div title='1 > 0' style='color:red;background:url(&quot;https://example.org/p.png&quot;)' data-note='url(info)'>Texto</div>",
+    "absent": ["example.org"],
+    "present": ["color:red", "url(info)", "Texto"]
+  },
+  {
+    "id": "css-resource-functions",
+    "html": "<style>p{background:image-set('https://example.org/p.png' 1x);color:blue}</style><img alt='foto' src='data:image/png-extra;base64,AAAA'>",
+    "absent": ["example.org", "png-extra"],
+    "present": ["color:blue", "foto", "src=\"\""]
+  },
+  {
+    "id": "css-local-resources",
+    "html": "<style>p{background:url('data:image/png;base64,AAAA')}</style><svg><path fill='url(#local)'/></svg>",
+    "present": ["data:image/png;base64,AAAA", "#local"]
+  }
+]

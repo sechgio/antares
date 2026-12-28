@@ -79,6 +79,12 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - La verificación de releases ejecuta toda la suite de CI en Windows, con el historial de Git y las dependencias de PDF.
 - El workflow de releases vuelve a empaquetar el instalador y la versión portátil de Windows sin credenciales de firma. Publica las sumas SHA-256 y los archivos del actualizador.
 
+### Security
+
+- Las vistas previas y los PDF filtran los recursos de HTML y CSS y conservan las referencias SVG locales.
+- El agente bloquea las direcciones IPv4 de pruebas y documentación tanto en URLs como en respuestas DNS.
+- Si el puerto local 17767 está ocupado, se puede elegir otro con `ANTARES_WEBHOOK_PORT` en Antares y en el cliente de webhooks.
+
 ## [0.12.0] — 2026-12-26
 
 ### Added

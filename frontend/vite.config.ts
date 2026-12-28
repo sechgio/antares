@@ -46,6 +46,10 @@ const sharedCjsModulePlugin = {
   transform(code: string, id: string) {
     if (!sharedCjsModulePaths.some((file) => path.normalize(id.split('?')[0]) === path.normalize(file))) return null;
 
+    code = code.replace(
+      /const (\{[^}]+\}) = require\('(parse5|@csstools\/css-tokenizer)'\);/g,
+      "import $1 from '$2';",
+    );
     const match = code.match(/module\.exports\s*=\s*\{([\s\S]*?)\}\s*;/);
     if (!match) {
       return `${code}\nexport { sanitizeHtmlForPdf, sanitizeHtmlForPreview, sanitizeHtmlForCanvasPreview, CSP_META, PREVIEW_CSP_META, CANVAS_PREVIEW_CSP_META, isSafeDataUrl, isAllowedGoogleFontUrl };\n`;

@@ -40,12 +40,20 @@ function isWeb(url) {
 function isPrivateIpv4(ip) {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((n) => !(n >= 0 && n <= 255))) return true;
-  if (parts[0] === 0 || parts[0] === 10 || parts[0] === 127) return true;
+  if ([0, 10, 127].includes(parts[0])) return true;
   if (parts[0] === 169 && parts[1] === 254) return true;
   if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
   if (parts[0] === 192 && parts[1] === 168) return true;
   if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
-  return parts[0] >= 224;
+  return parts[0] >= 224 || isSpecialIpv4(parts);
+}
+
+function isSpecialIpv4([a, b, c, d]) {
+  // @external(IANA) 192.0.0.9 y 192.0.0.10 son direcciones anycast públicas dentro de 192.0.0.0/24.
+  const prefix = [a, b, c].join('.');
+  if (prefix === '192.0.0') return d !== 9 && d !== 10;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  return ['192.0.2', '192.88.99', '198.51.100', '203.0.113'].includes(prefix);
 }
 
 function isPrivateHostname(hostname) {

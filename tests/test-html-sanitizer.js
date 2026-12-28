@@ -19,6 +19,9 @@ function run() {
     </html>
   `;
 
+  const staged = '<img src="antares-local-image:row-1-img-0">';
+  assert(sanitizeHtmlForPdf(staged).includes('antares-local-image:row-1-img-0'), 'PDF conserva las referencias a imágenes preparadas');
+  assert(!sanitizeHtmlForPreview(staged).includes('antares-local-image:'), 'las referencias preparadas solo se usan al exportar');
   const shared = sanitizeHtmlForPdf(html);
 
   assert(shared.includes('Content-Security-Policy'), 'sanitizer injects CSP meta tag');

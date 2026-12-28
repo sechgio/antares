@@ -10,6 +10,7 @@ SPEC_PATH = Path(__file__).resolve().parent.parent / "shared" / "html-sanitizer-
 
 def test_html_sanitizer_spec_holds_for_cmyk_adapter() -> None:
     spec = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
+    spec["cases"].extend(json.loads(Path(__file__).with_name("html-sanitizer-resources.json").read_text(encoding="utf-8")))
     failures: list[str] = []
     for case in spec["cases"]:
         lowered = sanitize_html_for_pdf(case["html"]).lower()

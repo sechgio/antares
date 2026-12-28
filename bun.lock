@@ -5,17 +5,18 @@
     "": {
       "name": "antares-app",
       "dependencies": {
+        "@csstools/css-tokenizer": "4.0.2",
         "@earendil-works/chord": "1.0.4",
         "@earendil-works/pi-ai": "1.0.4",
         "@earendil-works/pi-durable": "1.0.4",
         "ajv": "8.20.0",
         "electron-updater": "^6.8.9",
         "js-yaml": "^4.3.2",
+        "parse5": "8.1.1",
         "postal-mime": "4.2.1",
       },
       "devDependencies": {
         "@babel/parser": "7.29.15",
-        "@csstools/css-tokenizer": "4.0.2",
         "electron": "^44.9.3",
         "electron-builder": "^26.15.3",
         "esbuild": "0.28.2",
@@ -1097,6 +1098,8 @@
     "yargs-parser": ["yargs-parser@21.1.1", "", {}, "sha512-tVpsJW7DdjecAiFpbIB1e3qxIQsE6NoPc5/eTdrbbIC4h0LVsWhnoa3g+m2HclBIujHzsxZ4VJVA+GUuc2/LBw=="],
 
     "yocto-queue": ["yocto-queue@0.1.0", "", {}, "sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q=="],
+
+    "@asamuzakjp/css-color/@csstools/css-tokenizer": ["@csstools/css-tokenizer@4.0.0", "", {}, "sha512-QxULHAm7cNu72w97JUNCBFODFaXpbDg+dP8b/oWFAZ2MTRppA3U00Y2L1HqaS4J6yBqxwa/Y3nMBaxVKbB/NsA=="],
 
     "@aws-sdk/client-bedrock-runtime/tslib": ["tslib@2.8.1", "", {}, "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w=="],
 
