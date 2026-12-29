@@ -7,6 +7,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.2] — 2026-12-29
+
 ### Added
 
 - En Complementos → Habilidades puedes revisar, editar y aprobar o descartar procedimientos sugeridos a partir de resultados verificados. Las correcciones generan propuestas de actualización sin cambiar la versión activa.
