@@ -37,12 +37,13 @@ async function write(conv, text) {
 async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-pi-storage-'));
   const dbPath = path.join(dir, 'agent.sqlite');
-  const options = { dir, dbPath, bridge, skipImport: true, upgradeStorage: false, retry: { baseDelayMs: 1 } };
+  const options = { dir, dbPath, bridge, skipImport: true, retry: { baseDelayMs: 1 } };
+  const legacyOptions = { ...options, upgradeStorage: false };
   const { fauxProvider, fauxAssistantMessage } = await import('@earendil-works/pi-ai');
   const faux = fauxProvider();
   runtime._internal._providerOverrides.set('faux', faux.provider);
   try {
-    await runtime.open(options);
+    await runtime.open(legacyOptions);
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const conv = await conversation(session.id);
     const due = new Date(Date.now() + 3600000).toISOString();
@@ -64,7 +65,7 @@ async function main() {
     assert.ok(JSON.stringify(baseline.tasks).includes(scheduled.id));
     await runtime.shutdown();
 
-    await runtime.open(options);
+    await runtime.open(legacyOptions);
     assert.equal(schema(dbPath), 1);
     assert.deepEqual(await read(), baseline);
 
@@ -95,7 +96,7 @@ async function main() {
     await runtime.shutdown();
 
     faux.setResponses([fauxAssistantMessage('Turno recuperado'), fauxAssistantMessage('Cola recuperada')]);
-    const state = await runtime.open({ ...options, upgradeStorage: true });
+    const state = await runtime.open(options);
     assert.equal(schema(dbPath), 3);
     assert.deepEqual(await read(), baseline);
     await (await conversation(active.session.id)).waitForIdle(ctx());
@@ -114,13 +115,13 @@ async function main() {
     assert.ok(JSON.stringify(updated.history).includes('Historial nuevo'));
     await runtime.shutdown();
 
-    await runtime.open(options);
+    await runtime.open(legacyOptions);
     assert.equal(schema(dbPath), 3);
     assert.deepEqual(await read(), updated);
     await runtime.shutdown();
 
     assert.equal(schema(dbPath, 99), 99);
-    assert.throws(() => selectPiStorage(dbPath, true), /Formato de Pi Durable no admitido: 99/);
+    assert.throws(() => selectPiStorage(dbPath), /Formato de Pi Durable no admitido: 99/);
     assert.equal(schema(dbPath), 99);
     console.log('Conservación de conversaciones, tareas y formatos de Pi Durable verificada');
   } finally {
