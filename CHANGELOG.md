@@ -7,6 +7,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.1] — 2026-12-29
+
 ### Added
 
 - Las respuestas de los paneles y la opción de omitirlos quedan listas para reintentar si se interrumpe el envío. Cada decisión se entrega una sola vez al chat que creó el panel.
