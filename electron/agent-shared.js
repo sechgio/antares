@@ -324,6 +324,12 @@ async function sessionForConversation(conversationId, api, context) {
   return shared.convToSession.get(conversationId) || null;
 }
 
+function observeStoredCommits(harness, advance) {
+  if (harness.subscribeCommits) return harness.subscribeCommits(advance);
+  const observation = harness.observeCommits({ advance, end() {} });
+  return () => observation.detach();
+}
+
 module.exports = {
   shared,
   bridge,
@@ -342,6 +348,7 @@ module.exports = {
   requireSession,
   conversation,
   sessionForConversation,
+  observeStoredCommits,
   dispatchCallId,
   providerCallId,
   dispatchTaskId,

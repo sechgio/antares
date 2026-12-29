@@ -111,6 +111,7 @@ async function pauseForBudget(api, context, reason = 'tool_budget') {
   const conv = await conversation(sessionId);
   const stopped = shared.state.harness.abortTask(api.taskId, ctx()).then(async () => {
     await conv.waitForIdle(ctx());
+    await require('./agent-pi-queue').resumeAbortedQueue(conv, api.taskId);
     return conv.submit(
       {
         type: 'write',

@@ -7,12 +7,16 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.1] — 2026-12-29
+
 ### Added
 
 - Las respuestas de los paneles y la opción de omitirlos quedan listas para reintentar si se interrumpe el envío. Cada decisión se entrega una sola vez al chat que creó el panel.
 - Los agentes recuperan el estado de un envío por su identificador. Si se pierde la confirmación o se reinicia Antares, los mensajes ya admitidos se reconcilian sin volver a enviarlos.
 
 ### Changed
+
+- Antares incorpora compatibilidad con las bases de conversaciones y tareas de Pi Durable 1.12.0. Esta versión sigue guardando en el formato anterior las bases que todavía lo usan.
 
 - Las pruebas de deshacer comprueban que se respeten los cambios externos tras reiniciar. Se consolidaron casos repetidos de sincronización de Canvas, actividad del agente, caché de la API, validación IPC y conversión de imágenes.
 - Se consolidaron pruebas repetidas de Canvas, navegación, autenticación, perfiles del agente, telemetría IPC y registro de turnos. Las pruebas de exportación verifican la posición de las imágenes en PDF CMYK y la presencia del logo en cada panel de Word.

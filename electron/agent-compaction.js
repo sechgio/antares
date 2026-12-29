@@ -966,13 +966,14 @@ async function beginResume(session) {
       conversationId: session.conversationId,
     });
     live.compactions ||= [];
-    live.compactions.push({ taskId, reason: 'manual', blocking: false, attempt: 1 });
+    const reason = shared.deps.current ? { trigger: 'manual' } : { reason: 'manual' };
+    live.compactions.push({ taskId, ...reason, blocking: false, attempt: 1 });
     hold.resumeTaskId = taskId;
     return taskId;
   }, ctx());
 }
 
-async function finishResume(session, taskId, entryId) {
+async function finishResume(session, conv, taskId, entryId) {
   const { pi } = shared.deps;
   const { harness, SessionsDoc } = shared.state;
   return harness.commit(async (tx) => {
@@ -990,6 +991,10 @@ async function finishResume(session, taskId, entryId) {
     const previousNotice = holdNotice(hold, 'Cambia ese modelo y usa Reanudar.').slice(0, 300);
     delete current.summary_hold;
     if (current.last_error === notice || current.last_error === previousNotice) current.last_error = null;
+    if (shared.deps.current) {
+      await conv.admit(tx, { type: 'continue', requestId: `resume-summary:${taskId}` });
+      return true;
+    }
     const generationId = await tx.createTask(pi.GenerationTask, {}, {
       ownership: { kind: 'conversation' },
       conversationId: session.conversationId,
@@ -1025,7 +1030,7 @@ async function resumeAndGenerate(session, conv) {
   if (taskId) {
     const task = await shared.state.harness.waitForTask(taskId, ctx());
     await conv.waitForIdle(ctx());
-    if (await finishResume(session, taskId, await resumeEntryId(task))) return { resumed: true };
+    if (await finishResume(session, conv, taskId, await resumeEntryId(task))) return { resumed: true };
   }
   const fresh = await requireSession(session.id);
   return { resumed: false, summary_hold: fresh.summary_hold || null };

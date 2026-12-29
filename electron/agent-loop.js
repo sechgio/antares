@@ -33,6 +33,7 @@ const { computerCheck, restoreComputerChecks } = require('./agent-computer-evide
 const { executeTool } = require('./agent-tool-execution');
 const { completeObservation, needsWriteObservation, pendingOutput, startFileCheck } = require('./agent-output-evidence');
 const { hasQueuedSteer, supersedeResponse } = require('./agent-generation-steering');
+const { toolHandler, compactionHook, yieldHook } = require('./agent-pi-hooks');
 
 const BUDGET_WARNING_STEPS = 32;
 const FINAL_ROUND_NOTE =
@@ -113,7 +114,7 @@ function reminderTexts() {
 }
 
 async function refreshTools() {
-  const { pi } = shared.deps;
+  const { pi, current } = shared.deps;
   const tools = await allToolSpecs();
   shared.toolSpecs.clear();
   const registrations = tools.map((spec) => {
@@ -122,7 +123,7 @@ async function refreshTools() {
       ...providerToolDefinition(spec),
       replay: spec.replay_safe === true ? 'safe' : 'unsafe',
       ...(spec.gated ? { executionMode: 'sequential' } : {}),
-      execute: (args, api, context) => executeTool(spec, args, api, context),
+      execute: toolHandler((args, api, context) => executeTool(spec, args, api, context), current),
     });
   });
   shared.state.registry.install(
@@ -136,11 +137,11 @@ async function refreshTools() {
             const turn = turnState(api.conversationId);
             if (!turn.toolCallIds.has(call.id)) {
               if (turn.toolCallIds.size >= 300) turn.toolCallIds.delete(turn.toolCallIds.keys().next().value);
-              turn.toolCallIds.set(call.id, completeObservation(shared.toolSpecs.get(call.name), result));
+              turn.toolCallIds.set(call.id, completeObservation(shared.toolSpecs.get(call.name), current ? { ...result, content: result.output } : result));
             }
           },
         }),
-        pi.hook(pi.CompactionTask, { beforeCompact: (c, r, context) => compaction.beforeCompact(c, r, context) }),
+        pi.hook(pi.CompactionTask, { beforeCompact: compactionHook(compaction.beforeCompact, current) }),
         pi.hook(pi.GenerationTask, {
           beforeRequest: async ({ messages }, api, context) => {
             const register = await beginModelAttempt(api, context);
@@ -195,7 +196,7 @@ async function refreshTools() {
             return { messages: present(enriched) };
           },
           afterTools: settleToolRound,
-          onYield: finishGeneration,
+          onYield: yieldHook(finishGeneration, current),
           afterResponse: async (message, api, context) => {
             try {
               const sessionId = await sessionForConversation(api.conversationId, api, context);

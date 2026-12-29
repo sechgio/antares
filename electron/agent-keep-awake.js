@@ -1,6 +1,7 @@
 'use strict';
 
 const { appendLogEvent } = require('./app-log');
+const { observeStoredCommits } = require('./agent-shared');
 
 const LOOKAHEAD_MS = 15 * 60_000;
 
@@ -57,7 +58,7 @@ function observeKeepAwake({ harness, TasksDoc, SessionsDoc, SettingsDoc }, block
     if (initialized && !closed) setBlocked(decide(state, Date.now()));
   }
 
-  const unsubscribe = harness.subscribeCommits(({ changes }) => {
+  const unsubscribe = observeStoredCommits(harness, ({ changes }) => {
     let changed = false;
     for (const change of changes) {
       if (change.type !== 'document') continue;

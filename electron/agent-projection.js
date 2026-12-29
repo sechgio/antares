@@ -1,6 +1,6 @@
 'use strict';
 
-const { shared, bridge, ctx, commitSessions, conversation, providerCallId } = require('./agent-shared');
+const { shared, bridge, ctx, commitSessions, conversation, providerCallId, observeStoredCommits } = require('./agent-shared');
 const { pendingUserApprovals } = require('./agent-tool-approval');
 
 const timing = require('./agent-reasoning-timing');
@@ -63,7 +63,7 @@ function scheduleChange(convId, batch, firstText) {
 
 // @external(pi-durable) watchEvents mantiene en memoria el historial activo mientras haya observadores.
 function observeIdleWrites(harness) {
-  return harness.subscribeCommits(({ changes }) => {
+  return observeStoredCommits(harness, ({ changes }) => {
     for (const change of changes) {
       if (change.type !== 'entry') continue;
       const id = change.value.conversationId;
@@ -89,14 +89,17 @@ function acquireWatcher(session, context) {
   const convId = session.conversationId;
   const current = shared.watchers.get(convId);
   if (current) return current;
-  const { pi } = shared.deps;
-  const opening = pi.watchEvents(shared.state.harness, convId, context || ctx());
+  const { pi, current: useCurrent } = shared.deps;
+  const scope = context || ctx();
+  const opening = useCurrent
+    ? shared.state.harness.conversation(convId, scope).then((conv) => conv.watch(scope))
+    : pi.watchEvents(shared.state.harness, convId, scope);
   const watcher = { holds: 0, stop: async () => (await opening).stop() };
   shared.watchers.set(convId, watcher);
   watcher.ready = opening.then((stream) => {
     if (shared.watchers.get(convId) !== watcher) return;
-    watcher.stop = stream.stop;
-    return startWatcher(session, stream, watcher);
+    watcher.stop = () => stream.stop();
+    return useCurrent ? startViewWatcher(session, stream, watcher) : startWatcher(session, stream, watcher);
   }).catch((error) => {
     if (shared.watchers.get(convId) === watcher) {
       shared.watchers.delete(convId);
@@ -150,6 +153,64 @@ async function startWatcher(session, stream, watcher) {
   });
   await require('./agent-runtime').regenerateMemorySnapshot(session.id);
   releaseWhenIdle(convId, watcher);
+}
+
+function applyConversationView(id, value) {
+  const live = liveFor(id);
+  const state = value.docs['pi.live'] || {};
+  const inbox = value.docs['pi.inbox']?.items || [];
+  const tools = (state.tools || []).map((slot) => {
+    if (slot.status !== 'running') return slot;
+    const previous = live.tools?.find(({ callId, taskId }) => callId === slot.callId && taskId === slot.taskId);
+    return { ...slot, startedAt: previous?.startedAt ?? Date.now() };
+  });
+  applySnapshot(id, { ...state, tools, inbox });
+}
+
+async function startViewWatcher(session, stream, watcher) {
+  const id = session.conversationId;
+  let previous = stream.value;
+  applyConversationView(id, previous);
+  stream.start(async (change) => {
+    if (change.kind !== 'value' || shared.watchers.get(id) !== watcher) return;
+    const value = change.value;
+    const before = previous.docs['pi.live'] || {};
+    const after = value.docs['pi.live'] || {};
+    const seen = new Set(previous.entries.map((entry) => entry.id));
+    const entries = value.entries === previous.entries ? [] : value.entries.filter((entry) => !seen.has(entry.id));
+    const inboxChanged = previous.docs['pi.inbox'] !== value.docs['pi.inbox'];
+    previous = value;
+    const replacedRun = before.run?.inputs[0] && after.run?.inputs[0] && before.run.inputs[0] !== after.run.inputs[0];
+    for (const entry of entries) {
+      if (entry.kind === 'pi.assistant') applyEvent(id, { type: 'message_end', entry });
+    }
+    if (before.run && (!after.run || replacedRun)) applyEvent(id, { type: 'run_end', inputs: before.run.inputs });
+    if (after.run && (!before.run || replacedRun)) applyEvent(id, { type: 'run_start', inputs: after.run.inputs });
+    if (after.compactionFailure && after.compactionFailure.taskId !== before.compactionFailure?.taskId) {
+      const { taskId, error: message } = after.compactionFailure;
+      applyEvent(id, { type: 'task_failed', taskId, kind: 'pi.compaction', message });
+    }
+    const failure = after.runFailure;
+    if (failure && failure.taskId !== before.runFailure?.taskId && ['faulted', 'orphaned', 'restart_limit'].includes(failure.reason)) {
+      applyEvent(id, { type: 'task_failed', message: failure.detail || failure.reason });
+    }
+    applyConversationView(id, value);
+    if (after.generation?.message) timing.trackThinking(id, after.generation.message);
+    const onlyPartial = !entries.length && !inboxChanged && before.run === after.run &&
+      before.tools === after.tools && before.compactions === after.compactions && after.generation?.message;
+    notifyChanged(id, onlyPartial);
+    if (entries.some(({ kind }) => kind === 'pi.compaction')) {
+      watcher.holds++;
+      try {
+        await require('./agent-runtime').regenerateMemorySnapshot(session.id);
+      } finally {
+        watcher.holds--;
+      }
+    }
+    if (!isRunning(id)) releaseWhenIdle(id, watcher);
+  });
+  await require('./agent-runtime').regenerateMemorySnapshot(session.id);
+  releaseWhenIdle(id, watcher);
 }
 
 function applySnapshot(convId, { run, generation, tools, compactions, inbox }) {

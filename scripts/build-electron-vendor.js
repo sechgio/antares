@@ -5,7 +5,14 @@ const { removeInsideProject } = require('./lib/fs-safe');
 
 const electronDir = path.join(projectRoot, 'electron');
 const outDir = path.join(projectRoot, 'dist', 'electron-vendor');
-const BUNDLED_PACKAGES = ['@earendil-works/chord', '@earendil-works/pi-ai', '@earendil-works/pi-durable'];
+const BUNDLED_PACKAGES = [
+  '@earendil-works/chord',
+  '@earendil-works/chord-current',
+  '@earendil-works/pi-ai',
+  '@earendil-works/pi-ai-current',
+  '@earendil-works/pi-durable',
+  '@earendil-works/pi-durable-current',
+];
 
 function packageOf(specifier) {
   return BUNDLED_PACKAGES.find((name) => specifier === name || specifier.startsWith(`${name}/`));

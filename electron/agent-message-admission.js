@@ -10,6 +10,7 @@ const inFlight = new Map();
 
 function defineMessageAdmissions(pi) {
   return pi.defineDoc({
+    checkpointWhen: () => false,
     kind: 'antares.agent.message-admissions',
     version: 1,
     scope: 'session',
