@@ -321,12 +321,33 @@ async function openFaux(responses, bridge, { faux: fauxOptions = {}, settings } 
 }
 
 async function waitFor(predicate, timeoutMs = 10000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  const realDeadline = performance.now() + timeoutMs;
+  while (performance.now() < realDeadline) {
     if (await predicate()) return true;
     await sleep(20);
   }
   return false;
+}
+
+async function finishWithApprovals(sessionId, ...methods) {
+  return waitFor(async () => {
+    const status = await runtime.handlers.agent_turn_status({ session_id: sessionId });
+    for (const approval of status.pending_approvals) {
+      if (!methods.includes(approval.method)) throw new Error('Aprobación inesperada de ' + approval.method);
+      assert(approval.channel === 'other', 'las operaciones de Otros esperan la decisión del usuario');
+      await runtime.handlers.agent_approve({ approval_id: approval.id });
+    }
+    return !status.running;
+  }, 15000);
+}
+
+async function approveNext(sessionId, state, expectedMethod) {
+  const pending = () => [...state.approvals.values()].find((a) => a.status === 'pending');
+  assert(await waitFor(() => pending()?.method === expectedMethod, 20000), expectedMethod + ' espera aprobación individual');
+  const approval = pending();
+  assert(!state.dispatches.some((d) => d.call_id === approval.call_id), 'sin despacho antes de la decisión');
+  await runtime.handlers.agent_approve({ approval_id: approval.id });
+  assert(approval.source === 'manual', 'la autorización es manual');
 }
 
 async function waitIdle(sessionId, timeoutMs = 15000) {
@@ -451,6 +472,7 @@ async function testSheetRoute() {
     ], bridge);
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Lee la hoja de prueba con bot@example.com' });
+    await approveNext(session.id, state, 'tools_load');
     assert(await waitIdle(session.id), 'termina el turno de lectura de Sheets');
     const calls = await toolCalls(session.id);
     assert(calls.map((tool) => tool.name).join() === 'tools_load,gsheets_read' && reads === 1 &&
@@ -463,6 +485,7 @@ async function testSheetRoute() {
     const { session: blocked } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
     faux.setResponses([discover, fauxAssistantMessage('Sheets está bloqueado para este Bot')]);
     await runtime.handlers.agent_message_send({ session_id: blocked.id, content: 'Lee la hoja de prueba' });
+    await approveNext(blocked.id, state, 'tools_load');
     assert(await waitIdle(blocked.id), 'termina el turno del Bot con Sheets bloqueado');
     const denied = await toolCalls(blocked.id);
     assert(denied.length === 1 && JSON.parse(denied[0].result).unavailable[0]?.code === 'connector_blocked' &&
@@ -944,12 +967,12 @@ async function main() {
       'la ventana del catálogo sustituye al valor por defecto con un tope de trabajo de 256 k',
     );
     assert(
-      priced.contextWindow === 102400 + reserveTokens && huge.contextWindow === 204800 + reserveTokens,
-      'pi-durable compacta al 80 % de la ventana de trabajo',
+      priced.contextWindow === 76800 + reserveTokens && huge.contextWindow === 153600 + reserveTokens,
+      'pi-durable compacta al 60 % de la ventana de trabajo',
     );
     const reasoningWindow = define({ capabilities: { context_window: 128000, reasoning: true } }, 'reasoner');
     assert(
-      reasoningWindow.maxTokens === 32000 && reasoningWindow.contextWindow - reserveTokens === 89600,
+      reasoningWindow.maxTokens === 32000 && reasoningWindow.contextWindow - reserveTokens === 76800,
       'la compactación durable puede actuar antes de la poda al reservar la salida de razonamiento',
     );
     const { withWorkingWindow } = require('../electron/agent-provider-registry');
@@ -961,7 +984,7 @@ async function main() {
     wrappedApi.streamSimple(huge, {}, {});
     wrappedApi.stream({ contextWindow: 9000 }, {}, {});
     assert(
-      seen.join() === `${WORKING_WINDOW},9000` && huge.contextWindow === 204800 + reserveTokens,
+      seen.join() === `${WORKING_WINDOW},9000` && huge.contextWindow === 153600 + reserveTokens,
       'el proveedor recorta la salida con la ventana de trabajo, no con la de compactación',
     );
     let requests = 0;
@@ -1162,6 +1185,7 @@ async function main() {
   {
     const { bridge } = makeBridge();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-memory-regression-'));
+    fs.writeFileSync(path.join(dir, 'compaction.json'), JSON.stringify({ keep_recent_tokens: 8 }));
     const previousTurnLog = process.env.TURN_LOG_PATH;
     process.env.TURN_LOG_PATH = path.join(dir, 'turns.jsonl');
     const script = [
@@ -1195,6 +1219,7 @@ async function main() {
     const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
     const dbPath = path.join(dir, 'agent.sqlite');
     let selections = 0;
+    let lastMemoryRequest;
     const memoryBridge = async (method, params) => {
       if (method === 'agent_internal_tools') return bridge(method, params).then((result) => ({
         ...result, tools: [...result.tools, {
@@ -1204,7 +1229,10 @@ async function main() {
       }));
       if (method === 'agent_internal_dispatch' && params.name === 'memory_remember')
         return { result: JSON.stringify({ remembered: await memoryBackend('test_remember', params) }) };
-      if (method === 'agent_internal_memory_context') selections++;
+      if (method === 'agent_internal_memory_context') {
+        selections++;
+        lastMemoryRequest = params;
+      }
       return ['agent_internal_memory_revision', 'agent_internal_memory_context', 'agent_internal_memory_consulted'].includes(method)
         ? memoryBackend(method, params)
         : bridge(method, params);
@@ -1271,7 +1299,7 @@ async function main() {
         },
       ]);
       await runtime.handlers.agent_message_send({ session_id: other.id, content: 'Verifica el código de San Martín' });
-      assert(await waitIdle(other.id, 45000), 'termina el turno con herramientas');
+      assert(await finishWithApprovals(other.id, 'tools_load'), 'termina el turno con herramientas');
       assert(requests.length === beforeRequests + 2, 'el proveedor recibe dos solicitudes del mismo turno');
       assert(requests.slice(-2).every((request) => JSON.stringify(request).includes('SM-17')), 'ambas solicitudes incluyen el recuerdo');
       assert(selections === beforeRounds + 1, 'las rondas de herramientas reutilizan una sola selección de memoria');
@@ -1341,8 +1369,11 @@ async function main() {
       assert(!(await consulted()).items.length, 'incógnito no puede leer el detalle de los recuerdos');
       await send(other, '¿Cuál es el código de San Martín?');
       assert(!/SM-17|SM-21/.test(JSON.stringify(requests.at(-1))), 'incógnito no recupera el dato');
+      assert(lastMemoryRequest.incognito && !lastMemoryRequest.tools.length && !Object.keys(lastMemoryRequest.accounts).length,
+        'incógnito conserva la consulta de revocaciones sin enviar cuentas ni versiones de herramientas');
       await runtime.handlers.agent_session_incognito_set({ id: other.id, incognito: false });
       await send(other, '¿Cuál es el código de San Martín?');
+      assert(!lastMemoryRequest.incognito && lastMemoryRequest.tools.length > 0, 'al reactivar memoria se envían versiones vigentes');
       assert(JSON.stringify(requests.at(-1)).includes('SM-21'), 'al salir de incógnito se recupera la versión vigente');
       await consulted({ id: item.id, version: 2, action: 'disable' });
       await send(other, 'Verifica el código de San Martín');
@@ -1364,6 +1395,9 @@ async function main() {
         'el proveedor explica la falta de evidencia',
       );
       await send(source, 'La referencia del canal Roble es ROB-25');
+      await send(other, 'Antes de tramitar el documento, lee el archivo.');
+      assert(!/Historial autorizado|No hay evidencia verificable/.test(JSON.stringify(requests.at(-1).messages.at(-1))),
+        'una indicación de orden no pide buscar conversaciones anteriores');
       await send(other, '¿Cuál es la referencia del canal Roble?');
       assert(JSON.stringify(requests.at(-1)).includes('ROB-25'), 'el mismo Bot recupera una cita del historial aunque no sea un recuerdo');
       const reports = [
@@ -1533,7 +1567,7 @@ async function main() {
       ]);
       const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
       await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Crea un agente que revise informes.' });
-      assert(await waitIdle(session.id), 'el turno de propuesta termina');
+      assert(await finishWithApprovals(session.id, 'tools_load', 'profile_propose'), 'el turno de propuesta termina');
       const proposal = async () => {
         const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
         const call = messages.flatMap((message) => message.tool_calls || []).find((tool) => tool.name === 'profile_propose');
@@ -1741,7 +1775,9 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Lista y limpia' });
-    assert(await waitIdle(session.id), 'Acceso completo ejecuta el shell sin esperar aprobación humana');
+    await approveNext(session.id, state, 'shell_run');
+    await approveNext(session.id, state, 'shell_run');
+    assert(await waitIdle(session.id), 'Acceso completo espera ambas aprobaciones del terminal');
     assert(state.dispatches.length === 2, 'Acceso completo ejecuta cada comando una vez');
     assert(
       [...state.approvals.values()].every((a) => a.status === 'approved'),
@@ -1754,23 +1790,26 @@ async function main() {
     const { bridge, state } = makeBridge();
     const pageBridge = async (method, params) => {
       const result = await bridge(method, params);
-      if (method === 'agent_internal_tools')
-        result.tools.push({
-          name: 'page_create',
-          kind: 'backend',
-          module: 'documents',
-          gated: false,
-          inputSchema: { type: 'object', properties: {} },
-        });
+      if (method === 'agent_internal_tools') {
+        for (const name of ['page_create', 'living_ui_render']) {
+          result.tools.push({ name, kind: 'backend', module: 'documents', gated: false, inputSchema: { type: 'object', properties: {} } });
+        }
+      }
       return result;
     };
     await openFaux(
       [
         fauxAssistantMessage(
-          [fauxToolCall('page_create', { title: 'Panel', html: '<h1></h1>', script: 'const a = "sin cerrar;' })],
+          ['page_create', 'living_ui_render'].map(name => fauxToolCall(name, { title: 'Panel', html: '<h1></h1>', script: 'const a = "sin cerrar;' })),
           { stopReason: 'toolUse' },
         ),
         fauxAssistantMessage('Corrijo la página'),
+        fauxAssistantMessage([1, 2, 3].map(i => fauxToolCall('living_ui_render',
+          { title: 'Panel ' + i, html: '<output></output>', script: 'void 0' })), { stopReason: 'toolUse' }),
+        fauxAssistantMessage('Listo'),
+        fauxAssistantMessage([fauxToolCall('living_ui_render',
+          { title: 'Nuevo', html: '<output></output>', script: 'void 0' })], { stopReason: 'toolUse' }),
+        fauxAssistantMessage('Nueva tarjeta'),
       ],
       pageBridge,
     );
@@ -1778,6 +1817,10 @@ async function main() {
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Crea la página' });
     assert(await waitIdle(session.id), 'el turno termina tras rechazar la página');
     assert(state.dispatches.length === 0, 'una página con error de sintaxis no llega a guardarse');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Crea tres tarjetas' });
+    assert(await waitIdle(session.id) && state.dispatches.length === 2, 'solo se crean dos tarjetas por turno');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Otra tarjeta' });
+    assert(await waitIdle(session.id) && state.dispatches.length === 3, 'el siguiente turno vuelve a admitir tarjetas');
     await runtime.shutdown();
   }
 
@@ -1869,16 +1912,9 @@ async function main() {
       scoped_rules: [{ scope: 'command', value: 'git status', decision: 'allow' }],
     });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'revisa el repo' });
+    await approveNext(session.id, state, 'shell_run');
     assert(await waitIdle(session.id), 'el turno con allow terminó');
-    assert(
-      await waitFor(() => state.dispatches.length === 1),
-      'la regla allow con scope ejecuta sin aprobación manual',
-    );
-    const approval = [...state.approvals.values()][0];
-    assert(
-      approval && approval.status === 'approved' && approval.source === 'scoped',
-      'la aprobación queda auto-decidida con origen scoped',
-    );
+    assert(state.dispatches.length === 1, 'la regla con alcance no sustituye la aprobación del terminal');
     await runtime.shutdown();
   }
 
@@ -2041,10 +2077,8 @@ async function main() {
     const state0 = await runtime.handlers.agent_policy_get();
     assert(state0.scoped_rules.length === 1, 'agent_policy_get expone las reglas con scope globales');
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'revisa el repo' });
-    assert(
-      await waitFor(() => state.dispatches.length === 1),
-      'la regla global con scope auto-aprueba en cualquier conversación',
-    );
+    await approveNext(session.id, state, 'shell_run');
+    assert(await waitIdle(session.id) && state.dispatches.length === 1, 'el alcance global respeta el mínimo');
     let validationError = null;
     try {
       await runtime.handlers.agent_policy_rules_set({
@@ -2163,19 +2197,20 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Opera el Bloc de notas' });
+    await approveNext(session.id, state, 'tools_load');
     assert(
-      await waitFor(() => state.approvals.size === 1),
+      await waitFor(() => state.approvals.size === 2),
       'el clic en apps pide aprobación también en Acceso completo',
     );
     assert(state.dispatches.length === 0, 'no inyecta entrada en la app antes de la aprobación humana');
-    const approval = [...state.approvals.values()][0];
+    const approval = [...state.approvals.values()][1];
     await runtime.handlers.agent_approve({ approval_id: approval.id });
     assert(
-      await waitFor(() => state.approvals.size === 2),
+      await waitFor(() => state.approvals.size === 3),
       'escribir con desktop_type pide aprobación también en Acceso completo',
     );
     assert(state.dispatches.length === 1, 'desktop_type no inyecta entrada antes de la aprobación humana');
-    await runtime.handlers.agent_approve({ approval_id: [...state.approvals.values()][1].id });
+    await runtime.handlers.agent_approve({ approval_id: [...state.approvals.values()][2].id });
     assert(await waitIdle(session.id), 'las acciones ui continúan después de la aprobación humana');
     assert(state.dispatches.length === 3, 'cada aprobación ejecuta su acción; la observación de lectura sigue sola');
     await runtime.shutdown();
@@ -2198,10 +2233,7 @@ async function main() {
         state.unattendedApps = params.unattended_apps;
         const response = await bridge(method, params);
         const approval = state.approvals.get(response.approval.id);
-        if (approval && approval.status === 'pending') {
-          approval.status = 'approved';
-          approval.decided_at = Date.now();
-        }
+        assert(params.manual_only === true && approval.status === 'pending', 'la lista de apps no autoriza los clics');
         return { approval: { ...approval } };
       }
       const result = await bridge(method, params);
@@ -2232,7 +2264,7 @@ async function main() {
     );
     await openFaux(
       [
-        fauxAssistantMessage(
+        () => fauxAssistantMessage(
           [
             fauxToolCall('task_schedule', {
               action: 'create',
@@ -2254,17 +2286,16 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Programa el encargo' });
-    assert(
-      await waitFor(() => state.dispatches.length >= 25, 20000),
-      'el encargo desatendido auto-aprueba las apps declaradas',
-    );
+    await approveNext(session.id, state, 'tools_load');
+    for (let i = 0; i < 25; i++) await approveNext(session.id, state, 'cua_click');
+    assert(await waitFor(() => state.dispatches.length === 25), 'cada clic requiere su aprobación');
     assert(
       JSON.stringify(state.unattendedApps) === JSON.stringify(['notepad']),
       'la lista blanca declarada llega a la aprobación',
     );
     assert(
       [...state.approvals.values()].every((a) => a.status === 'approved'),
-      'las aprobaciones desatendidas quedan aprobadas con auditoría',
+      'las aprobaciones del encargo quedan aprobadas con auditoría',
     );
     assert(state.dispatches.length === 25, 'el techo bloquea la acción 26 del encargo desatendido');
     assert(
@@ -2612,12 +2643,12 @@ async function main() {
     );
     if (legacy) await conv.configure({ instructions: 'Indicaciones de una conversación anterior' }, context);
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Revisa los PDFs con una skill' });
-    assert(await waitIdle(session.id), 'el agente descubre y lee una skill por el despacho normal');
+    assert(await finishWithApprovals(session.id, 'skills_list', 'skills_read'), 'el agente descubre y lee una skill por el despacho normal');
     const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
     assert(
       calls.join() === 'skills_list,skills_read' &&
         listed.messages.some((message) => message.content.includes('Leí las instrucciones')),
-      'la skill se carga bajo demanda sin pedir aprobación para leer',
+      'la skill se carga bajo demanda tras autorizar su lectura',
     );
     assert(
       scopes.length === 2 && scopes.every((id) => id === (profile?.id || null)),
@@ -2703,7 +2734,7 @@ async function main() {
       content: 'Revisa el contrato',
       skill_id: skillId,
     });
-    assert(await waitIdle(session.id), 'el turno con skill termina');
+    assert(await finishWithApprovals(session.id, 'skills_read'), 'el turno con skill termina');
     assert(
       resolves.length === 2 && resolves.every((item) => item.profile_id === null),
       'el skill_id se resuelve con el mismo perfil que usa skills_read',
@@ -2737,7 +2768,7 @@ async function main() {
     const skillsBridge = async (method, params) => {
       if (method === 'agent_internal_tools') {
         const catalog = await bridge(method, params);
-        catalog.tools.push({
+        catalog.tools.push({ name: 'skills_list', module: 'agent', kind: 'backend', gated: false }, {
           name: 'skills_read',
           module: 'agent',
           kind: 'backend',
@@ -2751,7 +2782,7 @@ async function main() {
       return bridge(method, params);
     };
     await openFaux(
-      [fauxAssistantMessage('uno'), fauxAssistantMessage('dos'), fauxAssistantMessage('tres')],
+      [fauxAssistantMessage('dato'), fauxAssistantMessage('uno'), fauxAssistantMessage('dos'), fauxAssistantMessage('tres')],
       skillsBridge,
     );
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
@@ -2767,6 +2798,8 @@ async function main() {
       const conv = await state.harness.conversation(map.sessions[session.id].conversationId, context);
       return JSON.stringify((await conv.entries({}, 500, undefined, context)).items).split('Skills disponibles.').length - 1;
     };
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Lee datos.txt' });
+    assert(await waitIdle(session.id) && (await indexes()) === 0, 'una lectura simple omite el índice de skills');
     for (const content of ['Revisa el contrato', 'Y el anexo']) {
       await runtime.handlers.agent_message_send({ session_id: session.id, content });
       assert(await waitIdle(session.id), 'el turno termina');
@@ -3046,6 +3079,9 @@ async function main() {
     await runtime.open({ storage: await openNodeSqliteStorage(dbPath), bridge, skipImport: true });
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const { session: other } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const tool_rules = [{ scope: 'tool', target: 'fs_write', level: 'auto_review' }];
+    await runtime.handlers.agent_session_rules_set({ id: session.id, tool_rules });
+    await runtime.handlers.agent_session_rules_set({ id: session.id, rules: { files: 'deny' } });
     const changed = await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
     assert(
       changed.session.permission_mode === 'full' && !changed.session.conversationId,
@@ -3067,6 +3103,11 @@ async function main() {
       sessions.find((item) => item.id === session.id).permission_mode === 'full',
       'el modo sobrevive al reinicio de SQLite',
     );
+    const restored = sessions.find((item) => item.id === session.id);
+    assert(JSON.stringify(restored.tool_rules) === JSON.stringify(tool_rules), 'las reglas sobreviven al reinicio');
+    assert(!sessions.find((item) => item.id === other.id).tool_rules, 'las reglas se aíslan por conversación');
+    const reset = await runtime.handlers.agent_session_rules_set({ id: session.id, tool_rules: [] });
+    assert(!reset.session.tool_rules && reset.session.approval_rules.files === 'deny', 'restablecer conserva el canal');
     assert(
       !sessions.find((item) => item.id === other.id).permission_mode,
       'no cambia los permisos de otras conversaciones',
@@ -3099,7 +3140,7 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: mode });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'hazlo' });
-    if (mode !== 'full') {
+    {
       assert(
         await waitFor(() => state.approvals.size === 1),
         `${mode}: pausa la primera llamada que requiere aprobación`,
@@ -3208,6 +3249,21 @@ async function main() {
       JSON.parse(recovered).error && state.dispatchLog.length === 0,
       'una aprobación recuperada no habilita una herramienta excluida',
     );
+    const retry = (source) => require('../electron/agent-tool-dispatch').dispatchApproved(
+      { session_id: first.id, call_id: 'retry', method: 'canvas_list', params: { path: 'out/test' }, id: 'ap-retry', source },
+      {},
+    );
+    await runtime.handlers.agent_session_rules_set({
+      id: first.id, tool_rules: [{ scope: 'tool', target: 'canvas_list', level: 'needs_approval' }],
+    });
+    assert(JSON.parse(await retry('full')).error && state.dispatchLog.length === 0,
+      'una autorización automática anterior no reemplaza una aprobación individual');
+    await runtime.handlers.agent_session_rules_set({
+      id: first.id, tool_rules: [], scoped_rules: [{ scope: 'path', value: 'out', decision: 'deny' }],
+    });
+    assert(JSON.parse(await retry('manual')).error && state.dispatchLog.length === 0,
+      'un bloqueo de ruta también se aplica al recuperar una aprobación manual');
+    await runtime.handlers.agent_session_rules_set({ id: first.id, scoped_rules: [] });
     await runtime.handlers.agent_tools_set({ session_id: first.id, names: [] });
     assert(
       (await runtime.handlers.agent_tools_list({ session_id: first.id })).tools.every((t) => !t.enabled),
@@ -4030,7 +4086,7 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const content = `Colabora @bot:${researcher.id} con @"Revisor de PDFs" y consulta @sellador`;
     const response = await runtime.handlers.agent_message_send({ session_id: session.id, content });
-    assert(await waitIdle(session.id), 'la colaboración mencionada termina');
+    assert(await finishWithApprovals(session.id, 'subagent_run'), 'la colaboración mencionada termina');
     assert(
       (await runtime.handlers.agent_sessions_list()).sessions.find((item) => item.id === session.id).title ===
         'Colabora @Investigador con @"Revisor de PDFs" y consulta @se',
@@ -4136,7 +4192,7 @@ async function main() {
       content: 'Comprueba un nombre duplicado sin mención',
     });
     assert(
-      (await waitIdle(session.id)) && delegated.length === 2,
+      (await finishWithApprovals(session.id, 'subagent_run')) && delegated.length === 2,
       'la herramienta tampoco elige silenciosamente el primer nombre duplicado',
     );
     await runtime.shutdown();
@@ -4290,6 +4346,53 @@ async function main() {
   }
 
   {
+    const { bridge } = makeBridge();
+    const reads = [];
+    const wrapped = async (method, params) => {
+      if (method === 'agent_internal_tools') {
+        const response = await bridge(method, params);
+        response.tools.push({
+          name: 'fs_read', gated: false, kind: 'backend', module: 'computer',
+          inputSchema: { type: 'object', properties: { path: { type: 'string' }, verify_content: { type: 'boolean' } }, required: ['path'] },
+        });
+        return response;
+      }
+      if (method === 'agent_internal_dispatch' && params.name === 'fs_read') {
+        reads.push(params.params.path);
+        return { result: JSON.stringify({ path: params.params.path, content: 'referencia 77' }) };
+      }
+      return bridge(method, params);
+    };
+    const original = path.resolve('adjuntos', 'acta.pdf');
+    let ref;
+    const read = () => fauxAssistantMessage([fauxToolCall('fs_read', { path: ref })], { stopReason: 'toolUse' });
+    await openFaux([
+      (context) => {
+        ref = JSON.stringify(context.messages).match(/adj:[a-zA-Z0-9_-]{8}/)?.[0];
+        return fauxAssistantMessage([
+          fauxToolCall('fs_read', { path: ref }),
+          fauxToolCall('fs_read', { path: ref, verify_content: true }),
+        ], { stopReason: 'toolUse' });
+      },
+      fauxAssistantMessage('77'), read, fauxAssistantMessage('Referencia caducada'), read, fauxAssistantMessage('Sin acceso'),
+    ], wrapped);
+    const create = async () => (await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' })).session.id;
+    const first = await create();
+    runtime._internal.shared.attachments.set('att-lecture', { path: original, kind: 'files', created: Date.now() });
+    await runtime.handlers.agent_message_send({ session_id: first, content: 'Indica la referencia del adjunto', attachments: ['att-lecture'] });
+    assert(await waitIdle(first) && !!ref && reads[0] === original, 'la lectura despacha la ruta autorizada del adjunto');
+    const { messages } = await runtime.handlers.agent_messages_list({ session_id: first });
+    const calls = messages.flatMap((m) => m.tool_calls || []);
+    assert(calls[0]?.params.path === original, 'el historial conserva la ruta del adjunto');
+    assert(calls[1]?.status === 'denied' && reads.length === 1, 'la verificación de escrituras sigue exigiendo la ruta exacta');
+    for (const session_id of [first, await create()]) {
+      await runtime.handlers.agent_message_send({ session_id, content: 'Lee la referencia anterior' });
+      assert(await waitIdle(session_id) && reads.length === 1, 'una referencia de otro turno o conversación no llega al backend');
+    }
+    await runtime.shutdown();
+  }
+
+  {
     const { bridge, state } = makeBridge();
     const seen = [];
     await openFaux(
@@ -4344,6 +4447,10 @@ async function main() {
       seen[0].includes('Archivos adjuntos por el usuario') && seen[0].includes('(carpeta)'),
       'el modelo conoce los adjuntos',
     );
+    assert(seen[0].split('clientes.xlsx').length === 2 && seen[0].split('informe.pdf').length === 2,
+      'el proveedor recibe cada ruta de archivo una sola vez');
+    assert(seen[0].includes('Usa el path completo de cada adjunto'),
+      'los adjuntos se leen por ruta completa incluso con una carpeta de trabajo activa');
     assert(
       seen[0].includes(JSON.stringify(String.raw`Espacio de trabajo activo: C:\fotos`).slice(1, -1)),
       'el modelo conoce la carpeta raíz de la conversación',
@@ -4556,6 +4663,7 @@ async function main() {
       images.length === 2 && images.every((block) => block.mimeType === 'image/png'),
       'un modelo con visión recibe las imágenes',
     );
+    deepStrictEqual(images.map((image) => image.data), [dropped, pasted].map((file) => fs.readFileSync(file, 'base64')));
     const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
     assert(blocks.every((block) => block.type !== 'text' || block.text.trim()), 'el proveedor no recibe un bloque vacío');
     assert(messages[0].content === '' && messages[0].attachments.length === 2, 'el historial conserva el mensaje sin texto');
@@ -4845,8 +4953,14 @@ async function main() {
       (await runtime.handlers.agent_tools_list({})).tools.some((tool) => tool.name === 'subagent_run'),
       'la lista global incluye los agentes guardados',
     );
+    await runtime.handlers.agent_session_rules_set({
+      id: session.id, tool_rules: [
+        { scope: 'tool', target: 'canvas_list', level: 'needs_approval' },
+        { scope: 'tool', target: 'db_clear', level: 'blocked' },
+      ],
+    });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'delega' });
-    assert(await waitIdle(session.id), 'el turno con delegación termina');
+    assert(await finishWithApprovals(session.id, 'subagent_run'), 'el turno con delegación termina');
     const sent = delegated.find((request) => request.name === 'subagent_run');
     assert(
       sent && sent.context.subagent && sent.context.subagent.name === 'Investigador',
@@ -4856,6 +4970,8 @@ async function main() {
       sent.context.subagent.instructions.includes('Consulta Canvas'),
       'las indicaciones del agente llegan al subagente',
     );
+    assert(sent.context.subagent.manual_tools.includes('canvas_list'), 'la delegación conserva la aprobación de lectura');
+    assert(!sent.context.subagent.enabled.includes('db_clear'), 'la delegación excluye herramientas bloqueadas');
     assert(sent.context.subagent.tools.join() === 'canvas_list', 'solo las herramientas del agente');
     assert(
       sent.context.subagent.enabled.includes('canvas_list'),
@@ -5852,7 +5968,7 @@ async function main() {
       'los módulos grandes no se envían de entrada',
     );
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'necesito formatos' });
-    assert(await waitIdle(session.id), 'el turno con tools_load termina');
+    assert(await finishWithApprovals(session.id, 'tools_load'), 'el turno con tools_load termina');
     const loaded = await enabledNames();
     assert(
       loaded.filter((name) => name.startsWith('formatos_')).length === 50 &&
@@ -5946,7 +6062,7 @@ async function main() {
         .map((t) => t.name)
         .sort();
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'necesito formatos y sellos' });
-    assert(await waitIdle(session.id), 'el turno con tools_load del bot termina');
+    assert(await finishWithApprovals(session.id, 'tools_load'), 'el turno con tools_load del bot termina');
     assert(
       JSON.stringify(await enabledNames()) === JSON.stringify([...tools].sort()),
       'tools_load no amplía las herramientas del bot',
@@ -6082,7 +6198,7 @@ async function main() {
     const expected = JSON.stringify(['fs_read', 'sellador_t1', 'tools_load']);
     assert(JSON.stringify(await enabledNames()) === expected, 'la bloqueada gana aunque figure en la lista permitida');
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'sella' });
-    assert(await waitIdle(session.id), 'el turno con tools_load y bloqueadas termina');
+    assert(await finishWithApprovals(session.id, 'tools_load'), 'el turno con tools_load y bloqueadas termina');
     assert(JSON.stringify(await enabledNames()) === expected, 'tools_load no carga una herramienta bloqueada');
     let error;
     try {
@@ -6201,9 +6317,9 @@ async function main() {
     const plainEnabled = (await runtime.handlers.agent_tools_list({ session_id: plain.id })).tools
       .filter((t) => t.enabled)
       .map((t) => t.name);
-    const memoryTools = ['memory_search', 'memory_explain', 'memory_remember', 'procedure_learn'];
+    const memoryTools = ['memory_search', 'memory_explain', 'memory_remember', 'procedure_learn', 'session_read_turns'];
     assert(
-      plainEnabled.includes('memory_search') &&
+      plainEnabled.includes('memory_search') && plainEnabled.includes('session_read_turns') &&
         JSON.stringify(enabled) === JSON.stringify(plainEnabled.filter((name) => !memoryTools.includes(name))),
       'un bot sin memoria arranca como una conversación normal sin sus herramientas',
     );
@@ -6423,7 +6539,7 @@ async function main() {
       profile_id: profile.id,
     });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Delega la revisión' });
-    assert(await waitIdle(session.id), 'la delegación con presupuesto termina');
+    assert(await finishWithApprovals(session.id, 'subagent_run'), 'la delegación con presupuesto termina');
     const listed = await runtime.handlers.agent_messages_list({ session_id: target.id });
     assert(listed.token_budget.used === 11, 'los tokens de subagent_run se cargan al agente destinatario');
     assert(
@@ -6437,7 +6553,7 @@ async function main() {
       doc.usage[profile.id] = { day: require('../electron/agent-tool-registry').localDay(), tokens: 1000 };
     }, internal.ctx);
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Delega de nuevo' });
-    assert(await waitIdle(session.id), 'la delegación agotada termina sin llamar al subagente');
+    assert(await finishWithApprovals(session.id, 'subagent_run'), 'la delegación agotada termina sin llamar al subagente');
     assert(requests.length === 1, 'un destinatario sin presupuesto no llega al backend');
     await runtime.shutdown();
   }
@@ -6536,7 +6652,7 @@ async function main() {
     );
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'prepara el informe' });
-    assert(await waitIdle(session.id), 'el turno con plan y capturas termina');
+    assert(await finishWithApprovals(session.id, 'task_plan', 'tools_load'), 'el turno con plan y capturas termina');
     const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
     assert(
       listed.plan && listed.plan.goal === 'Informe semanal' && listed.plan.steps.length === 2,
@@ -6705,7 +6821,7 @@ async function main() {
     const notices = [];
     runtime._internal.shared.notify = (method, params) => notices.push([method, params.session_id]);
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'publica el archivo' });
-    assert(await waitIdle(session.id), 'el turno con bucle y comprobación termina');
+    assert(await finishWithApprovals(session.id, 'task_plan'), 'el turno con bucle y comprobación termina');
     assert(
       await waitFor(async () => notices.some(([method, id]) => method === 'agent.changed' && id === session.id)),
       'el motor avisa a la UI de los cambios de la conversación',
@@ -6803,7 +6919,7 @@ async function main() {
     );
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'cierra el encargo' });
-    assert(await waitIdle(session.id), 'el turno con tres comprobaciones termina');
+    assert(await finishWithApprovals(session.id, 'task_plan'), 'el turno con tres comprobaciones termina');
     assert(plans === 4, 'la tercera comprobación permite registrar la evidencia del último paso');
     const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
     assert(
@@ -6830,7 +6946,7 @@ async function main() {
     ]);
     const { session: stalled } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: stalled.id, content: 'prepara otro informe' });
-    assert(await waitIdle(stalled.id), 'el turno termina cuando vuelve a un plan ya comprobado');
+    assert(await finishWithApprovals(stalled.id, 'task_plan'), 'el turno termina cuando vuelve a un plan ya comprobado');
     const pending = await runtime.handlers.agent_messages_list({ session_id: stalled.id });
     assert(
       pending.resumable &&
@@ -6850,7 +6966,7 @@ async function main() {
     ]);
     const { session: progressed } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: progressed.id, content: 'verifica el informe' });
-    assert(await waitIdle(progressed.id), 'el turno con evidencia nueva termina');
+    assert(await finishWithApprovals(progressed.id, 'task_plan'), 'el turno con evidencia nueva termina');
     const finished = await runtime.handlers.agent_messages_list({ session_id: progressed.id });
     assert(
       !finished.resumable &&
@@ -7000,7 +7116,7 @@ async function main() {
     );
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'publica el archivo' });
-    assert(await waitIdle(session.id), 'el turno con paso fallido termina');
+    assert(await finishWithApprovals(session.id, 'task_plan'), 'el turno con paso fallido termina');
     const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
     const planCalls = listed.messages.flatMap((m) => m.tool_calls || []).filter((c) => c.name === 'task_plan');
     assert(
@@ -7857,7 +7973,7 @@ async function main() {
     ]);
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'recuerda Boreal' });
-    assert(await waitIdle(session.id), 'la búsqueda entre conversaciones termina tras reiniciar SQLite');
+    assert(await finishWithApprovals(session.id, 'sessions_search'), 'la búsqueda entre conversaciones termina tras reiniciar SQLite');
     const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
     const calls = listed.messages
       .flatMap((message) => message.tool_calls || [])
@@ -8021,7 +8137,7 @@ async function main() {
     assert(await waitIdle(source.id), 'el historial para buscar está persistido');
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Busca cambios en el historial' });
-    assert(await waitIdle(session.id), 'termina el seguimiento de progreso de la búsqueda');
+    assert(await finishWithApprovals(session.id, 'sessions_search'), 'termina el seguimiento de progreso de la búsqueda');
     const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
     const calls = messages
       .flatMap((message) => message.tool_calls || [])
@@ -8088,7 +8204,7 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'comprueba el avance' });
-    assert(await waitIdle(session.id), `termina la comprobación de repeticiones con ${name}`);
+    assert(await finishWithApprovals(session.id, 'tools_load'), `termina la comprobación de repeticiones con ${name}`);
     const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
     const calls = messages.flatMap((message) => message.tool_calls || []).filter((call) => call.name === name);
     assert(
@@ -8320,6 +8436,7 @@ async function main() {
             method: kind === 'native' ? 'native_poll' : 'canvas_list',
             params: {},
             id: 'ap-poll',
+            source: 'manual',
           },
           { abortSignal: controller.signal },
         ).catch((error) => error);
@@ -8471,7 +8588,7 @@ for line in sys.stdin:
       assert(!initialState.legacy && !initialState.routes.length, 'el bridge Python está listo sin sesión ni llamadas previas');
       faux.setResponses(responses('primera lectura'));
       await runtime.handlers.agent_message_send({ session_id: session.id, content: 'delega la revisión' });
-      assert(await waitIdle(session.id), 'desktop y Python completan una delegación sin sesión legacy');
+      assert(await finishWithApprovals(session.id, 'subagent_run'), 'desktop y Python completan una delegación sin sesión legacy');
       const first = await receipt();
       assert(
         first.status === 'done' && first.text === 'faux/faux-1',
@@ -8487,7 +8604,7 @@ for line in sys.stdin:
       await runtime.handlers.agent_session_model_set({ id: session.id, provider: 'faux-next', model: 'modelo-actual' });
       next.setResponses(responses('segunda lectura'));
       await runtime.handlers.agent_message_send({ session_id: session.id, content: 'delega con el modelo nuevo' });
-      assert(await waitIdle(session.id), 'la delegación termina después de cambiar de modelo');
+      assert(await finishWithApprovals(session.id, 'subagent_run'), 'la delegación termina después de cambiar de modelo');
       assert(
         (await receipt()).text === 'faux-next/modelo-actual',
         'Python recibe el modelo vigente después del cambio público',
@@ -8495,7 +8612,7 @@ for line in sys.stdin:
       await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['subagent_run'] });
       next.setResponses(responses('lectura deshabilitada'));
       await runtime.handlers.agent_message_send({ session_id: session.id, content: 'comprueba los permisos actuales' });
-      assert(await waitIdle(session.id), 'la delegación con lectura deshabilitada termina');
+      assert(await finishWithApprovals(session.id, 'subagent_run'), 'la delegación con lectura deshabilitada termina');
       assert(
         (await receipt()).steps.every((step) => step.status === 'failed'),
         'el subagente respeta las herramientas deshabilitadas en el chat',
@@ -8515,6 +8632,10 @@ for line in sys.stdin:
         }),
       ]);
       await runtime.handlers.agent_message_send({ session_id: session.id, content: 'delega y espera' });
+      const pendingDelegation = async () => (await runtime.handlers.agent_turn_status({ session_id: session.id }))
+        .pending_approvals.find((item) => item.method === 'subagent_run');
+      assert(await waitFor(pendingDelegation), 'la delegación espera aprobación');
+      await runtime.handlers.agent_approve({ approval_id: (await pendingDelegation()).id });
       assert(
         await waitFor(async () => (await rpc('test_state', { session_id: session.id })).started),
         'el proveedor falso del subagente queda en vuelo',
@@ -8586,6 +8707,15 @@ for line in sys.stdin:
     );
     const xai = { baseUrl: 'https://api.x.ai/v1' };
     const routing = { sessionId: 'provider-session-id' };
+    for (const host of ['api.openai.com', 'openrouter.ai', 'demo.openai.azure.com']) {
+      sent.push(few);
+      const body = await api.streamSimple({ baseUrl: `https://${host}/v1` }, {}, routing);
+      assert(body.prompt_cache_key === routing.sessionId, `clave de caché estable en ${host}`);
+    }
+    for (const baseUrl of ['http://api.openai.com/v1', 'https://openrouter.ai.example.com', 'https://custom.test/v1']) {
+      sent.push(few);
+      assert((await api.streamSimple({ baseUrl }, {}, routing)) === few, `no comparte la clave con ${baseUrl}`);
+    }
     sent.push(few, few, few, { ...few, prompt_cache_key: 'caller-key' }, few);
     assert(
       (await api.streamSimple(xai, {}, routing)).prompt_cache_key === routing.sessionId &&

@@ -167,8 +167,13 @@ async function writeResultFile({
   return { saved_path: target, filename, file_truncated: payload.file_truncated === true };
 }
 
+function failedReceipt(parsed) {
+  return parsed.error !== undefined || parsed.isError === true ||
+    ['refused', 'suspected_noop', 'unverifiable'].includes(parsed.effect);
+}
+
 function toolFailure(parsed) {
-  return !!(parsed && typeof parsed === 'object' && (parsed.error !== undefined || parsed.isError === true));
+  return !!(parsed && typeof parsed === 'object' && failedReceipt(parsed));
 }
 
 function toolResultText(result) {

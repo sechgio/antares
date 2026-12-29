@@ -1,6 +1,7 @@
 'use strict';
 
 const policy = require('./agent-work-policy');
+const ledger = require('./agent-ledger');
 const { shared, ctx, sessions, conversation, validation } = require('./agent-shared');
 const { quoted } = require('./agent-task-utils');
 const { sanitizeProviderError } = require('./agent-provider-registry');
@@ -52,7 +53,7 @@ function userCondition(text, correction) {
     if (/\b(?:ahora|s[ií]|puedes|permito|autor\w*)\b/i.test(text) && !/\b(?:no|sin|nunca)\b/i.test(text))
       return 'original';
   }
-  return correction ? 'correction' : '';
+  return correction || ledger.isCondition(text) ? 'correction' : '';
 }
 
 function recordCondition(item, key, text, source, at = Date.now()) {
@@ -95,22 +96,35 @@ function beginUserChange(session, text, correction) {
   };
 }
 
+async function globalLedgerAllowed(tx, state, session) {
+  if (!session.profile?.id || session.profile.portable) return true;
+  const profile = (await tx.doc(state.ProfilesDoc)).profiles[session.profile.id];
+  return !!profile && profile.memory_scope !== 'none';
+}
+
 async function prepareUserChange(tx, state, session, text, key) {
   const item = activeItem(await tx.doc(state.WorkDoc), session, text);
-  return item ? { itemId: item.id, key, text: key ? sanitizeProviderError(text).slice(0, 1200) : '' } : null;
+  if (!item && !(await globalLedgerAllowed(tx, state, session))) return null;
+  return item || key ? { itemId: item?.id || null, key, text: key ? ledger.clean(text).slice(0, 1200) : '' } : null;
 }
 
 async function applyUserChange(tx, state, session, change, submission, at) {
   if (!change || session.incognito || session.delegation) return;
-  const item = (await tx.doc(state.WorkDoc)).items[change.itemId];
-  if (!item || item.home !== policy.homeOf(session) || !policy.OPEN.has(item.status)) return;
-  if (session.updated_at <= at) session.active_work_id = item.id;
-  if (change.key)
-    recordCondition(item, change.key, change.text, {
+  const doc = await tx.doc(state.WorkDoc);
+  const item = doc.items[change.itemId];
+  if (change.itemId && (!item || item.home !== policy.homeOf(session) || !policy.OPEN.has(item.status))) return;
+  if (!item && !(await globalLedgerAllowed(tx, state, session))) return;
+  if (item && session.updated_at <= at) session.active_work_id = item.id;
+  if (change.key) {
+    const source = {
       session_id: session.id,
       submission_id: submission.id,
       ...(submission.entry ? { message_id: submission.entry } : {}),
-    });
+    };
+    ledger.update(ledger.store(doc, session, item), { rules_add: [change.text] }, source,
+      item?.id || ledger.globalScope(session), at, change.key);
+    if (item) recordCondition(item, change.key, change.text, source, at);
+  }
 }
 
 async function waitForUserChanges(sessionId) {
@@ -121,14 +135,16 @@ async function waitForUserChanges(sessionId) {
   await require('./agent-message-admission').reconcileWorkAdmissions(home);
 }
 
-async function resolveWork(session, text) {
+async function resolveWork(session, text, global = true) {
   const state = shared.state;
   if (!state?.WorkDoc || !session || session.incognito || session.delegation) return {};
   await waitForUserChanges(session.id);
   const current = (await sessions())[session.id];
   const doc = await state.harness.snapshot(state.WorkDoc, ctx());
   const resolved = resolveItem(doc, current, text);
-  return { ...resolved, memorySessions: exclusiveWorkLinks(doc, resolved.item) };
+  if (!current || current.deleted || current.incognito || current.delegation) return {};
+  const book = ledger.context(global ? doc : null, current, resolved.item);
+  return { ...resolved, ledger: book, memorySessions: exclusiveWorkLinks(doc, resolved.item) };
 }
 
 function exclusiveWorkLinks(doc, active) {
@@ -143,15 +159,24 @@ async function workSnapshot(session) {
   return (await resolveWork(session)).item;
 }
 
-function restrictionText(item) {
-  const directives = (item.user_conditions || []).map((entry) => entry.text);
-  return [item.constraints, ...directives].filter(Boolean).join('\n');
+function restrictionText(item, book) {
+  return [item.constraints, book ?? ledger.render(ledger.forItem(item))].filter(Boolean).join('\n');
 }
 
-const ORIGIN_MAX = 400;
+const ORIGIN_MAX = 1200;
 
 function userRequest(entries) {
-  const last = entries.findLast((entry) => entry.kind === 'pi.user' && entry.model?.[0]);
+  const pos = entries.findLastIndex(entry => entry.kind === 'pi.user' && entry.model?.[0]);
+  if (pos < 0) return '';
+  const notice = entries[pos + 1];
+  const group = notice?.kind === shared.NOTICE_KIND && notice.data?.grouped;
+  if (!Array.isArray(group) || group.at(-1) !== entries[pos].id) return originText(entries[pos]);
+  const ids = new Set(group);
+  const parts = entries.filter(e => e.kind === 'pi.user' && ids.has(e.id)).map(originText);
+  return quoted(parts.filter(Boolean).join(' '), ORIGIN_MAX);
+}
+
+function originText(last) {
   const content = last?.model[0].content;
   const blocks =
     typeof content === 'string'
@@ -159,28 +184,30 @@ function userRequest(entries) {
       : (content || []).filter((block) => block && block.type === 'text');
   const first = String(blocks[0]?.text || '');
   if (!first || first.startsWith(shared.CONTEXT_MARKER) || first.startsWith(shared.CHECK_MARKER)) return '';
-  return quoted(sanitizeProviderError(first), ORIGIN_MAX);
+  return quoted(require('./agent-compaction').redactSecrets(sanitizeProviderError(first)), ORIGIN_MAX);
 }
 
-function delegationWork(item) {
-  return item && { id: item.id, version: item.version, restrictions: restrictionText(item) };
+function delegationWork(item, book) {
+  return item && {
+    id: item.id, version: item.version, restrictions: restrictionText(item, book),
+    ...policy.brief(item), done_means: item.done_means || '',
+  };
 }
 
 async function delegationAssignment(parent, fork) {
-  const work = delegationWork(await workSnapshot(parent));
-  if (work) {
-    if (fork) throw validation('Delega el paso y sus fuentes autorizadas sin copiar el chat del expediente.');
-    return { work };
-  }
+  const profile = await require('./agent-tool-registry').sessionProfile(parent);
+  const resolved = await resolveWork(parent, '', require('./agent-memory-trace').allowsMemory(parent, profile));
+  const work = delegationWork(resolved.item, resolved.ledger);
+  if (work && fork) throw validation('Delega el paso y sus fuentes autorizadas sin copiar el chat del expediente.');
   const entries = await require('./agent-projection').allEntries(await conversation(parent.id));
   const origin = userRequest(entries);
-  return origin ? { origin } : {};
+  return { ...(origin && { origin }), ...(work && { work }) };
 }
 
 function withDelegationAssignment(previous, assignment) {
   const next = { ...previous, ...assignment };
-  if (assignment.work) delete next.origin;
-  else delete next.work;
+  if (!assignment.origin) delete next.origin;
+  if (!assignment.work) delete next.work;
   return next;
 }
 
@@ -212,7 +239,8 @@ async function delegationInvalidity(child) {
 async function delegationReportFor(child, entries, readOutcome, formatReport) {
   const stale = await delegationInvalidity(child);
   if (stale) return { outcome: { kind: 'blocked', reason: stale }, report: stale };
-  const outcome = readOutcome(child, entries);
+  const outcome = await require('./agent-delegation-review').review(child, readOutcome(child, entries), entries);
+  if (!outcome) return {};
   return { outcome, report: formatReport(child, entries, outcome) };
 }
 
@@ -222,34 +250,47 @@ async function workerWork(spec, sessionId) {
 }
 
 function workerInstructions(work, instructions) {
-  return work?.restrictions
-    ? `Restricciones vigentes del expediente (sin permisos nuevos):\n${work.restrictions}\n\n${instructions}`
-    : instructions;
+  if (!work) return instructions;
+  const restrictions = work.restrictions && `Restricciones vigentes del expediente (sin permisos nuevos):\n${work.restrictions}`;
+  return [restrictions, ...briefNote(work), instructions].filter(Boolean).join('\n\n');
 }
 
 async function workerResult(parentId, work, text) {
   return (await delegationIsStale(parentId, work)) ? JSON.stringify({ error: STALE_DELEGATION }) : text;
 }
 
-async function turnWork(session, input) {
+function briefNote(item) {
+  const { explored, decided } = policy.brief(item);
+  return [explored && `Explorado (no aprobado): ${explored}`, decided && `Decisiones: ${decided}`];
+}
+
+async function turnWork(session, input, global) {
   if (session.delegation?.work) {
     const { work, parent_session_id: parentId } = session.delegation;
     const stale = await delegationIsStale(parentId, work);
     return {
       note: stale
         ? STALE_DELEGATION
-        : work.restrictions &&
-          `Restricciones vigentes para tu encargo en el expediente ${work.id} (versión ${work.version}):\n${work.restrictions}`,
+        : [
+            work.restrictions &&
+              `Restricciones vigentes para tu encargo en el expediente ${work.id} (versión ${work.version}):\n${work.restrictions}`,
+            ...briefNote(work),
+            work.done_means && `Terminado cuando: ${work.done_means}`,
+          ].filter(Boolean).join('\n'),
     };
   }
-  const { item, candidates, memorySessions } = await resolveWork(session, input);
+  const { item, candidates, memorySessions, ledger: book } = await resolveWork(session, input, global);
   if (candidates?.length) {
     const labels = candidates.slice(0, 8).map(({ number, title }) => ({ number, title }));
-    return { memorySessions: [], note: `Hay varios expedientes que coinciden. Antes de continuar, pregunta cuál quiere retomar. Opciones: ${JSON.stringify(labels)}` };
+    return { ledger: book, memorySessions: [], note: `Hay varios expedientes que coinciden. Antes de continuar, pregunta cuál quiere retomar. Opciones: ${JSON.stringify(labels)}` };
   }
-  if (candidates) return { memorySessions: [], note: 'No se encontró un expediente abierto autorizado con ese título. Pide el título exacto o el número antes de continuar.' };
-  if (!item) return {};
+  if (candidates) return { ledger: book, memorySessions: [], note: 'No se encontró un expediente abierto autorizado con ese título. Pide el título exacto o el número antes de continuar.' };
+  if (!item) return { ledger: book };
   return {
+    ledger: book,
+    workId: item.id,
+    workVersion: item.version,
+    workSince: memorySessions.includes(session.id) ? item.created_at : Infinity,
     query: [item.title, item.description, item.next_step].filter(Boolean).join(' '),
     memorySessions,
     note: [
@@ -257,12 +298,11 @@ async function turnWork(session, input) {
       `Objetivo: ${item.title}`,
       item.description,
       `Terminado cuando: ${item.done_means}`,
-      item.decisions && `Decisiones: ${item.decisions}`,
+      ...briefNote(item),
       item.next_step && `Siguiente paso: ${item.next_step}`,
       item.blockers && `Bloqueos: ${item.blockers}`,
       item.scheduled_task_id && `Seguimiento ya programado: ${item.scheduled_task_id}. Reutiliza ese encargo.`,
-      restrictionText(item) &&
-        `Condiciones vigentes del usuario, de menor a mayor actualidad:\n${restrictionText(item)}`,
+      item.constraints && `Condiciones vigentes del usuario:\n${item.constraints}`,
       'Si difieren del resumen, las condiciones de esta ficha tienen prioridad. Respeta los permisos existentes.',
     ]
       .filter(Boolean)
@@ -271,6 +311,7 @@ async function turnWork(session, input) {
 }
 
 module.exports = {
+  userCondition,
   ORIGIN_MAX,
   userRequest,
   delegationAssignment,

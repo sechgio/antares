@@ -264,6 +264,26 @@ def _execute_waiting_for_approval(runner, call, store, session_id):
     return thread, pending[0], outcome
 
 
+def test_lectura_del_subagente_respeta_aprobacion_individual(tmp_path, monkeypatch):
+    store, session = _session(tmp_path)
+    replies = [
+        {"text": "", "calls": [{"id": "t1", "name": "canvas_list", "params": {}}]},
+        {"text": "Cancelado", "calls": []},
+    ]
+    monkeypatch.setattr(agent_chat, "chat", lambda *args, **kwargs: replies.pop(0))
+    executed = []
+    runner = agent.AgentRunner(store, lambda name: lambda params: executed.append(name))
+    call = _call(session, subagent=_profile(manual_tools=["canvas_list"]))
+    thread, approval, outcome = _execute_waiting_for_approval(runner, call, store, session["id"])
+    assert approval["method"] == "canvas_list"
+    assert approval["manual_only"] is True
+    assert store.decide_approval(approval["id"], True, "smart") is None
+    store.decide_approval(approval["id"], False)
+    thread.join(5)
+    assert not thread.is_alive() and "error" not in outcome
+    assert not executed
+
+
 def _worker_call(session):
     return _call(
         session,

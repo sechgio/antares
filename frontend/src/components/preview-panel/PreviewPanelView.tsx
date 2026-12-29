@@ -50,6 +50,7 @@ import { usePersistedLogos } from "./usePersistedLogos";
 import { useSpillToken } from "./useSpillToken";
 import "./template-picker.css";
 import Button from "@/components/ui/Button";
+import PrintDialog, { type PrintJob } from "../printing/PrintDialog";
 import { errorMessage } from "@/utils/errors";
 
 type TemplateInfo = Pick<Awaited<ReturnType<typeof api.templatesList>>['templates'][number], 'id' | 'name' | 'filename'>;
@@ -64,7 +65,7 @@ const DataPreviewModal = lazy(() => import("./DataPreviewModal"));
 export default function PreviewPanelView() {
   const { addToast } = useToast();
   const { backendState } = useBackendStatus();
-  const panelRef = useRef<HTMLIFrameElement>(null);
+  const [printJob, setPrintJob] = useState<PrintJob | null>(null);
 
   const [data, setData] = useState<Record<string, unknown>[]>([]);
   const [headers, setHeaders] = useState<string[]>([]);
@@ -585,6 +586,7 @@ export default function PreviewPanelView() {
   };
 
   useEffect(() => {
+    if (printJob) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === "." && e.ctrlKey) {
         e.preventDefault();
@@ -597,24 +599,15 @@ export default function PreviewPanelView() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [isFocusMode, canPrevRow, canNextRow, selectedIndex]);
+  }, [isFocusMode, canPrevRow, canNextRow, selectedIndex, printJob]);
 
-  const handlePrint = () => {
-    const iframe = panelRef.current;
-    if (iframe?.contentWindow) iframe.contentWindow.print();
-  };
-
-  const handleDownloadPdf = async () => {
+  const generatePdf = async (target: "download" | "print") => {
     if (exportScope === "single" && selectedIndex === "") {
-      addToast({
-        message: "Selecciona una fila antes de descargar el PDF.",
-        type: "error",
-      });
-      return;
+      throw new Error("Selecciona una fila antes de generar el PDF.");
     }
 
     try {
-      setIsPdfLoading(true);
+      if (target === "download") setIsPdfLoading(true);
       const selectedRows = selectRowsForPdfExport({
         data,
         selectedIndex,
@@ -637,14 +630,15 @@ export default function PreviewPanelView() {
         templateName: customTemplate?.name,
         idValue: selectedRows[0]?.idValue,
       });
-      const outputPath = await askPdfSavePath(filename, "Guardar PDF");
-      if (!outputPath) return;
-
-      setPdfLoadingMessage(
-        exportScope === "all"
-          ? `Generando PDF consolidado (${selectedRows.length})...`
-          : "Generando PDF...",
-      );
+      const outputPath = target === "download" ? await askPdfSavePath(filename, "Guardar PDF") : undefined;
+      if (target === "download") {
+        if (!outputPath) return;
+        setPdfLoadingMessage(
+          exportScope === "all"
+            ? `Generando PDF consolidado (${selectedRows.length})...`
+            : "Generando PDF...",
+        );
+      }
 
       const { renderPreviewHtml } = await loadPreviewPanel();
       const localImagePaths: Record<string, string> = {};
@@ -684,25 +678,34 @@ export default function PreviewPanelView() {
         exportScope === "all"
           ? mergeHtmlDocuments(documents)
           : sanitizeHtmlForPdf(documents[0]);
-      const res = await api.htmlToPdf({
+      return await api.htmlToPdf({
         html,
         filename,
-        outputPath,
+        ...(outputPath ? { outputPath } : { return_base64: true }),
         localImagePaths:
           Object.keys(localImagePaths).length > 0 ? localImagePaths : undefined,
       });
+    } finally {
+      if (target === "download") {
+        setIsPdfLoading(false);
+        setPdfLoadingMessage("");
+      }
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    try {
+      const res = await generatePdf("download");
+      if (!res) return;
       addToast({
         message: res.saved_path
-          ? `PDF guardado: ${res.filename || filename}`
+          ? `PDF guardado: ${res.filename}`
           : "PDF generado correctamente.",
         type: "success",
       });
     } catch (err) {
       const message = errorMessage(err, "No se pudo generar el PDF.");
       addToast({ message, type: "error" });
-    } finally {
-      setIsPdfLoading(false);
-      setPdfLoadingMessage("");
     }
   };
 
@@ -1266,7 +1269,7 @@ export default function PreviewPanelView() {
                   />
                 </div>
 
-                <div className="space-y-1.5 pt-0.5">
+                <div className="print-entry-actions space-y-2 pt-1">
                   <Button
                     variant="none"
                     size="none"
@@ -1276,7 +1279,7 @@ export default function PreviewPanelView() {
                       data.length === 0 ||
                       isPdfLoading
                     }
-                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] py-2 px-3 text-xs font-semibold text-[var(--text-on-accent)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--accent-primary)_40%,transparent)] transition-colors hover:bg-[var(--accent-primary-hover)] disabled:opacity-40"
+                    className="flex min-h-9 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] py-2 px-3 text-xs font-semibold text-[var(--text-on-accent)] disabled:opacity-40"
                   >
                     {isPdfLoading ? (
                       <Loader2 size={14} className="animate-spin" />
@@ -1292,11 +1295,11 @@ export default function PreviewPanelView() {
                   <Button
                     variant="none"
                     size="none"
-                    onClick={handlePrint}
-                    disabled={selectedIndex === "" || exportScope === "all"}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--border-medium)] bg-[var(--bg-elevated)] py-1.5 text-2xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-active)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                    onClick={() => setPrintJob({ prepare: () => generatePdf("print") })}
+                    disabled={isPdfLoading || selectedIndex === "" || exportScope === "all"}
+                    className="flex min-h-9 w-full items-center justify-center gap-2 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] disabled:opacity-40"
                   >
-                    <Printer size={12} /> Imprimir
+                    <Printer size={14} /> Imprimir
                   </Button>
                 </div>
               </div>
@@ -1307,10 +1310,10 @@ export default function PreviewPanelView() {
         </div>
       </aside>
 
+      <PrintDialog job={printJob} onClose={() => setPrintJob(null)} />
       <main className="relative flex h-[65dvh] min-h-80 min-w-0 shrink-0 flex-col overflow-hidden md:h-full md:min-h-0 md:flex-1">
         <AfterFirstPaint fallback={null} immediate={data.length > 0}>
           <PreviewPanel
-            ref={panelRef}
             data={selectedIndex !== "" ? data[parseInt(selectedIndex, 10)] : null}
             images={filteredImages}
             mappings={mappings}

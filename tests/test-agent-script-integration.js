@@ -126,6 +126,13 @@ async function openFaux(responses, bridge, draftsDir) {
   return faux;
 }
 
+async function approveOther(state, method) {
+  const pending = () => [...state.approvals.values()].find((item) => item.status === 'pending');
+  assert(await waitFor(() => pending()?.method === method), method + ' exige aprobación');
+  assert(pending().channel === 'other', 'se conserva el límite de Otros');
+  await runtime.handlers.agent_approve({ approval_id: pending().id });
+}
+
 async function main() {
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
   {
@@ -142,6 +149,7 @@ async function main() {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['canvas_list', 'script_run'] });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Lee el catálogo' });
+    await approveOther(state, 'script_run');
     assert(await waitIdle(session.id), 'el turno con script_run termina');
     let result;
     assert(await waitFor(async () => {
@@ -174,6 +182,7 @@ async function main() {
     await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['web_read', 'script_run'] });
     await runtime.handlers.agent_session_rules_set({ id: session.id, rules: { desktop: 'deny' } });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Intenta leer con la regla deny' });
+    await approveOther(state, 'script_run');
     assert(await waitIdle(session.id), 'el turno con una lectura denegada termina');
     let result;
     assert(await waitFor(async () => {
@@ -199,9 +208,11 @@ async function main() {
     await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['web_read', 'script_run'] });
     await runtime.handlers.agent_session_rules_set({ id: session.id, rules: { desktop: 'ask' } });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Lee la página actual' });
-    assert(await waitFor(() => state.approvals.size === 1), 'la lectura web del script pide aprobación');
+    await approveOther(state, 'script_run');
+    assert(await waitFor(() => state.approvals.size === 2), 'la lectura web del script pide aprobación');
     assert(state.dispatchLog.length === 0, 'la lectura no se ejecuta antes de aprobar');
-    const approval = [...state.approvals.values()][0];
+    const approval = [...state.approvals.values()][1];
+    assert(approval.method === 'web_read', 'la lectura se autoriza por separado');
     await runtime.handlers.agent_approve({ approval_id: approval.id });
     assert(await waitIdle(session.id), 'la lectura aprobada deja terminar el script');
     let result;

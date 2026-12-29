@@ -193,7 +193,7 @@ export default function useAgentBrowserViewport({
           }
           return;
         }
-        if (frozenRef.current) {
+        if (frozenRef.current || document.querySelector('.agent-panel-viewer')) {
           setPagePaused(false);
           hideUnderOverlay();
           return;

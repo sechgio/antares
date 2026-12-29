@@ -289,6 +289,18 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 10px;
 }
+:is(.agent-openui__metrics, .agent-openui__cards):has(> :nth-child(4):last-child) {
+  container-type: inline-size;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  & > * {
+    @container (width < 700px) {
+      grid-column: span 2;
+    }
+    @container (width < 330px) {
+      grid-column: 1 / -1;
+    }
+  }
+}
 .agent-openui__card .agent-openui__eyebrow {
   margin: 0 0 6px;
   color: var(--accent-text);

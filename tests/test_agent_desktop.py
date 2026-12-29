@@ -213,6 +213,14 @@ def test_uia_view_preserves_scale_and_truncation(monkeypatch):
     assert result == {"controls_summary": "Button «Aceptar» (40,50)", "truncated": True}
 
 
+@pytest.mark.parametrize("elements", [False, True])
+def test_observation_without_controls_reports_no_coordinates(display, tmp_path, elements):
+    result = desktop.observe(tmp_path, elements=elements)
+    assert not result.get("controls_summary")
+    assert "sin coordenadas" in result["note"].lower()
+    assert "captura" not in result["note"].lower()
+
+
 def test_observation_keeps_whole_controls_and_prioritizes_the_enabled_target(display, tmp_path, monkeypatch):
     controls = [{"type": "Button", "name": f"Opción {i:03}", "enabled": False, "center_x": 1, "center_y": 2}
                 for i in range(160)]
@@ -224,6 +232,7 @@ def test_observation_keeps_whole_controls_and_prioritizes_the_enabled_target(dis
     assert result["truncated"] and len(lines) > 1
     assert all(line.endswith("[deshabilitado]") for line in lines[1:])
     assert "adjunta" not in result["note"]
+    assert "captura" not in result["note"].lower() and "controls_summary" in result["note"]
 
 
 def test_partial_send_and_second_click_on_another_window_are_uncertain(display, tmp_path):

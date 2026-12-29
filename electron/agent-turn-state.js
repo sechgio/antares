@@ -209,6 +209,7 @@ function noteTurnStart(api, messages, sessionId, session) {
     );
     if (turn.emptyAnswerInput !== input?.timestamp) {
       turn.emptyAnswerInput = input?.timestamp;
+      turn.livingCards = 0;
       delete turn.emptyAnswerRetried;
       turn.silentTurns = 0;
       turn.pendingSilent = false;
@@ -234,6 +235,13 @@ function lastUserContent(messages) {
     if (messages[i] && messages[i].role === 'user') return messages[i].content;
   }
   return '';
+}
+
+function notePermission(api, method, permission, decision, reason) {
+  const log = shared.turns.get(api.conversationId)?.log;
+  if (!log) return;
+  log.permission_decisions ||= [];
+  log.permission_decisions.push({ method, decision, reason, source: permission.source, level: permission.level });
 }
 
 function noteSecurityReview(api, name, review) {
@@ -263,7 +271,7 @@ function noteToolResult(api, name, text, isError) {
 }
 
 function recordToolResult(record, name, text, isError) {
-  if (/^(memory_|procedure_learn$|sessions_search$)/.test(name)) record.memoryPrivate = true;
+  if (/^(memory_|procedure_learn$|sessions_search$|session_read_turns$)/.test(name)) record.memoryPrivate = true;
   record.tool_calls.push({
     name: String(name || ''),
     applied: !isError,
@@ -307,6 +315,7 @@ async function closeTurnLog(message, api) {
       started_at: record.started_at,
       ended_at: new Date().toISOString(),
       status: stopReason === 'stop' && !error ? 'ok' : stopReason === 'aborted' ? 'failed' : 'error',
+      permission_decisions: record.permission_decisions,
       ...turnLogContent(record, message, error),
     });
   } catch (err) {
@@ -366,6 +375,7 @@ module.exports = {
   noteDiscoveryStep,
   restoreDiscovery,
   withinDiscoveryBudget,
+  notePermission,
   noteSecurityReview,
   errorSignature,
   pauseForBudget,

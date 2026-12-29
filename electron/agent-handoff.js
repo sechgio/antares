@@ -196,7 +196,8 @@ async function assign(parent, params) {
     {
       assignment: work ? { work: delegationWork(work) } : {},
       goal: clean(plan.goal, 240),
-      decisions: clean(work?.decisions, 800),
+      decisions: clean(work?.decided ?? work?.decisions, 800),
+      explored: clean(work?.explored, 800),
       review: params.review === true,
       ...(params.reference_session_id ? { referenceSession: params.reference_session_id } : {}),
       references,
@@ -314,6 +315,7 @@ function brief({ handoff, work, done_when: deliverable }) {
   return [
     `Objetivo del plan: ${handoff.goal}`,
     `Entregable y criterio: ${deliverable}`,
+    handoff.explored && `Explorado (no aprobado): ${handoff.explored}`,
     handoff.decisions && `Decisiones registradas: ${handoff.decisions}`,
     work?.restrictions && `Condiciones vigentes: ${clean(work.restrictions, 1200)}`,
     ...handoff.references.map((_, i) => `PDF autorizado ${i + 1}. Para leerlo usa file_read con path "${i + 1}".`),
@@ -362,6 +364,7 @@ async function deliver(child, snapshotFor, evidenceFor) {
             reason: 'El encargo terminó sin una respuesta confirmada.',
           },
         };
+  if (!snapshot) return;
   const evidence = evidenceFor(entries);
   await waitForUserChanges(job.parent_session_id);
   const reason = await stale(child);

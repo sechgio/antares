@@ -1,71 +1,83 @@
 'use strict';
 
 const { policyForWindow } = require('./agent-compaction');
+const { hardCompactRatio } = require('../shared/agent-context.json');
 
-// @external(Pi Durable 1.0.4) La generación y la compactación eligen el corte con la configuración global antes de llamar a beforeCompact.
-function withModelPolicy(handler, policy) {
-  return async (task, runtime, context) => {
-    const ref = task.state.checkpoint.model ?? (await runtime.agent(context)).model;
-    const model = ref && runtime.models.getModel(ref.provider, ref.modelId);
-    const compaction = policyForWindow(policy, model?.workingWindow);
-    if (compaction === policy) return handler(task, runtime, context);
-    const scoped = Object.create(runtime, {
-      settings: { get: () => ({ ...runtime.settings, compaction }) },
-    });
-    return handler(task, scoped, context);
-  };
-}
-
-const EMPTY_USAGE = { totalTokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-
-async function measureFullContext(view, model, policy) {
-  if (!model?.contextWindow) return view;
-  const { estimateMessageTokens } = await import('@earendil-works/pi-ai/utils/estimate');
-  const size = view.messages.reduce((total, message) => total + estimateMessageTokens(message), 0);
-  if (size <= model.contextWindow - policy.reserveTokens) return view;
-
-  // @external(Pi Durable) La última medición del proveedor corresponde al prompt que recibió después del recorte.
-  const replacements = new Map(view.messages.filter(({ role }) => role === 'assistant').map((message) =>
-    [message, { ...message, usage: EMPTY_USAGE }],
-  ));
+// @external(Pi Durable) estimateContext localiza por identidad el mismo mensaje en contributions y messages.
+function measuredContext(view, estimateWholeContext) {
+  const replacements = new Map();
+  for (const message of view.messages) {
+    if (message.role !== 'assistant' || !(estimateWholeContext || message.antaresContextUsage)) continue;
+    const { antaresContextUsage, ...rest } = message;
+    replacements.set(message, { ...rest, usage: estimateWholeContext ? { totalTokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } : antaresContextUsage });
+  }
+  if (!replacements.size) return view;
   const measured = (message) => replacements.get(message) ?? message;
   return { ...view, messages: view.messages.map(measured), contributions: view.contributions.map((row) => row.map(measured)) };
 }
 
-function withCurrentModelPolicy(handler, policy, phase) {
+async function measurePreparedContext(view, model, policy) {
+  if (!policy.enabled || !model?.contextWindow) return measuredContext(view);
+  const { estimateMessageTokens } = await import('@earendil-works/pi-ai/utils/estimate');
+  const estimated = view.messages.reduce((total, message) => total + estimateMessageTokens(message), 0);
+  // @external(Pi Durable) El motor usa la medición del último prompt, que el proveedor recibió después del recorte.
+  return measuredContext(view, estimated > model.contextWindow - policy.reserveTokens);
+}
+
+// @external(Pi Durable 1.0.4) La generación y la compactación eligen el corte con la configuración global antes de llamar a beforeCompact.
+function withModelPolicy(handler, policy, phase, current) {
   return async (task, runtime, context) => {
+    if (phase === 'prepare') await require('./agent-attention').beforePrepare(runtime, context);
     const ref = task.state.checkpoint.model ?? (await runtime.agent(context)).model;
     const model = ref && runtime.models.getModel(ref.provider, ref.modelId);
     const compaction = policyForWindow(policy, model?.workingWindow);
-    const original = Object.getOwnPropertyDescriptors(runtime);
-    Object.defineProperty(runtime, 'settings', { configurable: true, value: { ...runtime.settings, compaction } });
-    if (phase === 'prepare') {
-      const contextAt = runtime.context.bind(runtime);
-      Object.defineProperty(runtime, 'context', {
-        configurable: true,
-        value: async (...args) => measureFullContext(await contextAt(...args), model, compaction),
-      });
+    const hard = phase === 'prepare' && model?.workingWindow;
+    const settings = runtime.settings;
+    const readContext = runtime.context.bind(runtime);
+    const cutoff = phase === 'select'
+      ? require('./agent-checkpoint').cutoffFor(runtime.conversationId, task.input.instructions)
+      : undefined;
+    const properties = {
+      settings: { configurable: true, value: { ...settings, compaction: hard ? { ...compaction, backgroundTokens: 0 } : compaction } },
+      requestCutoff: { configurable: true, value: task.state.checkpoint.cutoff },
+      context: { configurable: true, value: async (id, ctx, tail) => {
+        const range = current && (cutoff || typeof tail === 'number') ? { ...tail, at: cutoff ?? tail } : cutoff ?? tail;
+        const view = await readContext(id, ctx, range);
+        return current && phase === 'prepare' ? measurePreparedContext(view, scopedModel, compaction) : measuredContext(view);
+      } },
+    };
+    let scopedModel = model;
+    if (hard) {
+      // @external(Pi Durable) El disparador usa tokens > contextWindow - reserveTokens antes de preparar el envío.
+      const contextWindow = Math.ceil(hard * hardCompactRatio) - 1 + compaction.reserveTokens;
+      scopedModel = { ...model, contextWindow };
+      properties.models = { configurable: true, value: Object.create(runtime.models, {
+        getModel: { value: () => scopedModel },
+      }) };
     }
+    if (!current) return handler(task, Object.create(runtime, properties), context);
     // @external(Pi Durable 1.12) El motor identifica sus sesiones de proveedor por la identidad de Runtime.
+    const originals = Object.getOwnPropertyDescriptors(runtime);
+    Object.defineProperties(runtime, properties);
     try {
       return await handler(task, runtime, context);
     } finally {
-      Object.defineProperty(runtime, 'settings', original.settings);
-      Object.defineProperty(runtime, 'context', original.context);
+      for (const key of Object.keys(properties)) {
+        if (originals[key]) Object.defineProperty(runtime, key, originals[key]);
+        else delete runtime[key];
+      }
     }
   };
 }
 
 function compactionRegistry(pi, registry, policy, current) {
-  if (!policy.enabled) return registry;
-  const adapt = current ? withCurrentModelPolicy : withModelPolicy;
   const adapted = new Map();
   for (const [task, names] of [
     [pi.GenerationTask, ['prepare', 'request', 'poll']],
     [pi.CompactionTask, ['select']],
   ]) {
     const phases = { ...task.definition.phases };
-    for (const name of names) phases[name] = adapt(phases[name], policy, name);
+    for (const name of names) phases[name] = withModelPolicy(phases[name], policy, name, current);
     adapted.set(task, pi.defineTask({ ...task.definition, phases }));
   }
   const resolve = (task) => adapted.get(task) || task;

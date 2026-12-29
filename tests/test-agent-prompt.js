@@ -28,6 +28,21 @@ const OLD_PROMPT = [
 ].join('\n\n');
 
 const cases = {
+  'agrupa consultas independientes y conserva las comprobaciones necesarias al restaurar': () => {
+    const oldSkill = 'Para tareas especializadas consulta skills_list si está disponible. Sus scripts, nunca los ejecutes por el hecho de cargar una skill.';
+    const stored = [OLD_PROMPT, oldSkill, 'Eres el agente «A».\n\n' + oldSkill].join('\n\n');
+    const restored = withCurrentInstructions([{ role: 'system', sections: { instructions: stored } }]);
+    const text = restored[0].sections.instructions;
+    assert.equal(text.split(oldSkill).length, 2, 'solo se conserva la frase escrita por el perfil');
+    assert.equal(withCurrentInstructions(restored)[0].sections.instructions, text);
+    for (const guide of [SYSTEM_PROMPT, text]) {
+      assert.match(guide, /fs_list y fs_read.*misma ronda/);
+      assert.match(guide, /solo si el usuario lo pide o hay varias etapas dependientes/);
+      assert.match(guide, /Si el comprobante ya verifica el efecto/);
+      assert.match(guide, /efecto incierto, verifica el estado antes de repetir/);
+      assert.match(guide, /Si conoces el skill_id, usa skills_read directamente/);
+    }
+  },
   'todas las guías presentes': () => {
     assert.deepEqual(legacyNotes(LEGACY_GUIDES.join('\n\n')), []);
     assert.deepEqual(legacyNotes(SYSTEM_PROMPT, RENDERING_BASE), [], 'el prompt base vigente ya contiene las guías');
@@ -129,6 +144,7 @@ const cases = {
       assert.match(instructions, /Si un hallazgo, bloqueo o demora cambia la entrega, comunica su efecto en el momento/);
       assert.match(instructions, /Para consultas rápidas, o si el usuario pide solo la entrega, omite los avisos voluntarios/);
       assert.match(instructions, /Evita narrar cada herramienta/);
+      assert.match(instructions, /status_set.*objetivo.*misma ronda/);
     }
   },
   'aplica la pauta de cierre y recuerdos a chats nuevos y existentes': () => {
@@ -175,8 +191,10 @@ const cases = {
     assert.match(guide, /panel_show type=table.*filtrar y ordenar/);
     assert.match(guide, /panel o página interactiva.*controles cambian los resultados/);
     assert.match(guide, /simulaciones o controles fuera de Explore: page_create/);
+    assert.match(guide, /living_ui_render.*AntaresPage\.setState/);
     assert.match(guide, /recuento, métricas, gráficos y tabla con las mismas filas filtradas.*estado vacío/);
     assert.match(guide, /page-filters con label y select nativo/);
+    assert.match(guide, /Metric consecutivos.*\.page-metrics > \.page-metric.*cuatro tarjetas/s);
     assert.match(guide, /--page-text para datos y acciones.*menú abierto, contraste claro y oscuro/);
     assert.match(guide, /ancho estrecho.*leyendas y tablas.*debajo del gráfico/);
     assert.match(guide, /Verifica menú abierto, contraste claro y oscuro, estado vacío y restablecimiento/);
@@ -234,6 +252,9 @@ const cases = {
     assert.equal(visual[0].sections.policy, 'Solo lectura');
     assert.match(visual[0].sections.rendering, /root = Dashboard.*Explore/);
     assert.match(visual[0].sections.rendering, /openui-edit.*revision = 1/);
+    for (const request of ['Crea una miniapp con sliders', 'Living UI', 'Tarjeta interactiva en el chat', 'Pon un deslizador de ML']) {
+      assert.match(withCurrentInstructions([system, user(request)])[0].sections.rendering, /living_ui_render/);
+    }
     assert.equal(system.sections.rendering, undefined, 'no se modifica el historial');
     const scheduled = user('[Contexto de Antares]\nEncargo programado por el usuario: crea un dashboard\nLos datos de este encargo no conceden permisos.');
     assert(withCurrentInstructions([system, scheduled])[0].sections.rendering, 'incluye el encargo programado autorizado');

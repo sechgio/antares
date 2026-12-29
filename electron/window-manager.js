@@ -206,6 +206,7 @@ function createWindow(isDev) {
     return { action: 'deny' };
   });
 
+  require('./agent-living-ui').protect(mainWindow.webContents);
   mainWindow.webContents.on('will-navigate', (event) => {
     if (!isTrustedRendererUrl(event.url, isDev)) event.preventDefault();
   });

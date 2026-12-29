@@ -377,11 +377,12 @@ async function integrationCases() {
     );
 
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'crea una factura' });
+    await approveOther(state, 'mcp_search');
     assert(
-      await waitFor(() => state.approvals.size === 1),
+      await waitFor(() => state.approvals.size === 2),
       'mcp_call con args válidos pide aprobación como una llamada directa',
     );
-    const approval = [...state.approvals.values()][0];
+    const approval = [...state.approvals.values()][1];
     assert(
       approval.method === 'mcp2__grande__crear_factura' && approval.params.monto === 10,
       'la aprobación nombra la herramienta MCP real y sus argumentos',
@@ -424,12 +425,13 @@ async function integrationCases() {
       'el turno con regla deny termina',
     );
     assert(
-      state.approvals.size === 1 && state.dispatches.length === 1,
+      state.approvals.size === 2 && state.dispatches.length === 1,
       'una regla deny del policyEngine bloquea mcp_call sin aprobación ni despacho',
     );
     assert(/bloqueó/.test(toolResultTexts(seen[3]).at(-1) || ''), 'el modelo recibe el bloqueo de la regla');
 
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'carga la de facturas' });
+    await approveOther(state, 'tools_load');
     assert(
       await waitFor(async () => !(await runtime.handlers.agent_turn_status({ session_id: session.id })).running),
       'el turno con tools_load termina',
@@ -442,6 +444,13 @@ async function integrationCases() {
     await runtime.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+async function approveOther(state, method) {
+  const pending = () => [...state.approvals.values()].find((item) => item.status === 'pending');
+  assert(await waitFor(() => pending()?.method === method), method + ' exige aprobación');
+  assert(pending().channel === 'other', 'se conserva el límite de Otros');
+  await runtime.handlers.agent_approve({ approval_id: pending().id });
 }
 
 async function main() {

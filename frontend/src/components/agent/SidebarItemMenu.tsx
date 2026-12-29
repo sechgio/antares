@@ -77,7 +77,7 @@ export default function SidebarItemMenu({
   hidden,
   section,
   className,
-  revealOnHover = false,
+  tile = false,
   children,
   onPin,
   onUnread,
@@ -98,7 +98,7 @@ export default function SidebarItemMenu({
   hidden: boolean;
   section?: string;
   className: string;
-  revealOnHover?: boolean;
+  tile?: boolean;
   children: ReactNode;
   onPin: (on: boolean) => void;
   onUnread: (on: boolean) => void;
@@ -217,8 +217,12 @@ export default function SidebarItemMenu({
           setOrganizing(false);
           menu.toggle();
         }}
-        data-reveal-on-hover={revealOnHover}
-        className="absolute right-1.5 flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] data-[reveal-on-hover=true]:right-1 data-[reveal-on-hover=true]:top-1 data-[reveal-on-hover=true]:size-5 data-[reveal-on-hover=true]:rounded-full data-[reveal-on-hover=true]:bg-[var(--bg-base)] data-[reveal-on-hover=true]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--text-primary)_10%,transparent)] data-[reveal-on-hover=true]:hover:bg-[var(--bg-input)] [&[data-reveal-on-hover=true]>svg]:size-3.5"
+        data-reveal-on-hover="true"
+        className={`absolute flex items-center justify-center text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] ${
+          tile
+            ? 'right-1 top-1 size-5 rounded-full bg-[var(--bg-base)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--text-primary)_10%,transparent)] hover:bg-[var(--bg-input)] [&>svg]:size-3.5'
+            : 'right-1.5 size-6 rounded-md hover:bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)]'
+        }`}
       >
         <MoreHorizontal size={16} />
       </Button>

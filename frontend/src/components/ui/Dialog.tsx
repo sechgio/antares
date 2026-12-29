@@ -4,6 +4,14 @@ import { useDialog } from '../../hooks/useDialog';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 
 const DIALOG_LAYERS = { dialog: 'z-modal', alertdialog: 'z-confirmation' };
+export const largeDialog = { overlay: 'p-2 sm:p-6', panel: 'h-full w-full max-w-[1150px] max-h-[860px]' };
+
+function dialogStyles(large: boolean, instant: boolean) {
+  const size = large ? largeDialog : { overlay: 'p-4', panel: 'w-full max-h-[calc(100dvh-2rem)]' };
+  return instant
+    ? { ...size, backdropFilter: undefined }
+    : { overlay: `${size.overlay} animate-fade-in`, panel: `${size.panel} animate-scale-in`, backdropFilter: 'blur(6px)' };
+}
 
 function dismissWithEscape(event: KeyboardEvent, onClose: () => void, confirmation: boolean) {
   if (event.defaultPrevented) return;
@@ -14,12 +22,15 @@ function dismissWithEscape(event: KeyboardEvent, onClose: () => void, confirmati
   onClose();
 }
 
-export function DialogSurface({ children, onClose, onBackdropClose = onClose, labelledBy, role = 'dialog', className = 'max-w-[28rem] p-5', portal = false, closing = false }: {
+export function DialogSurface({ children, onClose, onBackdropClose = onClose, labelledBy, role = 'dialog', className = 'max-w-[28rem] p-5', portal = false, closing = false, large = false, instant = false }: {
+  instant?: boolean;
+  large?: boolean;
   children: ReactNode; onClose: () => void; onBackdropClose?: () => void; labelledBy: string; role?: 'dialog' | 'alertdialog'; className?: string; portal?: boolean; closing?: boolean;
 }) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const confirmation = role === 'alertdialog';
+  const styles = dialogStyles(large, instant);
 
   useFocusTrap(dialogRef, !closing);
 
@@ -35,10 +46,10 @@ export function DialogSurface({ children, onClose, onBackdropClose = onClose, la
   const surface = (
     <div ref={overlayRef} data-testid="app-dialog-overlay"
       data-closing={closing || undefined} aria-hidden={closing} inert={closing}
-      className={`app-dialog-overlay fixed inset-0 flex items-center justify-center p-4 animate-fade-in ${DIALOG_LAYERS[role]}`}
-      style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 88%, transparent)', backdropFilter: 'blur(6px)' }}
+      className={`app-dialog-overlay fixed inset-0 flex items-center justify-center ${styles.overlay} ${DIALOG_LAYERS[role]}`}
+      style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 88%, transparent)', backdropFilter: styles.backdropFilter }}
       onClick={(e) => { if (e.target === overlayRef.current) onBackdropClose(); }}>
-      <div ref={dialogRef} data-testid="app-dialog" className={`app-dialog-panel w-full min-w-0 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-xl animate-scale-in ${className}`}
+      <div ref={dialogRef} data-testid="app-dialog" className={`app-dialog-panel ${styles.panel} min-w-0 overflow-y-auto overscroll-contain rounded-xl ${className}`}
         tabIndex={-1} style={{ backgroundColor: 'var(--bg-base)', color: 'var(--text-primary)',
           border: '1px solid var(--border-subtle)' }}
         role={role} aria-modal="true" aria-labelledby={labelledBy}>

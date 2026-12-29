@@ -34,12 +34,24 @@ const allNodeTests = fs
 
 const ELECTRON_TESTS = allNodeTests.filter((name) => !CONTRACT_TESTS.includes(name));
 
-function run(command, args, cwd = ROOT) {
+function backendTestEnv() {
+  const env = { ...process.env, ANTARES_RUN_NETWORK_TESTS: '1', ANTARES_TEST_UIA_EVENTS: '1' };
+  if (process.platform === 'win32' && env.LOCALAPPDATA && !env.WEASYPRINT_DLL_DIRECTORIES) {
+    const bin = path.join(env.LOCALAPPDATA, 'antares-pango-dlls', 'bin');
+    if (fs.existsSync(path.join(bin, 'libharfbuzz-subset-0.dll'))) {
+      env.WEASYPRINT_DLL_DIRECTORIES = bin;
+      env.PATH = bin + path.delimiter + process.env.PATH;
+    }
+  }
+  return env;
+}
+
+function run(command, args, cwd = ROOT, env) {
   const printable = [command, ...args].join(' ');
   console.log(`\n$ ${printable}`);
   const result = spawnSync(command, args, {
     cwd,
-    env: process.env,
+    env,
     stdio: 'inherit',
     windowsHide: true,
     shell: process.platform === 'win32' && String(command).toLowerCase().endsWith('.cmd'),
@@ -93,7 +105,7 @@ async function runNodeTestsParallel(testNames) {
         console.log(`$ node tests/${name} (${queued}/${total})`);
         const prefix = `[${name}] `;
         const child = spawn(process.execPath, [path.join(TESTS_DIR, name)], {
-          env: process.env,
+          env: { ...process.env, ANTARES_AGENT_BATCH_MS: '1' },
           stdio: ['ignore', 'pipe', 'pipe'],
           windowsHide: true,
         });
@@ -153,6 +165,7 @@ async function runSuite(name, shard = null) {
         'uv',
         ['run', '--project', ROOT, '--locked', '--extra', 'dev', 'python', '-m', 'pytest', '../tests', '-v'],
         path.join(ROOT, 'backend'),
+        backendTestEnv(),
       );
       return;
     case 'electron':

@@ -213,13 +213,16 @@ async function main() {
     }
     return fauxAssistantMessage('Mensaje recibido');
   };
-  faux.setResponses(Array.from({ length: 20 }, () => respond));
   const open = async () => runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
   await open();
   const messages = (id) => runtime.handlers.agent_messages_list({ session_id: id });
   const apiFor = (taskId, callId) => ({ taskId, callId, agent: async () => ({ tools: [{ name: 'canvas_list' }] }) });
   try {
     await tasks.stop();
+    await verifyDuringGeneration(faux, fauxAssistantMessage, true);
+    await verifyDuringGeneration(faux, fauxAssistantMessage, false);
+    console.log('[PASS] Una indicación inmediata interrumpe el borrador y conserva el encargo; un envío en cola espera.');
+    faux.setResponses(Array.from({ length: 20 }, () => respond));
     const { profile } = await runtime.handlers.agent_profile_save({
       name: 'Revisor', instructions: 'FASE6: prepara el informe', tools: null,
     });
@@ -310,9 +313,6 @@ async function main() {
     const transcript = await messages(parent.id);
     assert.equal(transcript.messages.filter(({ content }) => content === '[panel:format] Opción elegida: PDF').length, 1);
     console.log('[PASS] Una respuesta de panel se entrega una sola vez aunque se pierda su confirmación y se reinicie.');
-    await verifyDuringGeneration(faux, fauxAssistantMessage, true);
-    await verifyDuringGeneration(faux, fauxAssistantMessage, false);
-    console.log('[PASS] Una indicación inmediata interrumpe el borrador y conserva el encargo; un envío en cola espera.');
   } finally {
     await tasks.stop();
     await runtime.shutdown();

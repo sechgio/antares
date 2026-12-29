@@ -37,6 +37,9 @@ async function main() {
       const cases = [
         ['agent_session_permissions_set', { id: 'test', permission_mode: 'ask' }, { id: 'test', permission_mode: 'other' }],
         ['agent_session_rules_set', { id: 'test', rules: null }, { id: 'test', rules: [] }],
+        ['agent_session_rules_set',
+          { id: 'test', tool_rules: [{ scope: 'module', target: 'computer', level: 'auto_review' }] },
+          { id: 'test', tool_rules: [{ scope: 'tool', target: 'fs_write', level: 'unknown' }] }],
         ['agent_policy_rules_set', { scoped_rules: null }, { scoped_rules: [{ decision: 'deny' }] }],
         ['agent_approve', { approval_id: 'test', remember: false }, { approval_id: 'test', remember: 'false' }],
         ['agent_deny', { approval_id: 'test' }, {}],

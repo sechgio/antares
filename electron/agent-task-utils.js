@@ -96,6 +96,7 @@ function recordDelivery(doc, task, { at, due_at, outcome }) {
   const run = recordRun(task, {
     at, due_at, status: 'delivered', silent: !!task.silent,
     ...(noop ? { noop: true } : outcome.output ? { output: outcome.output } : {}),
+    ...(outcome.message_id && { message_id: outcome.message_id, start_id: outcome.start_id }),
     ...deliveryEvidence(outcome),
   });
   if (!noop && outcome.output) task.output = outcome.output;
@@ -240,9 +241,12 @@ function startsUserTurn(entry) {
   return !first?.startsWith(require('./agent-shared').shared.CHECK_MARKER);
 }
 
+function latestTaskTurn(entries) {
+  return entries.slice(entries.findLastIndex(startsUserTurn) + 1);
+}
+
 function latestTaskOutcome(entries) {
-  const start = entries.findLastIndex(startsUserTurn);
-  const turn = entries.slice(start + 1);
+  const turn = latestTaskTurn(entries);
   return taskOutcome(lastAnswerText(turn), turn);
 }
 
@@ -273,7 +277,8 @@ async function earlierSubmissionStarts(conv, requestId) {
 async function submissionResult(conv, requestId, entries, start, end) {
   const { shared } = require('./agent-shared');
   const turn = entries.slice(start + 1, end + 1);
-  const outcome = taskOutcome(lastAnswerText(turn), turn);
+  const report = lastAnswerText(turn);
+  const outcome = taskOutcome(report, turn);
   if (outcome.kind !== 'done' && outcome.kind !== 'noop') return outcome;
   const starts = await earlierSubmissionStarts(conv, requestId);
   let collecting = false;
@@ -286,7 +291,7 @@ async function submissionResult(conv, requestId, entries, start, end) {
     return collecting;
   }) : [];
   const evidence = require('./agent-task-evidence').taskRunEvidence(earlier.length ? [...earlier, ...turn] : turn, shared.toolSpecs);
-  return { ...outcome, evidence: starts.size ? { ...evidence, status: 'unverified', incomplete: true } : evidence };
+  return { ...outcome, report, message_id: entries[end].id, start_id: entries[start].id, evidence: starts.size ? { ...evidence, status: 'unverified', incomplete: true } : evidence };
 }
 
 async function submitContinuation(state, session, task, requestId, runId) {
@@ -354,6 +359,7 @@ module.exports = {
   normalizeTaskReport,
   consecutiveFailures,
   latestTaskOutcome,
+  latestTaskAnswer: (entries) => lastAnswerText(latestTaskTurn(entries)),
   submissionOutcome,
   deliveryAcceptance,
   deliveryEvidenceIssue,

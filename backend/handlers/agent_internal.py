@@ -22,6 +22,7 @@ from backend.core.agent import (
     file_preview,
     leases,
     resource_grants,
+    skill_suggestions,
     skills,
 )
 from backend.core.agent import memory as _memory_store
@@ -517,6 +518,7 @@ def _approval_ensure(params: JsonObject) -> JsonObject:
         approval = store.ensure_approval(
             session_id, {"id": call_id, "name": method, "params": snapshot["params"], "fingerprint": intent,
                          "channel": str(params.get("channel") or "")[:24] or None,
+                         "manual_only": params.get("manual_only") is True,
                          "context": snapshot["context"], "resources": snapshot["resources"]},
             replaces=str(params["replaces"]) if method == "mail_send" and params.get("replaces") else None,
         )
@@ -524,20 +526,28 @@ def _approval_ensure(params: JsonObject) -> JsonObject:
         raise ValidationError(str(err)) from err
     if approval.get("method") != method or approval.get("fingerprint") != intent:
         raise ValidationError("Esta llamada ya tiene una aprobación con otros parámetros o archivos")
-    unattended_apps = params.get("unattended_apps")
     if method.startswith(_APP_SCOPED_PREFIXES) and approval.get("status") == "pending":
-        app = str(((approval.get("context") or {}).get("computer") or {}).get("app") or "")
-        if isinstance(unattended_apps, list) and unattended_apps:
-            allowed = {os.path.normcase(_computer_driver.normalize_app(str(raw))) for raw in unattended_apps}
-            if app and os.path.normcase(_computer_driver.normalize_app(app)) in allowed:
-                approval = store.decide_approval(str(approval["id"]), True, "rule") or approval
-            else:
-                raise ValidationError("Esta aplicación no está en la lista blanca del encargo programado")
-        elif store.consume_computer_app_grant(session_id, f"app:{os.path.normcase(app)}"):
-            approval = store.decide_approval(str(approval["id"]), True, "rule") or approval
+        approval = _apply_app_grant(store, session_id, params, approval)
     if approval.get("status") == "pending":
         approval = _guard_decision(store, approval, method, snapshot["params"]) or approval
     return {"approval": approval, **leases.approval_metadata(method, snapshot)}
+
+
+def _apply_app_grant(
+    store: _agent.AgentStore, session_id: str, params: JsonObject, approval: JsonObject,
+) -> JsonObject:
+    unattended_apps = params.get("unattended_apps")
+    app = str(((approval.get("context") or {}).get("computer") or {}).get("app") or "")
+    manual = params.get("manual_only") or approval.get("manual_only")
+    if isinstance(unattended_apps, list) and unattended_apps:
+        allowed = {os.path.normcase(_computer_driver.normalize_app(str(raw))) for raw in unattended_apps}
+        if not app or os.path.normcase(_computer_driver.normalize_app(app)) not in allowed:
+            raise ValidationError("Esta aplicación no está en la lista blanca del encargo programado")
+        if manual:
+            return approval
+    elif manual or not store.consume_computer_app_grant(session_id, f"app:{os.path.normcase(app)}"):
+        return approval
+    return store.decide_approval(str(approval["id"]), True, "rule") or approval
 
 
 def _guard_verdict(method: str, params: JsonObject) -> JsonObject | None:
@@ -960,8 +970,23 @@ def _memory_context(params: JsonObject) -> JsonObject:
     private_memory = params.get("private_memory", True)
     if not isinstance(private_memory, bool):
         raise ValidationError("private_memory debe ser verdadero o falso")
-    return memory.context(str(params["session_id"]), str(params["text"]), versions, _memory_templates(memory, params), accounts, profile_id,
-                          memory_scope, incognito, private_memory, params.get("work_session_ids"))
+    links = _active_skills(profile_id, memory_scope, incognito, private_memory, tools)
+    result = memory.context(str(params["session_id"]), str(params["text"]), versions, _memory_templates(memory, params),
+                            accounts, profile_id, memory_scope, incognito, private_memory, params.get("work_session_ids"),
+                            linked={(s["procedure"], s["version"]) for s in links if s["procedure"]})
+    if links:
+        result["skill_links"] = links
+    return result
+
+
+def _active_skills(profile_id: str | None, scope: str | None, incognito: bool | None,
+                   private: bool, tools: list[object]) -> list[JsonObject]:
+    if not profile_id or scope == "none" or incognito or not private:
+        return []
+    if not any(isinstance(t, dict) and t.get("name") == "skills_read" and t.get("available", True) is True
+               for t in tools):
+        return []
+    return skill_suggestions.links(_store().base_dir / "skills", profile_id)
 
 
 @with_locale
@@ -1003,7 +1028,12 @@ def _memory_dream_input(params: JsonObject) -> JsonObject:
     half_life = params.get("recency_half_life_days", 14)
     if not isinstance(half_life, int) or isinstance(half_life, bool) or not 1 <= half_life <= 365:
         raise ValidationError("recency_half_life_days debe ser un entero entre 1 y 365")
-    return _memory().dream_input(str(params["profile_id"]), int(params["days"]), half_life)
+    profile = str(params["profile_id"])
+    result = _memory().dream_input(profile, int(params["days"]), half_life)
+    library = _store().base_dir / "skills"
+    result["skill_history"] = skill_suggestions.known(library, profile)
+    result["skill_links"] = skill_suggestions.links(library, profile, include_content=True)
+    return result
 
 
 @with_locale
@@ -1050,7 +1080,7 @@ def _skills_list(params: JsonObject) -> JsonObject:
     store = _store()
     library = store.base_dir / "skills"
     if params.get("include_reviewable") is True:
-        return skills.management_catalog(library, store.all_grants())
+        return {**skills.management_catalog(library, store.all_grants()), "suggestions": skill_suggestions.pending(library)}
     return skills.library_catalog(library)
 
 
@@ -1060,6 +1090,25 @@ def _skill_review(params: JsonObject) -> JsonObject:
     store = _store()
     try:
         return {"review": skills.review_detail(params["skill_id"], store.all_grants(), store.base_dir / "skills")}
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
+
+
+@with_locale
+@validate_params("evidence", "content")
+def _skill_suggest(params: JsonObject) -> JsonObject:
+    try:
+        return skill_suggestions.propose(_store().base_dir / "skills", params["evidence"], params["content"])
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
+
+
+@with_locale
+@validate_params("key", "hash", "action")
+def _skill_decide(params: JsonObject) -> JsonObject:
+    try:
+        return skill_suggestions.decide(_store().base_dir / "skills", params["key"], params["hash"],
+                                        params["action"], params.get("content"))
     except ValueError as err:
         raise ValidationError(str(err)) from err
 
@@ -1313,6 +1362,8 @@ HANDLERS = {
     "agent_skills_list": _skills_list,
     "agent_skill_create": _skill_create,
     "agent_skill_review": _skill_review,
+    "agent_internal_skill_suggest": _skill_suggest,
+    "agent_skill_decide": _skill_decide,
     "agent_skill_approve": _skill_approve,
     "agent_internal_skill_resolve": _skill_resolve,
     "agent_memory_update": _memory_update,

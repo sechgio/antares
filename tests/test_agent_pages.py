@@ -128,3 +128,47 @@ def test_name_collision_does_not_remove_an_existing_draft(store, monkeypatch):
     with pytest.raises(FileExistsError):
         create(store, title="Otra")
     assert Path(first["files"][0]["path"]).read_bytes() == original
+
+
+def living(store, **args):
+    return agent_tools.run("living_ui_render", {"title": "Metrado", "html": "<output></output>",
+        "script": "AntaresPage.setState({ml:120})", **args}, store, "s1")
+
+
+def test_living_page_limits_and_flags(store):
+    assert "living_ui_render" in agent_tools.READ_TOOLS
+    for field in ("demo", "allow_send"):
+        with pytest.raises(ValueError, match=field):
+            living(store, **{field: "false"})
+    with pytest.raises(ValueError, match="256 KiB"):
+        living(store, html="ñ" * 100000, data={"x": "z" * 63000})
+    sheet = store.workspace_dir("s1") / "ot.csv"
+    sheet.parent.mkdir(parents=True, exist_ok=True)
+    sheet.write_text("OT,ML\n" + ("actividad,120\n" * 45000), encoding="utf-8")
+    with pytest.raises(ValueError, match="1 MiB"):
+        living(store, spreadsheet_path=sheet.name)
+    assert not store.artifacts_for("s1")
+    result = living(store, demo=True)
+    assert result["panel"]["props"]["living_ui"] == {"demo": True, "allow_send": False}
+    assert payload(store, result["artifact"])["living_ui"] == result["panel"]["props"]["living_ui"]
+    assert "living_ui" not in create(store)["panel"]["props"]
+
+
+def test_living_snapshot_validates_membership_and_reopens_independently(store):
+    original = living(store, allow_send=True)
+    panel = store.add_panel("s1", "p", "c", original["panel"])
+    args = {"action": "save_living_ui", "artifact_id": original["artifact"]["id"], "panel_id": "p",
+            "sha256": panel["props"]["sha256"], "state_json": '{"ml":150}'}
+    for override in ({"state_json": "[]"}, {"state_json": '{"x":"' + "ñ" * 8192 + '"}'},
+                     {"panel_id": "otro"}, {"sha256": "0" * 64}):
+        with pytest.raises(ValueError):
+            artifacts.action(store, "s1", {**args, **override})
+    with pytest.raises(ValueError, match="conversación"):
+        artifacts.action(store, "s2", args)
+    copy = artifacts.action(store, "s1", args)["artifact"]
+    reopened = agent.AgentStore(store.base_dir)
+    assert copy["id"] != original["artifact"]["id"]
+    assert len(reopened.artifacts_for("s1")) == 2
+    assert payload(reopened, copy)["initial_state"] == {"ml": 150}
+    assert "initial_state" not in payload(reopened, original["artifact"])
+    assert len(reopened.panels_for("s1")) == 1

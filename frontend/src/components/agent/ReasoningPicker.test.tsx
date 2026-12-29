@@ -5,6 +5,23 @@ import ReasoningPicker from './ReasoningPicker';
 
 const levels: AgentReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
+it('mantiene el nivel, el deslizador y el restablecimiento debajo de la fila cuando hay poca altura', () => {
+  const change = vi.fn();
+  render(<ReasoningPicker levels={levels} value="max" model="modelo" onChange={change} disabled={false} />);
+  const trigger = screen.getByRole('button', { name: 'Razonamiento: Máximo' });
+  vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, window.innerHeight - 105, 288, 34));
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toHaveStyle({ top: `${window.innerHeight - 65}px`, maxHeight: '57px' });
+  expect(within(dialog).queryByText('modelo')).toBeNull();
+  const slider = within(dialog).getByRole('slider');
+  expect(slider).toHaveFocus();
+  fireEvent.change(slider, { target: { value: '2' } });
+  expect(within(dialog).getByText('Medio')).toBeVisible();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Restablecer razonamiento a Bajo' }));
+  expect(change).toHaveBeenCalledExactlyOnceWith('low');
+});
+
 it('muestra el modelo y previsualiza el esfuerzo sin guardarlo hasta soltar', () => {
   const change = vi.fn();
   render(<ReasoningPicker levels={levels} value="low" model="modelo-actual" onChange={change} disabled={false} />);

@@ -101,6 +101,50 @@ describe('PreviewPanelView column mapping', () => {
     });
   });
 
+  it('prepara el PDF de la fila actual sin guardar ni imprimir antes de confirmar', async () => {
+    vi.mocked(api.spreadsheetParse).mockResolvedValueOnce({
+      workbookName: 'datos.csv',
+      sheets: [{ name: 'Datos', rows: [['NIS'], ['REGISTRO-103']] }],
+      warnings: [],
+    });
+    const { container } = renderView();
+    fireEvent.change(container.querySelector('input[accept=".csv,.xlsx,.xls"]')!, {
+      target: { files: [new File(['NIS\nREGISTRO-103'], 'datos.csv')] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cargar registro #1' }));
+    const frame = screen.getByTitle('Vista previa de plantilla') as HTMLIFrameElement;
+    expect(frame.srcdoc).toContain('REGISTRO-103');
+    expect(frame).toHaveAttribute('sandbox', 'allow-same-origin');
+    const printers = vi.spyOn(api, 'agentPrintersList').mockResolvedValue({ printers: [{ name: 'Local', default: true }] });
+    const pdf = vi.spyOn(api, 'htmlToPdf').mockRejectedValue(new Error('Impresión no disponible'));
+    const print = vi.spyOn(api, 'printPdf');
+    const save = vi.spyOn(api, 'dialogSave').mockResolvedValue({ paths: ['reporte.pdf'] });
+    const button = screen.getByRole('button', { name: 'Imprimir' });
+    try {
+      fireEvent.click(button);
+      expect(await screen.findByText('Impresión no disponible')).toBeVisible();
+      expect(pdf).toHaveBeenCalledWith(expect.objectContaining({ html: expect.stringContaining('REGISTRO-103'), return_base64: true }));
+      expect(pdf.mock.calls[0][0].outputPath).toBeUndefined();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+      expect(save).not.toHaveBeenCalled();
+      pdf.mockResolvedValueOnce({ filename: 'reporte.pdf', saved_path: 'reporte.pdf' });
+      fireEvent.click(screen.getByRole('button', { name: 'Descargar PDF' }));
+      await screen.findByText('PDF guardado: reporte.pdf');
+      expect(pdf.mock.calls[1][0].outputPath).toBe('reporte.pdf');
+      expect(pdf.mock.calls[1][0].return_base64).toBeUndefined();
+      expect(print).not.toHaveBeenCalled();
+    } finally {
+      save.mockRestore();
+      print.mockRestore();
+      pdf.mockRestore();
+      printers.mockRestore();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Todo (1)' }));
+    expect(button).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Solo actual' }));
+    expect(button).toBeEnabled();
+  });
+
   it('imports CSV via backend spreadsheetParse and adds custom column', async () => {
     const { container } = renderView();
     const fileInput = container.querySelector('input[accept=".csv,.xlsx,.xls"]') as HTMLInputElement | null;

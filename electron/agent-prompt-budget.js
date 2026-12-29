@@ -8,7 +8,8 @@ const { isInitialTool } = require('./agent-work');
 
 let tokenEstimator;
 
-const DISCOVERY_TOOLS = new Set(['tools_load', 'ask_user', 'task_plan', 'skills_read', 'agent_delegate', 'subagent_run']);
+const READ_SUPPORT = ['tools_load', 'ask_user', 'task_plan', 'status_set', 'skills_read'];
+const DISCOVERY_TOOLS = new Set([...READ_SUPPORT, 'agent_delegate', 'subagent_run']);
 
 function webRequest(text) {
   if (/\b(?:sin|no)\s+(?:usar?|uses|cargar?|cargues|activar?|actives|habilitar?|habilites)\b[^.\n]{0,48}\b(?:web|internet|web_open|web_read|web_find)\b/i.test(text)) return [];
@@ -50,7 +51,7 @@ async function suggestedWebTools(text, tools, specs, model) {
   return estimate.tokens <= requestBudget(window, model.maxTokens) ? extra : [];
 }
 
-const READ_TOOLS = new Set(['tools_load', 'fs_read', 'file_read', 'fs_list', 'fs_search', 'ask_user', 'skills_read', 'task_plan']);
+const READ_TOOLS = new Set([...READ_SUPPORT, 'fs_read', 'file_read', 'fs_list', 'fs_search']);
 
 function computerReads(text) {
   if (/@|\b(?:crea|genera|guarda|edita|modifica|escribe|elimina|borra|ejecuta|exporta|envía|descarga|adjunta|rellena|haz clic|pulsa|presiona|compra|write|save|edit|delete|run|send|click)\b/i.test(text)) return [];
@@ -60,7 +61,7 @@ function computerReads(text) {
 }
 
 function outsideReads(block, reads) {
-  if (block.type !== 'toolCall' || reads.includes(block.name)) return false;
+  if (block.type !== 'toolCall' || block.name === 'status_set' || reads.includes(block.name)) return false;
   if (block.name !== 'tools_load') return true;
   const names = block.arguments?.names;
   return !Array.isArray(names) || !names.length || names.some((name) => !reads.includes(name));
@@ -111,7 +112,48 @@ function searchPreview(message, text) {
   return summary ? { ...message, content: [{ ...block, text: JSON.stringify(summary) }] } : message;
 }
 
-function focusReadTools(messages, model) {
+function listingPreview(message) {
+  if (message.role !== 'toolResult' || message.toolName !== 'fs_list' || message.isError || message.content?.length !== 1) return message;
+  const [block] = message.content;
+  if (block?.type !== 'text' || typeof block.text !== 'string' || !block.text.startsWith('{')) return message;
+  const data = require('./agent-output-evidence').parseComputerResult(block.text);
+  if (!Array.isArray(data?.entries) || data.error || !data.entries.every((e) => typeof e?.name === 'string' && ['file', 'folder'].includes(e.type))) return message;
+  const listing = { ...data, entries: data.entries.map(({ name, type }) => ({ name, type })) };
+  return { ...message, content: [{ ...block, text: JSON.stringify(listing) }] };
+}
+
+function attachmentPreview(message, turn) {
+  const { attachmentsOfContext, attachmentReadPaths } = require('./agent-projection');
+  const { shared } = require('./agent-shared');
+  const marker = '\n' + shared.ATTACHMENTS_MARKER + '\n';
+  const block = message.content.find((part) => part.type === 'text' && part.text?.startsWith(shared.CONTEXT_MARKER) && part.text.includes(marker));
+  const paths = attachmentReadPaths(attachmentsOfContext(block));
+  if (!paths?.size) return message;
+  const items = Array.from(paths, ([ref, path]) => ({ name: require('path').basename(path), path: ref, folder: false }));
+  if (new Set(items.map((item) => item.name.toLowerCase())).size !== items.length) return message;
+  turn.readPaths = paths;
+  const text = block.text.slice(0, block.text.lastIndexOf(marker)) + marker + JSON.stringify(items);
+  return { ...message, content: message.content.map((part) => part === block ? { ...block, text } : part) };
+}
+
+function fileReadView(messages, turn) {
+  const index = messages.findLastIndex((m) => m.role === 'user');
+  if (index < 0) return messages;
+  const user = messages[index];
+  const { turnInput, fileReadQuestion } = require('./agent-turn-input');
+  const text = turnInput(user);
+  if (/^\s*(?:lista|enumera|muestra|dime) (?:los )?(?:nombres de (?:los )?)?(?:archivos|ficheros)(?: (?:de|en) (?:la |esta )?(?:carpeta|directorio)(?: actual)?)?[.?!]?\s*$/i.test(text)) {
+    return messages.map((m, i) => i > index ? listingPreview(m) : m);
+  }
+  if (!turn || !Array.isArray(user.content) || !/\badjuntos?\b/i.test(text) || !fileReadQuestion(text, true) ||
+      /\b(?:rutas?|ubicaci[oó]n|ubicaciones|paths?|carpetas?|directorios?|verifica|comprueba)\b/i.test(text) ||
+      messages.some((m, i) => i > index && m.isError) || !messages.some((m) => m.toolsAdded?.some((t) => t.name === 'fs_read'))) return messages;
+  const preview = attachmentPreview(user, turn);
+  return preview === user ? messages : messages.with(index, preview);
+}
+
+function focusReadTools(messages, model, turn) {
+  messages = fileReadView(messages, turn);
   if (preferStandardCatalog(model)) return messages;
   const text = singleRequest(messages);
   const reads = computerReads(text);
@@ -119,7 +161,7 @@ function focusReadTools(messages, model) {
   if (messages.some((message) => needsFullCatalog(message, reads))) return messages;
   const available = new Set(messages.flatMap((message) => (message.toolsAdded || []).map((tool) => tool.name)));
   if (!available.has('tools_load') || !reads.every((name) => available.has(name))) return messages;
-  const keep = new Set(['tools_load', 'ask_user', 'task_plan', 'skills_read', ...reads]);
+  const keep = new Set([...READ_SUPPORT, ...reads]);
   const search = reads.includes('web_find') && !reads.includes('web_read');
   return messages.map((message) => {
     if (search && message.role === 'toolResult') return searchPreview(message, text);
@@ -138,15 +180,20 @@ function preferStandardCatalog(model) {
 
 function focusPdfTools(messages, model) {
   if (preferStandardCatalog(model)) return messages;
-  const { turnInput, fileReadQuestion } = require('./agent-turn-input');
-  const user = messages.find((message) => message.role === 'user');
-  if (!user || !fileReadQuestion(turnInput(user))) return messages;
-  if (messages.some((message) => message.role === 'user' && message !== user && !fileReadQuestion(turnInput(message)))) return messages;
+  const { turnInput, localReadTool } = require('./agent-turn-input');
+  const { attachmentsOfContext } = require('./agent-projection');
+  const users = messages.filter((message) => message.role === 'user');
+  if (!users.length) return messages;
   const index = messages.findIndex((message) => message.toolsAdded?.length);
   if (index < 0 || messages.slice(index + 1).some((message) => message.toolsAdded?.length || message.toolsRemoved?.length)) return messages;
   const source = messages[index];
   const names = new Set(source.toolsAdded.map((tool) => tool.name));
   if (!names.has('tools_load') || !names.has('fs_read')) return messages;
+  for (const user of users) {
+    const attached = Array.isArray(user.content) && user.content.some((block) =>
+      attachmentsOfContext(block).some((file) => !file.folder));
+    if (!names.has(localReadTool(turnInput(user), attached))) return messages;
+  }
   const loaded = messages.some((message) => message.role === 'assistant' && Array.isArray(message.content) &&
     message.content.some((block) => block.type === 'toolCall' && block.name === 'tools_load'));
   if (loaded) return messages;

@@ -2227,6 +2227,7 @@
 
 [data-surface="technical-reports"] .tr-list-item {
   position: relative;
+  flex-shrink: 0;
   margin-bottom: 0;
   padding: 7px 8px 7px 10px;
   border: none;

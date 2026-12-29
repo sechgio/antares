@@ -13,23 +13,36 @@ if (!process.versions.electron) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-pages-real-'));
   const env = { ...process.env, ANTARES_PAGES_TEST_DIR: dir, LOCALAPPDATA: dir };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = require('node:child_process').spawn(require('electron'), [__filename], {
-    env, windowsHide: true, stdio: 'inherit',
-  });
-  const timeout = setTimeout(() => child.kill(), 60000);
-  child.on('error', (error) => { console.error(error); process.exitCode = 1; });
-  child.on('exit', (code) => {
-    clearTimeout(timeout);
-    assert(dir.startsWith(path.join(os.tmpdir(), 'antares-pages-real-')));
-    fs.rmSync(dir, { recursive: true, force: true });
-    process.exitCode = code ?? 1;
-  });
+  require('./helpers/living-ui-real').prepare(dir);
+  const launch = () => {
+    const child = require('node:child_process').spawn(require('electron'), [__filename], {
+      env, windowsHide: true, stdio: 'inherit',
+    });
+    const timeout = setTimeout(() => child.kill(), 60000);
+    child.on('error', (error) => { console.error(error); process.exitCode = 1; });
+    child.on('exit', (code) => {
+      clearTimeout(timeout);
+      if (code === 0 && !env.ANTARES_PAGES_RESTART) {
+        env.ANTARES_PAGES_RESTART = '1';
+        return launch();
+      }
+      assert(dir.startsWith(path.join(os.tmpdir(), 'antares-pages-real-')));
+      fs.rmSync(dir, { recursive: true, force: true });
+      process.exitCode = code ?? 1;
+    });
+  };
+  launch();
 } else {
   require('../electron/agent-preview').registerPageScheme();
   const { app, BrowserWindow, webContents } = require('electron');
   app.setPath('userData', process.env.ANTARES_PAGES_TEST_DIR);
+  app.on('window-all-closed', () => {});
   const verifyPageControls = async (window) => {
     const preview = require('../electron/agent-preview');
+    const metrics = (group, item, count = 4) => {
+      const card = `<article class="${item}"><span>Saldo al cierre</span><strong class="kpi-v">S/ 8,409.44</strong></article>`;
+      return `<div class="${group}">${card.repeat(count)}</div>`;
+    };
     const page = {
       version: 1, title: 'Panel de reservorios', rows: [], columns: [], data: {}, script: '',
       html: '<h1>Panel de reservorios</h1><p>Filtra los resultados por sector.</p>'
@@ -37,11 +50,18 @@ if (!process.versions.electron) {
         + '<label>Sector <select><option>Todos los sectores</option><option>Bayóvar</option></select></label></div>'
         + '<section class="page-section"><h2>Resultados</h2><p>Datos de prueba.</p>'
         + '<div class="page-bars"><button class="page-bar" aria-pressed="true">Sector norte</button>'
-        + '<button class="page-bar" aria-pressed="false">Sector sur</button></div></section>',
+        + '<button class="page-bar" aria-pressed="false">Sector sur</button></div></section>'
+        + '<style>.saved .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:12px}</style>'
+        + `<section class="saved">${metrics('kpis', 'kpi')}</section>`
+        + metrics('page-metrics', 'page-metric') + metrics('page-metrics', 'page-metric', 3),
     };
     const url = await preview.embedPage(page, 'dark');
-    const host = `<!doctype html><body style="margin:0;background:#080808"><iframe sandbox="allow-scripts" src="${url}" `
-      + 'style="display:block;width:100%;height:360px;border:0"></iframe></body>';
+    const dashboard = fs.readFileSync(path.join(__dirname, '../frontend/src/components/agent/openui-dashboard.css'), 'utf8');
+    const host = `<!doctype html><style>${dashboard}</style><body style="margin:0;background:#080808"><iframe sandbox="allow-scripts" src="${url}" `
+      + 'style="display:block;width:100%;height:360px;border:0"></iframe>'
+      + '<section class="agent-openui"><div class="agent-openui__body">'
+      + metrics('agent-openui__metrics', 'agent-openui__metric') + metrics('agent-openui__cards', 'agent-openui__card')
+      + '</div></section></body>';
     await window.loadURL(`data:text/html,${encodeURIComponent(host)}`);
     const contents = window.webContents;
     const frame = contents.mainFrame.frames.find((item) => item.url === url);
@@ -117,6 +137,7 @@ if (!process.versions.electron) {
         const themed = () => run(`document.documentElement.style.getPropertyValue('--page-field') === '${vars['--page-field']}'`);
         while (!(await themed()) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
         assert(await themed(), 'el iframe recibe el tema del chat');
+        await run('Promise.all(document.querySelector("input").getAnimations().map(animation => animation.finished)).then(() => true)');
         const style = await read();
         assert.equal(style.scheme, scheme);
         assert.equal(style.appearance, 'base-select', 'el menú se pinta dentro del documento');
@@ -139,15 +160,58 @@ if (!process.versions.electron) {
         assert.equal(await isOpen(), false);
         assert.equal(await run('document.querySelector("select").value'), 'Bayóvar');
       }
-      await contents.executeJavaScript('document.querySelector("iframe").style.width = "360px"');
-      const deadline = Date.now() + 3000;
-      while (await run('innerWidth') !== 360 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
-      assert.equal(await run('innerWidth'), 360);
-      assert(await run('document.documentElement.scrollWidth <= document.documentElement.clientWidth'));
+      const countColumns = selector => `Array.from(document.querySelectorAll('${selector}'), grid =>
+        new Set(Array.from(grid.children, card => card.offsetLeft)).size)`;
+      for (const [width, columns] of [[832, 4], [540, 2], [360, 2], [300, 1], [832, 4]]) {
+        await contents.executeJavaScript(`document.body.style.width = "${width}px"`);
+        const deadline = Date.now() + 3000;
+        while (await run('innerWidth') !== width && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+        assert.equal(await run('innerWidth'), width);
+        assert(await run('document.documentElement.scrollWidth <= document.documentElement.clientWidth'));
+        const counts = await run(countColumns('.kpis, .page-metrics'));
+        assert.deepEqual(counts.slice(0, 2), [columns, columns], `columnas de indicadores a ${width}px`);
+        if (width === 832) assert.equal(counts[2], 3);
+        const panels = await contents.executeJavaScript(countColumns('.agent-openui__metrics, .agent-openui__cards'));
+        assert.deepEqual(panels, [columns, columns], `columnas del panel a ${width}px`);
+      }
     } finally {
       contents.debugger.detach();
     }
     console.log('Electron real: contraste, selección y Escape en el iframe claro y oscuro, sin desborde a 360 px.');
+  };
+  const verifyHtmlFile = async (browser, main) => {
+    const file = path.join(process.env.ANTARES_PAGES_TEST_DIR, 'Caja & gastos.html');
+    fs.writeFileSync(file, '<button onclick="this.textContent=42">Calcular</button>');
+    const first = await browser.openHtml(file, 's1');
+    const contents = webContents.getAllWebContents().find(item => item.getURL() === first.url);
+    const frame = contents.mainFrame.frames.find(item => item.url.endsWith('/content.html'));
+    assert.equal(await frame.executeJavaScript('typeof require + ":" + typeof window.electronAPI'), 'undefined:undefined');
+    assert.equal(await frame.executeJavaScript('try { parent.document.body; false } catch { true }'), true);
+    assert.equal(await frame.executeJavaScript('fetch("https://example.com/leak").then(() => false, () => true)'), true);
+    await frame.executeJavaScript('document.querySelector("button").click()');
+    const updates = [];
+    const send = main.webContents.send;
+    main.webContents.send = function (channel, method, payload, ...args) {
+      if (method === 'agent.browser') updates.push(payload);
+      return send.call(this, channel, method, payload, ...args);
+    };
+    const other = await browser.openHtml(file, 's2').finally(() => { main.webContents.send = send; });
+    assert.notEqual(other.active_tab, first.active_tab);
+    const switches = updates.filter(update => update.active_tab === other.active_tab);
+    assert.ok(switches.length > 0);
+    assert.ok(switches.every(update => update.open && update.url === other.url && !update.loading));
+    assert.ok(updates.every(update => update.tabs.every(tab => tab.id !== other.active_tab || tab.url === other.url)));
+    assert.equal((await browser.openHtml(file, 's1')).active_tab, first.active_tab);
+    assert.equal(await frame.executeJavaScript('document.body.innerText'), '42');
+    browser.closeTab(first.active_tab);
+    assert.equal(require('../electron/agent-preview').pageResponse(first.url).status, 404);
+    const reopened = await browser.openHtml(file, 's1');
+    assert.notEqual(reopened.url, first.url);
+    fs.writeFileSync(file, '<h1>Revisión nueva</h1>');
+    assert.notEqual((await browser.openHtml(file, 's1')).url, reopened.url);
+    fs.unlinkSync(file);
+    await assert.rejects(browser.openHtml(file, 's1'));
+    console.log('Electron real: HTML aislado, pestañas por conversación, cierre, reapertura y revisión verificados.');
   };
   const verifyDesignNavigation = async (window) => {
     const source = fs.readFileSync(path.join(__dirname, '../backend/core/agent/design_canvas.py'), 'utf8');
@@ -183,6 +247,9 @@ if (!process.versions.electron) {
   };
   app.whenReady().then(async () => {
     require('../electron/agent-preview').installPageProtocol();
+    const restart = process.env.ANTARES_PAGES_RESTART === '1';
+    await require('./helpers/living-ui-real').verify(process.env.ANTARES_PAGES_TEST_DIR, restart);
+    if (restart) return;
     const main = new BrowserWindow({ width: 1100, height: 850, show: false });
     const { stubModule } = require('./helpers/harness');
     stubModule('electron/window-manager', { getMainWindow: () => main });
@@ -319,6 +386,7 @@ render(); window.ready = true;`,
       while (!navigationFailure && Date.now() < navigationDeadline) await new Promise((resolve) => setTimeout(resolve, 50));
       assert(['ERR_BLOCKED_BY_CSP', 'ERR_BLOCKED_BY_CLIENT'].includes(navigationFailure), 'la navegación externa debe bloquearse');
       console.log('Electron real: gráficos, leyenda y tabla sin solaparse, filtros, restablecimiento, recarga y aislamiento aprobados.');
+      await verifyHtmlFile(browser, main);
       browser.close();
       await verifyPageControls(main);
       await verifyDesignNavigation(main);

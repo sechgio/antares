@@ -37,72 +37,84 @@ function fixtureSpecs({ extraCore = [] } = {}) {
 }
 
 const cases = {
-  'web_find explícito evita enviar la página completa al abrir, con salida a la lectura original': async () => {
-    const { focusReadTools } = require('../electron/agent-prompt-budget');
-    const toolsAdded = ['tools_load', 'web_open', 'web_find'].map((name) => ({ name }));
-    const system = { role: 'system', toolsAdded };
-    const user = { role: 'user', content: 'Abre el navegador y busca el importe con web_find' };
-    const page = { url: 'https://example.org', title: 'Facturas', text: 'contenido'.repeat(300), elements: ['43 button «Abrir»'] };
-    const open = { role: 'toolResult', toolName: 'web_open', content: [{ type: 'text', text: JSON.stringify(page) }] };
-    const messages = [system, user, open];
-    const view = focusReadTools(messages);
-    const result = JSON.parse(view[2].content[0].text);
-    assert.equal(result.url, page.url);
-    assert.equal(result.title, page.title);
-    assert.equal(result.projection_truncated, true);
-    assert.equal(result.elements, undefined);
-    assert.equal(result.text, undefined);
-    assert.match(result.note, /web_find/);
-    assert.deepEqual(JSON.parse(open.content[0].text), page);
-    for (const message of [{ ...open, isError: true }, { ...open, toolName: 'web_read' }, { ...open, content: [] }])
-      assert.equal(focusReadTools([system, user, message])[2], message);
-    assert.equal(focusReadTools([...messages, { role: 'user', content: 'Lee toda la página' }])[2], open);
+  'el indicador se actualiza tras obtener datos solo si sigue disponible y queda trabajo': async () => {
+    const { statusReminder } = require('../electron/agent-turn-notices');
+    const tool = { name: 'status_set' };
+    const system = { role: 'system', toolsAdded: [tool] };
+    const read = { role: 'toolResult', toolName: 'fs_read', content: 'contenido privado' };
+    const hint = await statusReminder([system, read]);
+    assert.match(hint, /status_set.*en paralelo/);
+    assert.equal(await statusReminder([system, read, { ...read, toolName: 'status_set' }]), hint);
+    assert.equal(await statusReminder([system, read, { role: 'assistant' }, { ...read, toolName: 'status_set' }]), undefined);
+    assert.doesNotMatch(hint, /contenido privado/);
+    assert.equal(await statusReminder([read]), undefined);
+    assert.equal(await statusReminder([system, { role: 'system', toolsRemoved: [tool] }, read]), undefined);
+    for (const last of [{ role: 'user' }, { ...read, isError: true }, { ...read, toolName: 'task_report' },
+      { ...read, toolName: 'status_set' }]) assert.equal(await statusReminder([system, last]), undefined);
   },
-  'al pedir solo un dato visible la vista omite la referencia de interacción y conserva el estado': async () => {
-    const { focusReadTools } = require('../electron/agent-prompt-budget');
-    const system = { role: 'system', toolsAdded: [{ name: 'tools_load' }, { name: 'web_find' }] };
-    const user = { role: 'user', content: 'Localiza con web_find el envío y devuelve solo la fecha' };
-    const page = { visible_label: 'Entrega 18/08', matches: ['987654321 button «Entrega 18/08» (deshabilitado)'], match_format: 'ref interna' };
-    const found = { role: 'toolResult', toolName: 'web_find', content: [{ type: 'text', text: JSON.stringify(page) }] };
-    const input = [system, user, found];
-    const result = JSON.parse(focusReadTools(input)[2].content[0].text);
-    assert.deepEqual(result.matches, ['button «Entrega 18/08» (deshabilitado)']);
-    assert.equal(result.visible_label, page.visible_label);
-    assert.equal(result.match_format, undefined);
-    assert.deepEqual(JSON.parse(found.content[0].text), page);
-    for (const content of ['Devuelve solo la referencia de web_find', 'Dime solo el identificador interno de web_find',
-      'Busca con web_find el envío', 'Busca con web_find y pulsa el botón']) {
-      assert.equal(focusReadTools([system, { ...user, content }, found])[2], found);
+  'el encargo pide estados contextuales junto con la acción solo si el perfil los permite': () => {
+    const text = 'Compara las facturas y concilia los pagos';
+    const read = { name: 'fs_read' };
+    assert.doesNotMatch(deliveryHint(text, [read]), /status_set/);
+    const hint = deliveryHint(text, [read, { name: 'status_set' }]);
+    assert.match(hint, /status_set.*en paralelo con la acción/);
+    assert.match(hint, /cambiar de etapa/);
+  },
+  'las consultas del registro leen permisos vigentes y omiten el historial cuando no hay rutinas': async () => {
+    const session = { id: 's', conversationId: 'c' };
+    const sessions = { s: session };
+    const tasks = {};
+    let tools = [{ name: 'fs_read' }];
+    let liveReads = 0;
+    const harness = {
+      snapshot: async (doc) => {
+        if (doc === 'sessions') return { sessions };
+        if (doc === 'tasks') return { tasks };
+        assert.equal(doc, 'live');
+        liveReads++;
+        return { run: { inputs: ['turn'] } };
+      },
+      conversation: async () => ({ agent: async () => ({ tools }) }),
+      submission: async () => ({ status: async () => ({ requestId: 'schedule:r' }) }),
+    };
+    shared.state = { harness, TasksDoc: 'tasks', SessionsDoc: 'sessions' };
+    shared.deps = { pi: { LiveDoc: 'live' }, chord: {} };
+    try {
+      assert.equal(await toolRegistry.usageRoutine(session), '');
+      assert.equal(liveReads, 0);
+      tasks.r = { id: 'r', status: 'delivering', session_id: 's', interval_ms: 60000 };
+      assert.equal(await toolRegistry.usageRoutine(session), 'r');
+      assert.equal(liveReads, 1);
+      tasks.r.target_session_id = 'otra';
+      assert.equal(await toolRegistry.usageRoutine(session), '');
+      tasks.r = { kind: 'queue', status: 'delivering', session_id: 's', origin_task_id: 'origen' };
+      tasks.origen = { id: 'origen', interval_ms: 60000 };
+      assert.equal(await toolRegistry.usageRoutine(session), 'origen');
+      assert.equal(await toolRegistry.toolEnabled('s', 'fs_read'), true);
+      tools = [];
+      assert.equal(await toolRegistry.toolEnabled('s', 'fs_read'), false);
+      session.deleted = true;
+      await assert.rejects(toolRegistry.toolEnabled('s', 'fs_read'), { category: 'NOT_FOUND' });
+    } finally {
+      shared.state = null;
+      shared.deps = null;
     }
-    const many = { ...found, content: [{ type: 'text', text: JSON.stringify({ matches: ['1 a', '2 b'] }) }] };
-    assert.equal(focusReadTools([system, user, many])[2], many);
-  },
-  'una búsqueda lista para usar orienta al dato visible sin pedir cargar herramientas otra vez': async () => {
-    const tools = [{ name: 'web_open' }, { name: 'web_find' }];
-    const text = 'Abre la web en el navegador y localiza con web_find el número de seguimiento';
-    const hint = deliveryHint(text, tools);
-    assert.match(hint, /visible_label/);
-    assert.match(hint, /web_find/);
-    assert.match(hint, /sin repetir/);
-    assert.equal(deliveryHint(text, tools.slice(0, 1)), '');
-    assert.equal(deliveryHint('No uses web_find', tools), '');
-    assert.equal(deliveryHint('Localiza con web_find y guarda los resultados', tools), '');
-    assert.equal(deliveryHint('Lee el archivo', tools), '');
   },
   'una consulta puntual conserva el catálogo recuperable y omite definiciones ajenas solo durante la lectura': async () => {
     const { focusReadTools } = require('../electron/agent-prompt-budget');
     const names = (list) => list.map((name) => ({ name }));
     const system = { role: 'system', sections: { instructions: 'Permisos' },
-      toolsAdded: names(['tools_load', 'ask_user', 'fs_write', 'shell_run', 'task_plan', 'skills_read']) };
+      toolsAdded: names(['tools_load', 'ask_user', 'fs_write', 'shell_run', 'task_plan', 'status_set', 'skills_read']) };
     const extra = { role: 'system', toolsAdded: names(['web_open', 'web_find']) };
     const user = { role: 'user', content: 'Abre inventario.html en el navegador. Busca con web_find la fecha de entrega.' };
     const input = [system, extra, user];
     const view = focusReadTools(input);
-    assert.deepEqual(view[0].toolsAdded, names(['tools_load', 'ask_user', 'task_plan', 'skills_read']));
+    assert.deepEqual(view[0].toolsAdded, names(['tools_load', 'ask_user', 'task_plan', 'status_set', 'skills_read']));
     assert.equal(view[0].sections, system.sections);
     assert.equal(view[1], extra);
-    assert.equal(system.toolsAdded.length, 6);
+    assert.equal(system.toolsAdded.length, 7);
     const tool = (name) => ({ role: 'assistant', content: [{ type: 'toolCall', name }] });
+    assert.deepEqual(focusReadTools([...input, tool('status_set')])[0], view[0]);
     assert.deepEqual(focusReadTools([...input, tool('web_open')])[0], view[0]);
     const load = (args) => ({ role: 'assistant', content: [{ type: 'toolCall', name: 'tools_load', arguments: args }] });
     const loaded = [...input, load({ names: ['web_find', 'web_open'] }), tool('web_open'), tool('web_find')];
@@ -220,9 +232,33 @@ const cases = {
       [system, { role: 'user', content: [{ type: 'text', text: shared.CONTEXT_MARKER + '\nLee el PDF' }] }],
     ]) assert.equal(focusPdfTools(messages), messages);
     assert.match(deliveryHint(user.content, tools), /sin abrir el archivo de nuevo/);
+    assert.match(deliveryHint(user.content, tools), /literalmente la etiqueta y el valor/);
+    assert.match(deliveryHint(user.content, tools), /juntos en una línea por campo/);
+    assert.match(deliveryHint(user.content, tools), /path="\*\.pdf"/);
+    assert.match(deliveryHint('Lee el CSV de gastos', tools), /path="\*\.csv"/);
+    assert.equal(deliveryHint('Dime qué es un JSON', tools), '');
+    assert.match(deliveryHint('Indica qué firma falta en el PDF', tools), /path="\*\.pdf"/);
+    assert.equal(deliveryHint('Lee y firma el PDF', tools), '');
+    for (const text of ['Lee el PDF cierre.pdf', 'Lee el PDF adjunto', 'No leas el PDF', 'Lee el PDF de C:\\obras']) {
+      assert.doesNotMatch(deliveryHint(text, tools), /\*\.pdf/);
+    }
+    assert.doesNotMatch(deliveryHint(user.content, tools, true), /\*\.pdf/);
     assert.equal(deliveryHint(user.content, []), '');
     assert.match(deliveryHint('Devuelve exactamente el formato indicado', []), /correcciones del usuario/);
     assert.match(deliveryHint('Borrador de informe en el chat', []), /salvo petición expresa/);
+    assert.match(deliveryHint('Borrador de informe en el chat', []), /hallazgos pedidos y sus límites relevantes/);
+    assert.match(deliveryHint('Borrador de informe en el chat', []), /datos ausentes solo si afectan al resultado/);
+    assert.match(deliveryHint('Borrador de informe en el chat', []), /según la fuente.*sin inferir impedimentos/);
+    const report = 'Usa task_plan para la lectura y el informe en el chat';
+    assert.match(deliveryHint(report, tools), /texto completo en el mensaje final/);
+    assert.doesNotMatch(deliveryHint(report, tools), /task_plan/);
+    assert.match(deliveryHint(report, [...tools, { name: 'task_plan' }]), /un paso de lectura y síntesis.*evidencia.*mensaje final/);
+    assert.match(deliveryHint(report, [...tools, { name: 'task_plan' }]), /ruta conocida.*task_plan y fs_read en la misma ronda/);
+    assert.match(deliveryHint(report, [...tools, { name: 'task_plan' }]), /evidence .*fuente y hallazgo/);
+    assert.match(deliveryHint(report, [...tools, { name: 'task_plan' }]), /un único elemento en steps.*in_progress.*done/);
+    assert.doesNotMatch(deliveryHint(report, [{ name: 'task_plan' }]), /fs_read/);
+    assert.doesNotMatch(deliveryHint(report + ' en pasos separados', [...tools, { name: 'task_plan' }]), /un paso/);
+    assert.doesNotMatch(deliveryHint(report + ' en dos pasos', [...tools, { name: 'task_plan' }]), /un paso/);
     assert.equal(deliveryHint('Hola', tools), '');
   },
   'una lectura local simple usa herramientas de archivos sin reconducir un pedido de terminal': async () => {
@@ -233,6 +269,14 @@ const cases = {
     assert.match(deliveryHint('Dime el total del archivo adjunto', tools, true), /Usa fs_read directamente/);
     assert.equal(deliveryHint('Dime el total del archivo', tools), '');
     assert.match(deliveryHint('Enumera los archivos de la carpeta', tools), /Usa fs_list directamente/);
+    assert.match(deliveryHint('Lista los archivos', tools), /path="\." para la carpeta activa.*si se truncó/);
+    assert.match(deliveryHint('Lee datos.txt e identifica el campo que falta', tools), /cita la evidencia literal sin especular/);
+    assert.match(deliveryHint('Lista las fotos y lee datos.txt', tools), /misma ronda.*nombres exactos.*sin abrir el archivo de nuevo/);
+    assert.match(deliveryHint('Cruza las fotos con datos.txt', tools), /misma ronda.*una sola vez.*extensión/);
+    assert.equal(deliveryHint('No cruces las fotos con datos.txt, solo dime cómo hacerlo', tools), '');
+    assert.equal(deliveryHint('Cruza las fotos con datos.txt y renombra los archivos', tools), '');
+    assert.match(deliveryHint('Revisa los adjuntos', tools, true), /en paralelo los adjuntos independientes/);
+    assert.doesNotMatch(deliveryHint('Lee datos.txt', tools), /adjuntos/);
     assert.match(deliveryHint('Lee datos.txt', tools.slice(2)), /Carga fs_read con tools_load por nombre/);
     assert.equal(deliveryHint('Lee datos.txt', tools.slice(3)), '');
     for (const prompt of ['Lee datos.txt con PowerShell', 'Lee datos.txt con cat', 'Lee datos.txt con shell_run',
@@ -255,6 +299,9 @@ const cases = {
     const defaults = toolRegistry.defaultToolNames(specs);
     const reduced = await initialToolsForModel({ tools_deny: ['task_plan'] }, specs, small);
     assert.deepEqual(reduced, ['tools_load']);
+    const withStatus = [...specs, TOOL('status_set', 'plan')];
+    assert.deepEqual(await initialToolsForModel({ tools_deny: ['task_plan'] }, withStatus, small), ['tools_load', 'status_set']);
+    assert.deepEqual(await initialToolsForModel({ tools_deny: ['task_plan', 'status_set'] }, withStatus, small), reduced);
     assert.deepEqual(await initialToolsForModel({ tools: ['grande', 'tools_load'] }, specs, small), ['grande', 'tools_load']);
     assert.deepEqual(await initialToolsForModel({ tools_deny: ['tools_load'] }, specs, small),
       defaults.filter((name) => name !== 'tools_load'));

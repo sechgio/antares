@@ -202,6 +202,56 @@ it('muestra los avances antes de la entrega y conserva su orden al terminar', ()
     .toEqual([start.content, milestone.content, final.content]);
 });
 
+it('conserva el estado de una ronda con varias herramientas en paralelo', () => {
+  const batch: AgentMessage = {
+    role: 'assistant', ts: 1, content: '', tool_calls: [
+      { id: 's', name: 'status_set', params: { status: 'validando las facturas' }, status: 'done', gated: false },
+      { id: 'a', name: 'fs_list', params: {}, status: 'done', gated: false },
+      { id: 'b', name: 'file_read', params: {}, status: 'running', gated: false },
+    ],
+  };
+  const { container } = render(<Transcript working messages={[batch]} />);
+  expect(container.querySelector('.agent-working-row')).toHaveTextContent('Validando las facturas');
+});
+
+it('conserva el contexto de la búsqueda al abrir los archivos y acepta una frase más precisa en la misma ronda que el plan', () => {
+  const call = (name: string, params = {}) => ({ id: name, name, params, status: 'done' as const, gated: false });
+  const search: AgentMessage = { role: 'assistant', ts: 1, content: '',
+    tool_calls: [call('status_set', { status: 'revisando los movimientos del almacén' }), call('fs_list')] };
+  const reads: AgentMessage = { role: 'assistant', ts: 2, content: '',
+    tool_calls: [call('fs_read'), call('file_read')] };
+  const { container, rerender } = render(<Transcript working messages={[search, reads]} />);
+  const row = () => container.querySelector('.agent-working-row');
+  expect(row()).toHaveTextContent('Revisando los movimientos del almacén');
+  const next = { ...reads, tool_calls: [call('status_set', { status: 'comparando las existencias' }), call('task_plan'), call('file_read')] };
+  rerender(<Transcript working sessionId="otro" messages={[search, next]} />);
+  expect(row()).toHaveTextContent('Comparando las existencias');
+});
+
+it('mantiene el objetivo durante las lecturas, cambia de fase y no lo arrastra al siguiente turno', async () => {
+  const phase = (status: string): AgentMessage => ({
+    role: 'assistant', ts: 1, content: '',
+    tool_calls: [{ id: status, name: 'status_set', params: { status }, status: 'done', gated: false }],
+  });
+  const reads: AgentMessage = {
+    role: 'assistant', ts: 2, content: '',
+    tool_calls: ['a', 'b', 'c'].map(id => ({ id, name: 'fs_read', params: {}, status: 'done', gated: false })),
+  };
+  const start = [phase('comparando las ventas de marzo'), reads];
+  const { container, rerender } = render(<Transcript working messages={start} />);
+  const row = () => container.querySelector('.agent-working-row');
+  expect(row()).toHaveTextContent('Comparando las ventas de marzo');
+  const write: AgentMessage = { role: 'assistant', ts: 3, content: '',
+    tool_calls: [{ id: 'w', name: 'fs_write', params: {}, status: 'running', gated: false }] };
+  rerender(<Transcript working messages={[...start, write]} />);
+  await waitFor(() => expect(row()).toHaveTextContent('Actualizando el archivo'));
+  const next = [...start, phase('preparando el resumen mensual'), write];
+  rerender(<Transcript working messages={next} />);
+  await waitFor(() => expect(row()).toHaveTextContent('Preparando el resumen mensual'));
+  rerender(<Transcript working messages={[...next, { role: 'user', ts: 4, content: 'Otro encargo' }]} />);
+  expect(row()).toHaveTextContent('Trabajando en ello');
+});
+
 it('actualiza una sola línea de progreso durante varias llamadas y la retira al terminar', async () => {
   const request: AgentMessage = { id: 1, role: 'user', content: 'Prepara el informe', ts: 1 };
   const read = (id: number, status: 'done' | 'running' | 'failed'): AgentMessage => ({
@@ -216,7 +266,7 @@ it('actualiza una sola línea de progreso durante varias llamadas y la retira al
   expect(rows()).toHaveLength(1);
   expect(rows()[0]).toHaveTextContent('Leyendo el archivo');
 
-  rerender(<Transcript working messages={[request, ...completed, next]} />);
+  rerender(<Transcript working messages={[request, ...completed]} />);
   await waitFor(() => expect(rows()[0]).toHaveTextContent('Completó 3 lecturas'), { timeout: 2000 });
   expect(rows()).toHaveLength(1);
   expect(screen.queryByText('fuente-privada.txt')).not.toBeInTheDocument();
@@ -225,8 +275,10 @@ it('actualiza una sola línea de progreso durante varias llamadas y la retira al
     role: 'assistant', content: '', ts: 8,
     tool_calls: [{ id: 'list', name: 'fs_list', params: {}, status: 'done', gated: false }],
   };
-  rerender(<Transcript working messages={[request, ...completed, listed, read(9, 'running')]} />);
+  rerender(<Transcript working messages={[request, ...completed, listed]} />);
   await waitFor(() => expect(rows()[0]).toHaveTextContent('Completó 1 listado y 3 lecturas'), { timeout: 2000 });
+  rerender(<Transcript working messages={[request, ...completed, listed, read(9, 'running')]} />);
+  await waitFor(() => expect(rows()[0]).toHaveTextContent('Leyendo el archivo'), { timeout: 2000 });
   expect(rows()).toHaveLength(1);
 
   rerender(<Transcript messages={[

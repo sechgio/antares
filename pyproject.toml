@@ -44,6 +44,8 @@ dev = [
     "lxml-stubs>=0.5.0",
     "lizard>=1.26.1",
     "types-tinycss2>=1.5.1.20261226",
+    "openai>=3.76.1",
+    "anthropic>=2.25.0",
 ]
 build = [
     "pyinstaller==6.21.0",

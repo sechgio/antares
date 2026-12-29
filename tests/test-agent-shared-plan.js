@@ -43,6 +43,9 @@ async function main() {
   let failRevocation = false;
   const cancelledJobs = [];
   const bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && params.method === 'task_plan') {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method === 'agent_internal_approvals_deny_session') return { denied: 0 };
     if (method === 'agent_internal_grants_revoke') {
       if (failRevocation) throw new Error('revocación fallida');

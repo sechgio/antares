@@ -4,6 +4,7 @@ import { Search, X } from 'lucide-react';
 import type { AgentProfile, AgentSession } from '../../api/agentApi';
 import { computeTooltipPosition } from '../ui/HoverTooltip';
 import { BotAvatar } from './AgentAvatar';
+import { plainInlineText } from './markdownSyntax';
 import SidebarItemMenu from './SidebarItemMenu';
 import type { useAgentSidebar } from './useAgentSidebar';
 import { prefetchTranscript } from './transcriptCache';
@@ -26,13 +27,13 @@ export function SessionRow({
   return (
     <SidebarItemMenu
       {...menu}
-      className={`group relative flex h-9 shrink-0 items-center rounded-lg px-2.5 transition-colors ${
+      className={`group relative flex h-8 shrink-0 items-center rounded-lg px-2 transition-colors duration-100 ${
         active ? 'bg-[var(--bg-input)]' : 'hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)]'
       } ${menu.hidden ? 'opacity-60' : ''}`}
     >
       <button
         type="button"
-        className={`flex h-full min-w-0 flex-1 items-center gap-1.5 text-left text-base leading-normal pr-6 ${active || menu.unread ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'} ${menu.unread ? 'font-medium' : ''}`}
+        className={`flex h-full min-w-0 flex-1 items-center gap-1.5 pe-6 text-left text-sm leading-normal ${active || menu.unread ? 'text-[var(--text-primary)] font-medium' : 'text-[var(--text-secondary)]'}`}
         title={title}
         aria-current={active ? 'page' : undefined}
         onClick={onSelect}
@@ -40,7 +41,7 @@ export function SessionRow({
         onFocus={prefetch}
       >
         {session.last_error && (
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-yellow)]" title={session.last_error} />
+          <span className="agent-session-error size-1.5 shrink-0 rounded-full bg-[var(--accent-yellow)]" title={session.last_error} />
         )}
         <span className="truncate">{title}</span>
         {menu.unread && (
@@ -129,6 +130,10 @@ export function botActivityRelative(at: number, now: number) {
 
 const HOVER_CARD_DELAY = 450;
 
+export function botReplyPreview(reply: AgentSession['last_reply']) {
+  return reply && plainInlineText(reply.text).replace(/\s+/g, ' ').trim();
+}
+
 export function BotHoverCard({
   profile,
   reply,
@@ -167,7 +172,7 @@ export function BotHoverCard({
     window.addEventListener('scroll', hide, true);
     return () => window.removeEventListener('scroll', hide, true);
   }, [anchor]);
-  const preview = reply?.text.replace(/\s+/g, ' ').trim();
+  const preview = botReplyPreview(reply);
   return (
     <>
       {children({

@@ -304,8 +304,29 @@ def _text_of(path: Path) -> str:
     return _decode(data)
 
 
+def _unique_file(root: Path, suffix: str) -> str:
+    match = None
+    with os.scandir(root) as entries:
+        for index, entry in enumerate(entries):
+            if index >= _MAX_LIST:
+                raise ValueError("Carpeta extensa; indica la ruta exacta")
+            if entry.name.startswith(".") or not entry.name.lower().endswith(suffix):
+                continue
+            if match or not entry.is_file(follow_symlinks=False):
+                raise ValueError("No hay un archivo inequívoco; usa fs_list e indica la ruta exacta")
+            match = entry.name
+    if not match:
+        raise ValueError("No hay un archivo de ese tipo en la raíz del espacio de trabajo")
+    return match
+
+
 def read_path(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonObject:
-    path = resolve(params.get("path"), grants, root)
+    value = params.get("path")
+    if isinstance(value, str) and re.fullmatch(r"\*\.(?:pdf|docx|csv|txt|md|log|json)", value, re.I):
+        if params.get("verify_content") is True:
+            raise ValueError("Para verificar el contenido indica la ruta exacta")
+        value = _unique_file(resolve(".", grants, root), value[1:].lower())
+    path = resolve(value, grants, root)
     if params.get("verify_content") is True:
         digest = _content_digest(path)
         _remember(path, root)

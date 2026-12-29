@@ -15,7 +15,7 @@ const MAX_JOURNAL = 200;
 const MAX_SUGGESTIONS_PER_DAY = 5;
 const MAX_SUGGESTIONS = 100;
 const OPEN = new Set(['in_progress', 'needs_you', 'waiting']);
-const WORK_FIELDS = ['constraints', 'decisions', 'next_step', 'blockers', 'scheduled_task_id'];
+const WORK_FIELDS = ['constraints', 'decisions', 'decided', 'explored', 'next_step', 'blockers', 'scheduled_task_id'];
 const STATUSES = new Set([...OPEN, 'done', 'cancelled']);
 const MAIL_TYPES = new Set(['question', 'handoff', 'status']);
 
@@ -153,6 +153,12 @@ function versionError(item, expected) {
   return '';
 }
 
+// @external(Antares) Las instalaciones anteriores leen decisions. TODO Release B: comprobar la migración, cesar la doble escritura y retirar el alias.
+function brief(item) {
+  const decided = item.decided ?? item.decisions ?? '';
+  return { explored: item.explored ?? '', decided, decisions: decided };
+}
+
 function publicItem(item) {
   return {
     id: item.id,
@@ -175,6 +181,7 @@ function publicItem(item) {
     updated_at: item.updated_at,
     closed_at: item.closed_at,
     ...Object.fromEntries(WORK_FIELDS.filter((key) => item[key] !== undefined).map((key) => [key, item[key]])),
+    ...brief(item),
     ...(item.user_conditions ? { user_conditions: item.user_conditions.map(
       ({ key, text, source }) => ({ key, text, source: { ...source } }),
     ) } : {}),
@@ -188,6 +195,10 @@ function workFields(args) {
     const field = clip(args[key], key, key === 'scheduled_task_id' ? 120 : MAX_TEXT);
     if (!field.ok) return field;
     fields[key] = field.value;
+  }
+  if (fields.decided !== undefined || fields.decisions !== undefined) {
+    fields.decided ??= fields.decisions;
+    fields.decisions = fields.decided;
   }
   return { ok: true, fields };
 }
@@ -223,6 +234,7 @@ function addItem(doc, args, who, at) {
     created_at: at,
     updated_at: at,
     closed_at: 0,
+    ...brief(context.fields),
     ...context.fields,
   };
   doc.items[item.id] = item;
@@ -270,7 +282,7 @@ function setItem(doc, item, args, who, at) {
   if (status === 'needs_you' && note.value) item.ask_evidence = note.value;
   else if (status !== 'needs_you') delete item.ask_evidence;
   if (note.value) comment(item, who.name, note.value, at);
-  Object.assign(item, context.fields);
+  Object.assign(item, brief(item), context.fields);
   bump(item, at);
   return { ok: true, result: { item: publicItem(item) }, doc };
 }
@@ -458,6 +470,7 @@ module.exports = {
   PROTOCOL_VERSION,
   GUIDE,
   MAX_TEXT,
+  brief,
   MAX_SUBJECT,
   MAX_MAIL,
   MAIL_TYPES,

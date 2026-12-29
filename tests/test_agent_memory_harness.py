@@ -32,12 +32,25 @@ def test_typed_snapshot_prioritizes_confirmed_rules_and_active_work(store, reope
     assert "Revisar anexos" in context()["context"]
     reopened = reopen_memory()
     assert reopened.context("s4", "hola", {}, profile_id="bot")["items"] == [rule["id"], work["id"]]
-    with pytest.raises(ValueError, match="espacio disponible"):
-        mem.update(rule["id"], {"action": "edit", "content": "á" * memory.RULES_MAX_BYTES})
+    large = "á" * memory.RULES_SCOPE_BYTES
+    mem.update(rule["id"], {"action": "edit", "content": large})
+    assert "áá…" in context()["context"] and large not in context()["context"]
     mem.update(rule["id"], {"action": "disable"})
-    assert "Usa PDF" not in context()["context"]
+    assert rule["id"] not in context()["items"]
     mem.update(rule["id"], {"action": "enable"})
+    assert "áá…" in context()["context"]
+    mem.update(rule["id"], {"action": "revert", "version": rule["version"]})
     assert "Usa PDF" in context()["context"]
+
+
+def test_rule_budget_is_independent_per_scope_and_prefers_recent():
+    rules = [
+        {"id": key, "profile_id": owner, "updated_at": at, "title": key, "content": "x" * 800}
+        for key, owner, at in [("anterior", "bot", 1), ("vigente", "bot", 2), ("general", None, 3)]
+    ]
+    lines, used = memory._rule_context(rules)
+    assert used == ["general", "vigente"]
+    assert len(lines) == 3
 
 
 def test_work_that_needs_the_user_comes_first_with_what_it_needs(store):

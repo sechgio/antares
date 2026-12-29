@@ -60,6 +60,24 @@ async function main() {
   assert.deepEqual(await runtime.handlers.agent_file_save({ session_id: 's1', resource: 'valo.xlsx' }), { cancelled: true });
   await assert.rejects(() => runtime.handlers.agent_file_save({ session_id: 's1', resource: 'falta.xlsx' }));
   await assert.rejects(() => runtime.handlers.agent_file_save({ session_id: 'missing', resource: 'valo.xlsx' }));
+  const html = runtime.handlers.agent_file_open_html;
+  const opened = [];
+  shared.browser = { openHtml: async (...args) => opened.push(args) };
+  await assert.rejects(() => html({ session_id: 'missing', resource: 'informe.html' }));
+  await assert.rejects(() => html({ session_id: 's1', resource: 'falta.xlsx' }), /no está autorizado/);
+  await assert.rejects(() => html({ session_id: 's1', resource: 'informe.html' }), /Selecciona un archivo HTML/);
+  assert.deepEqual(opened, []);
+  const resolve = shared.deps.bridge;
+  const report = path.join(dir, 'informe.HTML');
+  shared.deps.bridge = async (method, params) => {
+    assert.equal(method, 'agent_internal_file_resolve');
+    assert.deepEqual(params, { session_id: 's1', resource: 'informe.HTML' });
+    return { path: report };
+  };
+  assert.deepEqual(await html({ session_id: 's1', resource: 'informe.HTML' }), { opened: true });
+  assert.deepEqual(opened, [[report, 's1']]);
+  shared.deps.bridge = resolve;
+  delete shared.browser;
   calls.length = 0;
   const forwarded = await runtime.handlers.agent_attach({ kind: 'files', session_id: 's1', resources: ['valo.xlsx'] });
   assert.deepEqual(forwarded.attachments.map((item) => item.name), ['valo.xlsx']);

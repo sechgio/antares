@@ -6,6 +6,7 @@ import Toggle from '../ui/Toggle';
 import { PagePanel } from './PageFrame';
 import { TablePanel } from './TablePanel';
 import { parsePanel, type ChoicePanelProps, type FormPanelProps } from './panelSchemas';
+import LivingUiCard from './LivingUiCard';
 import { errorMessage } from '../../utils/errors';
 
 export { TablePanel, tableTsv } from './TablePanel';
@@ -171,7 +172,11 @@ function panelView(panel: AgentPanel, sessionId: string, onRespond: PanelRespond
     case 'choice': return <ChoicePanel panel={panel} props={parsed.props} onRespond={onRespond} />;
     case 'form': return <FormPanel panel={panel} props={parsed.props} onRespond={onRespond} />;
     case 'table': return <TablePanel props={parsed.props} />;
-    case 'page': return <PagePanel props={parsed.props} sessionId={sessionId} />;
+    case 'page':
+      if (!parsed.props.living_ui) return <PagePanel props={parsed.props} sessionId={sessionId} />;
+      if (panel.session_id !== sessionId) return <p role="alert">Esta tarjeta pertenece a otra conversación.</p>;
+      return <LivingUiCard key={JSON.stringify([sessionId, panel.id, parsed.props.sha256])}
+        sessionId={sessionId} panelId={panel.id} page={parsed.props} flags={parsed.props.living_ui} />;
   }
 }
 

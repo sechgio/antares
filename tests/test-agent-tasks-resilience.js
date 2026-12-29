@@ -114,6 +114,9 @@ async function main() {
   const dbPath = path.join(dir, 'agent.sqlite');
   const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') return { tools: [] };
+    if (method === 'agent_internal_approval_ensure' && params.method === 'task_report') {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method.startsWith('agent_internal_approval') && method !== 'agent_internal_approvals_pending') {
       return { approval: { id: 'ap-1', session_id: params.session_id, call_id: params.call_id, status: 'pending' } };
     }

@@ -234,6 +234,11 @@ function main() {
   }
   const imagePreview = catalog.METHODS.agent_artifact_action;
   const internalImagePreview = catalog.METHODS.agent_internal_artifact_action;
+  if (!imagePreview.inputSchema.properties.action.enum.includes('save_living_ui')
+    || ['panel_id', 'state_json'].some(key => !imagePreview.inputSchema.properties[key]
+      || JSON.stringify(imagePreview.inputSchema.properties[key]) !== JSON.stringify(internalImagePreview.inputSchema.properties[key]))) {
+    throw new Error('La copia de una tarjeta debe conservar el panel y el estado hasta el backend');
+  }
   if (!imagePreview.inputSchema.properties.action.enum.includes('save_design_adjustments')
     || JSON.stringify(imagePreview.inputSchema.properties.adjustments) !== JSON.stringify(internalImagePreview.inputSchema.properties.adjustments)) {
     throw new Error('El guardado de ajustes de Design debe conservar el mismo contrato hasta el backend privado');

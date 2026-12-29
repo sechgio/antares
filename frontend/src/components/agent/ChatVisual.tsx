@@ -184,7 +184,7 @@ function ChatVisual({ lang, source, fallback }: { lang: string; source: string; 
         </div>
       )}
       {expanded && (
-        <DialogSurface portal labelledBy={titleId} onClose={() => setExpanded(false)} className="max-w-5xl p-3">
+        <DialogSurface portal instant labelledBy={titleId} onClose={() => setExpanded(false)} className="max-w-5xl p-3">
           <div className="mb-3 flex items-center gap-2">
             <h2 id={titleId} className="min-w-0 flex-1 truncate text-base font-medium">
               {title}

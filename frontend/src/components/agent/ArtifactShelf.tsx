@@ -1,19 +1,23 @@
 import { useId } from 'react';
 import { ArrowRight, X } from 'lucide-react';
-import type { AgentArtifact } from '../../api/agentApi';
+import { agentApi, type AgentArtifact } from '../../api/agentApi';
+import { useToastAction } from '../../hooks/useToastAction';
 import Button from '../ui/Button';
 import { DialogSurface } from '../ui/Dialog';
 
 export default function ArtifactShelf({
   artifacts,
+  sessionId,
   onJump,
   onClose,
 }: {
   artifacts: AgentArtifact[];
+  sessionId: string;
   onJump: (id: string) => void;
   onClose: () => void;
 }) {
   const titleId = useId();
+  const toast = useToastAction();
   const unique = new Map<string, AgentArtifact>();
   for (const artifact of artifacts) {
     if (artifact.files.length) unique.set(artifact.files.map((file) => file.sha256).join(','), artifact);
@@ -36,7 +40,14 @@ export default function ArtifactShelf({
               size="sm"
               variant="ghost"
               className="w-full justify-between text-left"
-              onClick={() => onJump(artifact.id)}
+              onClick={() => {
+                if (artifact.kind !== 'page' || !artifact.living_snapshot) return onJump(artifact.id);
+                void toast(async () => {
+                  await agentApi.agentArtifactAction({ session_id: sessionId, action: 'open', artifact_id: artifact.id,
+                    sha256: artifact.files[0].sha256, file_index: 0 });
+                  onClose();
+                }, { error: 'No se pudo abrir la copia', rethrow: false });
+              }}
             >
               <span className="truncate">
                 {artifact.kind === 'page' ? artifact.title : artifact.files.map((file) => file.name).join(', ')}

@@ -12,6 +12,7 @@ const USAGE_EVENTS = {
   generation: 'agent.cache_usage',
   compaction: 'agent.compaction_usage',
   memory_flush: 'agent.memory_flush_usage',
+  checkpoint: 'agent.checkpoint_usage',
 };
 const sessions = new Map();
 function cacheOptions(model, options) {
@@ -177,7 +178,7 @@ function usageCounts(usage) {
 
 function requestKind(options) {
   const kind = options?.antaresRequest?.kind;
-  return kind === 'compaction' || kind === 'memory_flush' ? kind : 'generation';
+  return kind === 'compaction' || kind === 'memory_flush' || kind === 'checkpoint' ? kind : 'generation';
 }
 
 function recordUsage(request, message) {
@@ -279,4 +280,14 @@ function withCacheTelemetry(api) {
   return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };
 }
 
-module.exports = { usageCounts, requestKind, withCacheTelemetry };
+function checkpointUsage(id, before, after, ledgerTokens, attempt) {
+  const counts = (usage) => {
+    const { cache_read, cache_write, input } = usageCounts(usage);
+    return { cached: cache_read, uncached: input + cache_write };
+  };
+  emit('agent.checkpoint_comparison', {
+    session: textDigest(id).slice(0, 16), before: counts(before), after: counts(after), ledger_tokens: ledgerTokens, attempt,
+  });
+}
+
+module.exports = { usageCounts, contextChanges, checkpointUsage, requestKind, withCacheTelemetry, emit };

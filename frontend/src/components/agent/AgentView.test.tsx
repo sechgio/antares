@@ -895,7 +895,9 @@ it('abre el menú compacto del bot con clic derecho y permite editarlo con tecla
   expect(settings).toHaveFocus();
   fireEvent.keyDown(settings, { key: 'Escape' });
   expect(screen.queryByRole('menu', { name: 'Opciones de Revisor' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Opciones de Revisor' })).toHaveFocus();
+  const trigger = screen.getByRole('button', { name: 'Opciones de Revisor' });
+  expect(trigger).toHaveAttribute('data-reveal-on-hover', 'true');
+  expect(trigger).toHaveFocus();
 
   fireEvent.contextMenu(row, { clientX: 210, clientY: 35 });
   await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Configurar bot' })); });
@@ -1008,7 +1010,7 @@ it('cuenta cada hilo una vez, conserva la lectura al volver y permite marcar el 
 
 it('muestra la última respuesta y permite plegar y desplegar el historial de un bot', async () => {
   const profile = { id: 'a1', name: 'Kai', description: 'Informes', instructions: 'x', starter: '', tools: null, created_at: 1, updated_at: 1 };
-  const reply = { text: 'Informe listo\nRevisé los anexos.', at: Date.now() - 45 * 60_000 };
+  const reply = { text: '**Informe listo**\nRevisé los [anexos](https://example.org).', at: Date.now() - 45 * 60_000 };
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: [profile] });
   vi.mocked(agentApi.agentSessionsList).mockResolvedValue({ sessions: [{ ...session, profile, last_reply: reply }] });
   render(<AgentView />);
@@ -1021,7 +1023,9 @@ it('muestra la última respuesta y permite plegar y desplegar el historial de un
   const history = bots.getByRole('button', { name: 'Historial de Kai' });
   fireEvent.click(history);
   expect(history).toHaveAttribute('aria-expanded', 'true');
-  expect(within(bots.getByRole('group', { name: 'Historial de Kai' })).getByRole('button', { name: 'Primera' })).toBeVisible();
+  const conversations = within(bots.getByRole('group', { name: 'Historial de Kai' }));
+  expect(conversations.getByRole('button', { name: 'Primera' })).toBeVisible();
+  expect(conversations.getByRole('button', { name: 'Opciones de Primera' })).toHaveAttribute('data-reveal-on-hover', 'true');
   fireEvent.click(history);
   expect(bots.queryByRole('group', { name: 'Historial de Kai' })).not.toBeInTheDocument();
 
@@ -1061,12 +1065,12 @@ function stubAgentListHeight(available: number) {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
     if (!this.hasAttribute('data-agent-list-content')) return 0;
     const rows = this.querySelectorAll('[aria-label^="Abrir conversación con"]').length;
-    return rows * 48 + (this.querySelector('[data-agent-toggle]') ? 32 : 0);
+    return rows * 56 + (this.querySelector('[data-agent-toggle]') ? 32 : 0);
   });
 }
 
 it('muestra todos los agentes si caben en el alto disponible', async () => {
-  stubAgentListHeight(8 * 48);
+  stubAgentListHeight(8 * 56);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: Array.from({ length: 8 }, (_, index) => ({
     id: `a${index}`, name: `Agente ${index}`, description: '', instructions: 'x', starter: '', tools: null, created_at: 1, updated_at: 1,
@@ -1079,7 +1083,7 @@ it('muestra todos los agentes si caben en el alto disponible', async () => {
 });
 
 it('muestra los agentes que caben y despliega el resto con Ver más', async () => {
-  stubAgentListHeight(6 * 48 + 32);
+  stubAgentListHeight(6 * 56 + 32);
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(empty);
   vi.spyOn(agentApi, 'agentProfilesList').mockResolvedValue({ profiles: Array.from({ length: 8 }, (_, index) => ({
     id: `a${index}`, name: `Agente ${index}`, description: '', instructions: 'x', starter: '', tools: null, created_at: 1, updated_at: 1,
@@ -1177,9 +1181,12 @@ it('regula el razonamiento con los niveles del modelo y lo guarda al soltar', as
   openComposerOptions();
   fireEvent.click(screen.getByRole('button', { name: 'Razonamiento: Alto' }));
   const options = screen.getByRole('group', { name: 'Opciones del mensaje' });
-  const reasoning = within(options).getByRole('dialog', { name: 'Nivel de razonamiento' });
+  const reasoning = screen.getByRole('dialog', { name: 'Nivel de razonamiento' });
+  expect(within(options).getByRole('button', { name: 'Razonamiento: Alto' })).toHaveAttribute('aria-controls', reasoning.id);
   expect(within(reasoning).getByText(session.model)).toBeVisible();
   const slider = within(reasoning).getByRole('slider', { name: 'Nivel de razonamiento' });
+  fireEvent.pointerDown(slider);
+  expect(options).toBeVisible();
   expect(slider).toHaveAttribute('max', '2');
   fireEvent.change(slider, { target: { value: '1' } });
   expect(slider).toHaveAttribute('aria-valuetext', 'Medio');
@@ -1251,9 +1258,10 @@ it('cambia los permisos por conversación y conserva el modo si falla el guardad
   fireEvent.click(screen.getByRole('button', { name: 'Permisos: Aprobar por mí' }));
   const menu = screen.getByRole('menu', { name: 'Permisos del agente' });
   expect(within(menu).getByRole('menuitemradio', { name: /Aprobar por mí/ })).toHaveAttribute('aria-checked', 'true');
-  expect(within(menu).getByRole('menuitemradio', { name: /Solicitar aprobación/ })).toHaveTextContent('Pregunta antes de acciones sensibles y webs');
-  expect(within(menu).getByRole('menuitemradio', { name: /Aprobar por mí/ })).toHaveTextContent('la web va sola');
-  expect(within(menu).getByRole('menuitemradio', { name: /Acceso completo/ })).toHaveTextContent('Puede ejecutar comandos sin confirmación');
+  expect(within(menu).queryByText('Permisos · esta conversación')).not.toBeInTheDocument();
+  expect(within(menu).getByRole('menuitemradio', { name: 'Solicitar aprobación' })).toHaveAccessibleDescription('Pregunta antes de acciones sensibles y webs');
+  expect(within(menu).getByRole('menuitemradio', { name: 'Aprobar por mí' })).toHaveAccessibleDescription(/la web va sola/);
+  expect(within(menu).getByRole('menuitemradio', { name: 'Acceso completo' })).toHaveAccessibleDescription('El terminal y otras acciones protegidas siempre piden aprobación');
   expect(within(menu).queryByRole('combobox')).not.toBeInTheDocument();
   fireEvent.click(within(menu).getByRole('menuitemradio', { name: /Acceso completo/ }));
   expect(save).toHaveBeenLastCalledWith(session.id, 'full');
@@ -1311,10 +1319,12 @@ it('permite archivos para este chat y vuelve a preguntar sin cambiar las otras r
   openComposerOptions();
   const openPermissions = () => fireEvent.click(screen.getByRole('button', { name: /^Permisos: Aprobar por mí/ }));
   openPermissions();
-  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /^Permitir archivos en este chat/ })); });
+  const allow = screen.getByRole('menuitem', { name: 'Permitir archivos en este chat' });
+  expect(allow).toHaveAccessibleDescription('Escritura y edición en ubicaciones autorizadas sin preguntar cada vez.');
+  await act(async () => { fireEvent.click(allow); });
   expect(save).toHaveBeenLastCalledWith(session.id, { ...rules, files: 'allow' });
   openPermissions();
-  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /^Pedir aprobación para archivos/ })); });
+  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Pedir aprobación para archivos' })); });
   expect(save).toHaveBeenLastCalledWith(session.id, { ...rules, files: 'ask' });
   openPermissions();
   expect(screen.getByRole('menuitem', { name: /^Permitir archivos en este chat/ })).toBeVisible();
@@ -1574,7 +1584,7 @@ it('vuelve a pedir la lista si la lectura que empezó al navegar falla durante e
 
 it('muestra el historial antes de cargar el navegador o los encargos programados', async () => {
   vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue({
-    ...empty, messages: [{ role: 'assistant', content: 'Historial restaurado', ts: 1 }],
+    ...empty, messages: [{ role: 'assistant', content: 'Historial restaurado\n\nAbrí **resumen.html**.', ts: 1 }],
   });
   vi.spyOn(agentApi, 'agentBrowser').mockResolvedValue({
     open: false, url: '', title: '', loading: false, can_go_back: false, can_go_forward: false,
@@ -1597,6 +1607,20 @@ it('muestra el historial antes de cargar el navegador o los encargos programados
   fireEvent.click(within(tasks).getByRole('button', { name: 'Cerrar encargos programados' }));
   expect(tasks).not.toBeInTheDocument();
   expect(screen.getByText('Historial restaurado')).toBeVisible();
+
+  const open = vi.spyOn(agentApi, 'agentFileOpenHtml').mockResolvedValueOnce({ opened: true })
+    .mockRejectedValueOnce(new Error('El archivo ya no existe o no está autorizado'));
+  const link = await screen.findByRole('button', { name: 'Abrir resumen.html en el navegador' });
+  fireEvent.click(link);
+  fireEvent.click(link);
+  const panel = await screen.findByRole('complementary', { name: 'Navegador del agente' });
+  expect(open).toHaveBeenCalledExactlyOnceWith(session.id, 'resumen.html');
+  fireEvent.click(within(panel).getByRole('button', { name: 'Cerrar el navegador' }));
+  expect(panel).not.toBeInTheDocument();
+  fireEvent.click(link);
+  await waitFor(() => expect(addToast).toHaveBeenCalledWith({ type: 'error', message: 'El archivo ya no existe o no está autorizado' }));
+  expect(screen.queryByRole('complementary', { name: 'Navegador del agente' })).toBeNull();
+  expect(agentApi.agentMessageSend).not.toHaveBeenCalled();
 });
 
 it('abre otro chat sin esperar una lectura anterior y revalida el historial recordado al volver', async () => {
@@ -2809,9 +2833,10 @@ it('muestra el contexto de la conversación y permite retirar un archivo concedi
   expect(screen.getByText('Sellador')).toBeInTheDocument();
   expect(screen.getByText('ana@example.com')).toBeInTheDocument();
   openComposerOptions();
-  const usage = screen.getByRole('button', { name: 'Contexto usado' });
-  fireEvent.mouseEnter(usage);
-  expect(screen.getByRole('tooltip')).toHaveTextContent('Entrada1,5 kSalida200');
+  const options = screen.getByRole('group', { name: 'Opciones del mensaje' });
+  const usage = within(options).getByRole('group', { name: 'Contexto usado' });
+  expect(usage).toHaveTextContent('Entrada1,5 kSalida200');
+  expect(within(usage).queryByRole('button')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Archivos y accesos' }));
   expect(screen.getByText('informe.pdf')).toBeInTheDocument();
   await act(async () => { fireEvent.click(screen.getByLabelText('Retirar acceso a informe.pdf')); });
@@ -3096,7 +3121,8 @@ it('crea la conversación con el modelo real elegido en el selector', async () =
   const create = vi.spyOn(agentApi, 'agentSessionCreate').mockResolvedValue({ session: { ...session, id: 's8' } });
   render(<AgentView />);
   await act(async () => {});
-  const trigger = screen.getByLabelText('Elegir proveedor y modelo');
+  openComposerOptions();
+  const trigger = screen.getByRole('button', { name: 'Elegir proveedor y modelo' });
   fireEvent.click(trigger);
   const dialog = await screen.findByRole('dialog', { name: 'Modelos disponibles' });
   const options = within(within(dialog).getByRole('group', { name: 'Local' }));
@@ -3134,7 +3160,8 @@ it('cambia de proveedor y modelo en el chat actual y conserva la selección si f
   render(<AgentView />);
   await act(async () => {});
   await clickChat('Primera');
-  const trigger = screen.getByLabelText('Elegir proveedor y modelo');
+  openComposerOptions();
+  const trigger = screen.getByRole('button', { name: 'Elegir proveedor y modelo' });
   fireEvent.click(trigger);
   const remoteOptions = within(await screen.findByRole('group', { name: 'OpenAI' }));
   const next = await remoteOptions.findByRole('option', { name: 'gpt-4.1' });
@@ -3504,9 +3531,8 @@ it('pone el campo de escritura antes de los controles y despliega las opciones c
   const composer = within(screen.getByRole('group', { name: 'Redactar mensaje' }));
   const input = composer.getByRole('textbox', { name: 'Mensaje para el agente' });
   const trigger = composer.getByRole('button', { name: 'Opciones del mensaje' });
-  const model = composer.getByRole('button', { name: 'Elegir proveedor y modelo' });
   expect(input.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(model).toBeVisible();
+  expect(composer.queryByRole('button', { name: 'Elegir proveedor y modelo' })).not.toBeInTheDocument();
   expect(composer.getByRole('button', { name: 'Enviar' })).toBeVisible();
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   expect(composer.queryByRole('button', { name: 'Adjuntar archivos' })).not.toBeInTheDocument();
@@ -3515,6 +3541,10 @@ it('pone el campo de escritura antes de los controles y despliega las opciones c
   expect(trigger).toHaveAttribute('aria-expanded', 'true');
   const options = within(composer.getByRole('group', { name: 'Opciones del mensaje' }));
   const attach = options.getByRole('button', { name: 'Adjuntar archivos' });
+  const model = options.getByRole('button', { name: 'Elegir proveedor y modelo' });
+  expect(model).toBeVisible();
+  expect(within(model).getByText('Modelo')).toBeVisible();
+  expect(within(model).getByText(session.model)).toBeVisible();
   expect(attach).toBeVisible();
   expect(attach).toHaveAccessibleDescription('Solo lectura para el agente');
   expect(attach).toHaveFocus();
@@ -3524,7 +3554,7 @@ it('pone el campo de escritura antes de los controles y despliega las opciones c
   expect(trigger).toHaveFocus();
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   expect(composer.queryByRole('group', { name: 'Opciones del mensaje' })).not.toBeInTheDocument();
-  expect(model).toBeVisible();
+  expect(model).not.toBeVisible();
   expect(screen.queryByText('Mayús + Intro para una nueva línea')).not.toBeInTheDocument();
 
   fireEvent.click(trigger);
@@ -3537,8 +3567,12 @@ it('pone el campo de escritura antes de los controles y despliega las opciones c
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   expect(composer.queryByRole('group', { name: 'Opciones del mensaje' })).not.toBeInTheDocument();
 
+  fireEvent.click(trigger);
   fireEvent.click(model);
-  fireEvent.click(await screen.findByRole('option', { name: 'otro-modelo' }));
+  const other = await screen.findByRole('option', { name: 'otro-modelo' });
+  fireEvent.pointerDown(other);
+  expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(other);
   await waitFor(() => expect(model).toHaveTextContent('otro-modelo'));
   expect(saveModel).toHaveBeenLastCalledWith(session.id, session.provider, 'otro-modelo');
 

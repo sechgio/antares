@@ -662,7 +662,16 @@ function run() {
       job('electron').includes('with-budget.js 60 -- node scripts/run-test-suites.js turns'),
     'Electron job runs electron and turns suites in parallel with build and lint under hard budgets',
   );
-  assert(pangoSetup.includes('pacman -S mingw-w64-x86_64-pango'), 'Windows tests install Pango');
+  assert(
+    pangoSetup.includes('pacman -S mingw-w64-ucrt-x86_64-pango mingw-w64-ucrt-x86_64-harfbuzz') &&
+      pangoSetup.includes('libharfbuzz-subset-0.dll') &&
+      pangoSetup.includes('assert harfbuzz_subset is not None'),
+    'Windows tests install Pango and HarfBuzz together and verify subset support even on cache hits',
+  );
+  assert(
+    runner.includes("ANTARES_RUN_NETWORK_TESTS: '1'") && runner.includes("ANTARES_TEST_UIA_EVENTS: '1'"),
+    'The backend suite runs the live map and Windows UI Automation checks',
+  );
   assert(
     pangoSetup.includes('if ($LASTEXITCODE -ne 0)') && pangoSetup.includes('exit $LASTEXITCODE'),
     'Pango installation failures stop the backend branch',

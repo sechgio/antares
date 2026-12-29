@@ -8,12 +8,13 @@ import { collectDemoFieldKeys } from '../runtime/demoFill';
 import { buildImagesByRecordId, normalizeRecordId } from '../../../utils/recordMatching';
 import { buildRowData, parseSpreadsheetFile } from '../runtime/excel';
 import { type FillContext } from '../runtime/renderHtml';
-import { planMultiPageDocuments, renderMultiPageHtml } from '../runtime/planning';
+import { planMultiPageDocuments } from '../runtime/planning';
 import { exportCanvasPdf } from '../export/exportPdf';
 import { selectGenerateRowIndices, type GenerateExportScope } from '../ops/generateExport';
 import GenerateSidebar from './GenerateSidebar';
 import PageLayerPreview, { documentWithFill } from './PageLayerPreview';
-import PreviewViewport, { type PreviewViewportHandle } from './PreviewViewport';
+import PreviewViewport from './PreviewViewport';
+import PrintDialog, { type PrintJob } from '../../printing/PrintDialog';
 import { errorMessage } from '@/utils/errors';
 
 const PAGE_STACK_GAP_PX = 24;
@@ -44,7 +45,7 @@ function revokeBlobUrlsAfterPaint(urls: string[]): void {
 export default function GeneratePanel({
   document: designDocument,
 }: GeneratePanelProps) {
-  const previewRef = useRef<PreviewViewportHandle>(null);
+  const [printJob, setPrintJob] = useState<PrintJob | null>(null);
   const previewObjectUrlsRef = useRef<string[]>([]);
 
   const [docs, setDocs] = useState<CanvasDocumentSummary[]>([]);
@@ -107,7 +108,6 @@ export default function GeneratePanel({
   const [showPlaceholders, setShowPlaceholders] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [previewHtml, setPreviewHtml] = useState('');
   const [previewPages, setPreviewPages] = useState<PreviewPage[]>([]);
   const [dragData, setDragData] = useState(false);
   const [dragImages, setDragImages] = useState(false);
@@ -248,8 +248,6 @@ export default function GeneratePanel({
           data: pageCtx.data,
         })),
       );
-      const html = renderMultiPageHtml(templateDoc, ctx, { forScreen: true });
-      setPreviewHtml(html);
       setError(null);
       revokeBlobUrlsAfterPaint(prevPreviewUrls);
     } catch (err) {
@@ -284,6 +282,22 @@ export default function GeneratePanel({
     } catch (err) {
       setError(errorMessage(err, 'Error al leer Excel'));
     }
+  };
+
+  const preparePrint = async () => {
+    const { contexts, localImagePaths } = await buildContexts([rowIndex], pdfQuality);
+    if (!contexts.length) throw new Error('Selecciona una fila para imprimir.');
+    return exportCanvasPdf({
+      document: templateDoc,
+      contexts,
+      filename: `${templateDoc.name || 'canvas'}.pdf`,
+      returnBase64: true,
+      localImagePaths,
+      colorMode,
+      colorProfile,
+      bleedMm,
+      showCropMarks,
+    });
   };
 
   const onExport = async () => {
@@ -399,13 +413,12 @@ export default function GeneratePanel({
         onShowPlaceholders={setShowPlaceholders}
         busy={busy}
         onExport={() => void onExport()}
-        onPrint={() => previewRef.current?.print()}
+        onPrint={() => setPrintJob({ prepare: preparePrint })}
         error={error}
       />
 
+      <PrintDialog job={printJob} onClose={() => setPrintJob(null)} />
       <PreviewViewport
-        ref={previewRef}
-        html={previewHtml}
         ready={previewPages.length > 0}
         widthPx={A4_WIDTH_PX}
         heightPx={

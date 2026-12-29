@@ -159,7 +159,7 @@ def action(store: AgentStore, session_id: str, params: JsonObject) -> JsonObject
                     return pages.artifact_response(page, name, params["sha256"], current=False)
     artifact, file, path = verified_file(store, session_id, params)
     if artifact.get("kind") == "page":
-        if operation not in ("file", "save_design_adjustments"):
+        if operation not in ("file", "save_design_adjustments", "save_living_ui"):
             raise ValueError("Abre la página interactiva para consultar sus controles")
         from backend.core.agent import pages
 
@@ -171,7 +171,7 @@ def action(store: AgentStore, session_id: str, params: JsonObject) -> JsonObject
             if params.get("sha256") != file["sha256"]:
                 raise ValueError("Abre la revisión actual del diseño antes de guardar")
             return pages.save_design_adjustments(store, session_id, params, page)
-        return pages.artifact_response(page, file["name"], file["sha256"], current=True)
+        return pages.open_card_or_page(store, session_id, params, page, file)
     if operation == "save_design_adjustments":
         raise ValueError("Solo puedes guardar ajustes en un lienzo de diseño")
     if artifact.get("kind") == "image":

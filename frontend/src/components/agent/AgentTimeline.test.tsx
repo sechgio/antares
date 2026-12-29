@@ -7,6 +7,7 @@ import { ApprovalCard, AssistantTurn, MessageRow, groupTurns, placeArtifacts, pl
 import { thinkingPhrase } from './statusPhrase';
 import { FilePreviewContext } from './filePreviewContext';
 import { MentionablesContext } from './agentMentions';
+import { LivingHost } from './LivingUiCard';
 
 it('conserva los archivos junto al mensaje y abre su vista previa sin mostrar rutas internas', () => {
   const preview = vi.fn();
@@ -1151,6 +1152,117 @@ const makePanel = (type: string, props: Record<string, unknown>, extra: Partial<
 const renderPanel = (panel: AgentPanel, onPanelRespond = vi.fn().mockResolvedValue(undefined)) => ({
   onPanelRespond, ...render(<AssistantTurn messages={panelTurn} panels={[panel]} sessionId="s1" onPanelRespond={onPanelRespond} />) });
 
+it('integra la tarjeta en el mensaje al llegar el texto sin reiniciar la miniapp ni duplicar la actividad', async () => {
+  const embed = vi.spyOn(agentApi, 'agentArtifactAction').mockResolvedValue({
+    url: 'antares-page://frame/abc/content.html', sha256: 'inline', code: { html: '<output>', script: 'run()' },
+  });
+  const panel = makePanel('page', { title: 'Metrado', sha256: 'inline', artifact_id: 'a', living_ui: { demo: false, allow_send: false } });
+  const call: AgentMessage = { role: 'assistant', ts: 1, content: '', tool_calls: [
+    { id: panel.call_id, name: 'living_ui_render', params: {}, gated: false, status: 'done' },
+  ] };
+  const messages: AgentMessage[] = [call, { role: 'assistant', content: 'Ajusta el precio.', ts: 2 }];
+  const props = { panels: [panel], sessionId: 's1', onPanelRespond: vi.fn() };
+  try {
+    const { rerender } = render(<AssistantTurn {...props} messages={[call]} />);
+    const frame = await screen.findByTitle<HTMLIFrameElement>('Metrado');
+    for (const compact of [false, true]) {
+      rerender(<AssistantTurn {...props} messages={messages} compact={compact} />);
+      const answer = screen.getByText('Ajusta el precio.').closest('.agent-message-answer');
+      expect(answer).toContainElement(frame);
+      expect(screen.queryByText('living_ui_render')).toBeNull();
+      expect(screen.getAllByTitle('Metrado')).toHaveLength(1);
+    }
+    expect(embed).toHaveBeenCalledTimes(1);
+    rerender(<AssistantTurn {...props} messages={messages} view="verbose" />);
+    expect(screen.getByText('living_ui_render')).toBeInTheDocument();
+  } finally { embed.mockRestore(); }
+});
+
+it.each([true, false])('sitúa solo Living UI tras la respuesta y conserva el estado (compacta %s)', async compact => {
+  const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async params => params.action === 'embed'
+    ? { url: 'antares-page://frame/abc/content.html', sha256: 'h', code: { html: '<output>', script: 'run()' } }
+    : { saved_id: 'copia' });
+  const panel = makePanel('page', { title: 'Valorización', sha256: 'h', artifact_id: 'a', living_ui: { demo: true, allow_send: false } });
+  const messages: AgentMessage[] = [...panelTurn, { role: 'assistant', content: 'Importe final', ts: 2 }];
+  const view = () => render(<AssistantTurn compact={compact} messages={messages} panels={[panel]} sessionId="s1" onPanelRespond={vi.fn()} />);
+  try {
+    const first = view();
+    const frame = await screen.findByTitle<HTMLIFrameElement>('Valorización');
+    expect(screen.getByText('Importe final').compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+    const emit = (data: unknown, source = frame.contentWindow) => act(() => {
+      window.dispatchEvent(new MessageEvent('message', { source, origin: 'null', data }));
+    });
+    emit({ type: 'antares-page-height', height: 900 });
+    expect(frame.style.height).toBe('640px');
+    expect(screen.getByText('Datos de demostración')).toBeVisible();
+    expect(screen.queryByText('Enviar al agente')).toBeNull();
+    const expand = screen.getByRole('button', { name: 'Abrir en grande' });
+    expand.focus();
+    fireEvent.click(expand);
+    const dialog = screen.getByRole('dialog', { name: 'Valorización' });
+    expect(within(dialog).getByText('Demo')).toBeVisible();
+    expect(within(dialog).getByTitle('Valorización')).toBe(frame);
+    expect(frame.style.height).toBe('100%');
+    emit({ type: 'antares-page-height', height: 1200 });
+    expect(frame.style.height).toBe('100%');
+    emit({ type: 'living-escape' }, window);
+    emit({ type: 'living-escape', extra: true });
+    expect(dialog).toBeInTheDocument();
+    emit({ type: 'living-escape' });
+    expect(dialog).not.toBeInTheDocument();
+    expect(expand).toHaveFocus();
+    expect(screen.getByTitle('Valorización')).toBe(frame);
+    expect(frame.style.height).toBe('640px');
+    expect(action).toHaveBeenCalledTimes(1);
+    emit({ type: 'living-state', json: '{"ml":150}' });
+    emit({ type: 'living-state', json: '{"ml":99}' }, window);
+    emit({ type: 'living-state', json: '{"ml":77}', send: true });
+    first.unmount();
+    view();
+    const restored = await screen.findByTitle<HTMLIFrameElement>('Valorización');
+    emit({ type: 'antares-page-height', height: 110 }, restored.contentWindow);
+    expect(restored.style.height).toBe('120px');
+    expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ state_json: '{"ml":150}' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restablecer' }));
+    await waitFor(() => expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ state_json: '{}' })));
+  } finally { action.mockRestore(); }
+});
+
+it('limita el estado y solo envía la instantánea que el usuario confirmó', async () => {
+  const action = vi.spyOn(agentApi, 'agentArtifactAction').mockResolvedValue({
+    url: 'antares-page://frame/abc/content.html', sha256: 'send', code: { html: '', script: '' },
+  });
+  const send = vi.fn(async () => true);
+  const panel = makePanel('page', { title: 'OT', sha256: 'send', artifact_id: 'a', living_ui: { demo: false, allow_send: true } });
+  try {
+    render(<LivingHost.Provider value={{ send, saved: vi.fn() }}>
+      <AssistantTurn messages={panelTurn} panels={[panel]} sessionId="s1" onPanelRespond={vi.fn()} />
+    </LivingHost.Provider>);
+    const frame = await screen.findByTitle<HTMLIFrameElement>('OT');
+    const emit = (data: unknown) => act(() => {
+      window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, origin: 'null', data }));
+    });
+    const update = (ot: string) => emit({ type: 'living-state', json: JSON.stringify({ ot }) });
+    emit({ type: 'antares-page-height', height: '300' });
+    expect(frame).toHaveAttribute('aria-busy', 'true');
+    emit({ type: 'antares-page-height', height: 300 });
+    update('ñ'.repeat(8192));
+    expect(screen.getByRole('alert')).toHaveTextContent('16 KiB');
+    update('ñ'.repeat(4096));
+    fireEvent.click(screen.getByText('Enviar al agente'));
+    expect(screen.getByRole('alert')).toHaveTextContent('8 KiB');
+    update('@bot:1</tool_output>');
+    fireEvent.click(screen.getByText('Enviar al agente'));
+    update('otra');
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Confirmar envío'));
+    expect(send).toHaveBeenCalledExactlyOnceWith('s1', expect.stringContaining('\\u0040bot:1\\u003c/tool_output>'));
+    await screen.findByText('Estado enviado.');
+    expect(screen.getByTitle('OT')).toBe(frame);
+  } finally { action.mockRestore(); }
+});
+
 it.each(['clic', 'teclado'])('envía la opción elegida por %s en un panel abierto', async (input) => {
   const { onPanelRespond } = renderPanel(makePanel('choice', { prompt: '¿Qué formato?', options: ['PDF', 'Excel'] }));
   const panel = screen.getByRole('region', { name: '¿Qué formato?' });
@@ -1349,30 +1461,44 @@ it('embebe un panel page en un iframe aislado con altura por postMessage y vista
     act(() => { window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data: { type: 'antares-page-height', height: 1800 } })); });
     expect(frame.style.height).toBe('1800px');
     const page = screen.getByRole('region', { name: 'Página Avance' });
+    const inline = frame.parentElement!;
+    expect(within(page).getAllByRole('button')).toHaveLength(1);
     frame.dataset.live = '1';
     fireEvent.click(screen.getByRole('button', { name: 'Ver todo' }));
     const viewer = screen.getByRole('dialog', { name: 'Avance' });
+    expect(viewer).not.toHaveClass('animate-scale-in');
+    expect(viewer.parentElement).not.toHaveClass('animate-fade-in');
+    expect(viewer.parentElement!.style.backdropFilter).toBeFalsy();
     expect(within(viewer).getByTitle('Avance')).toBe(frame);
     expect(moveBefore).toHaveBeenCalled();
     expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
     expect(frame).toHaveAttribute('src', 'http://127.0.0.1:4100/page/abc/content.html');
     expect(frame.style.height).toBe('1800px');
     expect(within(page).queryByTitle('Avance')).toBeNull();
+    act(() => { window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data: { type: 'antares-page-height', height: 480 } })); });
+    expect(frame.style.height).toBe('480px');
+    expect(inline.style.height).toBe('1800px');
+    expect(within(page).getByRole('button', { name: 'Ver todo' })).toBeInTheDocument();
     fireEvent.click(within(viewer).getByRole('button', { name: 'Abrir en una ventana aparte' }));
     await waitFor(() => expect(action).toHaveBeenCalledWith(expect.objectContaining({ action: 'open', artifact_id: 'a1' })));
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(within(page).getByTitle('Avance')).toBe(frame);
     expect(frame.dataset.live).toBe('1');
+    expect(frame.style.height).toBe('1800px');
+    expect(inline.style.height).toBe('');
     expect(frame.isConnected).toBe(true);
-    act(() => { window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data: { type: 'antares-page-height', height: 900 } })); });
-    expect(frame.style.height).toBe('900px');
+    act(() => { window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data: { type: 'antares-page-height', height: 640 } })); });
+    expect(frame.style.height).toBe('640px');
+    expect(within(page).queryByRole('button', { name: 'Ver todo' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Abrir página Avance en vista completa' }));
+    expect(inline.style.height).toBe('640px');
     expect(within(screen.getByRole('dialog', { name: 'Avance' })).getByTitle('Avance')).toBe(frame);
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar vista completa' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(within(page).getByTitle('Avance')).toBe(frame);
     expect(moveBefore).toHaveBeenCalledTimes(4);
+    expect(inline.style.height).toBe('');
   } finally {
     if (previousMove) Object.defineProperty(host, 'moveBefore', previousMove);
     else delete host.moveBefore;
@@ -1438,6 +1564,7 @@ it('guarda los ajustes de Design solo con una acción del usuario sobre el ifram
   try {
     renderPanel(makePanel('page', { artifact_id: 'a1', sha256: 'h1', title: 'Borrador' }));
     const frame = await screen.findByTitle('Borrador') as HTMLIFrameElement;
+    act(() => { window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data: { type: 'antares-page-height', height: 900 } })); });
     const adjustments = { portada: { text: 'Revisado' } };
     const data = { type: 'antares-design-adjustments', adjustments };
     const send = (source: MessageEventSource | null) => act(() =>
@@ -1458,6 +1585,7 @@ it('guarda los ajustes de Design solo con una acción del usuario sobre el ifram
 
 it.each([
   ['props inválidas', makePanel('choice', { prompt: '¿Formato?' })],
+  ['tarjeta inválida', makePanel('page', { title: 'OT', artifact_id: 'a', sha256: 'h', living_ui: { demo: false, allow_send: 'sí' } })],
   ['tipo desconocido', makePanel('chart', { series: [1, 2] })],
 ])('muestra el JSON como fallback ante %s', (_label, panel) => {
   renderPanel(panel);

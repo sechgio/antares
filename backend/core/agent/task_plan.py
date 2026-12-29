@@ -79,7 +79,7 @@ TOOL_SPECS: list[JsonObject] = [
             "Estado · status_set (sin efectos): muestra al usuario, junto a tu avatar, qué haces ahora mismo. "
             "Escribe una frase corta en gerundio y en lenguaje cotidiano, sin nombres de herramientas, rutas ni "
             "comillas (p. ej. «Moviendo las fotos», «Quitando subcarpetas», «Revisando los totales»). Llámala en "
-            "paralelo con la siguiente herramienta solo cuando cambie lo que estás haciendo; no narres cada paso"
+            "paralelo con la acción de la ronda. Actualiza el objetivo según lo averiguado, sin repetir la frase anterior"
         ),
         "inputSchema": {
             "type": "object",

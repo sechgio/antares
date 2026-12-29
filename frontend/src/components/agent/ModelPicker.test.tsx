@@ -118,12 +118,28 @@ it('acorta el identificador en el botón compacto y conserva el identificador co
   const change = vi.fn();
   render(<ModelPicker compact providers={[...providers, custom]} value={{ provider: custom.id, model: id }} onChange={change} />);
   const trigger = screen.getByRole('button', { name: 'Elegir proveedor y modelo' });
-  expect(trigger).toHaveTextContent(/^modelo-largo$/);
+  expect(within(trigger).getByText('modelo-largo')).toBeVisible();
   expect(trigger).toHaveAttribute('title', id);
   expect(trigger).toHaveAccessibleDescription(id);
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole('option', { name: id }));
   expect(change).toHaveBeenCalledWith({ provider: custom.id, model: id });
+});
+
+it('cierra la lista y conserva el modelo visible si el proveedor deja de estar disponible', async () => {
+  mockStatus(['llama3.1']);
+  const props = { compact: true, value: { provider: 'local', model: 'llama3.1' }, onChange: vi.fn() };
+  const { rerender } = render(<ModelPicker {...props} providers={providers} />);
+  const trigger = screen.getByRole('button', { name: 'Elegir proveedor y modelo' });
+  fireEvent.click(trigger);
+  await screen.findByRole('option', { name: 'llama3.1' });
+  rerender(<ModelPicker {...props} providers={[]} />);
+  expect(screen.queryByRole('dialog', { name: 'Modelos disponibles' })).not.toBeInTheDocument();
+  expect(trigger).toBeDisabled();
+  expect(trigger).toHaveTextContent('llama3.1');
+  rerender(<ModelPicker {...props} providers={providers} />);
+  expect(trigger).toBeEnabled();
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
 });
 
 it('permite borrar la búsqueda del compositor y seguir usando el teclado', async () => {
@@ -133,6 +149,7 @@ it('permite borrar la búsqueda del compositor y seguir usando el teclado', asyn
   const trigger = screen.getByRole('button', { name: 'Elegir proveedor y modelo' });
   fireEvent.click(trigger);
   const dialog = screen.getByRole('dialog', { name: 'Modelos disponibles' });
+  expect(dialog).toHaveStyle({ width: '280px' });
   expect(trigger).toHaveAttribute('aria-controls', dialog.id);
   const search = within(dialog).getByRole('combobox', { name: 'Buscar modelo' });
   await within(dialog).findByRole('option', { name: 'qwen2.5' });

@@ -12,6 +12,45 @@ def _catalog() -> dict:
     return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 
 
+def test_printer_paper_query_is_optional_and_validated():
+    import jsonschema
+
+    schema = _catalog()["methods"]["printers_list"]["inputSchema"]
+    jsonschema.validate({}, schema)
+    query = {"printer_name": "Prueba", "duplex": "none", "orientation": "portrait"}
+    jsonschema.validate(query, schema)
+    jsonschema.validate({**query, "include_modes": True}, schema)
+    mode = {"paper_size": "A4", "color": "color", "duplex": "short_edge"}
+    jsonschema.validate({**query, "quality_for": mode}, schema)
+    for bad_mode in ({}, {**mode, "color": "other"}, {**mode, "xml": "raw"}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**query, "quality_for": bad_mode}, schema)
+    for invalid in ({"printer_name": ""}, {"duplex": True}, {"orientation": "auto"}, {"include_modes": "true"}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**query, **invalid}, schema)
+
+
+def test_print_pdf_layout_is_optional_and_validated():
+    import jsonschema
+
+    schema = _catalog()["methods"]["print_pdf"]["inputSchema"]
+    legacy = {"pdf_path": "document.pdf", "printer_name": "Prueba", "pages": [1], "copies": 2}
+    margins = {"top": 0, "right": 12.5, "bottom": 10, "left": 100}
+    options = {"color": "monochrome", "paper_size": "Letter", "orientation": "landscape", "margins_mm": margins}
+    jsonschema.validate(legacy, schema)
+    jsonschema.validate({**legacy, **options}, schema)
+    jsonschema.validate({**legacy, **options, "driver_quality": "quality-HighQuality"}, schema)
+    jsonschema.validate({**legacy, "quality": "draft"}, schema)
+    for invalid in (
+        {"driver_quality": ""}, {"driver_quality": "a" * 129}, {"driver_quality": 300},
+        {"color": "sepia"}, {"paper_size": "A0"}, {"orientation": "auto"},
+        {"margins_mm": {"top": 5}}, {"margins_mm": {**margins, "right": -1}},
+        {"margins_mm": {**margins, "left": 101}}, {"margins_mm": {**margins, "extra": 0}},
+    ):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**legacy, **invalid}, schema)
+
+
 def test_ot_requires_photo_indexes_and_destination():
     import jsonschema
 
@@ -258,6 +297,10 @@ def test_page_open_reuses_artifact_action_contract():
     import jsonschema
 
     entry = _catalog()["methods"]["agent_artifact_action"]
+    snapshot = {"session_id": "s1", "artifact_id": "a", "action": "save_living_ui", "panel_id": "p", "state_json": "{}"}
+    jsonschema.validate(snapshot, entry["inputSchema"])
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({**snapshot, "state_json": "a" * 16385}, entry["inputSchema"])
     assert entry["handler"] == "native:agent" and entry["timeout"] == "long"
     jsonschema.validate({"session_id": "s1", "artifact_id": "page", "action": "open", "sha256": "revision"},
                         entry["inputSchema"])
@@ -287,6 +330,19 @@ def test_file_preview_requires_one_resource_and_keeps_selected_paths_private():
                    {"resource": "a.pdf", "page": -1}, {"resource": "a.pdf", "sheet": True}):
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({"session_id": "s1", **target}, entry["inputSchema"])
+
+
+def test_html_open_requires_a_conversation_and_resource():
+    import jsonschema
+
+    entry = _catalog()["methods"]["agent_file_open_html"]
+    assert entry["handler"] == "native:agent" and entry["validateNativeInput"] and not entry.get("idempotent")
+    schema = entry["inputSchema"]
+    params = {"session_id": "s1", "resource": "informe.html"}
+    jsonschema.validate(params, schema)
+    for invalid in ({"resource": "a.html"}, {**params, "resource": ""}, {**params, "selected_file": "otro.html"}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(invalid, schema)
 
 
 def test_agent_workspace_selection_uses_native_dialog_contract():
@@ -526,6 +582,10 @@ def test_agent_broker_rules_and_undo_have_explicit_contracts():
     rules = methods["agent_session_rules_set"]
     assert rules["handler"] == "native:agent"
     assert rules["inputSchema"]["required"] == ["id"]
+    tools = rules["inputSchema"]["properties"]["tool_rules"]["items"]
+    assert tools["required"] == ["scope", "target", "level"]
+    assert tools["properties"]["scope"]["enum"] == ["tool", "module"]
+    assert tools["properties"]["level"]["enum"] == ["always_allow", "auto_review", "needs_approval", "blocked"]
     scoped = rules["inputSchema"]["properties"]["scoped_rules"]["items"]
     assert scoped["required"] == ["scope", "value", "decision"]
     assert scoped["properties"]["scope"]["enum"] == ["path", "command", "domain", "app", "mcp"]

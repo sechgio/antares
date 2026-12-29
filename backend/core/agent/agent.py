@@ -108,6 +108,10 @@ def fingerprint(method: str, params: object) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _requires_manual_approval(approval: JsonObject) -> bool:
+    return bool(approval.get("manual_only")) or approval.get("method") in {"mail_send", "slack_post"}
+
+
 def dispatch_key(session_id: str, call_id: str) -> str:
     """El ``call_id`` del proveedor solo es único dentro de su conversación."""
     return f"{session_id}:{call_id}"
@@ -562,19 +566,21 @@ class AgentStore:
             return states
 
     def create_approval(self, session_id: str, call: JsonObject) -> JsonObject:
+        params = call.get("params") or {}
         approval = {
             "id": uuid.uuid4().hex[:12],
             "session_id": session_id,
             "call_id": call["id"],
             "method": call["name"],
-            "params": call.get("params") or {},
-            "fingerprint": call.get("fingerprint") or fingerprint(str(call["name"]), call.get("params") or {}),
+            "params": params,
+            "fingerprint": call.get("fingerprint") or fingerprint(str(call["name"]), params),
             "status": "pending",
             "created_at": _now_ms(),
             "decided_at": None,
             "channel": call.get("channel") or None,
             "context": call.get("context") or {},
             "resources": call.get("resources") or [],
+            **({"manual_only": True} if call.get("manual_only") else {}),
         }
         with self._lock:
             self._commit_approval(approval)
@@ -616,7 +622,7 @@ class AgentStore:
             approval = self._approvals.get(approval_id)
             if approval is None or approval.get("status") != "pending":
                 return None
-            if approved and approval.get("method") in {"mail_send", "slack_post"} and source != "manual":
+            if approved and source != "manual" and _requires_manual_approval(approval):
                 return None
             decision = {**approval, "status": "approved" if approved else "denied",
                         "source": source, "decided_at": _now_ms()}
@@ -882,6 +888,12 @@ class AgentStore:
             return {"undone": True, "path": undo.get("path"), "call_id": call_id}
 
 
+def _subagent_approval_tools(offered: list[JsonObject], profile: JsonObject) -> set[str]:
+    gated = {str(spec.get("name") or "") for spec in offered if spec.get("gated")}
+    gated.update(profile.get("manual_tools") or [])
+    return gated
+
+
 class AgentRunner:
     def __init__(
         self,
@@ -906,6 +918,7 @@ class AgentRunner:
                 "id": f"sub-{uuid.uuid4().hex[:12]}",
                 "name": name,
                 "params": params,
+                "manual_only": True,
                 "context": {"subagent": agent_name, "subagent_role": "worker"},
             },
         )
@@ -1006,7 +1019,7 @@ class AgentRunner:
             )
             offered = [spec for spec in specs if str(spec.get("name") or "") in allowed]
             offered_names = {str(spec.get("name") or "") for spec in offered}
-            gated = {str(spec.get("name") or "") for spec in offered if spec.get("gated")}
+            gated = _subagent_approval_tools(offered, profile)
 
             def execute(name: str, args: JsonObject, *, _offered: set[str] = offered_names, _gated: set[str] = gated) -> str:
                 if name not in _offered:

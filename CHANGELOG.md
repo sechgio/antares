@@ -7,6 +7,40 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- En Complementos → Habilidades puedes revisar, editar y aprobar o descartar procedimientos sugeridos a partir de resultados verificados. Las correcciones generan propuestas de actualización sin cambiar la versión activa.
+- El agente puede incluir tarjetas interactivas en el mismo mensaje, debajo del texto, para explorar datos y ajustar cálculos sin conexión. Puedes ampliarlas desde el encabezado, recorrer los controles con Tab y volver al chat con Escape sin perder los ajustes. Los controles conservan el último valor incluso al moverlos rápidamente. Puedes restablecerlos, guardar una copia en Entregables y confirmar qué datos compartes.
+- El agente agrupa mensajes consecutivos, incorpora aclaraciones sin perder el trabajo y se detiene ante una petición urgente. Puede continuar una respuesta cortada sin repetir herramientas. Antes de avisar al coordinador comprueba los archivos, las filas y columnas solicitadas e indica qué criterios requieren revisión manual.
+- En Permisos puedes elegir por herramienta, módulo o conector si el agente debe permitir, revisar, preguntar o bloquear, y restablecer la regla heredada. El terminal, los mensajes, las acciones en apps y los demás casos protegidos requieren aprobación individual. El plan interno y el registro de resultados de una rutina respetan tus reglas explícitas.
+- El agente resume en segundo plano a partir del 60 % de la ventana y conserva las condiciones y preguntas abiertas en un Libro de Estado. Los expedientes distinguen las opciones exploradas de las decisiones aprobadas.
+- El agente puede recuperar mensajes anteriores al resumen del chat y leer los turnos vecinos. Los delegados reciben la petición y las condiciones del expediente y devuelven un resumen con evidencia y acceso al detalle.
+- Al pulsar el nombre de un archivo HTML en el chat, Antares lo abre en el navegador integrado. Si la misma versión sigue abierta en esa conversación, recupera la pestaña con sus cambios.
+
+### Changed
+
+- La consolidación de memoria calcula el espacio que ocupan los procedimientos a partir de la misma lista de procedimientos activos del perfil que recibe el agente.
+- El agente resume el chat al 60 % de la ventana de trabajo y conserva el 7 % más reciente. OpenAI, Azure OpenAI y OpenRouter reciben una clave de caché estable por sesión cuando la caché está activa.
+- La barra de Bots alinea cada historial con el nombre del bot y muestra los mensajes sin marcas de negrita ni direcciones de enlaces. El contador de hilos sin leer aparece junto al avatar y los tres puntos ocupan el lugar de la hora al pasar el cursor o usar el teclado.
+- El indicador del chat se actualiza con lo que el agente descubre durante el encargo. Conserva el objetivo al pasar de buscar archivos a leerlos y da prioridad a las esperas que requieren tu atención.
+- Los selectores de Modelo, Permisos y Razonamiento se abren sin desplazar el menú «+» ni cubrir el campo de mensaje. Si falta espacio debajo de la fila, aprovechan el espacio lateral disponible. La sección compacta de Contexto muestra los tokens, la caché, el último turno, los costes y las compactaciones.
+- El menú de permisos del chat muestra una línea por opción. Las explicaciones se consultan al pasar el cursor o con un lector de pantalla.
+- El selector de modelo pasa al menú «+» para dejar más espacio al mensaje. Comparte el ancho y el estilo del selector de permisos. El menú «+» se muestra sin borde ni sombra exterior.
+- El agente lee adjuntos en paralelo con referencias breves del mensaje actual y comprueba los permisos sobre la ruta completa. Los listados simples omiten tamaños y fechas en la consulta al modelo. Puede iniciar el plan de un informe mientras lee un archivo conocido y abrir el único documento del formato pedido en la raíz sin listar antes la carpeta. Los subagentes pueden listar carpetas y leer textos en paralelo. Las operaciones que requieren aprobación siguen en serie.
+
+### Fixed
+
+- En Informes Técnicos, las listas largas permiten desplazarse sin recortar el número, el C.S., el código de infraestructura ni el estado de cada informe.
+- El agente distingue el consumo de una respuesta continuada del espacio que ocupa en el chat. Al aprobar una habilidad, un error de escritura conserva la versión anterior y permite reintentar la revisión.
+- El agente descarta controles de otras ventanas o de lecturas caducadas y evita marcar como correctas las acciones rechazadas o sin efecto comprobado. Al observar el escritorio, solo indica coordenadas si las recibió.
+- La verificación de Windows ejecuta las pruebas de compatibilidad con los SDK de OpenAI y Anthropic, el mapa de Lima y los eventos de accesibilidad. También comprueba que WeasyPrint puede usar HarfBuzz Subset al generar PDF.
+- Al ampliar una página y volver al chat se conserva el punto de lectura. Los paneles se abren sin zoom y el navegador integrado espera a que el HTML esté listo antes de mostrar la pestaña.
+- El borde del campo de mensaje se mantiene estable al abrir y cerrar los selectores de Modelo, Permisos y Razonamiento.
+- Los resúmenes de cuatro tarjetas se muestran en una fila en las páginas y paneles del chat. Al reducir el ancho, se distribuyen en dos filas de dos o en una columna.
+- Las páginas del chat tienen un solo botón para ampliar la vista. Si el contenido se recorta, aparece «Ver todo» al pie. Si cabe completo, se mantiene el icono superior.
+- En paneles estrechos, el texto de ayuda del chat se mantiene en una línea y el campo vacío ya no muestra una barra de desplazamiento.
+- En el Generador de Reportes y en Canvas, «Imprimir» permite revisar el PDF y elegir impresora, páginas, copias, orientación y márgenes. El diálogo ofrece los tamaños de papel, colores, caras, bordes de giro y calidades de impresión que admite el controlador de Windows para la configuración elegida. La vista previa adapta el documento a la hoja y muestra cuántas hojas se usarán. El PDF se procesa por franjas a la resolución elegida, incluso por encima de 300 ppp.
+
 ## [0.12.1] — 2026-12-29
 
 ### Added

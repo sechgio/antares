@@ -44,7 +44,10 @@ const table = z.object({
     .refine(validRows)
     .transform((rows) => rows.map((row) => [...row])),
 });
-const page = z.object({ artifact_id: text, sha256: text, title: text });
+const page = z.object({
+  artifact_id: text, sha256: text, title: text,
+  living_ui: z.object({ demo: z.boolean(), allow_send: z.boolean() }).strict().optional(),
+});
 const question = z.object({ id: z.string(), prompt: z.string() });
 const adjustments = dictionary(dictionary(z.union([z.number(), z.string().max(2000)])));
 

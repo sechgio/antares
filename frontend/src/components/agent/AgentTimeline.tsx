@@ -56,7 +56,7 @@ import Reasoning, { ThinkingStatus } from './Reasoning';
 import SubagentTrace from './SubagentTrace';
 import { channelLabel } from './channels';
 import { METHOD_LABELS, mcpServer, methodLabel } from './methodLabels';
-import { activityText, joinActivityLabels, liveStatus, modelStatus, thinkingPhrase, workingPhrase } from './statusPhrase';
+import { activityText, joinActivityLabels, liveStatus, thinkingPhrase, turnStatus, workingPhrase } from './statusPhrase';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 
 export type TranscriptView = 'normal' | 'thinking' | 'verbose';
@@ -1019,7 +1019,7 @@ function TurnActivity({ messages, compact, entries, view, hideReasoning, ...acti
   if (compact || entries.length === 0) return null;
   const turnCalls = messages.flatMap((message) => message.tool_calls ?? []);
   return <Activity {...activity} entries={entries} view={view} hideReasoning={hideReasoning}
-    status={modelStatus(turnCalls)} />;
+    status={turnStatus(messages, turnCalls)} />;
 }
 
 const CONTEXT_FALLBACK_PREFIX = '⚠ Contexto compactado con un resumen de emergencia';
@@ -1056,16 +1056,27 @@ function AssistantTurnBody({ messages, agent, onUndo, startedAt, results, view =
     if (view === 'verbose' || entry.kind !== 'call' || entry.call.name !== 'ask_user') return true;
     return !answered.has(entry.call.id) && !(pendingQuestions && ['running', 'queued'].includes(entry.call.status));
   });
-  const panelEntries = entries.flatMap((entry) => (entry.kind === 'panel' ? [entry.panel] : []));
+  const isCard = (panel: AgentPanel) => panel.type === 'page' && panel.props.living_ui !== undefined;
+  const panelEntries = entries.flatMap((entry) => (entry.kind === 'panel' && !isCard(entry.panel) ? [entry.panel] : []));
+  const cards = panels.filter(isCard);
   const working = messages.some((message) => message.partial)
     || entries.some((entry) => entry.kind === 'call' && ['running', 'queued'].includes(entry.call.status));
   const duration = !working && startedAt && last && last.ts > startedAt ? last.ts - startedAt : undefined;
-  const activitySteps = hideReasoning ? steps.filter((entry) => entry.kind !== 'reasoning' || entry.streaming) : steps;
+  const inlineCards = sessionId && onPanelRespond && cards.length > 0
+    ? cards.map(panel => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)
+    : null;
+  const finalAnswer = compact && !inlineCards ? null : answer;
+  const activitySteps = steps.filter(entry => {
+    if (entry.kind === 'reasoning') return !hideReasoning || entry.streaming;
+    if (entry.kind !== 'call' || view === 'verbose' || entry.call.name !== 'living_ui_render') return true;
+    if (entry.call.status === 'running' || entry.call.status === 'queued') return false;
+    return entry.call.status !== 'done' || !inlineCards || !cards.some(panel => panel.call_id === entry.call.id);
+  });
   return (
     <div className={`agent-trace-in agent-turn group min-w-0 ${compact ? 'agent-turn--compact space-y-1' : 'space-y-2'}`} role="group" aria-label={agent?.name ?? 'Agente'}>
       {compact && messages.map((message, index) => (
         <Fragment key={index}>
-          {message.content?.trim() && <AssistantAnswer text={message.content} messageId={message.id} streaming={!!message.partial} />}
+          {message !== finalAnswer && message.content?.trim() && <AssistantAnswer text={message.content} messageId={message.id} streaming={!!message.partial} />}
           {sessionId && onPanelRespond && panelEntries.filter((panel) => message.tool_calls?.some((call) => call.id === panel.call_id))
             .map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
         </Fragment>
@@ -1081,7 +1092,16 @@ function AssistantTurnBody({ messages, agent, onUndo, startedAt, results, view =
           <MailDraftContent draft={draft} />
         </section>
       ))}
-      {!compact && answer && <AssistantAnswer text={answer.content} messageId={answer.id} streaming={!!answer.partial} />}
+      {(finalAnswer || inlineCards) && (
+        <AssistantAnswer text={finalAnswer?.content ?? ''} messageId={finalAnswer?.id} streaming={!!finalAnswer?.partial}>
+          {inlineCards}
+        </AssistantAnswer>
+      )}
+      {steps.map(entry => entry.kind === 'call' && entry.call.name === 'living_ui_render' && entry.call.status === 'failed'
+        && <p key={entry.key} role="alert">No se pudo crear la tarjeta. {errorText(entry.call.result ?? '')}</p>)}
+      {steps.some(entry => entry.kind === 'call' && entry.call.name === 'living_ui_render'
+        && ['running', 'queued'].includes(entry.call.status) && !cards.some(panel => panel.call_id === entry.call.id))
+        && <div role="status" className="agent-panel__skeleton h-36"><span className="sr-only">Generando tarjeta…</span></div>}
       {onOpenModule && [...connectionIssues.values()].map(({ provider, error, action }) => (
         <div key={provider} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2">
           <p className="min-w-0 break-words text-base text-[var(--text-secondary)]">{error}</p>
@@ -1197,9 +1217,9 @@ export function ApprovalCard({
   const sendingMail = approval.method === 'mail_send';
   const draft = sendingMail ? context?.mail_draft : undefined;
   const [remember, setRemember] = useState(false);
-  const alwaysDomain = approval.method.startsWith('web_') && context?.policy_blocked === false
+  const alwaysDomain = !approval.manual_only && approval.method.startsWith('web_') && context?.policy_blocked === false
     && typeof context?.domain === 'string' && context.domain ? context.domain : null;
-  const appGrant = typeof context?.computer?.app === 'string' ? context.computer.app : null;
+  const appGrant = !approval.manual_only && typeof context?.computer?.app === 'string' ? context.computer.app : null;
   const action = approvalActionLabel(approval);
   const ruleChannel = approvalChannelForRules(approval);
   const channel = channelLabel(approval.channel);
@@ -1330,7 +1350,7 @@ export function ApprovalCard({
           <div className="mr-auto flex min-w-0 flex-wrap items-center gap-1 text-[var(--text-muted)]">
             {ruleButtons && ruleChannel && (
               <>
-                {ruleChannel !== 'terminal' && ruleChannel !== 'other' && ruleChannel !== 'mensajes' && (
+                {!approval.manual_only && ruleChannel !== 'terminal' && ruleChannel !== 'other' && ruleChannel !== 'mensajes' && (
                   <Button size="sm" variant="ghost" className="!text-xs !text-[var(--text-muted)] hover:!text-[var(--text-primary)]"
                     aria-label={fileWrite ? undefined : `Permitir siempre este canal en esta conversación: ${channel}`}
                     disabled={busy || !!decision} onClick={() => onRule?.(ruleChannel, 'allow')}>

@@ -124,6 +124,9 @@ async function main() {
   faux.setResponses(Array.from({ length: 50 }, () => respond));
   runtime._internal._providerOverrides.set('faux', faux.provider);
   const backend = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && ['agent_delegate', 'task_report'].includes(params.method)) {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method === 'agent_internal_tools')
       return {
         tools: [

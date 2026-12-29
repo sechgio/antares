@@ -18,6 +18,20 @@ beforeEach(() => {
   vi.spyOn(agentApi, 'agentBrowserCapture').mockResolvedValue({ png_base64: 'iVBOR', width: 800, height: 600, url: '', title: '' });
 });
 
+it('evita la pestaña vacía mientras recibe el HTML y descarta una consulta inicial atrasada', async () => {
+  const initial = Promise.withResolvers<AgentBrowserState>();
+  let notify: ((method: string, params: unknown) => void) | undefined;
+  vi.spyOn(window.electronAPI, 'onNotify').mockImplementation(cb => { notify = cb; return () => { notify = undefined; }; });
+  vi.spyOn(agentApi, 'agentBrowser').mockImplementation(async action => action === 'state' ? initial.promise : base);
+  render(<AgentBrowserPanel onClose={vi.fn()} />);
+  expect(screen.queryByText('Pestaña del agente')).toBeNull();
+  const url = 'antares-page://frame/abc/index.html';
+  await act(async () => { notify?.('agent.browser', { ...base, open: true, url }); });
+  await act(async () => { initial.resolve(base); });
+  expect(screen.getByLabelText('Dirección del navegador del agente')).toHaveValue(url);
+  expect(screen.queryByText('Pestaña del agente')).toBeNull();
+});
+
 it('avisa si la primera consulta de estado falla', async () => {
   vi.spyOn(agentApi, 'agentBrowser').mockImplementation(async (action) => {
     if (action === 'state') throw new Error('offline');
@@ -288,6 +302,23 @@ it('desacopla la página con un diálogo montado dentro de la app, no solo en <b
   await waitFor(() => expect(call).toHaveBeenLastCalledWith('bounds', { bounds: null }));
   await act(async () => { dialog.remove(); });
   await waitFor(() => expect(call).toHaveBeenLastCalledWith('bounds', { bounds: expect.objectContaining({ x: 600, y: 80 }) }));
+});
+
+it('oculta el navegador sin capturarlo al ampliar un panel y lo recupera al cerrar', async () => {
+  const call = vi.spyOn(agentApi, 'agentBrowser').mockResolvedValue({ ...base, open: true, url: 'https://example.com' });
+  const { container } = render(<AgentBrowserPanel onClose={vi.fn()} />);
+  await screen.findByDisplayValue('https://example.com');
+  vi.spyOn(screen.getByTestId('agent-browser-viewport'), 'getBoundingClientRect').mockReturnValue(new DOMRect(640, 80, 360, 500));
+  const viewer = document.createElement('div');
+  viewer.className = 'agent-panel-viewer';
+  viewer.setAttribute('role', 'dialog');
+  vi.spyOn(viewer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1024, 768));
+  await act(async () => { container.appendChild(viewer); });
+  expect(call).toHaveBeenLastCalledWith('bounds', { bounds: expect.any(Object), hidden: true });
+  expect(agentApi.agentBrowserCapture).not.toHaveBeenCalled();
+  expect(screen.queryByText('Vista en pausa')).toBeNull();
+  await act(async () => { viewer.remove(); });
+  expect(call).toHaveBeenLastCalledWith('bounds', { bounds: expect.objectContaining({ x: 640 }) });
 });
 
 it('oculta la página cuando solo el fondo de una confirmación la cubre', async () => {

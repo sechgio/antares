@@ -132,6 +132,13 @@ function parseDream(text) {
   return { payload, rejected };
 }
 
+async function dreamModel(profile) {
+  const recent = Object.values(await sessions())
+    .filter((item) => item.profile?.id === profile.id && !item.profile.portable && !item.deleted)
+    .sort((a, b) => (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0))[0];
+  return profile.internal_model || profile.model || (recent && { provider: recent.provider, model: recent.model });
+}
+
 async function dreamProfile(state, profile, signal) {
   const agentLoop = require('./agent-loop');
   const toolRegistry = require('./agent-tool-registry');
@@ -142,6 +149,8 @@ async function dreamProfile(state, profile, signal) {
     days: DREAM_DAYS,
     recency_half_life_days: halfLife,
   });
+  await require('./agent-skill-dream').suggest(state, profile, dreamInput, signal);
+  signal.throwIfAborted();
   const { journals, memories, light, deep, budgets } = dreamInput;
   if (!journals.some((entry) => !entry.archived)) return 'sin entradas nuevas en el diario';
   if (!deep?.candidates?.length) {
@@ -158,10 +167,7 @@ async function dreamProfile(state, profile, signal) {
     });
     return `sin candidatos sobre el umbral (${counts.archived} archivados)`;
   }
-  const recent = Object.values(await sessions())
-    .filter((item) => item.profile?.id === profile.id && !item.profile.portable && !item.deleted)
-    .sort((a, b) => (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0))[0];
-  const ref = profile.internal_model || profile.model || (recent && { provider: recent.provider, model: recent.model });
+  const ref = await dreamModel(profile);
   if (!ref) return 'sin modelo: elige uno en el agente o abre una conversación con él';
   const data = agentLoop.toolOutputBlock('memory', JSON.stringify({ candidates: deep.candidates, memories, budgets }));
   const budget = await toolRegistry.unattendedBudget(profile);
@@ -210,15 +216,18 @@ async function dreamProfile(state, profile, signal) {
   );
 }
 
+function needsDream(profile, doc, day) {
+  return profile.dreaming && profile.memory_scope !== 'none' && doc.dreaming?.[profile.id] !== day;
+}
+
 async function dreamDue(state, now, signal) {
   if (new Date(now).getHours() < DREAM_HOUR) return;
-  const toolRegistry = require('./agent-tool-registry');
+  const day = require('./agent-tool-registry').localDay(now);
   const providerRegistry = require('./agent-provider-registry');
-  const day = toolRegistry.localDay(now);
   const doc = await state.harness.snapshot(state.ProfilesDoc, ctx());
   for (const profile of Object.values(doc?.profiles || {})) {
     if (signal.aborted) return;
-    if (!profile.dreaming || profile.memory_scope === 'none' || doc.dreaming?.[profile.id] === day) continue;
+    if (!needsDream(profile, doc, day)) continue;
     const claimed = await state.harness.commit(async (tx) => {
       const current = await tx.doc(state.ProfilesDoc);
       if (!current.profiles[profile.id]?.dreaming || current.dreaming?.[profile.id] === day) return false;
@@ -235,6 +244,7 @@ async function dreamDue(state, now, signal) {
     }
     require('./app-log').logInfo(`[agent] consolidación nocturna de memoria del agente ${profile.id}: ${outcome}`);
   }
+  await require('./agent-skill-dream').announce(state, day, signal);
 }
 
 function captureEvidence(messages, session) {

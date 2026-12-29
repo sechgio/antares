@@ -28,6 +28,9 @@ async function main() {
   const memoryTexts = [];
   let approvalSeq = 0;
   const bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && ['agent_delegate', 'tools_load', 'task_report'].includes(params.method)) {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method === 'agent_internal_tools') return { tools: [
       { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object', properties: {} } },
       { name: 'fs_write', kind: 'backend', gated: true, inputSchema: { type: 'object', properties: {} } },

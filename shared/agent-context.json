@@ -1,7 +1,12 @@
 {
   "workingWindow": 256000,
-  "compactRatio": 0.8,
+  "compactRatio": 0.6,
+  "hardCompactRatio": 0.95,
+  "ledgerTokens": 1500,
+  "autoContinueMax": 3,
+  "batchWindowMs": 2000,
+  "skillCrystallize": { "sessions": 3, "verified": 2, "trials": 2, "similarity": 0.7, "corrections": 2, "newEvidence": 3 },
   "reserveRatio": 0.032768,
-  "keepRecentRatio": 0.04,
+  "keepRecentRatio": 0.07,
   "backgroundRatio": 0.065536
 }

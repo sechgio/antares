@@ -2,6 +2,7 @@
 
 const path = require('path');
 const { channelFor } = require('./agent-channels');
+const { resolvePermission } = require('./agent-tool-permissions');
 const { clampRetryAfterMs, dispatchOptions, isLeaseTool } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
 const { uncertainDestination } = require('./agent-computer-evidence');
@@ -17,9 +18,9 @@ const {
   dispatchTaskId,
 } = require('./agent-shared');
 const sessionSearch = require('./session-search');
-const { datedMatch } = require('./agent-memory-trace');
+const { allowsMemory, datedMatch } = require('./agent-memory-trace');
+const { authorized, compactedRange, historyDocument, historyRedactor, revalidate } = require('./agent-session-history');
 const { noteDbOp } = require('./turn-log');
-const { sanitizeProviderError } = require('./agent-provider-registry');
 const {
   allToolSpecs,
   loadTools,
@@ -30,7 +31,8 @@ const {
   sessionProfile,
   toolEnabled,
 } = require('./agent-tool-registry');
-const { callKey, waitResource, waitForDecision } = require('./agent-tool-gating');
+const { callKey, waitResource, waitForDecision, scopedRulesFor } = require('./agent-tool-gating');
+const { evaluateScoped, extractTargets } = require('./agent-policy-engine');
 const { dispatchAndWait, notifyDispatchFinished, pollDispatch } = require('./agent-dispatch-wait');
 
 const SESSION_HISTORY_SLICE_MS = 8;
@@ -54,32 +56,7 @@ async function toolDispatchContext(spec, sessionId, args) {
 
 let indexSearch = Promise.resolve();
 
-function historyDocument(entry, session, automatic) {
-  if (!['pi.user', 'pi.assistant'].includes(entry.kind)) return undefined;
-  const message = entry.model && entry.model[0];
-  if (!message) return undefined;
-  if (
-    (automatic && message.role !== 'user') ||
-    (session.incognito_periods || []).some(
-      ([start, end]) =>
-        !message.timestamp || (message.timestamp >= start && message.timestamp <= (end ?? Infinity)),
-    )
-  )
-    return undefined;
-  const text =
-    typeof message.content === 'string'
-      ? message.content
-      : (message.content || [])
-          .filter((block) => block.type === 'text' && !String(block.text || '').startsWith(shared.CONTEXT_MARKER))
-          .map((block) => block.text || '')
-          .join('');
-  if (text.startsWith(shared.CHECK_MARKER) || text.startsWith(shared.CONTEXT_MARKER)) return undefined;
-  if (automatic && /[?¿]/.test(text)) return undefined;
-  const safe = sanitizeProviderError(text);
-  return { key: entry.id, session, entry, message, text: safe, ts: message.timestamp || 0 };
-}
-
-async function collectSessionHistory(candidates, { automatic, ranked, words, limit, context }) {
+async function collectSessionHistory(candidates, { automatic, ranked, words, limit, context, current, range, redact }) {
   const matches = [];
   const docs = [];
   let searched = 0;
@@ -93,14 +70,13 @@ async function collectSessionHistory(candidates, { automatic, ranked, words, lim
     let cursor;
     for (let pageIndex = 0; pageIndex < (automatic ? 1 : 4); pageIndex += 1) {
       if (context?.abortSignal?.aborted) throw aborted();
-      const page = await conv.entries({}, automatic ? 100 : 500, cursor, context);
+      const page = await conv.entries(session === current ? range : {}, automatic ? 100 : 500, cursor, context);
       for (const entry of page.items) {
-        const document = historyDocument(entry, session, automatic);
+        const document = historyDocument(entry, session, automatic, redact);
         if (!document) continue;
         const { message, text: safe } = document;
         if (ranked) {
-          if (safe.trim())
-            docs.push(document);
+          docs.push(document);
           continue;
         }
         const normalized = normal(safe);
@@ -108,7 +84,7 @@ async function collectSessionHistory(candidates, { automatic, ranked, words, lim
         const start = Math.max(0, normalized.indexOf(words[0]) - 80);
         matches.push({
           session_id: session.id,
-          title: session.title,
+          title: session.title && redact(session.title),
           message_id: entry.id,
           role: message.role,
           ts: message.timestamp || 0,
@@ -134,7 +110,9 @@ async function collectSessionHistory(candidates, { automatic, ranked, words, lim
   return { matches, docs, searched, truncated };
 }
 
-async function searchSessions(args, currentSessionId, context, automatic = false) {
+async function searchSessions(args, currentSessionId, context, automatic = false, selected) {
+  if (args.include_current !== undefined && typeof args.include_current !== 'boolean')
+    throw validation('include_current debe ser verdadero o falso');
   const query = typeof args.query === 'string' ? args.query.trim() : '';
   if (!query || query.length > 200) throw validation('Indica un texto de búsqueda de hasta 200 caracteres');
   const limit = args.limit === undefined ? 5 : args.limit;
@@ -145,21 +123,19 @@ async function searchSessions(args, currentSessionId, context, automatic = false
   const ranked = sessionSearch.available();
   const map = await sessions();
   const current = map[currentSessionId];
-  if (!current || current.incognito || current.delegation || (await sessionProfile(current))?.memory_scope === 'none')
+  const profile = await sessionProfile(current);
+  if (!allowsMemory(current, profile))
     return { matches: [], searched_sessions: 0, truncated: false };
-  const authorized = (session) =>
-    session &&
-    !session.deleted &&
-    !session.incognito &&
-    !session.delegation &&
-    session.profile?.id === current.profile?.id;
-  const candidates = Object.values(map)
-    .filter(
-      (session) =>
-        authorized(session) && (args.session_id ? session.id === args.session_id : session.id !== currentSessionId),
-    )
+  const range = args.include_current !== false && (!args.session_id || args.session_id === currentSessionId)
+    ? await compactedRange(current, context) : null;
+  const pool = args.session_id ? [map[args.session_id]] : Object.values(map);
+  const candidates = pool
+    .filter((session) => authorized(current, session) && (session !== current || range))
     .sort((first, second) => (second.updated_at || 0) - (first.updated_at || 0));
-  const { matches, docs, searched, truncated } = await collectSessionHistory(candidates, { automatic, ranked, words, limit, context });
+  const { redact, selection } = await historyRedactor(current, profile, selected);
+  const { matches, docs, searched, truncated } = await collectSessionHistory(candidates, {
+    automatic, ranked, words, limit, context, current, range, redact,
+  });
   let wasTruncated = truncated;
   if (ranked) {
     const started = performance.now();
@@ -176,7 +152,7 @@ async function searchSessions(args, currentSessionId, context, automatic = false
       const start = Math.max(0, normal(doc.text).indexOf(words[0]) - 80);
       matches.push({
         session_id: doc.session.id,
-        title: doc.session.title,
+        title: doc.session.title && redact(doc.session.title),
         message_id: doc.entry.id,
         role: doc.message.role,
         ts: doc.ts,
@@ -187,18 +163,9 @@ async function searchSessions(args, currentSessionId, context, automatic = false
     }
     wasTruncated = wasTruncated || picked.length > limit;
   }
-  const latest = await sessions();
-  const requester = latest[currentSessionId];
+  const visible = await revalidate(current, automatic ? undefined : selection);
   return {
-    matches:
-      authorized(requester) && (await sessionProfile(requester))?.memory_scope !== 'none'
-        ? matches.filter(
-            (match) =>
-              authorized(latest[match.session_id]) &&
-              JSON.stringify(latest[match.session_id].incognito_periods) ===
-                JSON.stringify(map[match.session_id].incognito_periods),
-          ).map((match) => datedMatch(match, automatic))
-        : [],
+    matches: matches.filter((match) => visible(map[match.session_id])).map((match) => datedMatch(match, automatic)),
     searched_sessions: searched,
     truncated: wasTruncated,
   };
@@ -240,19 +207,18 @@ async function dispatchMeta(spec, args, sessionId, api, context, options = {}) {
   return String(finished.result);
 }
 
+function mailDraftChanged(approval, request) {
+  return approval?.status === 'approved' && approval.source === 'manual' &&
+    approval.context?.mail_draft?.sha256 !== request.context.mail_draft.sha256;
+}
+
 async function renewMailApproval(request, context) {
   if (!request.approval_id) return;
   for (;;) {
     const session = await requireSession(request.session_id);
-    const rules = { ...shared.globalRules, ...session.approval_rules };
-    if (rules.mensajes === 'deny') throw new Error('El usuario bloqueó el canal «Mensajes»');
+    if (resolvePermission(shared.toolSpecs.get('mail_send') || { name: 'mail_send' }, session, shared.globalRules).level === 'blocked') throw new Error('El usuario bloqueó el canal «Mensajes»');
     const { approval } = await bridge('agent_internal_approval_status', { approval_id: request.approval_id });
-    if (
-      approval?.status !== 'approved' ||
-      approval.source !== 'manual' ||
-      approval.context?.mail_draft?.sha256 === request.context.mail_draft.sha256
-    )
-      return;
+    if (!mailDraftChanged(approval, request)) return;
     const { approval: next } = await bridge('agent_internal_approval_ensure', {
       session_id: request.session_id,
       call_id: request.call_id,
@@ -260,6 +226,7 @@ async function renewMailApproval(request, context) {
       params: request.params,
       channel: request.channel,
       context: request.context,
+      manual_only: true,
       replaces: approval.id,
     });
     request.approval_id = next.id;
@@ -349,6 +316,31 @@ async function recoverableToolSpec(name) {
   return (await allToolSpecs()).find((tool) => tool.name === name);
 }
 
+async function prepareApprovedRequest(spec, approval) {
+  const session = await requireSession(approval.session_id);
+  const permission = resolvePermission(spec, session, shared.globalRules, approval.params);
+  if (permission.level === 'blocked' || (permission.level !== 'always_allow' && approval.source !== 'manual')) {
+    return { error: 'Los permisos actuales impiden ejecutar esta aprobación.' };
+  }
+  const request = {
+    session_id: approval.session_id,
+    call_id: approval.call_id,
+    name: approval.method,
+    params: approval.params || {},
+    approval_id: approval.id,
+    channel: approval.channel || spec.channel || channelFor(spec.name, spec.module),
+  };
+  if (spec.kind === 'native') {
+    request.context = await nativeContext(spec.name, request.session_id, request.params);
+  }
+  const targets = extractTargets(spec.name, request.params, request.context || spec);
+  const scoped = evaluateScoped(scopedRulesFor(session), targets);
+  if (scoped?.decision === 'deny' || (scoped?.decision === 'ask' && approval.source !== 'manual')) {
+    return { error: 'La regla con alcance impide recuperar esta aprobación.' };
+  }
+  return { request };
+}
+
 async function dispatchApproved(approval, context) {
   try {
     const spec = await recoverableToolSpec(approval.method);
@@ -356,18 +348,9 @@ async function dispatchApproved(approval, context) {
     if (!(await toolEnabled(approval.session_id, spec.name, context))) {
       return JSON.stringify({ error: `Herramienta deshabilitada en esta conversación: ${spec.name}` });
     }
-    const request = {
-      session_id: approval.session_id,
-      call_id: approval.call_id,
-      name: approval.method,
-      params: approval.params || {},
-      approval_id: approval.id,
-      channel: approval.channel || spec.channel || channelFor(spec.name, spec.module),
-    };
-    if (spec.kind === 'native') {
-      request.context = await nativeContext(spec.name, request.session_id, request.params);
-      return dispatchNative(spec, request, context);
-    }
+    const { request, error } = await prepareApprovedRequest(spec, approval);
+    if (error) return JSON.stringify({ error });
+    if (spec.kind === 'native') return dispatchNative(spec, request, context);
     if (spec.kind === 'meta' && spec.name === 'task_schedule' && spec.gated) {
       const taskId = dispatchTaskId(approval.call_id) || approval.call_id;
       return dispatchMeta(

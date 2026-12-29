@@ -28,7 +28,7 @@ const {
   waitForClosingPartition,
   cancelPartitionDownload,
 } = require('./agent-browser-partitions');
-const { domReadyAt, load, ensureDebugger } = require('./agent-browser-page');
+const { domReadyAt, load, settle, ensureDebugger } = require('./agent-browser-page');
 const { observeDiagnostics } = require('./agent-browser-diagnostics');
 
 const { clampBounds, createViewport } = require('./agent-browser-viewport-host');
@@ -197,6 +197,10 @@ function tabLabel(role, tab) {
   return role === 'agent' ? 'Agente' : 'Nueva pestaña';
 }
 
+function visibleTabs() {
+  return order.filter(id => !tabs.get(id)?.preparing);
+}
+
 function state() {
   const current = tabState(activeTab);
   return {
@@ -211,7 +215,7 @@ function state() {
     busy_until: current.busy_until,
     busy_reason: current.busy_reason,
     active_tab: activeTab,
-    tabs: order.map((id) => tabState(id)),
+    tabs: visibleTabs().map((id) => tabState(id)),
     engine: engineChoice ? { id: engineChoice, label: require('./agent-browser-engines').label(engineChoice) } : null,
   };
 }
@@ -256,7 +260,9 @@ function observe(tab, contents) {
     'did-start-loading',
     'did-stop-loading',
   ]) {
-    contents.on(event, () => notify('page'));
+    contents.on(event, () => {
+      if (!tab.preparing) notify('page');
+    });
   }
 }
 
@@ -279,6 +285,7 @@ function ensureTab(id) {
   const ownedView = tab.view;
   tab.parent = null;
   const contents = tab.view.webContents;
+  require('./agent-living-ui').preventNavigation(contents);
   contents.setWindowOpenHandler(({ url }) => {
     if (permitted(url, tab.sessionId)) setImmediate(() => contents.loadURL(url).catch(() => console.warn('No se pudo abrir el enlace de la ventana emergente.')));
     return { action: 'deny' };
@@ -417,7 +424,7 @@ function resetUserActivity(sessionId) {
 }
 
 function activateTab(id) {
-  if (!order.includes(id)) throw new Error(`Pestaña no válida: ${id}`);
+  if (!visibleTabs().includes(id)) throw new Error(`Pestaña no válida: ${id}`);
   activeTab = id;
   viewport.mount(activeTab);
   notify('page');
@@ -600,21 +607,28 @@ function externalOpeningIsCurrent(tab, sessionId, link) {
   return engineLink === link && tabs.get(tab.id) === tab && tab.sessionId === sessionId;
 }
 
-function newTab() {
+function reserveTab() {
   if (order.filter((id) => !isAgentSurface(tabs.get(id) || { id })).length >= MAX_USER_TABS) {
     throw new Error(`Puedes tener hasta ${MAX_USER_TABS} pestañas abiertas; cierra una antes de abrir otra`);
   }
   const id = `tab-${++tabSeq}`;
   order = [...order, id];
-  return activateTab(id);
+  return id;
+}
+
+function newTab() {
+  return activateTab(reserveTab());
 }
 
 function removeTab(id) {
   tabs.delete(id);
   if (id === AGENT_TAB) return;
-  const index = order.indexOf(id);
+  if (activeTab === id) {
+    const visible = visibleTabs();
+    const index = visible.indexOf(id);
+    activeTab = visible[index + 1] || visible[index - 1];
+  }
   order = order.filter((tabId) => tabId !== id);
-  if (activeTab === id) activeTab = order[index] || order[index - 1];
 }
 
 function pruneEmptySurface(tab) {
@@ -675,9 +689,11 @@ async function navigate(action, url, id = activeTab) {
   return state();
 }
 
-async function openPreviewTab(createUrl, releaseUrl) {
+async function openPreviewTab(createUrl, releaseUrl, announce = true) {
   const previous = activeTab;
-  const id = newTab().active_tab;
+  const id = reserveTab();
+  if (announce) activateTab(id);
+  else tabEntry(id).preparing = true;
   try {
     const url = await createUrl();
     if (!order.includes(id)) {
@@ -687,8 +703,15 @@ async function openPreviewTab(createUrl, releaseUrl) {
     const entry = tabEntry(id);
     entry.releasePreview = () => releaseUrl(url);
     const tab = ensureTab(id);
-    notify('agent-open');
-    await load(tab.view.webContents, url);
+    if (announce) notify('agent-open');
+    const contents = tab.view.webContents;
+    await load(contents, url);
+    if (tab.preparing && alive(contents) && contents.isLoading()) await settle(contents);
+    if (tab.preparing && tabs.get(id) === tab) {
+      tab.preparing = false;
+      if (activeTab === previous) return activateTab(id);
+      notify('page');
+    }
     return state();
   } catch (error) {
     if (order.includes(id)) {
@@ -698,6 +721,13 @@ async function openPreviewTab(createUrl, releaseUrl) {
     }
     throw error;
   }
+}
+
+async function openHtml(filename, sessionId) {
+  const html = await preview.htmlPreview(filename, sessionId);
+  const existing = visibleTabs().find(id => html.matches(tabContents(tabs.get(id))?.getURL()));
+  if (existing) return activateTab(existing);
+  return openPreviewTab(html.createUrl, preview.releasePage, false);
 }
 
 function openPage(page, colorScheme) {
@@ -929,6 +959,7 @@ module.exports = {
   newTab,
   closeTab,
   navigate,
+  openHtml,
   openPage,
   openDocument,
   capture,

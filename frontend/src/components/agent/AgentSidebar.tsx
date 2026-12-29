@@ -9,9 +9,9 @@ import { BotAvatar } from './AgentAvatar';
 import SidebarItemMenu, { arrangeSidebar, toggleId } from './SidebarItemMenu';
 import type { useAgentSidebar } from './useAgentSidebar';
 import { DEFAULT_BOT, profileEditorProps } from './useAgentSidebar';
-import { BotHoverCard, SessionRow, SidebarGroupLabel, SidebarSearch, botActivityAge } from './AgentSidebarRows';
+import { BotHoverCard, SessionRow, SidebarGroupLabel, SidebarSearch, botActivityAge, botReplyPreview } from './AgentSidebarRows';
 
-const AGENT_ROW_HEIGHT = 48;
+const AGENT_ROW_HEIGHT = 56;
 const AGENT_TOGGLE_HEIGHT = 32;
 const AGENT_MIN_SHOWN = 3;
 
@@ -272,7 +272,7 @@ export function AgentSidebar({
                     onNewConversation={startConversation}
                     onRename={(name) => renameProfile(profile, name)}
                     onDelete={() => void removeProfile(profile)}
-                    className={`group relative flex h-12 shrink-0 items-center gap-0.5 rounded-lg pl-1 pr-8 transition-colors ${rowFill} ${menu.hidden ? 'opacity-60' : ''}`}
+                    className={`agent-profile-row group relative mb-1 flex h-[52px] shrink-0 items-center gap-0.5 rounded-xl ps-2 pe-9 transition-colors duration-100 ${rowFill} ${menu.hidden ? 'opacity-60' : ''}`}
                   >
                     <BotHoverCard profile={profile} reply={reply} now={botClock}>
                       {function renderProfileRowButton(hover) {
@@ -284,10 +284,10 @@ export function AgentSidebar({
                           onClick={() => void openProfileSession(profile)}
                         >
                           <BotAvatar seed={profile.id} mascot={profile.mascot} name={profile.name} color={profile.color} size={32} />
-                          <span className="flex min-w-0 flex-1 flex-col pr-1.5">
-                            <span className="flex min-w-0 items-center justify-between gap-1.5">
+                          <span className="flex min-w-0 flex-1 flex-col gap-0.5 pe-1">
+                            <span className="flex min-w-0 items-center gap-1.5">
                               <span
-                                className={`truncate text-base leading-snug text-[var(--agent-sidebar-title)] ${menu.unread ? 'font-semibold' : ''}`}
+                                className={`truncate text-base leading-snug text-[var(--agent-sidebar-title)] ${menu.unread ? 'font-semibold' : 'font-medium'}`}
                               >
                                 {profile.name}
                               </span>
@@ -299,21 +299,21 @@ export function AgentSidebar({
                               {reply && (
                                 <time
                                   dateTime={new Date(reply.at).toISOString()}
-                                  className="shrink-0 text-2xs leading-none tabular-nums text-[var(--agent-sidebar-secondary)]"
+                                  className="agent-profile-age ms-auto shrink-0 text-2xs leading-none tabular-nums text-[var(--agent-sidebar-muted)]"
                                 >
                                   {botActivityAge(reply.at, botClock)}
                                 </time>
                               )}
                             </span>
                             <span className="truncate text-sm leading-snug text-[var(--agent-sidebar-secondary)]">
-                              {reply?.text.replace(/\s+/g, ' ') || profile.description || 'Agente personalizado'}
+                              {botReplyPreview(reply) || profile.description || 'Agente personalizado'}
                             </span>
                           </span>
                         </button>;
                       }}
                     </BotHoverCard>
                     {bell(profile.id, profile.name)}
-                    {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} mr-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-primary)]`)}
+                    {historyToggle(profile.id, profile.name, `${BOT_HEADER_BUTTON} focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-primary)]`)}
                     {menu.unread && <ThreadCount name={profile.name} count={sidebar.pendingFor(profile.id).length} />}
                   </SidebarItemMenu>
                   {renderHistory(profile.id, profile.name)}
@@ -334,7 +334,7 @@ export function AgentSidebar({
                   }}
                   onRename={(name) => renameProfile(profile, name)}
                   onDelete={() => void removeProfile(profile)}
-                  revealOnHover
+                  tile
                   className={`group relative flex min-w-0 flex-col items-center rounded-2xl px-1 pb-2 pt-2.5 transition-colors ${active ? 'bg-[var(--bg-input)]' : 'hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                 >
                   <BotHoverCard profile={profile} reply={activityFor(profile)} now={botClock}>
@@ -380,9 +380,9 @@ export function AgentSidebar({
               const { pinned, sections, rest } = historyFor(id);
               if (!pinned.length && !sections.length && !rest.length) return null;
               return (
-                <div className="ml-6 mt-0.5 flex flex-col gap-0.5" key={id} role="group" aria-label={`Historial de ${name}`}>
+                <div className="agent-bot-history relative mb-1 flex flex-col gap-1 ps-10" key={id} role="group" aria-label={`Historial de ${name}`}>
                   {[...(pinned.length ? [{ label: 'Fijados', items: pinned }] : []), ...sections].map((group) => (
-                    <section key={group.label} aria-label={group.label} className="flex flex-col gap-0.5">
+                    <section key={group.label} aria-label={group.label} className="flex flex-col gap-1">
                       <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
                       {group.items.map(sessionRow)}
                     </section>
@@ -514,7 +514,7 @@ export function AgentSidebar({
                   {filtering && renderHistory(DEFAULT_BOT, 'Antares')}
                   {shownAgentGroups.map((group, index) =>
                     group.label ? (
-                      <section key={group.label} aria-label={group.label} className="flex flex-col gap-0.5">
+                      <section key={group.label} aria-label={group.label} className="flex flex-col">
                         <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
                         {group.items.map(profileRow)}
                       </section>
@@ -583,7 +583,9 @@ export function AgentSidebar({
 }
 
 function ThreadCount({ name, count, pinned }: { name: string; count: number; pinned?: boolean }) {
-  const location = pinned ? 'absolute -bottom-0.5 -right-0.5 ring-2 ring-[var(--bg-base)]' : 'mx-1';
+  const location = pinned
+    ? 'absolute -bottom-0.5 -right-0.5 ring-2 ring-[var(--bg-base)]'
+    : 'pointer-events-none absolute start-11 bottom-1.5 -translate-x-full ring-2 ring-[var(--bg-surface)]';
   if (!count) return <span aria-hidden="true" className={`${location} size-2 shrink-0 rounded-full bg-[var(--accent-primary)]`} />;
   return (
     <span role="img" aria-label={`${count} ${count === 1 ? 'hilo' : 'hilos'} sin leer de ${name}`}

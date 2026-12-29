@@ -280,7 +280,9 @@ async function verifyTarget(current, args, win, sessionId) {
   }).catch((error) => {
     throw new Error('No se pudo revalidar la ventana. No se envió la acción.', { cause: error });
   });
-  const rows = shape('list_windows', response, null).windows || [];
+  const { windows, ...metadata } = shape('list_windows', response, null);
+  remember('list_windows', { pid: win.pid }, metadata, sessionId);
+  const rows = windows || [];
   const row = rows.find((item) => item.window_id === win.id);
   if (!snapshots.sameWindow(win, row || {}) || targetWindow(args, sessionId) !== win) {
     snapshots.invalidate(win);
@@ -293,15 +295,14 @@ async function verifyTarget(current, args, win, sessionId) {
   snapshots.dropPage(win);
 }
 
-function annotateTarget(out, win, args, tool) {
+function annotateTarget(out, win, control, tool) {
   if (!win) return;
   out.pid ??= win.pid;
   out.window_id ??= win.id;
   if (win.bounds) out.window_rect = [win.bounds.x, win.bounds.y, win.bounds.width, win.bounds.height];
   if (tool !== 'set_value' && tool !== 'type_text') return;
-  const target = win.elements?.get(args.element_token);
-  if (!target?.label) return;
-  const fields = { target_label: target.label, target_role: target.role };
+  if (!control?.label) return;
+  const fields = { target_label: control.label, target_role: control.role };
   if (JSON.stringify({ ...out, ...fields }).length <= 6000) Object.assign(out, fields);
 }
 
@@ -332,19 +333,27 @@ function checkReadTarget(out, args) {
   }
 }
 
+function checkControl(win, args, control) {
+  if (control && win.elements?.get(args.element_token) !== control) {
+    throw new Error('El control cambió durante la comprobación. Solicita una nueva aprobación.');
+  }
+}
+
 async function run(name, params = {}, { sessionId, dir } = {}) {
   const spec = TOOLS.get(name);
   if (!spec) throw new Error(`Herramienta no disponible para el agente: ${name}`);
   const read = name === 'cua_window_state';
   const win = spec.gated ? targetWindow(params, sessionId) : null;
   if (read && params.cursor !== undefined) return snapshots.readPage(win, params);
+  const control = win?.elements?.get(params.element_token);
   const current = await ensureRuntime();
   const args = driverArgs(spec, params, sessionId, win);
   if (spec.gated && !['get_window_state', 'launch_app'].includes(spec.tool)) await verifyTarget(current, args, win, sessionId);
+  checkControl(win, args, control);
   const out = await deliver(current, spec, args, win, dir);
   if (read) checkReadTarget(out, args);
   const target = remember(spec.tool, args, out, sessionId) || win;
-  annotateTarget(out, target, args, spec.tool);
+  annotateTarget(out, target, control, spec.tool);
   return read ? snapshots.projectRead(target, out, args.query) : out;
 }
 

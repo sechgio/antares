@@ -15,6 +15,7 @@ interface ExportCanvasPdfOptions {
   contexts: FillContext[];
   filename: string;
   outputPath?: string;
+  returnBase64?: boolean;
   localImagePaths?: Record<string, string>;
   colorMode?: ExportColorMode;
   colorProfile?: string;
@@ -98,6 +99,7 @@ export async function exportCanvasPdf(
   return api.htmlToPdf({
     html,
     filename: options.filename,
+    return_base64: options.returnBase64,
     outputPath: options.outputPath,
     localImagePaths: options.localImagePaths,
     canvas_manifest_b64: canvasManifestB64,

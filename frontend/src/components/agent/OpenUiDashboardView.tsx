@@ -69,7 +69,7 @@ export function OpenUiDashboardSurface({ dashboard, source }: { dashboard: Dashb
         </Button>
       </header>
       {panelHeight ? (
-        <DialogSurface portal onClose={close} labelledBy={titleId} className="agent-openui__dialog">
+        <DialogSurface portal instant onClose={close} labelledBy={titleId} className="agent-openui__dialog">
           <div className="agent-openui">
             <header className="agent-openui__header">
               <span className="agent-openui__icon" aria-hidden="true">

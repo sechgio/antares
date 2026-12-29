@@ -13,6 +13,7 @@ import {
 import {
   type AgentModelRef,
   type AgentFileRule,
+  type AgentToolRule,
   agentApi,
   type AgentApprovalRules,
   type AgentPermissionMode,
@@ -84,6 +85,7 @@ export function AgentComposer({
   changeModel,
   changePermissions,
   changeFilePermission,
+  changeToolPermissions,
   changeReasoning,
   selectingWorkspace,
   selectWorkspace,
@@ -112,6 +114,7 @@ export function AgentComposer({
   globalRules: AgentApprovalRules;
   changeModel: (next: AgentModelRef) => Promise<void>;
   changePermissions: (mode: AgentPermissionMode) => Promise<void>;
+  changeToolPermissions: (rules: AgentToolRule[]) => Promise<boolean>;
   changeFilePermission: (rule: AgentFileRule) => Promise<void>;
   changeReasoning: (effort: AgentReasoningEffort) => Promise<void>;
   selectingWorkspace: boolean;
@@ -160,12 +163,8 @@ export function AgentComposer({
       const target = event.target;
       if (!(target instanceof Element) || panel.contains(target) || trigger.contains(target)) return;
       if (target.closest('[aria-modal="true"]')) return;
-      if (
-        [...panel.querySelectorAll('[aria-expanded="true"][aria-controls]')].some((control) =>
-          document.getElementById(control.getAttribute('aria-controls') ?? '')?.contains(target),
-        )
-      )
-        return;
+      const pickerId = panel.querySelector('[aria-expanded="true"][aria-controls]')?.getAttribute('aria-controls');
+      if (pickerId && document.getElementById(pickerId)?.contains(target)) return;
       setComposerOptionsOpen(false);
     };
     document.addEventListener('pointerdown', dismiss);
@@ -295,20 +294,6 @@ export function AgentComposer({
               />
             )}
           </Button>
-          {readyProviders.length > 0 ? (
-            <ModelPicker
-              providers={readyProviders}
-              value={{ provider: session?.provider ?? provider, model: session?.model ?? model }}
-              onChange={(next) => void changeModel(next)}
-              disabled={sending || modelBusy || reasoningBusy || running || stopping || pending.length > 0}
-              compact
-              className="agent-composer-model"
-            />
-          ) : (
-            <span className="agent-composer-model px-2 text-sm text-[var(--text-muted)]">
-              <span className="truncate">{session?.model || model || providerLabel || 'Proveedor IA'}</span>
-            </span>
-          )}
           <div className="agent-composer-actions flex items-center gap-1">
             {working && (
               <button
@@ -341,7 +326,7 @@ export function AgentComposer({
           hidden={!composerOptionsOpen}
           role="group"
           aria-label="Opciones del mensaje"
-          className="agent-composer-options"
+          className="agent-composer-options custom-scrollbar"
           onKeyDown={(event) => {
             if (!isPanelEscape(event)) return;
             event.stopPropagation();
@@ -419,38 +404,46 @@ export function AgentComposer({
               </div>
             )}
           </div>
-          {(session || usage || compacting) && (
-            <div className="agent-composer-option-group">
-              {session && (
-                <PermissionPicker
-                  key={`permissions-${session.id}`}
-                  value={session.permission_mode ?? 'auto'}
-                  onChange={(mode) => void changePermissions(mode)}
-                  onFileRuleChange={(rule) => void changeFilePermission(rule)}
-                  disabled={permissionsBusy || modelBusy || running || stopping || pending.length > 0}
-                  pending={pending.length}
-                  rules={session.approval_rules ?? {}}
-                  globalRules={globalRules}
-                />
-              )}
-              {!!session?.reasoning_levels?.length && (
-                <ReasoningPicker
-                  key={`reasoning-${session.id}`}
-                  levels={session.reasoning_levels}
-                  value={session.reasoning_effort ?? 'low'}
-                  model={session.model}
-                  onChange={(effort) => void changeReasoning(effort)}
-                  disabled={sending || reasoningBusy || modelBusy || running || stopping || pending.length > 0}
-                />
-              )}
-              <ContextUsage
-                usage={usage}
-                contextWindow={contextWindow}
-                thresholds={compactionThresholds}
-                compacting={compacting}
+          <div className="agent-composer-option-group">
+            <ModelPicker
+              compact
+              className="agent-composer-model"
+              providers={readyProviders}
+              value={{ provider: session?.provider ?? provider, model: session?.model ?? model }}
+              placeholder={readyProviders.length ? undefined : providerLabel || 'Sin proveedor IA'}
+              onChange={(next) => void changeModel(next)}
+              disabled={sending || modelBusy || reasoningBusy || running || stopping || pending.length > 0}
+            />
+            {session && (
+              <PermissionPicker
+                key={`permissions-${session.id}`}
+                value={session.permission_mode ?? 'auto'}
+                onChange={(mode) => void changePermissions(mode)}
+                toolPermissions={{ sessionId: session.id, rules: session.tool_rules ?? [], onSave: changeToolPermissions }}
+                onFileRuleChange={(rule) => void changeFilePermission(rule)}
+                disabled={permissionsBusy || modelBusy || running || stopping || pending.length > 0}
+                pending={pending.length}
+                rules={session.approval_rules ?? {}}
+                globalRules={globalRules}
               />
-            </div>
-          )}
+            )}
+            {!!session?.reasoning_levels?.length && (
+              <ReasoningPicker
+                key={`reasoning-${session.id}`}
+                levels={session.reasoning_levels}
+                value={session.reasoning_effort ?? 'low'}
+                model={session.model}
+                onChange={(effort) => void changeReasoning(effort)}
+                disabled={sending || reasoningBusy || modelBusy || running || stopping || pending.length > 0}
+              />
+            )}
+            <ContextUsage
+              usage={usage}
+              contextWindow={contextWindow}
+              thresholds={compactionThresholds}
+              compacting={compacting}
+            />
+          </div>
         </div>
       </div>
     </>

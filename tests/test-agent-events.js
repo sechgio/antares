@@ -1,5 +1,6 @@
 'use strict';
-require('./helpers/agent-test-timing').useFastAgentTiming();
+const timing = require('./helpers/agent-test-timing');
+timing.useFastAgentTiming();
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -7,14 +8,7 @@ const path = require('node:path');
 const { mock } = require('node:test');
 const runtime = require('../electron/agent-runtime');
 
-async function until(check, timeout = 12000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('La espera no terminó a tiempo');
-}
+const until = (check, timeout = 12000) => timing.until(check, timeout);
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
@@ -34,6 +28,9 @@ async function main() {
   const state = { pathChecks: 0, jobPolls: 0, githubPolls: 0, githubListPolls: 0 };
   let slow = false;
   const bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && ['wait_event', 'agent_delegate', 'agent_message', 'agent_check', 'agent_stop'].includes(params.method)) {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method === 'agent_internal_tools') return { tools: [
       { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object', properties: {} } },
     ] };
