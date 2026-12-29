@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const LEGACY_SCHEMA = 1;
 const CURRENT_SCHEMA = 3;
-const UPGRADE_LEGACY_STORAGE = false;
+const UPGRADE_LEGACY_STORAGE = true;
 
 function readSchema(file) {
   if (file === ':memory:' || !fs.existsSync(file)) return 0;

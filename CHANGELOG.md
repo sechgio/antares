@@ -7,6 +7,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Antares activa Pi Durable 1.12.0 para las conversaciones y tareas existentes. Antes de migrarlas, guarda una copia local de la base de datos de Agent.
+
 ## [0.12.2] — 2026-12-29
 
 ### Added
