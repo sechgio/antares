@@ -33,6 +33,7 @@ const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
 const compactionPolicy = require('./agent-compaction');
 const { compactionRegistry } = require('./agent-compaction-registry');
+const { loadPi, selectStorage, settingsFor } = require('./agent-pi-runtime');
 const { initialToolsForModel, suggestedWebTools } = require('./agent-prompt-budget');
 const { noteDbOp, flushDbOps } = require('./turn-log');
 const {
@@ -109,17 +110,9 @@ const NOTICE_KIND = shared.NOTICE_KIND;
 
 let _opening = null;
 
-async function _loadDeps() {
-  if (shared.deps) return shared.deps;
-  const [pi, chord, aiOpenai, aiResponses, aiAnthropic, { _callBackend }] = await Promise.all([
-    import('@earendil-works/pi-durable'),
-    import('@earendil-works/chord/context'),
-    import('@earendil-works/pi-ai/api/openai-completions.lazy'),
-    import('@earendil-works/pi-ai/api/openai-responses.lazy'),
-    import('@earendil-works/pi-ai/api/anthropic-messages.lazy'),
-    Promise.resolve(require('./ipc-router')),
-  ]);
-  shared.deps = { pi, chord, aiOpenai, aiResponses, aiAnthropic, bridge: _callBackend };
+async function _loadDeps(current) {
+  if (shared.deps?.current === current) return shared.deps;
+  shared.deps = { ...await loadPi(current), bridge: require('./ipc-router')._callBackend };
   return shared.deps;
 }
 
@@ -133,75 +126,72 @@ function _dbPath() {
 }
 
 async function _open(options = {}) {
-  await _loadDeps();
-  if (options.bridge) shared.deps.bridge = options.bridge;
   if (_opening) return _opening;
   if (shared.state) return shared.state;
   _opening = (async () => {
-    const { pi } = shared.deps;
     const dir = options.dir || _agentDir();
+    const selected = selectStorage(options.storage, options.dbPath || _dbPath(), options.upgradeStorage);
+    const { pi, ai, current } = await _loadDeps(selected.current);
+    setBridge(options.bridge);
     fs.mkdirSync(dir, { recursive: true });
-    const storage =
-      options.storage ||
-      (await (
-        await import('@earendil-works/pi-durable/storage/sqlite/node')
-      ).openNodeSqliteStorage(options.dbPath || _dbPath()));
-    const models = (await import('@earendil-works/pi-ai')).createModels();
-    const SessionsDoc = pi.defineDoc({
+    const storage = await selected.open();
+    const models = ai.createModels();
+    const defineDoc = (definition) => pi.defineDoc({ ...definition, checkpointWhen: () => false });
+    const SessionsDoc = defineDoc({
       kind: 'antares.agent.sessions',
       version: 1,
       scope: 'session',
       initial: () => ({ sessions: {} }),
     });
-    const ProfilesDoc = pi.defineDoc({
+    const ProfilesDoc = defineDoc({
       kind: 'antares.agent.profiles',
       version: 1,
       scope: 'session',
       initial: () => ({ profiles: {} }),
     });
-    const TasksDoc = pi.defineDoc({
+    const TasksDoc = defineDoc({
       kind: 'antares.agent.scheduled-tasks',
       version: 1,
       scope: 'session',
       initial: () => ({ tasks: {}, queues: {}, next_queue_seq: 1 }),
     });
-    const SettingsDoc = pi.defineDoc({
+    const SettingsDoc = defineDoc({
       kind: 'antares.agent.settings',
       version: 1,
       scope: 'session',
       initial: () => ({}),
     });
-    const PolicyDoc = pi.defineDoc({
+    const PolicyDoc = defineDoc({
       kind: 'antares.agent.policy',
       version: 1,
       scope: 'session',
       initial: () => ({ rules: {}, audit: [] }),
     });
-    const WaitsDoc = pi.defineDoc({
+    const WaitsDoc = defineDoc({
       kind: 'antares.agent.waits',
       version: 1,
       scope: 'session',
       initial: () => ({ waits: {} }),
     });
-    const BudgetDoc = pi.defineDoc({
+    const BudgetDoc = defineDoc({
       kind: 'antares.agent.budget',
       version: 1,
       scope: 'conversation',
       initial: () => ({ rounds: 0 }),
     });
-    const RoomsDoc = pi.defineDoc({
+    const RoomsDoc = defineDoc({
       kind: 'antares.agent.rooms',
       version: 1,
       scope: 'session',
       initial: () => ({ rooms: {} }),
     });
-    const WorkDoc = pi.defineDoc({
+    const WorkDoc = defineDoc({
       kind: 'antares.agent.work',
       version: 1,
       scope: 'session',
       initial: () => require('./agent-work-policy').emptyDoc(),
     });
-    const PlanDoc = pi.defineDoc({
+    const PlanDoc = defineDoc({
       kind: 'antares.agent.plans',
       version: 1,
       scope: 'session',
@@ -210,7 +200,7 @@ async function _open(options = {}) {
     const registry = pi.createRegistry();
     const settings = {
       steeringMode: 'all',
-      ...(options.settings || {}),
+      ...settingsFor(current, options.settings),
       stream: { cacheRetention: 'long', ...(options.settings && options.settings.stream) },
       compaction:
         options.compaction || (options.settings && options.settings.compaction) || compactionPolicy.loadPolicy(dir),
@@ -218,7 +208,7 @@ async function _open(options = {}) {
     };
     const requestAttempts = new Map();
     providerRegistry.routeModelRequests(models, { ...pi.DEFAULT_RETRY_POLICY, ...settings.retry }, requestAttempts);
-    const reader = compactionRegistry(pi, registry, settings.compaction);
+    const reader = compactionRegistry(pi, registry, settings.compaction, current);
     const harness = instrumentHarness(await pi.Harness.open(storage, { models, registry: reader, settings }, ctx()));
     shared.boot = crypto.randomUUID();
     shared.state = {
@@ -279,6 +269,10 @@ function loadStartupProvider(providers, { provider, model }) {
   return providers.get(key);
 }
 
+function setBridge(bridge) {
+  shared.deps.bridge = bridge || require('./ipc-router')._callBackend;
+}
+
 async function _restoreExecutionContext() {
   await agentLoop.refreshTools();
   const { harness } = shared.state;
@@ -304,6 +298,10 @@ async function _restoreExecutionContext() {
 
 async function restoreWatcher(session, pending, live) {
   if (pending || live?.compactions?.length) await projection.ensureWatcher(session);
+  if (shared.deps.current && pending && !live?.run && live?.runFailure?.reason === 'aborted') {
+    const conv = await conversation(session.id);
+    await require('./agent-pi-queue').resumeAbortedQueue(conv, live.runFailure.taskId);
+  }
 }
 
 async function _indexConversations() {

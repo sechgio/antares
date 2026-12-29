@@ -14,6 +14,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Antares incorpora compatibilidad con las bases de conversaciones y tareas de Pi Durable 1.12.0. Esta versión sigue guardando en el formato anterior las bases que todavía lo usan.
+
 - Las pruebas de deshacer comprueban que se respeten los cambios externos tras reiniciar. Se consolidaron casos repetidos de sincronización de Canvas, actividad del agente, caché de la API, validación IPC y conversión de imágenes.
 - Se consolidaron pruebas repetidas de Canvas, navegación, autenticación, perfiles del agente, telemetría IPC y registro de turnos. Las pruebas de exportación verifican la posición de las imágenes en PDF CMYK y la presencia del logo en cada panel de Word.
 - Las pruebas de fichas e informes comprueban byte a byte que se conservan el JSON dañado y su copia de seguridad.

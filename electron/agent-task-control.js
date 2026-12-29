@@ -1,7 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
-const { shared, ctx, validation } = require('./agent-shared');
+const { shared, ctx, conversation, validation } = require('./agent-shared');
 const { MAX_RUNS, deliveryNotice, isActiveTask, recordRun, transition } = require('./agent-task-utils');
 const { isRecurring, nextOccurrence } = require('./agent-schedule');
 
@@ -203,7 +203,13 @@ async function stopRun(id, runId) {
   if (ownerId) {
     void harness
       .waitForTask(ownerId, ctx())
-      .then(() => deliveryNotice({ id: sessionId }, `stop:${runId}`, 'Corrida detenida por el usuario.'))
+      .then(async () => {
+        if (shared.deps.current) {
+          const conv = await conversation(sessionId);
+          await require('./agent-pi-queue').resumeAbortedQueue(conv, ownerId);
+        }
+        await deliveryNotice({ id: sessionId }, `stop:${runId}`, 'Corrida detenida por el usuario.');
+      })
       .catch(() => console.warn('No se pudo notificar la detención del encargo.'));
   }
   return { stopped: true, effect };

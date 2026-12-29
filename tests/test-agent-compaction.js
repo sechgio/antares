@@ -325,9 +325,9 @@ function makeScript(faux) {
   return script;
 }
 
-async function openCompaction({ window = WINDOW, policy = POLICY, retry, results, persist = false, dir } = {}) {
-  const { MemoryStorage } = await import('@earendil-works/pi-durable');
-  const { fauxProvider } = await import('@earendil-works/pi-ai');
+async function openCompaction({ window = WINDOW, policy = POLICY, retry, results, persist = false, dir, upgradeStorage = false } = {}) {
+  const { MemoryStorage } = upgradeStorage ? await import('@earendil-works/pi-durable-current') : await import('@earendil-works/pi-durable');
+  const { fauxProvider } = upgradeStorage ? await import('@earendil-works/pi-ai-current') : await import('@earendil-works/pi-ai');
   const base = makeBridge();
   if (results) Object.assign(base.state.results, results);
   const bridge = async (method, params) => {
@@ -345,6 +345,7 @@ async function openCompaction({ window = WINDOW, policy = POLICY, retry, results
     ...(persist ? { dbPath: path.join(dir, 'agent.sqlite') } : { storage: new MemoryStorage() }),
     bridge,
     skipImport: true,
+    upgradeStorage,
     dir,
     ...(policy && { compaction: { ...compactionModule.DEFAULT_POLICY, ...policy } }),
     ...(retry ? { retry } : {}),
@@ -1244,8 +1245,9 @@ async function main() {
     await runtime.shutdown();
   }
 
-  {
+  for (const upgradeStorage of [false, true]) {
     const { script, dir } = await openCompaction({
+      upgradeStorage,
       window: BIG_WINDOW,
       results: { canvas_list: JSON.stringify({ file: 'informe-q4.pdf', status: 'generado en borradores' }) },
     });

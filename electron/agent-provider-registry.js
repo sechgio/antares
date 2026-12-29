@@ -41,10 +41,14 @@ function supportsReasoning(style, modelId) {
 
 const REASONING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
+function agentAi() {
+  return shared.deps.ai || import('@earendil-works/pi-ai');
+}
+
 async function reasoningLevels(providerId, modelId) {
   const model = shared.state.models.getModel(providerId, modelId);
   if (!model) return [];
-  const { getSupportedThinkingLevels } = await import('@earendil-works/pi-ai');
+  const { getSupportedThinkingLevels } = await agentAi();
   return getSupportedThinkingLevels(model).filter((level) => REASONING_EFFORTS.includes(level));
 }
 
@@ -175,9 +179,9 @@ function modelDefinition(info, id, api, verified, catalogModel) {
 }
 
 const MODEL_CATALOGS = {
-  openai: ['@earendil-works/pi-ai/providers/openai.models', 'OPENAI_MODELS'],
-  anthropic: ['@earendil-works/pi-ai/providers/anthropic.models', 'ANTHROPIC_MODELS'],
-  openrouter: ['@earendil-works/pi-ai/providers/openrouter.models', 'OPENROUTER_MODELS'],
+  openai: ['@earendil-works/pi-ai/providers/openai.models', '@earendil-works/pi-ai-current/providers/openai.models', 'OPENAI_MODELS'],
+  anthropic: ['@earendil-works/pi-ai/providers/anthropic.models', '@earendil-works/pi-ai-current/providers/anthropic.models', 'ANTHROPIC_MODELS'],
+  openrouter: ['@earendil-works/pi-ai/providers/openrouter.models', '@earendil-works/pi-ai-current/providers/openrouter.models', 'OPENROUTER_MODELS'],
 };
 
 const CATALOG_HOSTS = [
@@ -201,8 +205,8 @@ function catalogFor(info) {
 async function catalogModels(provider) {
   const entry = MODEL_CATALOGS[provider];
   if (!entry) return {};
-  const module = await import(entry[0]);
-  return module[entry[1]] || {};
+  const module = await import(entry[Number(Boolean(shared.deps.current))]);
+  return module[entry[2]] || {};
 }
 
 async function providerApi(api) {
@@ -224,12 +228,14 @@ function providerTransport(info, id) {
 
 async function transportApi(api) {
   if (api !== 'google-generative-ai') return providerApi(api);
-  const { googleGenerativeAIApi } = await import('@earendil-works/pi-ai/api/google-generative-ai.lazy');
+  const { googleGenerativeAIApi } = shared.deps.current
+    ? await import('@earendil-works/pi-ai-current/api/google-generative-ai.lazy')
+    : await import('@earendil-works/pi-ai/api/google-generative-ai.lazy');
   return withWorkingWindow(withCacheTelemetry(googleGenerativeAIApi()));
 }
 
 async function buildProvider(record) {
-  const { createProvider } = await import('@earendil-works/pi-ai');
+  const { createProvider } = await agentAi();
   const { info, modelIds } = record;
   const providerId = info.provider;
   const catalog = await catalogModels(catalogFor(info));
