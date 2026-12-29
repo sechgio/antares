@@ -52,7 +52,7 @@ async function verifyLivingUpdates() {
 }
 
 (async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-pages-'));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'antares-pages-'));
   try {
     await verifyLivingUpdates();
     const thumbnail = pages.preview(page, 'dark');

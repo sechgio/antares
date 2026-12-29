@@ -14,7 +14,7 @@ import yaml
 
 from backend.core.agent import memory, skills
 from backend.core.integrations.types import JsonObject
-from backend.utils.atomic_write import atomic_output_file, atomic_write_json
+from backend.utils.atomic_write import _is_symlink_or_reparse, atomic_output_file, atomic_write_json
 
 _SECTIONS = ("Cuándo usarla", "Entradas que necesita", "Pasos", "Reglas y restricciones",
              "Cómo verificar el resultado", "Errores conocidos y correcciones", "Origen")
@@ -75,7 +75,7 @@ def _load(library: Path) -> JsonObject:
 def _target(library: Path, name: str) -> Path:
     folder = library / skills._skill_name(name)
     path = folder / "SKILL.md"
-    if any(p.is_symlink() or p.is_junction() for p in (library, folder, path)):
+    if any(_is_symlink_or_reparse(p) for p in (library, folder, path)):
         raise ValueError("La ruta de la habilidad no admite enlaces")
     return path.resolve()
 

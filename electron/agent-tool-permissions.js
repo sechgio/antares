@@ -33,6 +33,7 @@ const NEVER_AUTO_APPROVE = new Set([
   ...DESKTOP_ACTION_TOOLS,
 ]);
 
+const INTERNAL_PLAN_TOOLS = new Set(['task_plan', 'task_report', 'status_set', 'task_reflect']);
 const LEVELS = ['always_allow', 'auto_review', 'needs_approval', 'blocked'];
 const CHANNEL_LEVEL = { allow: 'always_allow', ask: 'needs_approval', deny: 'blocked' };
 const SENSITIVE =
@@ -82,7 +83,10 @@ function sensitiveArgs(args, depth = 0) {
 }
 
 function requiresManual(spec, channel, args) {
-  if (NEVER_AUTO_APPROVE.has(spec.name) || MANUAL_CHANNELS.has(channel)) return true;
+  if (NEVER_AUTO_APPROVE.has(spec.name)) return true;
+  const internalPlan =
+    channel === 'other' && spec.module === 'plan' && !spec.gated && INTERNAL_PLAN_TOOLS.has(spec.name);
+  if (MANUAL_CHANNELS.has(channel) && !internalPlan) return true;
   return sensitiveName(spec.name) || sensitiveName(spec.mcp_tool) || sensitiveArgs(args);
 }
 

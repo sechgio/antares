@@ -46,6 +46,19 @@ test('el mínimo de seguridad resiste overrides, full y metadatos engañosos', (
   }
 });
 
+test('el plan y el informe de rutina conservan los permisos explícitos', () => {
+  for (const name of ['task_plan', 'task_report', 'status_set', 'task_reflect']) {
+    const spec = { name, module: 'plan', gated: false };
+    assert.equal(resolvePermission(spec, {}).level, 'always_allow', name);
+    for (const level of ['needs_approval', 'blocked']) {
+      const tool_rules = [{ scope: 'tool', target: name, level }];
+      assert.equal(resolvePermission(spec, { tool_rules }).level, level, name);
+    }
+    assert.equal(resolvePermission({ ...spec, gated: true }, {}).manual, true, name);
+  }
+  assert.equal(resolvePermission({ name: 'unknown', module: 'plan', gated: false }, {}).manual, true);
+});
+
 test('la regla de conector queda aislada y los parámetros sensibles requieren aprobación', () => {
   const session = { tool_rules: [{ scope: 'module', target: 'mcp:one', level: 'always_allow' }] };
   const spec = { name: 'mcp2__one__update', gated: true, mcp_server_id: 'one' };
