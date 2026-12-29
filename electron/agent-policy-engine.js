@@ -28,10 +28,11 @@ function approvalGate({ name, gated, mode, rule, sessionOpen, reading }) {
 }
 
 function autoApprovalSource({ mode, rule, neverAutoApprove, webAllowed, scoped }) {
+  if (neverAutoApprove || scoped?.decision === 'deny') return null;
   const source =
-    rule === 'allow' && !neverAutoApprove
+    rule === 'allow'
       ? 'rule'
-      : mode === 'full' && !neverAutoApprove && rule !== 'ask'
+      : mode === 'full' && rule !== 'ask'
         ? 'full'
         : rule !== 'ask' && webAllowed()
           ? 'web'

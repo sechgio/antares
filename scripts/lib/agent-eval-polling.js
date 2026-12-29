@@ -33,6 +33,10 @@ async function sendAndWait(handlers, sessionId, prompt, timeoutMs, task, attachm
     if (!status.compacting) {
       routine = await routineStatus(handlers, sessionId, routineId, routine);
       if (status.last_error) {
+        if (status.running) {
+          await delay(POLL_INTERVAL_MS);
+          continue;
+        }
         outcome = 'error';
         break;
       }

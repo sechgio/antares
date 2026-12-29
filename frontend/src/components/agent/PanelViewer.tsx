@@ -24,7 +24,7 @@ type ViewerProps = { title: string; icon: LucideIcon; actions?: ReactNode; onClo
 export function PanelViewer({ title, icon: Icon, actions, onClose, children }: ViewerProps) {
   const titleId = useId();
   return (
-    <DialogSurface portal onClose={onClose} labelledBy={titleId} className="agent-panel-viewer">
+    <DialogSurface portal instant onClose={onClose} labelledBy={titleId} className="agent-panel-viewer">
       <header className="agent-panel-viewer__bar">
         <PanelTool icon={X} size={16} label="Cerrar vista completa" title="Cerrar (Esc)" onClick={onClose} />
         <p id={titleId} className="agent-panel-viewer__title">

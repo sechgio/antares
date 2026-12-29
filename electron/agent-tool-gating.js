@@ -15,6 +15,7 @@ const {
   LIMIT_NOTE,
   turnState,
   callSignature,
+  notePermission,
 } = require('./agent-turn-state');
 
 const MAX_REPEATS = 3;
@@ -23,33 +24,7 @@ const MAX_RECOVERABLE_FAILURES = 6;
 
 const requiredSkills = new Map();
 
-const UI_ACTION_TOOLS = new Set([
-  'cua_click',
-  'cua_drag',
-  'cua_scroll',
-  'cua_type_text',
-  'cua_press_key',
-  'cua_hotkey',
-  'cua_set_value',
-  'cua_invoke_menu',
-  'cua_bring_to_front',
-]);
-const DESKTOP_ACTION_TOOLS = new Set([
-  'desktop_click',
-  'desktop_type',
-  'desktop_key',
-  'desktop_scroll',
-  'desktop_launch',
-  'desktop_focus',
-]);
-const NEVER_AUTO_APPROVE = new Set([
-  'mail_send',
-  'slack_post',
-  'cua_launch_app',
-  'skill_create',
-  ...UI_ACTION_TOOLS,
-  ...DESKTOP_ACTION_TOOLS,
-]);
+const { UI_ACTION_TOOLS, DESKTOP_ACTION_TOOLS, NEVER_AUTO_APPROVE, resolvePermission } = require('./agent-tool-permissions');
 const UNATTENDED_ACTION_TOOLS = new Set(['cua_launch_app', ...UI_ACTION_TOOLS]);
 const MAX_UNATTENDED_ACTIONS = 25;
 
@@ -344,30 +319,31 @@ async function guardToolPolicy(admitted, api, context) {
       return gateBlock({ block: `Herramienta deshabilitada en esta conversación: ${enabledName}` });
     }
   }
-  const mode = session.permission_mode || 'auto';
-  const rules = { ...shared.globalRules, ...(session.approval_rules || {}) };
-  const channel = spec.channel || channelFor(call.name, spec.module);
-  const rule = rules[channel];
-  const decision = initialToolDecision(call, spec, mode, rule);
+  const permission = resolvePermission(spec, session, shared.globalRules, call.arguments, webSessionOpen(call));
+  const { mode, channel, level, source } = permission;
+  const record = (decision, reason) => notePermission(api, call.name, permission, decision, reason);
+  if (level === 'blocked') {
+    record('deny', 'Bloqueo explícito');
+    const target = source === 'channel' ? `el canal «${channelLabel(channel)}»` : `la herramienta «${call.name}»`;
+    return gateBlock({ block: `El usuario bloqueó ${target} en esta conversación. No repitas esta acción.` });
+  }
   const scopedRules = scopedRulesFor(session);
   const mcpIdentity =
     typeof spec.mcp_server === 'string'
       ? { mcp_server: spec.mcp_server, mcp_tool: spec.mcp_tool, mcp_server_id: spec.mcp_server_id }
       : null;
-  if (scopedRules.length) {
-    const early = policyEngine.evaluateScoped(
-      scopedRules,
-      policyEngine.extractTargets(call.name, call.arguments || {}, mcpIdentity || undefined),
-    );
-    if (early && early.decision === 'deny') return gateBlock(scopedDenyBlock(early));
+  const early = scopedRules.length && policyEngine.evaluateScoped(
+    scopedRules,
+    policyEngine.extractTargets(call.name, call.arguments || {}, mcpIdentity || undefined),
+  );
+  if (early?.decision === 'deny') {
+    record('deny', 'Bloqueo por alcance');
+    return gateBlock(scopedDenyBlock(early));
   }
-  if (decision === 'allow') return { allow: true };
-  if (decision === 'deny') {
-    return gateBlock({
-      block:
-        `El usuario bloqueó el canal «${channelLabel(channel)}» en esta conversación. ` +
-        'No repitas esta acción: pide permiso, cambia la regla en Permisos o propone otra vía.',
-    });
+  if (permission.direct && level === 'always_allow' && early?.decision !== 'ask' &&
+      !(spec.kind === 'native' && scopedRules.length)) {
+    record('allow', 'Operación permitida sin aprobación adicional');
+    return { allow: true };
   }
   const unattendedApps = await unattendedAllowlist(api, context, mode, spec);
   if (unattendedApps && DESKTOP_ACTION_TOOLS.has(call.name)) {
@@ -388,26 +364,25 @@ async function guardToolPolicy(admitted, api, context) {
       });
     }
   }
-  return { mode, rule, channel, scopedRules, mcpIdentity, unattendedApps };
+  return { ...permission, scopedRules, mcpIdentity, unattendedApps, record };
 }
 
 function initialToolDecision(call, spec, mode, rule) {
-  const reading = spec.name === 'task_schedule' && (call.arguments || {}).action === 'list';
-  const sessionOpen = webSessionOpen(call);
-  const decision = policyEngine.approvalGate({ name: call.name, gated: spec.gated, mode, rule, sessionOpen, reading });
-  if (decision === 'allow') return 'allow';
-  return decision === 'block' ? 'deny' : null;
+  const channel = spec.channel || channelFor(call.name, spec.module);
+  const policy = resolvePermission({ ...spec, name: call.name }, { permission_mode: mode },
+    { [channel]: rule }, call.arguments, webSessionOpen(call));
+  if (policy.level === 'blocked') return 'deny';
+  return policy.direct && policy.level === 'always_allow' ? 'allow' : null;
 }
 
 function referencePolicyAllows(session, name, spec, target) {
-  const channel = spec.channel || channelFor(name, spec.module);
-  const rule = { ...shared.globalRules, ...session.approval_rules }[channel];
-  if (rule === 'deny' || rule === 'ask') return false;
+  const permission = resolvePermission({ ...spec, name }, session, shared.globalRules);
+  if (!['always_allow', 'auto_review'].includes(permission.level)) return false;
   const args = { path: target };
   const scoped = policyEngine.evaluateScoped(scopedRulesFor(session), policyEngine.extractTargets(name, args));
   return (
     (!scoped || scoped.decision === 'allow') &&
-    initialToolDecision({ name, arguments: args }, spec, session.permission_mode || 'auto', rule) === 'allow'
+    permission.direct
   );
 }
 

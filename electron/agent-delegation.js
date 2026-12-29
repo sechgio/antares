@@ -62,6 +62,7 @@ const DELEGATE_TOOL = {
       task: { type: 'string', minLength: 1, maxLength: 4000 },
       step_id: { type: 'string', description: 'ID del paso asignado en el plan principal, si existe' },
       exclude_tools: { type: 'array', items: { type: 'string' }, description: 'Herramientas que el hijo no debe usar' },
+      output_schema: { type: 'object', description: 'JSON Schema para la respuesta final' },
       done_when: {
         type: 'string',
         maxLength: DONE_WHEN_MAX,
@@ -158,7 +159,7 @@ function selectChildTools(enabled, allows, excluded, visible) {
     ...readable.filter((tool) => visible.references.length && tool.name === 'file_read'), TASK_REPORT_TOOL,
   ];
   return [
-    ...readable.filter((tool) => !tool.name.startsWith('memory_') && tool.name !== 'procedure_learn'),
+    ...readable.filter((tool) => !tool.name.startsWith('memory_') && !['procedure_learn', 'skill_create'].includes(tool.name)),
     WAKE_TOOL, PROGRESS_NOTE_TOOL, require('./agent-rooms').TOOL, TASK_REPORT_TOOL,
     ...require('./agent-work').DELEGATED_TOOLS.filter(permitted),
   ];
@@ -171,7 +172,7 @@ async function resumeDelegation({
   resumeId,
   sessionId,
   parent,
-  doneWhen,
+  criteria,
   continuation,
   api,
   stepId,
@@ -217,7 +218,7 @@ async function resumeDelegation({
       status: 'pending',
       round: (Number(current.delegation.round) || 0) + 1,
       ...lineage,
-      ...(doneWhen ? { done_when: doneWhen } : {}),
+      ...criteria,
       ...(next ? { continuation: next } : {}),
     };
     delete current.delegation.started_at;
@@ -226,6 +227,7 @@ async function resumeDelegation({
     delete current.delegation.result_request;
     delete current.delegation.completion;
     delete current.delegation.report;
+    delete current.delegation.artifact_review;
     delete current.delegation.inline_waits;
     delete current.delegation.cancelled_at;
     delete current.delegation.cancelled_reason;
@@ -269,10 +271,7 @@ async function delegate(profile, args, sessionId, api, context, visible) {
     throw validation('exclude_tools debe ser una lista de nombres de herramienta');
   }
   const excluded = new Set(rawExclude || []);
-  if (args.done_when !== undefined && (typeof args.done_when !== 'string' || args.done_when.length > DONE_WHEN_MAX)) {
-    throw validation(`done_when debe ser un texto de hasta ${DONE_WHEN_MAX} caracteres`);
-  }
-  const doneWhen = typeof args.done_when === 'string' ? args.done_when.trim() : '';
+  const criteria = require('./agent-artifact-verification').criteriaFor(args, DONE_WHEN_MAX);
   const continuation = continuationConfig(args);
   if (args.fork !== undefined && typeof args.fork !== 'boolean') throw validation('fork debe ser verdadero o falso');
   if (args.resume !== undefined && (typeof args.resume !== 'string' || !args.resume.trim())) {
@@ -283,7 +282,7 @@ async function delegate(profile, args, sessionId, api, context, visible) {
   if (args.step_id !== undefined) await validateStep(sessionId, stepId, visible);
   if (resumeId && args.fork === true) throw validation('resume ya conserva el contexto; no lo combines con fork');
   if (resumeId) {
-    return resumeDelegation({ profile, role, task, resumeId, sessionId, parent, doneWhen, continuation, api, stepId });
+    return resumeDelegation({ profile, role, task, resumeId, sessionId, parent, criteria, continuation, api, stepId });
   }
   const parentDepth = parent.delegation ? Number(parent.delegation.depth ?? MAX_DELEGATION_DEPTH) : 0;
   const depth = parentDepth + 1;
@@ -367,7 +366,7 @@ async function delegate(profile, args, sessionId, api, context, visible) {
             ...lineage,
             ...(stepId ? { step_id: stepId } : {}),
             ...(hookContext ? { hook_context: hookContext } : {}),
-            ...(doneWhen ? { done_when: doneWhen } : {}),
+            ...criteria,
             ...assignment,
             ...grouping,
             ...(continuation ? { continuation } : {}),
@@ -468,6 +467,7 @@ function delegationBrief(job, sharedPlan = '') {
       : '',
     sharedPlan,
     job.step_id ? `Tu paso asignado es «${quoted(job.step_id, 64)}».` : '',
+    require('./agent-artifact-verification').schemaInstruction(job),
     job.done_when ? `Se da por terminado cuando: «${job.done_when}». Comprueba ese criterio antes de responder.` : '',
     job.round
       ? 'Esta es una continuación del encargo en esta misma conversación: retoma lo que ya hiciste y no repitas ' +

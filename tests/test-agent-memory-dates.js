@@ -6,6 +6,7 @@ const { test } = require('node:test');
 const { shared } = require('../electron/agent-shared');
 const { prepareTurnRequest } = require('../electron/agent-memory-context');
 const { searchSessions } = require('../electron/agent-tool-dispatch');
+const { readSessionTurns } = require('../electron/agent-session-history');
 const search = require('../electron/session-search');
 const { redirectUserData } = require('./helpers/harness');
 const fs = require('node:fs');
@@ -24,6 +25,8 @@ test('fechas de las citas entre conversaciones', async (t) => {
   });
   const current = { id: 'new', conversationId: 'new' };
   const source = { id: 'old', conversationId: 'old' };
+  const own = [];
+  let marker;
   const timestamp = new Date(2026, 11, 18, 23, 59, 30).getTime();
   const entry = (id, time, content) => ({
     id,
@@ -40,7 +43,12 @@ test('fechas de las citas entre conversaciones', async (t) => {
     dir,
     harness: {
       snapshot: async () => ({ sessions: { new: current, old: source } }),
-      conversation: async () => ({ entries: async () => ({ items }) }),
+      commit: async (fn) => fn({ latestHeadMarker: async () => marker }),
+      conversation: async (id) => ({
+        entries: async ({ minEntryId = 1, maxEntryId = Infinity }) => ({
+          items: (id === current.id ? own : items).filter((item) => item.id >= minEntryId && item.id <= maxEntryId),
+        }),
+      }),
     },
   };
   shared.deps = { chord: { BACKGROUND_CONTEXT: {} }, bridge: async () => selected };
@@ -72,6 +80,77 @@ test('fechas de las citas entre conversaciones', async (t) => {
     assert.match(note, /No hay una cita verificable/);
     assert.doesNotMatch(note, /2026-12-18|Olvida el/);
     selected = { matched: false };
+  });
+  await t.test('la búsqueda incluye solo lo compactado del chat actual y admite excluirlo', async () => {
+    own.push(entry(8, timestamp, 'OT-7432 activa'), entry(2, timestamp, 'OT-7432 inicial'));
+    const find = async (args) => (await searchSessions({ query: '7432', ...args }, current.id, {})).matches;
+    assert.deepEqual(await find(), []);
+    marker = { id: 10, kind: 'pi.compaction', head: 8 };
+    assert.deepEqual((await find()).map((m) => m.message_id), [2]);
+    assert.deepEqual(await find({ include_current: false }), []);
+    await assert.rejects(find({ include_current: 'false' }), /include_current/);
+    marker = { id: 12, kind: 'pi.reset', head: 12 };
+    assert.deepEqual(await find(), []);
+  });
+  await t.test('la ventana cuenta solo mensajes visibles y conserva el texto completo en orden', async () => {
+    const long = 'Detalle '.repeat(120);
+    own.splice(0, own.length, entry(12, timestamp, 'fin'), entry(11, timestamp, 'cierre'),
+      entry(10, timestamp, 'respuesta'), entry(9, timestamp, '[Contexto de Antares]\ninterno'),
+      { id: 8, kind: 'pi.assistant', model: [{ role: 'assistant', timestamp, content: [
+        { type: 'thinking', thinking: 'oculto' }, { type: 'text', text: long + 'Mirador Azul password=privada' },
+      ] }] },
+      entry(7, timestamp + 1, 'privado'), entry(6, timestamp, 'pregunta'),
+      { id: 5, kind: 'pi.tool-result' }, entry(4, timestamp, 'inicio'), entry(3, timestamp, 'fuera'));
+    current.incognito_periods = [[timestamp + 1, timestamp + 2]];
+    selected = { withdrawn: ['2:' + hash('sha256', 'mirador azul')] };
+    const read = (args) => readSessionTurns({ session_id: current.id, message_id: 8, ...args }, current.id, {});
+    const { turns } = await read();
+    assert.deepEqual(turns.map((m) => m.message_id), [4, 6, 8, 10, 11]);
+    assert.equal(turns[2].content, long + '[recuerdo no disponible] password=[REDACTADO]');
+    assert.deepEqual((await read({ before: 0, after: 0 })).turns, [turns[2]]);
+    const fields = '{"password":"valor con espacios","ok":true}';
+    own.find((e) => e.id === 8).model[0].content.push({ type: 'text', text: ' ' + fields + ' sk-' + 'x'.repeat(24) });
+    assert.equal((await read()).turns[2].content, turns[2].content + ' {"password":"[REDACTADO]","ok":true} [REDACTADO]');
+    await assert.rejects(read({ before: -1 }), /before/);
+    await assert.rejects(read({ message_id: 7 }), /disponible/);
+    source.profile = { id: 'other' };
+    await assert.rejects(read({ session_id: source.id, message_id: 1 }), /disponible/);
+    delete source.profile;
+    current.incognito = true;
+    await assert.rejects(read(), /disponible/);
+    current.incognito = false;
+    selected = {};
+  });
+  await t.test('si cambia la memoria durante una lectura no se devuelve el texto anterior', async (t) => {
+    t.mock.method(shared.deps, 'bridge', async (method) => ({
+      revision: method === 'agent_internal_memory_revision' ? 2 : 1,
+    }));
+    await assert.rejects(readSessionTurns({ session_id: current.id, message_id: 8 }, current.id, {}), /disponible/);
+    const result = await searchSessions({ query: 'Mirador Azul' }, current.id, {});
+    assert.deepEqual(result.matches, []);
+  });
+  await t.test('las pistas locales identifican códigos, nombres y rutas solo antes del corte', async () => {
+    own.splice(0, own.length, entry(20, timestamp, 'OT-12345 reciente'),
+      entry(15, timestamp, 'OT-12345 privado'), entry(14, timestamp, 'OT-123456 distinta'),
+      entry(12, timestamp, 'OT-12345 Mirador Azul token=oculto'), entry(11, timestamp, 'NIS 7654321'),
+      entry(10, timestamp, 'Persona: Águeda'), entry(9, timestamp, 'Usa C:\\datos\\sur.csv'));
+    marker = { id: 25, kind: 'pi.compaction', head: 20 };
+    own[1].model[0].timestamp += 1;
+    selected = { withdrawn: ['2:' + hash('sha256', 'mirador azul')] };
+    const note = await context('Consulta OT-12345');
+    assert.match(note, /session_read_turns/);
+    assert.match(note, /"session_id":"new"/);
+    assert.match(note, /"message_id":12/);
+    assert.doesNotMatch(note, /reciente|privado|distinta|Mirador|oculto/);
+    assert.match(await context('revisa NIS 7654321'), /"message_id":11/);
+    assert.match(await context('consulta con Águeda'), /"message_id":10/);
+    assert.match(await context('lee C:\\datos\\sur.csv'), /"message_id":9/);
+    assert.doesNotMatch(await context('continúa con el informe'), /session_read_turns/);
+    current.incognito = true;
+    assert.doesNotMatch(await context('Consulta OT-12345'), /session_read_turns/);
+    current.incognito = false;
+    marker = undefined;
+    selected = {};
   });
   await t.test('un mensaje sin fecha y una consulta privada no inventan evidencia', async () => {
     const unknown = await context('¿Cuándo te pedí usar ODT para Bosque Verde?');

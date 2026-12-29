@@ -128,8 +128,8 @@ def run(name: str, args: JsonObject, store: AgentStore, session_id: str, token: 
         return {"artifacts": store.artifacts_for(session_id)}
     if name == "images_show":
         return artifacts.show_images(store, session_id, args)
-    if name == "page_create":
-        return pages.create(args, store, session_id)
+    if name in {"page_create", "living_ui_render"}:
+        return pages.create(args, store, session_id, living=name == "living_ui_render")
     if name in _DESIGN_TOOLS:
         return _run_design(name, args, store, session_id)
     if name == "panel_show":

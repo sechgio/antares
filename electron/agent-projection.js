@@ -242,6 +242,9 @@ function applyEvent(convId, event) {
     case 'run_end':
       timing.clearThinkingSpans(convId);
       releaseTurnResources(convId, event.inputs);
+      require('./agent-checkpoint').endTurn(convId, event.inputs);
+      require('./agent-skill-usage').finish(shared.turns.get(convId));
+      require('./agent-auto-continue').reportTurn(shared.turns.get(convId));
       delete live.run;
       delete live.generation;
       live.tools = [];
@@ -432,8 +435,24 @@ function userAttachmentsOf(message) {
   const context = message.content.findLast(
     (block) => block && block.type === 'text' && String(block.text || '').startsWith(shared.CONTEXT_MARKER),
   );
+  return attachmentsOfContext(context);
+}
+
+function attachmentReadPaths(files) {
+  const paths = new Map();
+  for (const file of files) {
+    if (file.folder || !require('path').isAbsolute(file.path)) return null;
+    const ref = 'adj:' + require('crypto').createHash('sha256').update(file.path).digest('base64url').slice(0, 8);
+    if (paths.has(ref)) return null;
+    paths.set(ref, file.path);
+  }
+  return paths;
+}
+
+function attachmentsOfContext(context) {
+  if (context?.type !== 'text' || !context.text?.startsWith(shared.CONTEXT_MARKER)) return [];
   const marker = `\n${shared.ATTACHMENTS_MARKER}\n`;
-  const start = context?.text.lastIndexOf(marker) ?? -1;
+  const start = context.text.lastIndexOf(marker);
   if (start < 0) return [];
   try {
     const items = JSON.parse(context.text.slice(start + marker.length));
@@ -680,17 +699,18 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
     compactions: 0,
   };
   let lastUsageMessage;
+  let attachments = [];
   for (const entry of entries) {
     const msg = entry.model && entry.model[0];
     if (entry.kind === 'pi.compaction') usage.compactions += 1;
     if (entry.kind === 'pi.assistant' && msg && msg.usage) {
       lastUsageMessage = msg;
-      usage.context = contextTokens(msg.usage);
+      usage.context = contextTokens(msg.antaresContextUsage ?? msg.usage);
     }
     if (entry.kind === 'pi.user') {
       if (textOf(msg).startsWith(shared.CHECK_MARKER)) continue;
       const content = userTextOf(msg);
-      const attachments = userAttachmentsOf(msg);
+      attachments = userAttachmentsOf(msg);
       if (content || attachments.length)
         messages.push({
           role: 'user',
@@ -751,9 +771,14 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
       const content = textOf(msg);
       const unansweredError = msg.stopReason === 'error' && !content.trim();
       const calls = (msg.content || []).filter((block) => block && block.type === 'toolCall');
-      const tool_calls = calls.map((call) =>
-        projectCall(call, resultByCall, slotByCall, pendingByCall, effectByCall, entry, entry.id === liveRound),
-      );
+      const tool_calls = calls.map((call) => {
+        const projected = projectCall(call, resultByCall, slotByCall, pendingByCall, effectByCall, entry, entry.id === liveRound);
+        if (call.name === 'fs_read' && String(call.arguments?.path).startsWith('adj:')) {
+          const path = attachmentReadPaths(attachments)?.get(call.arguments.path);
+          if (path) projected.params = { ...projected.params, path };
+        }
+        return projected;
+      });
       const legacy = Array.isArray(entry.data && entry.data.tool_calls) ? entry.data.tool_calls : null;
       const reasoning = timing.reasoningOf(msg);
       const reasoningMs = timing.partialReasoningMs(convId, reasoning);
@@ -912,5 +937,7 @@ module.exports = {
   transcriptOrigin,
   allEntries,
   projectMessages,
+  attachmentsOfContext,
+  attachmentReadPaths,
   projectQueuedSteers,
 };

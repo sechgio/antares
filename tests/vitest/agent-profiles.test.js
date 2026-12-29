@@ -454,6 +454,8 @@ describe('integración con el arranque del agente', () => {
       if (method === 'agent_internal_provider')
         return { provider: params.provider, style: 'openai_chat', default_model: 'faux-2' };
       if (method === 'agent_internal_approvals_pending') return { approvals: [] };
+      if (method === 'agent_internal_approval_ensure' && ['skills_list', 'skills_read'].includes(params.method))
+        return require('../helpers/manual-approval')(params);
       if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [] };
       if (method === 'agent_internal_memory_revision') return { revision: 1 };
       if (method === 'agent_internal_memory_context') return { context: memoryContext(params) };

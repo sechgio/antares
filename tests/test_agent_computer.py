@@ -74,6 +74,68 @@ def test_workspace_write_read_edit_and_search_round_trip(store):
     assert listing["workspace"] == str(root) and [e["name"] for e in listing["entries"]] == ["notas"]
 
 
+def test_list_current_directory_reports_when_names_are_incomplete(store, monkeypatch):
+    root = store.drafts_dir("s1")
+    root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(computer_files, "_MAX_LIST", 1)
+    (root / "uno.txt").touch()
+    full = _run(store, "fs_list", path=".")
+    assert full["path"] == str(root) and full["truncated"] is False
+    (root / "dos.txt").touch()
+    partial = _run(store, "fs_list", path=".")
+    assert len(partial["entries"]) == 1 and partial["truncated"] is True
+
+
+def test_read_unique_document_requires_one_visible_file_at_workspace_root(store, tmp_path):
+    folder = tmp_path / "docs"
+    folder.mkdir()
+    store.add_grants("s1", [resource_grants.folder_record(str(folder), None)])
+    store.set_workspace("s1", str(folder))
+    (folder / ".privado.txt").write_text("oculto")
+    (folder / "otra").mkdir()
+    (folder / "otra" / "interno.txt").write_text("interno")
+    with pytest.raises(ValueError, match="No hay un archivo"):
+        _run(store, "fs_read", path="*.txt")
+    first = folder / "uno.TXT"
+    first.write_text("primera\nsegunda")
+    result = _run(store, "fs_read", path="*.txt", limit=1)
+    assert result["path"] == str(first) and result["content"] == "1\tprimera" and result["next_offset"] == 2
+    with pytest.raises(ValueError, match="ruta exacta"):
+        _run(store, "fs_read", path="*.txt", verify_content=True)
+    other = folder / "dos.txt"
+    other.write_text("otro")
+    with pytest.raises(ValueError, match="fs_list"):
+        _run(store, "fs_read", path="*.txt")
+    other.unlink()
+    assert _run(store, "fs_read", path="*.txt", offset=2)["content"] == "2\tsegunda"
+    store.set_workspace("s1", None)
+    with pytest.raises(ValueError, match="No hay un archivo"):
+        _run(store, "fs_read", path="*.txt")
+
+
+def test_unique_document_never_uses_a_partial_listing_or_a_directory(store, monkeypatch):
+    root = store.drafts_dir("s1")
+    (root / "datos.pdf").mkdir(parents=True)
+    with pytest.raises(ValueError, match="ruta exacta"):
+        _run(store, "fs_read", path="*.pdf")
+    (root / "datos.txt").write_text("texto")
+    monkeypatch.setattr(computer_files, "_MAX_LIST", 1)
+    with pytest.raises(ValueError, match="Carpeta extensa"):
+        _run(store, "fs_read", path="*.txt")
+
+
+def test_unique_document_checks_the_resolved_file_before_reading(store, monkeypatch):
+    root = store.drafts_dir("s1")
+    root.mkdir(parents=True)
+    target = root / "informe.txt"
+    target.write_text("privado")
+    realpath = computer_files.os.path.realpath
+    monkeypatch.setattr(computer_files.os.path, "realpath",
+                        lambda path: str(root.parent / "otro.txt") if path == target else realpath(path))
+    with pytest.raises(ValueError, match="enlaces"):
+        _run(store, "fs_read", path="*.txt")
+
+
 def test_write_and_targeted_read_prove_the_complete_file_bytes(store):
     import hashlib
 

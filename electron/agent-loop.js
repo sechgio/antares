@@ -9,7 +9,7 @@ const mcpProxy = require('./agent-mcp-proxy');
 const { resolvePortableProfile } = require('./agent-profiles');
 const { refreshAutonomy } = require('./agent-autonomy');
 const compaction = require('./agent-compaction');
-const { applySentNotices, requestNotices, withSentNotices } = require('./agent-turn-notices');
+const { applySentNotices, requestNotices, withSentNotices, statusReminder, STATUS_NOTICE } = require('./agent-turn-notices');
 const { trackSilentTurn } = require('./agent-turn-policy');
 const { sanitizeProviderError, loadModelRoute, beginModelAttempt } = require('./agent-provider-registry');
 const { createRequestFitter } = require('./agent-request-budget');
@@ -83,7 +83,7 @@ function planNextLabel(planNext) {
 function planReminderText(since, planNext, planned) {
   if (planned === false)
     return (
-      `Aviso de Antares: llevas ${since} pasos de herramienta sin plan. Si el encargo tiene varios pasos, ` +
+      `Aviso de Antares: llevas ${since} pasos de herramienta sin plan. Si quedan etapas dependientes, ` +
       'registra el plan interno con task_plan (un paso in_progress) antes de seguir.'
     );
   return (
@@ -110,6 +110,7 @@ function reminderTexts() {
     segmentNoticeText(MAX_TOOL_SEGMENTS - 1),
     planReminderText(MAX_TOOL_STEPS, next),
     discoveryReminderText(DISCOVERY_STEPS, next),
+    STATUS_NOTICE,
   ];
 }
 
@@ -132,7 +133,7 @@ async function refreshTools() {
       tools: registrations,
       hooks: [
         pi.hook(pi.ToolTask, {
-          beforeTool: checkToolBeforeExecution,
+          beforeTool: (call, api, context) => require('./agent-attention').beforeTool(call, api, context, checkToolBeforeExecution),
           afterTool: (call, result, api) => {
             const turn = turnState(api.conversationId);
             if (!turn.toolCallIds.has(call.id)) {
@@ -144,6 +145,7 @@ async function refreshTools() {
         pi.hook(pi.CompactionTask, { beforeCompact: compactionHook(compaction.beforeCompact, current) }),
         pi.hook(pi.GenerationTask, {
           beforeRequest: async ({ messages }, api, context) => {
+            delete turnState(api.conversationId).readPaths;
             const register = await beginModelAttempt(api, context);
             await compaction.releaseHeldTurn(api, context);
             const portableProfile = resolvePortableProfile(shared.state.portableProfiles, api.conversationId);
@@ -156,11 +158,13 @@ async function refreshTools() {
             const budget = await profileBudget(profile);
             if (budget?.exhausted)
               await pauseForBudget(api, context, budget.usdExhausted ? 'usd_budget' : 'token_budget');
-            await noteTurnStart(api, messages || [], sessionId, session);
-            restoreComputerChecks(turnState(api.conversationId), messages || []);
-            const markdown = refreshAutonomy(session, profile || portableProfile);
+            const history = messages || [];
+            await noteTurnStart(api, history, sessionId, session);
+            restoreComputerChecks(turnState(api.conversationId), history);
+            const activeProfile = profile || portableProfile;
+            const markdown = refreshAutonomy(session, activeProfile);
             const cleaned = withoutMemorySnapshots(messages.filter((message) => !message.antaresSuperseded));
-            const instructed = session?.delegation ? cleaned : withCurrentInstructions(cleaned, profile || portableProfile);
+            const instructed = session?.delegation ? cleaned : withCurrentInstructions(cleaned, activeProfile);
             const route = session?.profile ? await loadModelRoute(profile, rounds, api, context) : undefined;
             const { messages: prepared, redact } = await prepareTurnRequest(
               withAutonomyDocument(instructed, markdown),
@@ -168,10 +172,11 @@ async function refreshTools() {
               profile,
               context,
             );
-            const enriched = shared.state.automaticTools.has(sessionId)
-              ? require('./agent-prompt-budget').focusReadTools(prepared, shared.state.models.getModel(session.provider, session.model))
-              : prepared;
             const turn = shared.turns.get(api.conversationId);
+            const enriched = shared.state.automaticTools.has(sessionId)
+              ? require('./agent-prompt-budget').focusReadTools(prepared, shared.state.models.getModel(session.provider, session.model), turn)
+              : prepared;
+            const status = !session?.delegation && rounds < BUDGET_WARNING_STEPS && await statusReminder(enriched);
             withSentNotices(api.conversationId, enriched, function turnNotices(list) {
               if (rounds >= MAX_TOOL_STEPS) return appendToolNotice(list, FINAL_ROUND_NOTE);
               if (turn?.segmentRenewed) {
@@ -181,14 +186,16 @@ async function refreshTools() {
               const planned = planReminder(list, turn, rounds);
               const renews = turn && canRenewSegment(turn.segments, turn.segmentProgress, turn.workProgress);
               const warned = (!renews && budgetWarning(planned || list, rounds)) || planned;
-              return discoveryReminder(warned || list, turn) || warned;
+              return discoveryReminder(warned || list, turn) || warned || (status && appendToolNotice(list, status));
             });
             const notices = requestNotices(api.conversationId, redact);
             const present = (candidate) => {
-              const list = applySentNotices(envelopeToolResults(candidate), notices);
+              const list = applySentNotices(envelopeToolResults(require('./agent-attention').contextualize(candidate)), notices);
               return leadingSystem(list)?.messages || list;
             };
-            const prepare = await createRequestFitter(api.conversationId, enriched, present);
+            const fit = await createRequestFitter(api.conversationId, enriched, present);
+            const fitted = require('./agent-checkpoint').capture(fit, api, session, profile, turn);
+            const prepare = require('./agent-auto-continue').capture(fitted, api, context, profile, turn, session);
             register({
               route, prepare, delegated: Boolean(session?.delegation), conversationId: api.conversationId,
               pendingSteer: session?.delegation ? undefined : () => hasQueuedSteer(api, context, pi.InboxDoc),
@@ -201,6 +208,7 @@ async function refreshTools() {
             try {
               const sessionId = await sessionForConversation(api.conversationId, api, context);
               const session = (await sessions())[sessionId];
+              await require('./agent-auto-continue').resume(message, api);
               await applyQueuedSteer(message, session, api, context, pi.InboxDoc);
               await recordProfileUsage(session, message);
               if (message.antaresSuperseded) return;
@@ -214,6 +222,8 @@ async function refreshTools() {
                 message.content.push({ type: 'text', text: message.errorMessage });
               }
               await pauseUnfinishedAtLimit(message, turn, api, context);
+              require('./agent-skill-usage').answer(turn, message);
+              require('./agent-checkpoint').answered(api.conversationId, message);
               if (message.errorMessage) message.errorMessage = sanitizeProviderError(message.errorMessage);
               await recordSessionError(session, message);
             } finally {
@@ -396,6 +406,13 @@ async function finishAnswer(answer, api, context) {
 }
 
 async function checkToolBeforeExecution(call, api, context) {
+  if (call.name === 'fs_read' && typeof call.arguments?.path === 'string' && call.arguments.path.startsWith('adj:')) {
+    const path = shared.turns.get(api.conversationId)?.readPaths?.get(call.arguments.path);
+    if (!path || call.arguments.verify_content) return { block: 'Para esta lectura usa la ruta completa autorizada del archivo.' };
+    const args = { ...call.arguments, path };
+    const decision = await beforeTool({ ...call, arguments: args }, api, context);
+    return decision ?? { arguments: args };
+  }
   if (call.name !== 'fs_write' && call.name !== 'fs_edit') return beforeTool(call, api, context);
   const turn = turnState(api.conversationId);
   if (needsWriteObservation(turn, call.arguments)) {

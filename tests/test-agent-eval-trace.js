@@ -266,6 +266,21 @@ const cases = {
     assert.equal(result.outcome, 'incomplete');
     assert.equal(finalAssistant(result.messages, 0)?.content, resumeNotice);
   },
+  'un error transitorio no adelanta la siguiente tarea mientras el motor reintenta': async () => {
+    for (const recovered of [true, false]) {
+      let sends = 0;
+      let reads = 0;
+      const handlers = {
+        agent_message_send: async () => { sends++; },
+        agent_turn_status: async () => ({ running: ++reads === 1, last_error: reads === 1 || !recovered ? '429' : null }),
+        agent_messages_list: async () => ({ running: reads === 1, messages: recovered ? [assistantMsg('4', Date.now())] : [] }),
+      };
+      const result = await sendAndWait(handlers, 'session', directTask.prompt, 2_000, directTask, []);
+      assert.equal(result.outcome, recovered ? 'completed' : 'error');
+      assert.equal(reads, 2);
+      assert.equal(sends, 1);
+    }
+  },
   'la evaluación reconsulta durante la contrapresión del backend y propaga otros errores': async () => {
     const busy = Object.assign(new Error('IPC pending request capacity exceeded'), {
       details: { reason: 'ipc_stdin_backpressure' },
@@ -401,6 +416,17 @@ const cases = {
         const task = require(${fixture}).find(task => task.id === 'informe_plan');
         task.mock[1][1].steps[1].status = 'in_progress';
         task.mock.push(task.mock.at(-1));
+        const support = require(${JSON.stringify(require.resolve('../scripts/lib/agent-eval-support'))});
+        const original = support.withTaskTools;
+        support.withTaskTools = (...args) => {
+          const bridge = original(...args);
+          return async (method, params) => {
+            const result = await bridge(method, params);
+            if (method !== 'agent_internal_approval_ensure' || params.method !== 'task_plan') return result;
+            require('node:assert/strict').equal(result.approval.manual_only, true);
+            return bridge('agent_internal_approval_decide', { approval_id: result.approval.id, approve: true, source: 'manual' });
+          };
+        };
       `);
       const incomplete = run('incomplete', ['--require', preload], 'informe_plan');
       assert.equal(incomplete.result.status, 1, incomplete.result.stderr);

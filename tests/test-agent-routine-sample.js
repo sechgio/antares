@@ -25,6 +25,9 @@ test('la prueba por evento no escribe, no se encadena y no consume el evento rea
   const faux = fauxProvider();
   let askedToWrite = 0;
   const bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && params.method === 'task_report') {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method === 'agent_internal_tools')
       return {
         tools: [

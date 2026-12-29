@@ -210,7 +210,7 @@ export default function AgentComposerInput({
         aria-autocomplete="list"
         aria-label="Mensaje para el agente"
         aria-placeholder={placeholder}
-        data-placeholder={placeholder}
+        data-short-placeholder="Escribe…"
         data-empty={value.length === 0}
         title="Intro para enviar · Mayús+Intro para otra línea · @ para mencionar · / para usar una skill"
         className="agent-composer-input block w-full bg-transparent text-base leading-normal text-[var(--text-primary)]"

@@ -8,11 +8,11 @@ function interruptGeneration(conversationId) {
 
 async function hasQueuedSteer(api, context, InboxDoc) {
   const inbox = await api.snapshot(InboxDoc, api.conversationId, context);
-  return inbox?.items.some((item) => item.mode === 'steer') ?? false;
+  return inbox?.items.some((item) => item.mode === 'steer' && !require('./agent-attention').marked(item.content)) ?? false;
 }
 
 function supersedeResponse(message) {
-  message.content = [];
+  message.content = (message.content || []).filter((block) => block.type === 'text' && block.text);
   message.stopReason = 'stop';
   message.antaresSuperseded = true;
   delete message.errorMessage;
@@ -42,6 +42,7 @@ function steerableStream(model, options, request, openStream) {
   const interrupt = new AbortController();
   const signal = AbortSignal.any([options.signal, interrupt.signal]);
   let result;
+  let partial;
   return {
     result: async () => result,
     async *[Symbol.asyncIterator]() {
@@ -54,7 +55,9 @@ function steerableStream(model, options, request, openStream) {
         }
         const events = openStream({ ...options, signal });
         for await (const event of events) {
-          if (!interrupt.signal.aborted) yield event;
+          if (interrupt.signal.aborted) continue;
+          if (event.partial) partial = event.partial;
+          yield event;
         }
         result = await events.result();
       } catch (error) {
@@ -62,7 +65,8 @@ function steerableStream(model, options, request, openStream) {
       } finally {
         if (active.get(conversationId) === interrupt) active.delete(conversationId);
       }
-      if (interrupt.signal.aborted) result = supersedeResponse(result || unstartedResponse(model));
+      if (interrupt.signal.aborted)
+        result = supersedeResponse({ ...(result || unstartedResponse(model)), content: partial?.content });
     },
   };
 }

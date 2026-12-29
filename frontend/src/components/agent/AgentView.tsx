@@ -2,8 +2,8 @@
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { AgentDecisionTarget, AgentFilePreviewTarget, AgentInboxItem, AgentModelRef, AgentFileRule, AgentDecisionRule } from '../../api/agentApi';
-import { ArtifactPreviewContext, FileForwardContext, FilePreviewContext, type ArtifactPreviewTarget, type FilePreviewRequest } from './filePreviewContext';
+import type { AgentDecisionTarget, AgentFilePreviewTarget, AgentInboxItem, AgentModelRef, AgentToolRule, AgentFileRule, AgentDecisionRule } from '../../api/agentApi';
+import { ArtifactPreviewContext, FileForwardContext, FilePreviewContext, HtmlOpenContext, type ArtifactPreviewTarget, type FilePreviewRequest } from './filePreviewContext';
 import { MentionablesContext } from './agentMentions';
 import { PanelLeftClose, PanelLeftOpen, Settings2, X } from 'lucide-react';
 import {
@@ -47,13 +47,15 @@ import { AgentSidebar } from './AgentSidebar';
 import { AgentComposer } from './AgentComposer';
 import { AgentMessageQueue, AgentSendReceipts } from './AgentMessageQueue';
 import { AgentTranscript } from './AgentTranscript';
+import { LivingHost } from './LivingUiCard';
 import { AgentConversationHeader } from './AgentConversationHeader';
 import { forgetTranscript } from './transcriptCache';
 
 export { reuseMessages } from './agentMessageSnapshot';
 
 const AgentFilePreview = lazy(() => import('./AgentFilePreview'));
-const AgentBrowserPanel = lazy(() => import('./AgentBrowserPanel'));
+const loadBrowserPanel = () => import('./AgentBrowserPanel');
+const AgentBrowserPanel = lazy(loadBrowserPanel);
 const ScheduledTasksPanel = lazy(() => import('./ScheduledTasksPanel'));
 const BOT_PANEL_KEY = 'antares.agent.botPanel';
 type ConversationFilePreview = FilePreviewRequest<AgentFilePreviewTarget | ArtifactPreviewTarget> & { page?: number };
@@ -307,13 +309,15 @@ export default function AgentView({
   );
 
   const savePermissions = async (save: () => Promise<{ session: AgentSession }>) => {
-    if (permissionsBusy) return;
+    if (permissionsBusy) return false;
     setPermissionsBusy(true);
     try {
       const { session: updated } = await save();
       setSessions((list) => list.map((item) => (item.id === updated.id ? updated : item)));
+      return true;
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudieron guardar los permisos'), type: 'error' });
+      return false;
     } finally {
       setPermissionsBusy(false);
     }
@@ -321,6 +325,8 @@ export default function AgentView({
   const changePermissions = async (mode: AgentPermissionMode) => {
     if (sessionId) await savePermissions(() => agentApi.agentSessionPermissionsSet(sessionId, mode));
   };
+  const changeToolPermissions = (rules: AgentToolRule[]) =>
+    sessionId ? savePermissions(() => agentApi.agentToolRulesSet(sessionId, rules)) : Promise.resolve(false);
   const changeFilePermission = async (rule: AgentFileRule) => {
     if (session) {
       await savePermissions(() => agentApi.agentSessionRulesSet(session.id, { ...session.approval_rules, files: rule }));
@@ -655,6 +661,21 @@ export default function AgentView({
     },
     [sessionId],
   );
+  const openingHtml = useRef(new Set<string>());
+  const openHtml = useCallback(async (resource: string) => {
+    if (!sessionId || sessionId !== messagesSessionId) return;
+    const key = `${sessionId}\n${resource}`;
+    if (openingHtml.current.has(key)) return;
+    openingHtml.current.add(key);
+    try {
+      await Promise.all([agentApi.agentFileOpenHtml(sessionId, resource), loadBrowserPanel()]);
+      if (sessionIdRef.current === sessionId) setBrowserOpen(true);
+    } catch (err) {
+      addToast({ message: errorMessage(err, 'No se pudo abrir el HTML'), type: 'error' });
+    } finally {
+      openingHtml.current.delete(key);
+    }
+  }, [sessionId, messagesSessionId, sessionIdRef, addToast]);
   const previewArtifact = useCallback(
     (target: ArtifactPreviewTarget) => {
       if (sessionId) {
@@ -672,6 +693,7 @@ export default function AgentView({
   return (
     <MentionablesContext.Provider value={mentionables}>
     <FilePreviewContext.Provider value={previewResource}>
+    <HtmlOpenContext.Provider value={openHtml}>
     <ArtifactPreviewContext.Provider value={previewArtifact}>
     <FileForwardContext.Provider value={forwardResource}>
     <MessageReplyContext value={replyToMessage}>
@@ -732,6 +754,13 @@ export default function AgentView({
             showActions={!pinnedSessionId}
           />
 
+          <LivingHost.Provider value={{
+            saved: transcript.reloadVisibleMessages,
+            send: async (session, text) => {
+              if (session !== sessionIdRef.current || panelReplyBlocked()) throw new Error('Espera a que termine el turno para enviar.');
+              return queue.sendToSession({ session, text, requestId: crypto.randomUUID(), attachments: [], correction: false });
+            },
+          }}>
           <AgentTranscript
             transcript={transcript}
             admitting={queue.admitting}
@@ -773,6 +802,7 @@ export default function AgentView({
               })
             }
           />
+          </LivingHost.Provider>
           <div ref={observeDock} className="agent-composer-dock absolute inset-x-0 bottom-0 z-10 mx-auto w-full pb-3">
             {rooms.length > 0 && <RoomRoster rooms={rooms} />}
             {!compactTranscript && (
@@ -841,6 +871,7 @@ export default function AgentView({
               changeModel={changeModel}
               changePermissions={changePermissions}
               changeFilePermission={changeFilePermission}
+              changeToolPermissions={changeToolPermissions}
               changeReasoning={changeReasoning}
               selectingWorkspace={selectingWorkspace}
               selectWorkspace={selectWorkspace}
@@ -981,6 +1012,7 @@ export default function AgentView({
     </MessageReplyContext>
     </FileForwardContext.Provider>
     </ArtifactPreviewContext.Provider>
+    </HtmlOpenContext.Provider>
     </FilePreviewContext.Provider>
     </MentionablesContext.Provider>
   );

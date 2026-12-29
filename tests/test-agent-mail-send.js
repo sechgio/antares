@@ -169,8 +169,15 @@ async function main() {
       { type: 'input', requestId: 'schedule:test:1', content: 'Redacta y envía' },
       ctx(),
     );
+    assert.ok(await waitFor(() => approvals.size === 1));
+    const draft = approvals.get('approval-0');
+    assert.equal(draft.method, 'mail_draft');
+    assert.equal(draft.manual_only, true);
+    assert.equal(draft.status, 'pending');
+    assert.equal(sent.length, 0);
+    await handleAgentCall('agent_approve', { approval_id: draft.id });
     await scheduled.wait(ctx());
-    assert.equal(approvals.size, 0);
+    assert.deepEqual([...approvals.values()].map((a) => a.method), ['mail_draft']);
     assert.equal(sent.length, 0);
     assert.ok(raw, 'La rutina creó un borrador');
     const { messages } = await runtime.handlers.agent_messages_list({ session_id: bot.id });
@@ -180,16 +187,16 @@ async function main() {
 
     faux.setResponses([tool('mail_send', send), fauxAssistantMessage('Enviado')]);
     await runtime.handlers.agent_message_send({ session_id: bot.id, content: 'Envía el borrador' });
-    assert.ok(await waitFor(() => approvals.size === 1));
-    const first = approvals.get('approval-0');
+    assert.ok(await waitFor(() => approvals.size === 2));
+    const first = approvals.get('approval-1');
     assert.equal(first.status, 'pending');
     assert.equal(first.context.mail_draft.body, params.body);
     assert.equal(sent.length, 0);
     await assert.rejects(handleAgentCall('agent_approve', { approval_id: first.id, remember: true }), /individual/);
     raw = Buffer.from('To: ana@example.com\r\nSubject: Revisado\r\n\r\nNueva versión').toString('base64url');
     await handleAgentCall('agent_approve', { approval_id: first.id });
-    assert.ok(await waitFor(() => approvals.size === 2));
-    const next = approvals.get('approval-1');
+    assert.ok(await waitFor(() => approvals.size === 3));
+    const next = approvals.get('approval-2');
     assert.equal(first.status, 'expired');
     assert.equal(next.status, 'pending');
     assert.notEqual(next.context.mail_draft.sha256, first.context.mail_draft.sha256);
@@ -198,8 +205,10 @@ async function main() {
     assert.ok(await waitFor(() => sent.length === 1));
     assert.equal(sent[0].subject, 'Revisado');
     assert.match(sent[0].text, /Nueva versión/);
-    assert.ok(dialogDetails[1].includes(next.context.mail_draft.sha256));
-    assert.ok(dialogDetails[1].includes('Nueva versión'));
+    assert.equal(dialogDetails.length, 3);
+    assert.ok(dialogDetails[1].includes(first.context.mail_draft.sha256));
+    assert.ok(dialogDetails[2].includes(next.context.mail_draft.sha256));
+    assert.ok(dialogDetails[2].includes('Nueva versión'));
     console.log('Gmail y Outlook: revisión exacta, envío individual y bloqueo de rutinas verificados.');
   } finally {
     await runtime.shutdown();

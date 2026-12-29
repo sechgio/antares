@@ -16,15 +16,17 @@ function turnInput(message) {
 }
 
 function simpleFileRequest(text) {
-  return !/@|\b(?:no|sin)\s+(?:me\s+)?(?:leer|leas|revisar|revises|consultar|consultes|abrir|abras|listar|listes|enumerar|enumeres)\b/i.test(text) &&
-    !/\b(?:crea|genera|guarda|edita|modifica|escribe|elimina|borra|renombra|mueve|ejecuta|convierte|exporta|envía|firma|redacta|descarga|adjunta|web|https?|excel|correo|skill|powershell|terminal|shell|shell_run|shell_job_start|get-content|get-childitem|write|save|edit|delete|run|send)\b/i.test(text) &&
+  return !/[@$]|\b(?:no|sin)\s+(?:me\s+)?(?:leer|leas|revisar|revises|consultar|consultes|abrir|abras|listar|listes|enumerar|enumeres|cruzar|cruces)\b/i.test(text) &&
+    !/\b(?:crea|genera|guarda|edita|modifica|escribe|elimina|borra|renombra|mueve|ejecuta|convierte|exporta|envía|(?<!qu[eé] )firma|redacta|descarga|adjunta|web|https?|excel|correo|skill|powershell|terminal|shell|shell_run|shell_job_start|get-content|get-childitem|write|save|edit|delete|run|send)\b/i.test(text) &&
     !/\b(?:con|usa|utiliza)\s+(?:cat|dir|ls|type|\w+_\w+)\b/i.test(text);
 }
 
+const DOCUMENT_FORMAT = /\bel (pdf|txt|md|log|json|csv|docx)\b/i;
+
 function fileReadQuestion(text, fileAttached = false) {
-  const file = /(?:\bpdf|\.(?:txt|md|log|json|csv|docx))\b/i.test(text) ||
-    (fileAttached && /\b(?:archivo|documento|adjunto)\b/i.test(text));
-  return file && /\b(?:lee|revisa|consulta|extrae|dime|indica|identifica|read|extract)\b/i.test(text) &&
+  const file = /(?:\bpdf|\.(?:txt|md|log|json|csv|docx))\b/i.test(text) || DOCUMENT_FORMAT.test(text) ||
+    (fileAttached && /\b(?:archivo|documento|adjunto)s?\b/i.test(text));
+  return file && /\b(?:lee|revisa|consulta|cruza|extrae|dime|indica|identifica|read|extract)\b/i.test(text) &&
     simpleFileRequest(text);
 }
 
@@ -37,15 +39,29 @@ function pdfQuestion(text) {
   return /\bpdf\b/i.test(text) && fileReadQuestion(text);
 }
 
+function localReadTool(text, fileAttached = false) {
+  return fileListQuestion(text) ? 'fs_list' : fileReadQuestion(text, fileAttached) ? 'fs_read' : '';
+}
+
 function localReadHint(text, tools, fileAttached) {
-  const name = fileListQuestion(text) ? 'fs_list' : fileReadQuestion(text, fileAttached) ? 'fs_read' : '';
+  const name = localReadTool(text, fileAttached);
   if (!name) return '';
   const ready = tools.some((tool) => tool.name === name);
   if (!ready && !tools.some((tool) => tool.name === 'tools_load')) return '';
-  const action = name === 'fs_list' ? 'lista la carpeta' : 'lee el archivo';
-  const use = ready ? `Usa ${name} directamente y ${action}.` : `Carga ${name} con tools_load por nombre y ${action}.`;
-  return `${use} Para esta lectura usa las herramientas de archivos autorizados. Si falta acceso, pide adjuntar el recurso. ` +
-    'Si la lectura contiene los datos pedidos, responde con ellos sin abrir el archivo de nuevo.';
+  const format = ready && name === 'fs_read' && !fileAttached &&
+    !/[\\/]|\.\w+\b|\b(?:adjuntos?|verifica|comprueba)\b/i.test(text) &&
+    DOCUMENT_FORMAT.exec(text);
+  if (format) return `Usa fs_read directamente con path="*.${format[1].toLowerCase()}" si desconoces el nombre. ` +
+    'Solo lee una coincidencia única en la raíz del espacio de trabajo. Confirma que corresponde al pedido. ' +
+    'Si basta, transcribe literalmente la etiqueta y el valor juntos en una línea por campo pedido, sin abrir el archivo de nuevo.';
+  const use = ready ? `Usa ${name} directamente.` : `Carga ${name} con tools_load por nombre.`;
+  const together = ready && tools.some((tool) => tool.name === (name === 'fs_list' ? 'fs_read' : 'fs_list')) &&
+    /\b(?:lista|enumera|fotos|archivos|carpeta|directorio)\b/i.test(text) && /\.\w{1,6}\b/.test(text);
+  if (together) return 'Si necesitas ambas, llama a fs_list y fs_read en la misma ronda para las rutas conocidas. ' +
+    'Si basta, da cada resultado pedido una sola vez con los nombres exactos y su extensión, sin abrir el archivo de nuevo.';
+  if (name === 'fs_list') return use + ' Usa path="." para la carpeta activa. Avisa si se truncó.';
+  return use + (fileAttached ? ' Lee en paralelo los adjuntos independientes.' : '') +
+    ' Si basta la lectura, responde solo con los datos pedidos. Si falta alguno, cita la evidencia literal sin especular.';
 }
 
 function deliveryHint(text, tools, fileAttached = false) {
@@ -67,9 +83,22 @@ function deliveryHint(text, tools, fileAttached = false) {
   const local = localReadHint(text, tools, fileAttached);
   if (local) hints.push(local);
   if (/\b(?:en el chat|por el chat|aquí mismo)\b/i.test(text) && /\b(?:borrador|informe)\b/i.test(text)) {
-    hints.push('Entrega el texto en el chat. Omite la búsqueda de plantillas y la creación de archivos salvo petición expresa.');
+    const report = /\btask_plan\b/i.test(text) && /\b(?:lee|leer|lectura)\b/i.test(text) &&
+      !/\b(?:pasos|etapas)\s+(?:separad[oa]s|distint[oa]s)|\b(?:\d+|dos|tres|varios|varias) (?:pasos|etapas)\b|\b(?:no uses|sin) task_plan\b/i.test(text) &&
+      tools.some((tool) => tool.name === 'task_plan') && tools.some((tool) => tool.name === 'fs_read')
+      ? 'Para un paso de lectura y síntesis («Leer y redactar»), usa un único elemento en steps. ' +
+        'Con ruta conocida, ábrelo in_progress con task_plan y fs_read en la misma ronda. ' +
+        'Al terminar, márcalo done con evidencia en evidence (fuente y hallazgo) y entrega el texto completo en el mensaje final.'
+      : 'Entrega el texto completo en el mensaje final. Cita los hallazgos pedidos y sus límites relevantes según la fuente. ' +
+        'Menciona datos ausentes solo si afectan al resultado, sin inferir impedimentos.';
+    hints.push(report + ' Omite la búsqueda de plantillas y la creación de archivos salvo petición expresa.');
+  }
+  if (tools.some((tool) => tool.name === 'status_set')) {
+    hints.push('En cada ronda de trabajo con herramientas, incluye una sola llamada a status_set en paralelo con la acción inicial. ' +
+      'Al cambiar de etapa o descubrir nuevos datos, concreta el objetivo en gerundio. Di qué estás comprobando o preparando, sin rutas ni datos privados. ' +
+      'Si ya puedes responder, entrega la respuesta directamente. Nunca llames a status_set sola.');
   }
   return hints.join('\n');
 }
 
-module.exports = { turnInput, pdfQuestion, fileReadQuestion, deliveryHint };
+module.exports = { turnInput, pdfQuestion, fileReadQuestion, localReadTool, deliveryHint };

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLayer } from '../constants';
 import { createEmptyDocument } from '../types';
 import GeneratePanel from '../editor/GeneratePanel';
+import { api } from '../../../api';
 
 const canvasGet = vi.fn();
 const canvasList = vi.fn();
@@ -14,6 +15,7 @@ vi.mock('../../../api', () => ({
     spreadsheetParse: vi.fn(),
     dialogSave: vi.fn(),
     htmlToPdf: vi.fn(),
+    agentPrintersList: vi.fn(async () => ({ printers: [{ name: 'Local', default: true }] })),
   },
 }));
 
@@ -177,6 +179,24 @@ describe('GeneratePanel wizard', () => {
       },
       { timeout: 4000 },
     );
+  });
+
+  it('prepara la fila nueva aun si el lienzo todavía muestra la anterior', async () => {
+    const { container } = render(<GeneratePanel document={docWithLayers('Diseño actual', 'doc-design')} />);
+    fireEvent.change(container.querySelector('input[accept=".csv,.xlsx,.xls"]')!, {
+      target: { files: [new File(['ID,NIS\nA,REGISTRO-A\nB,REGISTRO-B'], 'datos.csv')] },
+    });
+    const button = screen.getByRole('button', { name: 'Imprimir' });
+    await screen.findByText('REGISTRO-A');
+    vi.mocked(api.htmlToPdf).mockRejectedValueOnce(new Error('Error de prueba del PDF'));
+    fireEvent.change(screen.getByLabelText('Seleccionar Fila'), { target: { value: '1' } });
+    fireEvent.click(button);
+    expect(await screen.findByText('Error de prueba del PDF')).toBeVisible();
+    const request = vi.mocked(api.htmlToPdf).mock.calls[0][0];
+    expect(request.html).toContain('REGISTRO-B');
+    expect(request.html).not.toContain('REGISTRO-A');
+    expect(request.return_base64).toBe(true);
+    expect(api.dialogSave).not.toHaveBeenCalled();
   });
 
   it('loads another canvas template without calling canvasGet for the design doc', async () => {

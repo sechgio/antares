@@ -1,8 +1,6 @@
 'use strict';
 
-const { initialToolDecision, NEVER_AUTO_APPROVE } = require('./agent-tool-gating');
-const { automaticApprovalSource } = require('./agent-tool-approval');
-const { channelFor } = require('./agent-channels');
+const { resolvePermission } = require('./agent-tool-permissions');
 const { shared } = require('./agent-shared');
 const { saveAutonomyDocument, removeAutonomyDocument } = require('./agent-profiles');
 
@@ -18,15 +16,20 @@ const EXAMPLES = [
   ['artifact_print', 'imprimir con canal bloqueado', 'deny'],
 ];
 
-function policyPreview(mode, specs, rules = {}) {
+function policyPreview(mode, specs, rules = {}, toolRules = []) {
   return EXAMPLES.flatMap(([name, example, override]) => {
     const spec = specs.get(name);
     if (!spec) return [];
-    const rule = override ?? rules[spec.channel || channelFor(name, spec.module)];
-    const initial = initialToolDecision({ name }, spec, mode, rule);
-    const auto = !initial && automaticApprovalSource(name, { mode, rule }, null, NEVER_AUTO_APPROVE, () => false);
-    return [{ name, example, decision: initial ?? (auto ? 'automatic' : 'ask') }];
+    const permission = resolvePermission(spec, { permission_mode: mode, tool_rules: toolRules }, rules);
+    const decision = override || previewDecision(permission);
+    return [{ name, example, decision }];
   });
+}
+
+function previewDecision({ level, direct }) {
+  if (level === 'blocked') return 'deny';
+  if (level === 'needs_approval') return 'ask';
+  return level === 'always_allow' && direct ? 'allow' : 'automatic';
 }
 
 function autonomyDocument(mode, rows, houseRules = '') {
@@ -64,7 +67,7 @@ function refreshAutonomy(session, profile) {
   if (!session?.profile || session.deleted || (!profile && !session.profile.portable)) return '';
   const mode = session.permission_mode || 'auto';
   const rules = { ...shared.globalRules, ...session.approval_rules };
-  const markdown = autonomyDocument(mode, policyPreview(mode, shared.toolSpecs, rules), profile?.house_rules);
+  const markdown = autonomyDocument(mode, policyPreview(mode, shared.toolSpecs, rules, session.tool_rules), profile?.house_rules);
   saveAutonomyDocument(shared.state.dir, session, markdown);
   return markdown;
 }

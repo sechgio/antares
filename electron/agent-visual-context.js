@@ -8,12 +8,13 @@ const VISUAL =
 const FOLLOW_UP =
   /\b(?:ajusta|agrega|a[ñn]ade|cambia|corrige|edita|pon(?:lo|le)|mejora|modifica|quita|reemplaza|actualiza|add|adjust|change|edit|remove|replace|update)\b/i;
 const INLINE_VISUAL = /^\s*```(?:openui(?:-edit)?|chart|mermaid|svg|html)\s*$/im;
+const LIVING_UI = /\b(?:living[ _-]ui(?:_render)?|mini[ -]?apps?|tarjetas? interactivas?|sliders?|deslizador(?:es)?)\b/i;
 
 function visualRequest(messages) {
   const active = messages.findLastIndex(turnInput);
   if (active < 0) return false;
   const text = turnInput(messages[active]);
-  if (VISUAL.test(text)) return true;
+  if (VISUAL.test(text) || LIVING_UI.test(text)) return true;
   if (!FOLLOW_UP.test(text)) return false;
 
   for (let i = active - 1; i >= 0; i--) {

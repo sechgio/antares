@@ -300,6 +300,7 @@ export function AgentTranscript({
       )}
       {session && artifactShelfOpen && (
         <ArtifactShelf
+          sessionId={session.id}
           artifacts={artifacts}
           onClose={() => setArtifactShelfOpen(false)}
           onJump={(id) => {
@@ -413,7 +414,7 @@ export function AgentTranscript({
               isBot={agentIdentity?.isBot}
               working
             />
-            <ActivityLabel text={admitting ? 'Enviando tu mensaje' : attention.text} />
+            <ActivityLabel key={attention.turnKey} text={admitting ? 'Enviando tu mensaje' : attention.text} />
           </div>
         )}
         {showHandoffs(transcript, showHero) && (

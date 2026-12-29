@@ -28,7 +28,7 @@ test('AUTONOMY.md coincide con los permisos base del catálogo y cabe en agentPr
   const expected = {
     ask: ['allow', 'allow', 'ask', 'ask', 'ask', 'ask', 'ask', 'deny', 'deny'],
     auto: ['allow', 'allow', 'allow', 'ask', 'ask', 'ask', 'ask', 'deny', 'deny'],
-    full: ['allow', 'allow', 'allow', 'automatic', 'automatic', 'ask', 'ask', 'deny', 'deny'],
+    full: ['allow', 'allow', 'allow', 'ask', 'automatic', 'ask', 'ask', 'deny', 'deny'],
   };
   for (const [mode, decisions] of Object.entries(expected)) {
     const rows = policyPreview(mode, byName);

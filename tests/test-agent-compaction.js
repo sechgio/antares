@@ -142,6 +142,9 @@ let fauxToolCall;
 function makeBridge() {
   const state = { approvals: new Map(), seq: 0, dispatches: [], dispatchCounts: {}, grants: [], results: {} };
   const bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && params.method === 'tools_load') {
+      return require('./helpers/manual-approval')(params);
+    }
     switch (method) {
       case 'agent_internal_activity':
         return { attention: {} };
@@ -398,12 +401,12 @@ async function hasCompaction(sessionId) {
   return (await allEntriesOf(sessionId)).some((entry) => entry.kind === 'pi.compaction');
 }
 
-async function seedHistory(sessionId) {
+async function seedHistory(sessionId, count = 6) {
   const { harness, ctx } = runtime._internal.state();
   const conv = await convOf(sessionId);
   await conv.configure({ tools: [], instructions: null }, ctx);
   await harness.commit(async (tx) => {
-    for (let index = 0; index < 6; index++) {
+    for (let index = 0; index < count; index++) {
       const reply = fauxAssistantMessage('a'.repeat(2000));
       const note = [
         'Registro 0'.padEnd(105, ' ') + 'error por verificar',
@@ -974,13 +977,13 @@ async function main() {
       await waitIdle(session_id);
     };
     script.allowConcurrentRequest();
-    await Promise.all([seedHistory(small), seedHistory(large)]);
+    await Promise.all([seedHistory(small, 9), seedHistory(large, 9)]);
     await Promise.all([send(small), send(large)]);
     const listing = await runtime.handlers.agent_messages_list({ session_id: small });
-    assert(listing.compaction_thresholds.compact === 5735 && listing.compaction_thresholds.warn > 0,
+    assert(listing.compaction_thresholds.compact === 4915 && listing.compaction_thresholds.warn > 0,
       'el aviso de 8k deja margen antes del umbral efectivo');
     assert(await hasCompaction(small) && script.requests.some((request) => request.includes('(resumen de prueba)')),
-      'con los valores predeterminados un historial de 6000 tokens se resume y continúa en 8k');
+      'con los valores predeterminados un historial por encima del 95 % se resume y continúa en 8k');
     assert(script.summaries[0].includes('Registro 0') && script.summaries[0].includes('falta la firma') &&
       script.summaries[0].includes('usar la sede sur'),
       'los errores y las correcciones antiguos llegan al resumidor aunque no quepan los turnos enteros');
@@ -996,7 +999,7 @@ async function main() {
       await tx.appendEntry(conv.id, { kind: 'pi.assistant', model: [fauxAssistantMessage([call], { stopReason: 'toolUse' })] });
       await tx.appendEntry(conv.id, { kind: 'pi.tool-result', model: [receipt] });
       await tx.appendEntry(conv.id, { kind: 'pi.assistant', model: [error] });
-      await tx.appendEntry(conv.id, { kind: 'pi.user', model: [user('Anexo ' + 'x'.repeat(12000))] });
+      await tx.appendEntry(conv.id, { kind: 'pi.user', model: [user('Anexo ' + 'x'.repeat(32000))] });
     }, ctx);
     await send(small);
     const continued = script.requests.at(-1);
@@ -1708,7 +1711,22 @@ async function main() {
   {
     const policy = compactionModule.DEFAULT_POLICY;
     const scoped = compactionModule.policyForWindow(policy, WINDOW);
-    assert(scoped.keepRecentTokens === 328 && scoped.backgroundTokens === 537 &&
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-recent-'));
+    tempDirs.push(dir);
+    const config = path.join(dir, 'compaction.json');
+    fs.writeFileSync(config, JSON.stringify({ reserve_tokens: 1024, background_tokens: 10000 }));
+    const custom = compactionModule.loadPolicy(dir);
+    assert(custom.keepRecentTokens === 11024 && custom.reserveTokens === 1024 && custom.backgroundTokens === 10000,
+      'la cola predeterminada respeta el margen de una configuración parcial anterior');
+    fs.writeFileSync(config, JSON.stringify({ reserve_tokens: 256 }));
+    const narrow = compactionModule.policyForWindow(compactionModule.loadPolicy(dir), 128000);
+    assert(narrow.keepRecentTokens <= narrow.reserveTokens + narrow.backgroundTokens && narrow.reserveTokens === 256,
+      'una reserva personalizada sigue siendo válida al reducir la ventana');
+    fs.writeFileSync(config, JSON.stringify({ keep_recent_tokens: 10000 }));
+    const explicit = compactionModule.policyForWindow(compactionModule.loadPolicy(dir), WINDOW);
+    assert(explicit.keepRecentTokens === 10000 && explicit.reserveTokens + explicit.backgroundTokens === 10000,
+      'un relevo explícito conserva el margen necesario al escalar el aviso');
+    assert(scoped.keepRecentTokens === 573 && scoped.backgroundTokens === 537 &&
       compactionModule.policyForWindow(policy, WORKING_WINDOW) === policy,
       'la ventana pequeña escala la cola y el aviso sin modificar los valores de 256k');
     const disabled = { ...policy, enabled: false };
@@ -1720,17 +1738,22 @@ async function main() {
       'la ventana por defecto y el tope son 256 k y se respeta una capacidad inferior',
     );
     assert(
-      compactionModule.thresholdsFor(policy, compactionModule.compactionWindow(WORKING_WINDOW, policy)).compact === 204800 &&
-        compactionModule.thresholdsFor(policy, compactionModule.compactionWindow(200000, policy)).compact === 160000,
-      'la compactación empieza al 80 % de la ventana de trabajo',
+      compactionModule.thresholdsFor(policy, compactionModule.compactionWindow(WORKING_WINDOW, policy)).compact === 153600 &&
+        compactionModule.thresholdsFor(policy, compactionModule.compactionWindow(200000, policy)).compact === 120000,
+      'la compactación empieza al 60 % de la ventana de trabajo',
     );
     assert(
-      compactionModule.thresholdsFor(policy, compactionModule.compactionWindow(8192, policy, 5735)).compact === 5735 &&
+      compactionModule.thresholdsFor(policy, compactionModule.compactionWindow(8192, policy, 4500)).compact === 4500 &&
         compactionModule.compactionWindow(WORKING_WINDOW, { ...policy, enabled: false }) === WORKING_WINDOW,
       'la ventana pequeña compacta según el presupuesto de petición, incluso con la reserva global mayor',
     );
-    assert(policy.reserveTokens === 8389 && policy.keepRecentTokens === 10240 && policy.backgroundTokens === 16777,
+    assert(policy.reserveTokens === 8389 && policy.keepRecentTokens === 17920 && policy.backgroundTokens === 16777,
       'la reserva, la cola y el aviso escalan con la ventana de trabajo');
+    for (const window of [8192, 32768, 128000, 200000, WORKING_WINDOW]) {
+      const scaled = compactionModule.policyForWindow(policy, window);
+      assert(scaled.keepRecentTokens <= scaled.reserveTokens + scaled.backgroundTokens,
+        'el relevo cabe en la reserva más el margen del aviso para ' + window);
+    }
     for (const window of [32768, 128000, 200000]) {
       const thresholds = compactionModule.thresholdsFor(compactionModule.DEFAULT_POLICY, window);
       assert(

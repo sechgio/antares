@@ -85,12 +85,17 @@ def scrub_secrets(value: Any) -> Any:
     return value
 
 
+def _failed_receipt(data: JsonObject) -> bool:
+    return ("error" in data or data.get("isError") is True
+            or data.get("effect") in ("refused", "suspected_noop", "unverifiable"))
+
+
 def result_failed(full: str) -> bool:
     try:
         data = json.loads(full)
     except json.JSONDecodeError:
         return False
-    return isinstance(data, dict) and ("error" in data or data.get("isError") is True)
+    return isinstance(data, dict) and _failed_receipt(data)
 
 _SYSTEM_PROMPT = (
     "Eres el agente de Antares, una app de escritorio de documentos e imágenes. "

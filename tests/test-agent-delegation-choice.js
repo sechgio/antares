@@ -56,6 +56,11 @@ async function main() {
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Organiza la revisión' });
     await until(() => seen.includes(shared.DELEGATION_GUIDE));
     assert.ok(seen.includes(shared.DELEGATION_GUIDE), 'el prompt comparte la guía de elección');
+    assert.equal(seen.split(shared.DELEGATION_GUIDE).length, 2, 'la petición contiene una sola copia de la guía');
+    for (const spec of [tasks.DELEGATE_TOOL, subagent]) {
+      const definition = toolRegistry.providerToolDefinition(spec);
+      assert.equal(definition.description, spec.description.replace(shared.DELEGATION_GUIDE, '').trim());
+    }
     console.log('[PASS] elección de delegación: la misma guía explica cuándo usar agent_delegate y cuándo '
       + 'subagent_run en el prompt y en las dos descripciones.');
   } finally {

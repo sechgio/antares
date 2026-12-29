@@ -5,7 +5,28 @@ vi.mock('html-to-image', () => ({ toBlob: vi.fn(async () => new Blob(['png'], { 
 import MessageMarkdown, { tableColumnsIn } from './MessageMarkdown';
 import { cachedBlocks, closeTrailingInline, parseBlocks, splitMarkdownBlocks } from './markdownBlocks';
 import { stubClipboard } from './__tests__/fixtures';
-import { FilePreviewContext, localPreviewResource } from './filePreviewContext';
+import { FilePreviewContext, HtmlOpenContext, localPreviewResource } from './filePreviewContext';
+
+it('abre el HTML mencionado en la respuesta sin convertir rutas parciales ni enlaces web en archivos', () => {
+  const open = vi.fn();
+  const preview = vi.fn();
+  const text = 'Abrí **recomendaciones-caja-2026-11.html**: también revisión.htm, `otro.HTML` y [Ver](<informes/mi página.html>). '
+    + 'https://example.com/doc.html [Web](https://example.com/a.html) //servidor/mal.html ../otro.html archivo.html.exe `nota.txt`';
+  render(<FilePreviewContext.Provider value={preview}><HtmlOpenContext.Provider value={open}>
+    <MessageMarkdown text={text} />
+  </HtmlOpenContext.Provider></FilePreviewContext.Provider>);
+  const links = screen.getAllByRole('button', { name: /en el navegador/ });
+  expect(links).toHaveLength(4);
+  for (const link of links) {
+    expect(link).toHaveAttribute('data-html-link');
+    fireEvent.click(link);
+  }
+  expect(open.mock.calls).toEqual([['recomendaciones-caja-2026-11.html'], ['revisión.htm'], ['otro.HTML'], ['informes/mi página.html']]);
+  expect(screen.getAllByRole('link')).toHaveLength(2);
+  expect(preview).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Previsualizar nota.txt' }));
+  expect(preview).toHaveBeenCalledWith('nota.txt');
+});
 
 it('distingue el visor de archivos local de una fuente web', () => {
   const open = vi.fn();

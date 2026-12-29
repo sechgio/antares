@@ -1,7 +1,8 @@
 'use strict';
 
 const { conversation, profiles, sessions, validation } = require('./agent-shared');
-const { quoted, latestTaskOutcome } = require('./agent-task-utils');
+const { redactSecrets } = require('./agent-compaction');
+const { quoted, latestTaskAnswer, latestTaskOutcome } = require('./agent-task-utils');
 
 const MAX_TRANSCRIPT_TURNS = 8;
 const TRANSCRIPT_CHARS = 800;
@@ -153,6 +154,21 @@ async function sharedChat(map, sessionId, profile, limit) {
   };
 }
 
+async function readDelegation({ session_id }, parentId) {
+  const child = await requireDelegation(parentId, session_id);
+  const entries = await require('./agent-projection').allEntries(await conversation(child.id));
+  const stale = await require('./agent-work-context').delegationInvalidity(child);
+  if (stale) return { session_id, error: stale };
+  const answer = latestTaskAnswer(entries);
+  const summary = child.delegation.report?.summary;
+  return {
+    session_id,
+    status: child.delegation.status,
+    output: redactSecrets(answer || summary),
+    ...(answer && summary && { summary: redactSecrets(summary) }),
+  };
+}
+
 async function readTranscript(args, sessionId) {
   const limit = transcriptLimit(args.max_turns);
   const child = await transcriptTarget(args, sessionId);
@@ -199,5 +215,6 @@ module.exports = {
   targetsOne,
   resolveDelegation,
   resumeTarget,
+  readDelegation,
   readTranscript,
 };

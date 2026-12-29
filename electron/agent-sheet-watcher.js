@@ -51,11 +51,9 @@ async function canRead(session, trigger) {
     toolGating.scopedRulesFor(session),
     extractTargets('gsheets_read', trigger),
   );
-  return (
-    (!allows || allows('gsheets_read')) &&
-    rule?.decision !== 'deny' &&
-    (session.approval_rules?.cloud ?? shared.globalRules.cloud) !== 'deny'
-  );
+  const spec = { name: 'gsheets_read', module: 'connections', gated: false };
+  const permission = require('./agent-tool-permissions').resolvePermission(spec, session, shared.globalRules);
+  return (!allows || allows(spec.name)) && (!rule || rule.decision === 'allow') && permission.level === 'always_allow';
 }
 
 async function poll(state, task, signal, clock) {

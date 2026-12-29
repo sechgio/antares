@@ -1040,6 +1040,40 @@ def _cua_ensure(call_id, method="cua_click", computer=None, **extra):
          "params": {"pid": 42, "window_id": 7, "element_token": "s00000001:0"}, **extra})["approval"]
 
 
+@pytest.mark.parametrize(("effect", "status"), [
+    ("refused", "failed"), ("suspected_noop", "failed"), ("unverifiable", "failed"),
+    ("confirmed", "succeeded"), ("applied", "succeeded"),
+])
+def test_cua_dispatch_preserves_receipt_and_classifies_effect(store, tmp_path, effect, status):
+    params = {"pid": 42, "window_id": 7, "element_token": "s00000001:0"}
+    context = {"tool_version": "t1", "computer": {"app": "Notepad.exe"}}
+    approval = _approve_native("s1", "click", "cua_click", params, context)
+    out = _dispatch(session_id="s1", call_id="click", name="cua_click", params=params, native=True, gated=True,
+                    approval_id=approval, context=context)
+    receipt = {"effect": effect}
+    finished = _finish("s1", "click", out, json.dumps(receipt))
+    assert json.loads(finished["result"]) == receipt
+    assert store.get_dispatch("s1", "click")["status"] == status
+    assert agent.AgentStore(tmp_path).get_dispatch("s1", "click")["status"] == status
+
+
+def test_cua_manual_only_preserves_but_does_not_consume_grants(store):
+    first = _cua_ensure("grant")
+    agent_internal.HANDLERS["agent_internal_approval_decide"](
+        {"approval_id": first["id"], "approve": True, "remember": True})
+    approval = _cua_ensure("manual", manual_only=True)
+    assert approval["status"] == "pending" and approval["manual_only"]
+    assert _cua_ensure("manual") == approval
+    assert store.decide_approval(approval["id"], True, "smart") is None
+    assert store.decide_approval(approval["id"], True, "scoped") is None
+    assert store.decide_approval(approval["id"], True, "manual")["status"] == "approved"
+    assert _cua_ensure("scheduled", unattended_apps=["notepad"], manual_only=True)["status"] == "pending"
+    with pytest.raises(ValidationError, match="lista blanca"):
+        _cua_ensure("unauthorized", unattended_apps=["calc"], manual_only=True)
+    app_key = f"app:{os.path.normcase(first['context']['computer']['app'])}"
+    assert store.grants_for("s1")[app_key]["uses"] == 0
+
+
 def test_cua_approval_remember_concede_la_app(store):
     first = _cua_ensure("c-cua-r1")
     agent_internal.HANDLERS["agent_internal_approval_decide"](

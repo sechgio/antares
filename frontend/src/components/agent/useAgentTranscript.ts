@@ -144,7 +144,7 @@ export function useAgentTranscript({
         artifacts.filter(
           (artifact) =>
             artifact.kind !== 'page' ||
-            !panels.some((panel) => panel.type === 'page' && panel.props.artifact_id === artifact.id),
+            (!artifact.living_snapshot && !panels.some((panel) => panel.type === 'page' && panel.props.artifact_id === artifact.id)),
         ),
         before === null && !earlier,
       ),
@@ -424,7 +424,9 @@ export function useAgentTranscript({
     else void jumpToOrigin(pendingTaskOrigin.kind, pendingTaskOrigin.id);
   }, [pendingTaskOrigin, sessionId, loadingMessages, jumpToOrigin, visitHistory]);
 
-  const hasArtifacts = artifacts.some((artifact) => artifact.files.length > 0);
+  const deliverables = artifacts.filter(artifact => artifact.kind !== 'page' ||
+    !panels.some(panel => panel.type === 'page' && panel.props.living_ui && panel.props.artifact_id === artifact.id));
+  const hasArtifacts = deliverables.some((artifact) => artifact.files.length > 0);
   return {
     messages,
     earlier,
@@ -440,7 +442,7 @@ export function useAgentTranscript({
     messagesSessionId,
     transcriptView,
     setTranscriptView,
-    artifacts,
+    artifacts: deliverables,
     questions,
     setPanels,
     context,

@@ -115,6 +115,20 @@ svg text { font-family: inherit; font-size: 11px; font-variant-numeric: tabular-
 .page-metric { display: grid; gap: 2px; min-width: 0; }
 .page-metric strong { order: -1; color: var(--page-text); font-size: 28px; font-weight: 600; letter-spacing: -.03em; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .page-metric :is(span, small) { color: var(--page-muted); font-size: 12.5px; }
+.page-metrics:has(> :nth-child(4):last-child), .kpis:has(> .kpi:nth-child(4):last-child) {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  & > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+    @container (width < 700px) { grid-column: span 2; }
+    @container (width < 330px) { grid-column: 1 / -1; }
+  }
+  & > :is(.page-metric, .kpi) strong { font-size: clamp(18px, 2.65cqi, 24px); white-space: normal; }
+}
 .page-table { min-width: 0; max-width: 100%; overflow-x: auto; }
 .page-chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); align-items: start; gap: 24px; }
 .page-chart { min-width: 0; color: var(--page-accent); }
@@ -269,14 +283,25 @@ function chartScripts() {
   try {
     const pele = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'node_modules', 'pele', 'dist', 'pele.global.js'), 'utf8');
     const spec = fs.readFileSync(path.join(__dirname, '..', 'shared', 'chart-spec.js'), 'utf8');
-    chartInjection = `<script>${escapeInlineScript(pele)}${escapeInlineScript(CHART_BOOTSTRAP.replace('__CHART_SPEC__', () => spec))}</script>`;
+    chartInjection = escapeInlineScript(pele) + escapeInlineScript(CHART_BOOTSTRAP.replace('__CHART_SPEC__', () => spec));
   } catch {
     chartInjection = '';
   }
   return chartInjection;
 }
 
-function documents(page, colorScheme, { charts = true } = {}) {
+function escapeTitle(title) {
+  return title.replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character]);
+}
+
+function pageShell(name, appearance = '') {
+  const title = escapeTitle(name);
+  return `<!doctype html><html lang="es"${appearance}><meta charset="utf-8"><title>${title}</title>` +
+    '<style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style>' +
+    `<iframe title="${title}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="content.html"></iframe></html>`;
+}
+
+function validatePage(page) {
   if (
     !page ||
     page.version !== 1 ||
@@ -292,13 +317,24 @@ function documents(page, colorScheme, { charts = true } = {}) {
   ) {
     throw new Error('La página interactiva no es válida');
   }
+}
+
+function documents(page, colorScheme, { charts = true } = {}) {
+  validatePage(page);
   const html = sanitizeHtmlForPreview(page.html).replace(PREVIEW_CSP_META, '');
   const appearance = colorScheme === 'light' || colorScheme === 'dark' ? ` style="color-scheme:${colorScheme}"` : '';
-  const title = page.title.replace(
-    /[&<>"]/g,
-    (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[character],
-  );
+  const title = escapeTitle(page.title);
   const context = encoded(JSON.stringify({ data: page.data, rows: page.rows, columns: page.columns }));
+  const engine = charts ? chartScripts() : '';
+  if (page.living_ui && charts) {
+    if (!engine) throw new Error('No se encontró Pele en la instalación local. Reinstala Antares.');
+    const rendered = require('./agent-living-ui').render({
+      html, title, appearance, styles: PAGE_STYLES + EMBED_STYLES,
+      engine, context, state: encoded(JSON.stringify(page.initial_state ?? {})),
+      script: escapeInlineScript(page.script),
+    });
+    return { ...rendered, shell: pageShell(page.title, appearance) };
+  }
   const script = `window.AntaresPage = Object.freeze(Object.assign(JSON.parse(${context}), window.AntaresPageCharts || {}));
 window.addEventListener('error', () => { document.documentElement.dataset.pageError = 'true'; });
 window.addEventListener('unhandledrejection', () => { document.documentElement.dataset.pageError = 'true'; });
@@ -310,16 +346,13 @@ import(source).catch(() => {
   document.body.append(error);
 }).finally(() => URL.revokeObjectURL(source));`;
   return {
-    shell:
-      `<!doctype html><html lang="es"${appearance}><meta charset="utf-8"><title>${title}</title>` +
-      '<style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style>' +
-      `<iframe title="${title}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="content.html"></iframe></html>`,
+    shell: pageShell(page.title, appearance),
     content:
       `<!doctype html><html lang="es"${appearance}><head><meta charset="utf-8">` +
       `<meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>` +
       `<style>${PAGE_STYLES}</style></head><body>` +
       html +
-      (charts ? chartScripts() : '') +
+      (engine ? `<script>${engine}</script>` : '') +
       `<script type="module">${script}</script></body></html>`,
   };
 }
@@ -339,7 +372,7 @@ const EMBED_SCRIPT = `<script>(() => {
   });
 })();</script>`;
 
-const EMBED_STYLES = `<style>
+const EMBED_STYLES = `
 html, body { background: transparent; }
 html { overflow: hidden; }
 :root {
@@ -355,11 +388,11 @@ h1 { font-size: clamp(21px, 2.6vw, 26px); }
 .page-metrics { gap: 16px 24px; }
 .page-metric strong { font-size: 24px; }
 .page-footnote { margin-top: 28px; }
-</style>`;
+`;
 
 function embedded(page, colorScheme) {
   return documents(page, colorScheme)
-    .content.replace('</head>', () => `${EMBED_STYLES}</head>`)
+    .content.replace('</head>', () => `<style>${EMBED_STYLES}</style></head>`)
     .replace(/<\/body><\/html>$/, () => `${EMBED_SCRIPT}</body></html>`);
 }
 
@@ -379,4 +412,4 @@ function scriptSyntaxError(source) {
   }
 }
 
-module.exports = { documents, embedded, preview, scriptSyntaxError, CSP, SHELL_CSP };
+module.exports = { documents, pageShell, embedded, preview, scriptSyntaxError, CSP, SHELL_CSP };

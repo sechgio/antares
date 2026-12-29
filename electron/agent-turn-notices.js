@@ -39,4 +39,17 @@ function withSentNotices(conversationId, messages, notify) {
   return present.size || notified ? next : messages;
 }
 
-module.exports = { applySentNotices, requestNotices, withSentNotices };
+const STATUS_NOTICE = 'Si ya tienes la respuesta, entrégala directamente. Si continúas con herramientas, ' +
+  'incluye status_set en paralelo con la siguiente acción, incluso si vuelves a leer. ' +
+  'Precisa qué vas a comprobar con lo recién descubierto. Usa un gerundio y omite rutas y datos privados.';
+
+async function statusReminder(messages) {
+  let index = messages.length - 1;
+  while (messages[index]?.role === 'toolResult' && messages[index].toolName === 'status_set') index--;
+  const last = messages[index];
+  if (last?.role !== 'toolResult' || last.isError || ['task_report', 'ask_user'].includes(last.toolName)) return;
+  const { getCurrentTools } = await import('@earendil-works/pi-ai/utils/transcript');
+  if (getCurrentTools(messages).some(tool => tool.name === 'status_set')) return STATUS_NOTICE;
+}
+
+module.exports = { applySentNotices, requestNotices, withSentNotices, statusReminder, STATUS_NOTICE };

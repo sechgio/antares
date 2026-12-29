@@ -2,6 +2,11 @@ export const REFERENCE = /^ {0,3}\[([^\]\n]+)\]:[ \t]+(<[^>\n]+>|[^\s]+)(?:[ \t]
 export const FENCE = /^ {0,3}(\x60{3,}|~{3,})(.*)$/;
 export const NO_REFERENCES: ReadonlyMap<string, string> = new Map();
 
+export function plainInlineText(text: string): string {
+  return text.replace(/\[([^\]\n]+)\]\((?:<[^>\n]+>|[^)\s]+)\)/g, '$1')
+    .replace(/(\*\*|__|~~|`)(.+?)\1/g, '$2').replace(/[\t\r\n]+/g, ' ');
+}
+
 export function closesFence(line: string, fence: string): boolean {
   const match = FENCE.exec(line);
   return !!match && match[1][0] === fence[0] && match[1].length >= fence.length && !match[2].trim();

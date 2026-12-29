@@ -89,6 +89,12 @@ describe('responsive surface contracts', () => {
     expect(sharedImageUploader).toContain('tabIndex={0}');
   });
 
+  it('keeps technical report rows at their content height when the list overflows', () => {
+    const css = readSource('components/technical-reports/technical-reports.css');
+    const row = css.match(/\[data-surface="technical-reports"\] \.tr-list-item\s*\{([^}]+)\}/)?.[1];
+    expect(row).toContain('flex-shrink: 0');
+  });
+
   it('uses theme tokens for Volantes responsive controls', () => {
     const volantes = readSource('components/volantes/VolantesView.tsx');
 
@@ -96,6 +102,25 @@ describe('responsive surface contracts', () => {
     expect(volantesCss).toContain('--vgen-on-danger: var(--text-on-danger)');
     expect(volantesCss).toContain('background: var(--vgen-danger)');
     expect(volantesCss).toContain('@media (max-width: 800px)');
+  });
+
+  it('keeps the empty chat hint on one line without clipping multiline drafts', () => {
+    const css = readSource('components/agent/agent.css');
+    const editor = css.match(/\.agent-workspace \.agent-composer-input\s*\{([^}]+)\}/)?.[1];
+    const hint = css.match(/\.agent-composer-input\[data-empty="true"\]::before\s*\{([^}]+)\}/)?.[1];
+    expect(editor).toContain('white-space: pre-wrap');
+    expect(editor).toContain('overflow-y: auto');
+    expect(hint).toContain('white-space: nowrap');
+    expect(hint).toContain('text-overflow: ellipsis');
+    expect(css).toMatch(/@container [^{]+\{\s*[^{}]*\.agent-composer-input\[data-empty="true"\]::before\s*\{[^}]*attr\(data-short-placeholder\)/);
+  });
+
+  it('keeps the composer border steady when a picker takes focus outside the chat', () => {
+    const css = readSource('components/agent/agent.css');
+    const rule = css.match(/\.agent-composer:focus-within[^{]*\{[^}]+\}/)?.[0];
+    expect(rule).toContain('.agent-composer-toggle');
+    expect(rule).toContain('[aria-expanded="true"]');
+    expect(rule).toContain('border-color: var(--border-control)');
   });
 
   it('uses the same reading width for chat messages and the composer dock', () => {

@@ -183,6 +183,9 @@ async function main() {
       fauxAssistantMessage('Falta verificar el resultado.'),
     ]);
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'haz el encargo' });
+    const pendingPlan = () => state.approvals.find((item) => item.session_id === session.id && item.method === 'task_plan');
+    assert(await waitFor(() => pendingPlan()?.status === 'pending'), 'Otros exige aprobación para el plan');
+    await runtime.handlers.agent_approve({ approval_id: pendingPlan().id });
     assert(await waitIdle(session.id), 'el turno con plan-check termina');
 
     const turns = loggedTurns();

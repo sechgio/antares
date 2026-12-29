@@ -1,8 +1,9 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, RotateCcw, Zap } from 'lucide-react';
 import type { AgentReasoningEffort } from '../../api/agentApi';
-import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '../ui/Button';
+import { usePickerPopover } from './composerMenu';
 
 const ORDER: AgentReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const LABELS: Record<AgentReasoningEffort, string> = {
@@ -25,6 +26,54 @@ function focusReasoningControl(panel: HTMLDivElement | null) {
   target.focus();
 }
 
+function EffortSlider({ id, model, compact, levels, index, setIndex, commit }: {
+  id: string;
+  model: string;
+  compact: boolean;
+  levels: AgentReasoningEffort[];
+  index: number;
+  setIndex: (index: number) => void;
+  commit: () => void;
+}) {
+  const adjustable = levels.length > 1;
+  const progress = adjustable ? index / (levels.length - 1) * 100 : 0;
+  return <>
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+      {!compact && <p className="text-base font-medium text-[var(--text-primary)]">Razonamiento</p>}
+      <span className="rounded-full bg-[var(--bg-input)] px-2 text-sm font-medium text-[var(--text-primary)]" aria-hidden="true">
+        {LABELS[levels[index]]}
+      </span>
+    </div>
+    {!compact && <p dir="auto" title={model} className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">{model}</p>}
+    <div className={compact ? 'relative min-w-0 flex-1' : 'relative mt-1'} style={{ '--agent-effort-progress': `${progress}%` } as CSSProperties}>
+      <div className="agent-effort-track" aria-hidden="true">
+        {adjustable && levels.map((level) => <span key={level} />)}
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={levels.length - 1}
+        step={1}
+        value={index}
+        disabled={!adjustable}
+        aria-label="Nivel de razonamiento"
+        aria-valuetext={LABELS[levels[index]]}
+        aria-describedby={`${id}-hint`}
+        className="agent-effort-slider"
+        onChange={(event) => setIndex(Number(event.target.value))}
+        onPointerUp={commit}
+        onKeyUp={commit}
+      />
+    </div>
+    {adjustable && !compact && (
+      <div className="flex justify-between gap-2 text-sm text-[var(--text-secondary)]" aria-hidden="true">
+        <span>{LABELS[levels[0]]}</span>
+        <span>{LABELS[levels[levels.length - 1]]}</span>
+      </div>
+    )}
+  </>;
+}
+
 export default function ReasoningPicker({ levels, value, model, onChange, disabled }: {
   levels: AgentReasoningEffort[];
   value: AgentReasoningEffort;
@@ -33,13 +82,12 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
   disabled: boolean;
 }) {
   const id = useId();
-  const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({ floating: false });
-  const { isOpen, close, popupRef } = menu;
+  const menu = usePickerPopover();
+  const { isOpen, close, popupRef, positioned } = menu;
+  const compact = menu.position?.maxHeight != null && menu.position.maxHeight < 134;
   const current = levels.indexOf(effective(levels, value));
   const [index, setIndex] = useState(current);
   const defaultLevel = effective(levels, 'low');
-  const adjustable = levels.length > 1;
-  const progress = adjustable ? index / (levels.length - 1) * 100 : 0;
 
   useEffect(() => { setIndex(current); }, [current, isOpen]);
 
@@ -48,8 +96,8 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
   }, [disabled, close]);
 
   useEffect(() => {
-    if (isOpen) focusReasoningControl(popupRef.current);
-  }, [isOpen, popupRef]);
+    if (positioned) focusReasoningControl(popupRef.current);
+  }, [positioned, popupRef]);
 
   const commit = () => {
     const next = levels[index];
@@ -75,14 +123,15 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
       <span className="agent-composer-option-detail" aria-hidden="true">{LABELS[levels[current]]}</span>
       <ChevronDown size={12} className="agent-composer-option-chevron" aria-hidden="true" />
     </Button>
-    {isOpen && (
+    {isOpen && createPortal(
       <div
         ref={popupRef}
         id={id}
         role="dialog"
         aria-label="Nivel de razonamiento"
         tabIndex={-1}
-        className="agent-effort-panel min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
+        className={`${menu.panelClassName} agent-effort-panel custom-scrollbar ${compact ? 'flex items-center gap-2' : ''}`}
+        style={menu.panelStyle}
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;
           event.preventDefault();
@@ -95,46 +144,15 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
             && !menu.triggerRef.current?.contains(event.relatedTarget)) close();
         }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <p className="text-base font-medium text-[var(--text-primary)]">Razonamiento</p>
-          <span className="rounded-full bg-[var(--bg-input)] px-2 py-0.5 text-sm font-medium text-[var(--text-primary)]" aria-hidden="true">
-            {LABELS[levels[index]]}
-          </span>
-        </div>
-        <p dir="auto" className="mt-1 text-sm break-words text-[var(--text-secondary)]">{model}</p>
-        <div className="relative mt-1" style={{ '--agent-effort-progress': `${progress}%` } as CSSProperties}>
-          <div className="agent-effort-track" aria-hidden="true">
-            {adjustable && levels.map((level) => <span key={level} />)}
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={levels.length - 1}
-            step={1}
-            value={index}
-            disabled={!adjustable}
-            aria-label="Nivel de razonamiento"
-            aria-valuetext={LABELS[levels[index]]}
-            aria-describedby={`${id}-hint`}
-            className="agent-effort-slider"
-            onChange={(event) => setIndex(Number(event.target.value))}
-            onPointerUp={commit}
-            onKeyUp={commit}
-          />
-        </div>
-        {adjustable && (
-          <div className="flex justify-between gap-2 text-sm text-[var(--text-secondary)]" aria-hidden="true">
-            <span>{LABELS[levels[0]]}</span>
-            <span>{LABELS[levels[levels.length - 1]]}</span>
-          </div>
-        )}
+        <EffortSlider id={id} model={model} compact={compact} levels={levels} index={index} setIndex={setIndex} commit={commit} />
         <p id={`${id}-hint`} className="sr-only">Más razonamiento puede tardar y consumir más.</p>
-        <div className="mt-2 border-t border-[var(--border-subtle)] pt-1">
+        <div className={compact ? undefined : 'mt-1 border-t border-[var(--border-subtle)] pt-0.5'}>
           <Button
             variant="none"
             size="none"
             className="flex min-h-7 items-center gap-1.5 rounded-md px-1.5 text-sm text-[var(--text-secondary)] enabled:hover:bg-[var(--bg-input)] enabled:hover:text-[var(--text-primary)] focus-visible:ring-offset-0"
             aria-label={`Restablecer razonamiento a ${LABELS[defaultLevel]}`}
+            title={compact ? 'Restablecer razonamiento' : undefined}
             disabled={levels[current] === defaultLevel && levels[index] === defaultLevel}
             onClick={() => {
               setIndex(levels.indexOf(defaultLevel));
@@ -142,10 +160,10 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
             }}
           >
             <RotateCcw size={13} aria-hidden="true" />
-            Restablecer
+            {!compact && 'Restablecer'}
           </Button>
         </div>
-      </div>
+      </div>, document.body,
     )}
   </>;
 }

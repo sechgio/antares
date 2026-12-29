@@ -6,6 +6,7 @@ import { CONFIG_SECTION_DEFINITIONS, type ConfigSectionId } from '../../navigati
 import { useAuth } from '../../auth/AuthContext';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import Button from '@/components/ui/Button';
+import { largeDialog } from '@/components/ui/Dialog';
 
 const SECTION_LOADERS = {
   appearance: () => import('./AppearanceView'),
@@ -185,7 +186,7 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
       data-closing={closingAttr}
       aria-hidden={inert}
       inert={inert}
-      className={`app-dialog-overlay fixed inset-0 z-modal-raised flex items-center justify-center p-2 sm:p-6${overlayAnimation}`}
+      className={`app-dialog-overlay fixed inset-0 z-modal-raised flex items-center justify-center ${largeDialog.overlay}${overlayAnimation}`}
       style={{ backgroundColor: 'color-mix(in srgb, var(--bg-base) 85%, transparent)' }}
       onClick={handleOverlayClick}
     >
@@ -196,7 +197,7 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
         aria-modal="true"
         aria-label="Configuración"
         tabIndex={-1}
-        className={`app-dialog-panel relative flex h-full w-full max-w-[1150px] max-h-[860px] flex-col overflow-hidden rounded-2xl md:flex-row border border-[var(--border-subtle)] bg-[var(--bg-base)]${panelAnimation}`}
+        className={`app-dialog-panel relative flex ${largeDialog.panel} flex-col overflow-hidden rounded-2xl md:flex-row border border-[var(--border-subtle)] bg-[var(--bg-base)]${panelAnimation}`}
       >
         <aside
           data-testid="settings-modal-sidebar"

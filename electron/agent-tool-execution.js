@@ -1,23 +1,23 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { resolvePermission } = require('./agent-tool-permissions');
 const { channelFor } = require('./agent-channels');
 const { clampRetryAfterMs, redactToolResult } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
 const script = require('./agent-script');
+const { validatePlanEvidence } = require('./agent-plan-evidence');
 const { failedRead } = require('./agent-turn-policy');
 const {
-  completeObservation, countsAsObservation, effectTarget, incompleteOutputPlan, invalidateEditedReceipts, observesOtherFile, recordOutputEvidence,
+  countsAsObservation, effectTarget, invalidateEditedReceipts, observesOtherFile, recordOutputEvidence,
   tracksGenericEffect,
 } = require('./agent-output-evidence');
 const { observesResult, progressContent, recordComputerResult, unconfirmedResult } = require('./agent-computer-evidence');
 const {
   shared,
-  bridge,
   aborted,
   conversation,
   profiles,
-  sessions,
   validation,
   sessionForConversation,
   planFromParams,
@@ -39,6 +39,13 @@ const { turnState, noteToolResult, noteDiscoveryStep, restoreDiscovery, withinDi
 const { requiredSkills, UI_ACTION_TOOLS, CHILD_CONTROL_TOOLS, beforeTool, callKey } = require('./agent-tool-gating');
 const { searchSessions, dispatchAndWait, dispatchMeta, dispatchNative, dispatchCatalogTool, toolDispatchContext } = require('./agent-tool-dispatch');
 
+const META_READS = new Map([
+  ['agent_check', (args, id) => require('./agent-tasks').checkDelegations(args, id)],
+  ['agent_transcript', (args, id) => require('./agent-tasks').readTranscript(args, id)],
+  ['agent_read', require('./agent-delegation-lookup').readDelegation],
+  ['sessions_search', searchSessions],
+  ['session_read_turns', require('./agent-session-history').readSessionTurns],
+]);
 const REPLAY_SAFE_EFFECTS = new Set([...CHILD_CONTROL_TOOLS, 'agent_delegate', 'agent_message', 'agent_stop']);
 
 
@@ -60,68 +67,12 @@ async function resolveProfile(name) {
 
 const NO_ATTACH_IMAGE = /^(cua_|desktop_)/;
 
-async function validatePlanEvidence(args, turn, sessionId) {
-  const steps = Array.isArray(args && args.steps) ? args.steps : [];
-  return incompleteOutputPlan(steps, turn) || await require('./agent-handoff').planConflict(sessionId, steps) || validateEvidenceRefs(steps, turn, sessionId);
-}
-
-async function validateEvidenceRefs(steps, turn, sessionId) {
-  const missing = [];
-  const resultsBySession = new Map();
-  const toolResult = async (source, id) => {
-    if (!resultsBySession.has(source)) {
-      const entries = await require('./agent-projection').allEntries(await conversation(source));
-      resultsBySession.set(
-        source,
-        new Set(
-          entries.flatMap((entry) => {
-            const message = entry.model?.[0];
-            return entry.kind === 'pi.tool-result' &&
-              message &&
-              completeObservation(shared.toolSpecs.get(message.toolName), message)
-              ? [message.toolCallId]
-              : [];
-          }),
-        ),
-      );
-    }
-    return resultsBySession.get(source).has(id);
-  };
-  for (const step of steps) {
-    if (!step || !step.evidence_ref || typeof step.evidence_ref !== 'object') continue;
-    const ref = step.evidence_ref;
-    const source = typeof ref.session_id === 'string' ? ref.session_id.trim() : '';
-    const id = typeof ref.ref === 'string' ? ref.ref.trim() : '';
-    if (!source && step.status !== 'done') continue;
-    if (source) {
-      const child = (await sessions())[source];
-      const assigned =
-        child &&
-        !child.deleted &&
-        child.delegation?.parent_session_id === sessionId &&
-        child.delegation.step_id &&
-        child.delegation.step_id === step.id;
-      if (assigned && ref.kind === 'tool_call' && (await toolResult(source, id))) continue;
-      if (assigned && ref.kind === 'artifact') {
-        const { artifacts } = await bridge('agent_internal_artifacts', { session_id: source });
-        if (artifacts?.some((artifact) => artifact.id === id)) continue;
-      }
-    } else if (ref.kind !== 'tool_call' || (turn.toolCallIds.get(id) ?? (await toolResult(sessionId, id)))) continue;
-    missing.push(`«${String(step.title || '').slice(0, 80)}» referencia ${id || 'vacío'}`);
-  }
-  if (!missing.length) return '';
-  return (
-    `La evidencia de ${missing.join(', ')} no corresponde a ninguna herramienta ejecutada o artefacto de esta conversación o de la delegación asignada. ` +
-    'Usa el id de una llamada observada o un artefacto de la delegación y su session_id.'
-  );
-}
-
 async function executeTool(spec, args, api, context) {
   const sessionId = await sessionForConversation(api.conversationId, api, context);
   const session = await requireSession(sessionId);
   const blocked = await rejectBlockedExecution(spec, args, api, context, sessionId, session);
   if (blocked) return blocked;
-  const dispatched = await dispatchWithOverlay(spec, args, sessionId, api, context);
+  const dispatched = await dispatchWithinCardLimit(spec, args, sessionId, api, context);
   const design = require('./agent-design-tools');
   const settled = await design.withFit(spec, args, sessionId, await settleTaskPlanResult(spec, args, api, sessionId, dispatched.text));
   const image = await rememberToolOutcome(spec, args, api, context, settled);
@@ -136,14 +87,31 @@ async function rejectBlockedExecution(spec, args, api, context, sessionId, sessi
     noteToolResult(api, spec.name, text, true);
     return { content: [{ type: 'text', text }], isError: true };
   }
-  const syntaxError = spec.name === 'page_create' && require('./agent-pages').scriptSyntaxError((args || {}).script);
+  const syntaxError = ['page_create', 'living_ui_render'].includes(spec.name) && require('./agent-pages').scriptSyntaxError((args || {}).script);
   if (syntaxError) {
-    const text = `La página no se creó: el script tiene un error de sintaxis: ${syntaxError}. Corrígelo y vuelve a llamar a page_create.`;
+    const text = `La página no se creó: el script tiene un error de sintaxis: ${syntaxError}. Corrígelo y vuelve a llamar a ${spec.name}.`;
     noteToolResult(api, spec.name, text, true);
     return { content: [{ type: 'text', text }], isError: true };
   }
   return null;
 }
+async function dispatchWithinCardLimit(spec, args, sessionId, api, context) {
+  const dispatch = () => dispatchWithOverlay(spec, args, sessionId, api, context);
+  if (spec.name !== 'living_ui_render') return dispatch();
+  const turn = turnState(api.conversationId);
+  turn.livingCards ??= 0;
+  if (turn.livingCards >= 2) return { text: JSON.stringify({ error: 'Máximo de dos tarjetas interactivas por turno' }) };
+  turn.livingCards++;
+  try {
+    const result = await dispatch();
+    if (executionFailed(spec, JSON.parse(result.text))) turn.livingCards--;
+    return result;
+  } catch (error) {
+    turn.livingCards--;
+    throw error;
+  }
+}
+
 async function dispatchWithOverlay(spec, args, sessionId, api, context) {
   const uiAction = UI_ACTION_TOOLS.has(spec.name);
   if (uiAction) require('./agent-overlay').showOverlay(sessionId, turnState(api.conversationId).uiRect);
@@ -180,8 +148,9 @@ async function settleTaskPlanResult(spec, args, api, sessionId, text) {
     }
   }
   const isError = executionFailed(spec, parsed);
-  if (spec.name === 'skills_read' && !isError && requiredSkills.get(api.conversationId) === (args || {}).skill_id) {
-    requiredSkills.delete(api.conversationId);
+  if (spec.name === 'skills_read' && !isError) {
+    require('./agent-skill-usage').read(turnState(api.conversationId), args?.skill_id);
+    if (requiredSkills.get(api.conversationId) === args?.skill_id) requiredSkills.delete(api.conversationId);
   }
   if (spec.name === 'task_plan' && !isError && parsed && Array.isArray(parsed.remaining)) {
     const turn = turnState(api.conversationId);
@@ -341,12 +310,8 @@ async function dispatchTool(spec, args, sessionId, api, context) {
       if (!profile) throw validation('No se encontró un agente único; usa su identificador');
       return { text: JSON.stringify(await require('./agent-tasks').delegate(profile, args, sessionId, api, context)) };
     }
-    if (spec.name === 'agent_check') {
-      return { text: JSON.stringify(await require('./agent-tasks').checkDelegations(args || {}, sessionId)) };
-    }
-    if (spec.name === 'agent_transcript') {
-      return { text: JSON.stringify(await require('./agent-tasks').readTranscript(args || {}, sessionId)) };
-    }
+    const read = META_READS.get(spec.name);
+    if (read) return { text: JSON.stringify(await read(args || {}, sessionId, context)) };
     if (spec.name === 'agent_message') {
       return { text: JSON.stringify(await require('./agent-tasks').sendMessage(args || {}, sessionId, api)) };
     }
@@ -370,8 +335,6 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     }
     if (spec.name === 'wait_event')
       return { text: JSON.stringify(await require('./agent-events').wait(args || {}, sessionId, api, context)) };
-    if (spec.name === 'sessions_search')
-      return { text: JSON.stringify(await searchSessions(args || {}, sessionId, context)) };
     return dispatchCatalogTool(spec.name, args || {}, sessionId, api, context);
   }
   const callId = dispatchCallId(api.callId, api.taskId);
@@ -404,8 +367,17 @@ async function dispatchTool(spec, args, sessionId, api, context) {
         }),
       };
     const conv = await conversation(sessionId);
-    const enabled = (await conv.agent(context)).tools.map((tool) => tool.name);
     const session = await requireSession(sessionId);
+    const enabled = [];
+    const manualTools = [];
+    for (const { name } of (await conv.agent(context)).tools) {
+      const candidate = shared.toolSpecs.get(name);
+      if (!candidate) continue;
+      const { level } = resolvePermission(candidate, session, shared.globalRules);
+      if (level === 'blocked') continue;
+      enabled.push(name);
+      if (level !== 'always_allow') manualTools.push(name);
+    }
     const allows = profileFilter(profile);
     const budget = await profileBudget(profile);
     if (budget && budget.exhausted) {
@@ -431,6 +403,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
         routine_id: await usageRoutine(session),
         private_usage: session.incognito === true || session.delegation?.usage_private === true,
         enabled,
+        manual_tools: manualTools,
         provider: session.provider,
         model: session.model,
       },

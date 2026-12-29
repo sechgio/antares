@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Plus, Sparkles } from 'lucide-react';
-import { agentApi, type AgentSkill, type AgentSkillCreateParams, type AgentSkillReview } from '../../api/agentApi';
+import { agentApi, type AgentSkill, type AgentSkillCreateParams, type AgentSkillReview, type SkillSuggestion } from '../../api/agentApi';
+import SkillSuggestions from './SkillSuggestions';
 import { parseUnifiedDiff } from '../agent/diffLines';
 import { FileDiff } from '../agent/FileDiff';
 import { errorMessage } from '../../utils/errors';
@@ -177,6 +178,7 @@ export default function SkillsView() {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<SkillFilter>('all');
+  const [suggestions, setSuggestions] = useState<SkillSuggestion[]>([]);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -196,6 +198,7 @@ export default function SkillsView() {
       const pending = res.skills.filter(isPending).length;
       lastCounts = { all: res.skills.length, pending, approved: res.skills.length - pending };
       setSkills(res.skills);
+      setSuggestions(res.suggestions ?? []);
       setLibrary(res.library);
       setWarnings(res.warnings);
     } catch (err) {
@@ -286,6 +289,9 @@ export default function SkillsView() {
   }, [skills, search]);
 
   const pendingCount = useMemo(() => skills.filter(isPending).length, [skills]);
+  const suggested = filter === 'approved' ? [] : suggestions.filter(
+    (s) => (s.name + ' ' + s.description).toLowerCase().includes(search.trim().toLowerCase()),
+  );
   const groups = groupSkills(visible, filter, pendingCount);
 
   const filters: { id: SkillFilter; label: string; count: number }[] = [
@@ -328,6 +334,7 @@ export default function SkillsView() {
           <RowSkeletons label="Cargando habilidades" skills groups={loadingGroups(filter)} />
         ) : (
           <>
+            {suggested.length > 0 && <SkillSuggestions rows={suggested} refresh={refresh} />}
             {groups.length > 0 && (
               <section aria-label="Habilidades disponibles" className="mt-4 space-y-4">
                 {groups.map((group) => (
@@ -353,7 +360,7 @@ export default function SkillsView() {
                 ))}
               </section>
             )}
-            {!groups.length && (
+            {!groups.length && !suggested.length && (
               <div className="mt-16 flex flex-col items-center text-center">
                 <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--bg-input)] text-[var(--text-muted)]" aria-hidden>
                   <Sparkles size={18} />

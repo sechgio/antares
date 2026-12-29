@@ -99,12 +99,25 @@ function normalizeSecurityReview(raw) {
   };
 }
 
-function normalizeEntry(raw) {
-  const source = raw && typeof raw === 'object' ? raw : {};
-  const toolCalls = Array.isArray(source.tool_calls) ? source.tool_calls.map(normalizeToolCall) : [];
+function normalizePermissionDecisions(decisions) {
+  if (!Array.isArray(decisions)) return;
+  return decisions.map(({ method, decision, reason, source, level }) => ({
+    method: String(method).slice(0, 256), decision, reason: String(reason).slice(0, 300), source, level,
+  }));
+}
+
+function addReviewDetails(entry, source) {
   const securityReviews = Array.isArray(source.security_reviews)
     ? source.security_reviews.map(normalizeSecurityReview).filter(Boolean).slice(0, 20)
     : [];
+  if (securityReviews.length) entry.security_reviews = securityReviews;
+  const decisions = normalizePermissionDecisions(source.permission_decisions);
+  if (decisions) entry.permission_decisions = decisions;
+}
+
+function normalizeEntry(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const toolCalls = Array.isArray(source.tool_calls) ? source.tool_calls.map(normalizeToolCall) : [];
   let status = STATUSES.has(source.status) ? source.status : 'error';
   let error = source.error == null ? null : String(source.error);
   if (status === 'error' && source.status != null && source.status !== '' && !STATUSES.has(source.status)) {
@@ -130,7 +143,7 @@ function normalizeEntry(raw) {
     output_summary: String(source.output_summary ?? ''),
     error,
   };
-  if (securityReviews.length) entry.security_reviews = securityReviews;
+  addReviewDetails(entry, source);
   return redactValue(entry);
 }
 

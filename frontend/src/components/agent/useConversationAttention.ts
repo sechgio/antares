@@ -3,7 +3,8 @@ import type { AgentApproval, AgentMessage, AgentPanel, AgentQuestion } from '../
 import { conversationWorkLabel } from './statusPhrase';
 
 type ConversationAttention = { key: string; text: string } & (
-  | { kind: 'stale' | 'working' }
+  | { kind: 'stale' }
+  | { kind: 'working'; turnKey: string }
   | { kind: 'item'; target: string; action: string }
 );
 
@@ -19,6 +20,21 @@ function panelAttention(panel: AgentPanel | undefined): ConversationAttention | 
     text: panel.delivery_pending ? 'La respuesta del panel está pendiente de entrega.' : 'El agente espera tu respuesta en el panel.',
     target: `agent-panel-${panel.id}`,
     action: panel.delivery_pending ? 'Ver respuesta' : 'Responder',
+  };
+}
+
+function workingAttention(sessionId: string, messages: AgentMessage[], compactTranscript: boolean): ConversationAttention | null {
+  const turnStart = messages.map((message) => message.role).lastIndexOf('user') + 1;
+  const turnCalls = messages.slice(turnStart).flatMap((message) => message.tool_calls ?? []);
+  const request = messages[turnStart - 1];
+  const activeCall = [...turnCalls].reverse().find((call) =>
+    call.status === 'running' && !['task_plan', 'task_reflect', 'status_set'].includes(call.name));
+  if (!activeCall && isStreaming(messages, compactTranscript)) return null;
+  return {
+    kind: 'working',
+    turnKey: `${sessionId}:${request?.id ?? request?.ts ?? turnStart}`,
+    key: `working:${activeCall?.id ?? 'turn'}`,
+    text: conversationWorkLabel(messages, turnStart, turnCalls, activeCall, compactTranscript),
   };
 }
 
@@ -45,10 +61,6 @@ export function useConversationAttention({
 }) {
   const announcedRef = useRef(new Set<string>());
   const [announcement, setAnnouncement] = useState<{ key: string; text: string } | null>(null);
-  const turnStart = messages.map((message) => message.role).lastIndexOf('user') + 1;
-  const turnCalls = messages.slice(turnStart).flatMap((message) => message.tool_calls ?? []);
-  const activeCall = [...turnCalls].reverse().find((call) => call.status === 'running' && call.name !== 'task_plan');
-  const streaming = isStreaming(messages, compactTranscript);
   const attention: ConversationAttention | null = changingSession
     ? null
     : messagesStale
@@ -68,13 +80,7 @@ export function useConversationAttention({
               action: 'Responder',
             }
           : running
-            ? activeCall || !streaming
-              ? {
-                  kind: 'working',
-                  key: `working:${activeCall?.id ?? 'turn'}`,
-                  text: conversationWorkLabel(messages, turnStart, turnCalls, activeCall, compactTranscript),
-                }
-              : null
+            ? workingAttention(sessionId, messages, compactTranscript)
             : panelAttention(openPanel);
   const attentionKey = attention ? `${sessionId}:${attention.key}` : '';
   const attentionText = attention?.text ?? '';

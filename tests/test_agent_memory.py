@@ -52,6 +52,22 @@ def test_procedure_needs_verified_receipts_from_the_conversation(store):
         _learn(store, session_id="s2")
 
 
+def test_dream_budget_counts_only_active_procedures_of_the_profile(store):
+    mem = memory.memory_for(store)
+    mem.context("s1", "inicio", VERSIONS, profile_id="p1")
+    _receipt(store, "s1", "c1", "document_generate", "succeeded")
+    _receipt(store, "s1", "c2", "artifact_print", "submitted")
+    procedure = _learn(store)
+    dream = mem.dream_input("p1", 7)
+    assert [item["id"] for item in dream["procedures"]] == [procedure["id"]]
+    assert dream["budgets"]["agent_chars"] == (
+        len(procedure["title"]) + len(procedure["when"]) + sum(len(step["purpose"]) for step in procedure["steps"])
+    )
+    assert mem.dream_input("p2", 7)["budgets"]["agent_chars"] == 0
+    mem.update(procedure["id"], {"action": "disable"})
+    assert mem.dream_input("p1", 7)["budgets"]["agent_chars"] == 0
+
+
 def test_context_neutralizes_genuine_markers_in_stored_text(store):
     agent_tools.run("memory_remember",
                     {"kind": "fact", "title": "Aviso",

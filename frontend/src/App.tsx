@@ -198,9 +198,12 @@ function AuthGate() {
   return <AppContent />;
 }
 
-function isProactiveAttention(method: string, params: unknown) {
-  return method === 'agent.changed' && !!params && typeof params === 'object'
-    && 'proactive' in params && params.proactive === true && 'attention' in params && params.attention === true;
+function agentNotificationMessage(method: string, params: unknown) {
+  if (method !== 'agent.changed' || !params || typeof params !== 'object') return;
+  if ('skill_suggestions' in params && Number(params.skill_suggestions) > 0)
+    return 'Hay nuevas sugerencias en Complementos → Habilidades.';
+  if ('proactive' in params && params.proactive === true && 'attention' in params && params.attention === true)
+    return 'Tienes novedades en Tareas de los Bots.';
 }
 
 function isRendererToolNotification(method: string, params: unknown): params is Record<string, unknown> {
@@ -266,8 +269,9 @@ function AppContent() {
 
   useEffect(() => {
     return onNotify(async (method, params) => {
-      if (isProactiveAttention(method, params)) {
-        addToast({ message: 'Tienes novedades en Tareas de los Bots.', type: 'info' });
+      const message = agentNotificationMessage(method, params);
+      if (message) {
+        addToast({ message, type: 'info' });
         return;
       }
       if (isRendererToolNotification(method, params)) {

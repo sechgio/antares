@@ -1,6 +1,6 @@
 import type { RenderInline } from './MarkdownList';
 import { lazy, memo, Suspense, useContext, useMemo, useState, type ReactNode } from 'react';
-import { Check, Copy, Maximize2 } from 'lucide-react';
+import { Check, Copy, Globe, Maximize2 } from 'lucide-react';
 import { useCopy } from './CopyButton';
 import { cn } from '../../lib/utils';
 import { escapeAttr } from '../../utils/html';
@@ -10,10 +10,10 @@ import MarkdownList from './MarkdownList';
 import MarkdownLink, { bareUrlLabel } from './MarkdownLink';
 import { TablePanel } from './TablePanel';
 import ErrorBoundary from '../ui/ErrorBoundary';
-import { httpsSource, NO_REFERENCES, referencesIn } from './markdownSyntax';
+import { httpsSource, NO_REFERENCES, plainInlineText as plainCell, referencesIn } from './markdownSyntax';
 import { parseBlocks, splitMarkdownBlocks, visibleBlocks, type Block } from './markdownBlocks';
 import { isOpenUiLanguage, OpenUiBlock, VisualPlaceholder, VISUAL_LABELS } from './markdownVisuals';
-import { FilePreviewContext, localPreviewResource } from './filePreviewContext';
+import { FilePreviewContext, HtmlOpenContext, localPreviewResource } from './filePreviewContext';
 
 const ChatVisual = lazy(() => import('./ChatVisual'));
 
@@ -21,11 +21,19 @@ const INLINE =
   /(`[^`\n]+`|~~[^~\n]+~~|\*\*(?:\*[^*\n]+\*|[^*\n])+\*\*|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_])|\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_])|\[[^\]\n]+\](?:\((?:<[^>\n]+>|[^)\s]+)\)|\[[^\]\n]*\])|https:\/\/[^\s<>`]*[^\s<>`.,;:!?'")\]*_~]|(?<![\p{L}\p{N}_@./:-])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+(?:com|net|org|tv|io|app|dev|ai|gg|vip|info|edu|gov|es|mx|ar|cl|pe|co|uk|de|fr)(?![\p{L}\p{N}_@-])(?:\/[^\s<>`]*[^\s<>`.,;:!?'")\]*_~])?)/gu;
 
 type MarkdownData = { references: ReadonlyMap<string, string>; columns: ReadonlyMap<string, string[]> };
+const HTML_NAME = /(?<![^\s(¿¡"'«“])([\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.html?)(?=$|[\s),;:!?"'»”]|\.(?=\s|$))/giu;
 
 function useInline(references: MarkdownData['references']): RenderInline {
   const preview = useContext(FilePreviewContext);
+  const openHtml = useContext(HtmlOpenContext);
   function resource(key: string, href: string, label: string, content: ReactNode, className?: string, title?: string) {
     const local = localPreviewResource(href);
+    if (openHtml && local && /\.html?$/i.test(local)) {
+      return <Button key={key} variant="none" size="none" className="agent-link max-w-full text-left [overflow-wrap:anywhere]"
+        data-html-link="" title="Abrir en el navegador" aria-label={`Abrir ${label} en el navegador`} onClick={() => openHtml(local)}>
+        <Globe size={13} className="agent-link-icon" aria-hidden="true" /><span className="agent-link-label">{label}</span>
+      </Button>;
+    }
     if (!local || !preview) return <span key={key} className={className} title={title}>{content}</span>;
     return <Button key={key} variant="none" size="none" className={cn('max-w-full text-left', className)} title={title}
       aria-label={`Previsualizar ${label}`} onClick={() => preview(local)}>{content}</Button>;
@@ -42,8 +50,11 @@ function useInline(references: MarkdownData['references']): RenderInline {
   }
   function inline(text: string, prefix: string): ReactNode[] {
     return text.split(INLINE).map((token, index) => {
-      if (index % 2 === 0) return token;
       const key = `${prefix}-${index}`;
+      if (index % 2 === 0) {
+        if (!openHtml || !/\.htm/i.test(token)) return token;
+        return token.split(HTML_NAME).map((part, i) => i % 2 ? resource(`${key}-${i}`, part, part, part) : part);
+      }
       const value = token.slice(1, -1);
       if (token[0] === '`') return resource(key, value, value,
         <code className="rounded-md bg-[color:color-mix(in_srgb,var(--text-primary)_8%,transparent)] px-1 py-px font-mono text-sm">{value}</code>);
@@ -58,11 +69,6 @@ function useInline(references: MarkdownData['references']): RenderInline {
     });
   }
   return inline;
-}
-
-function plainCell(text: string): string {
-  return text.replace(/\[([^\]\n]+)\]\((?:<[^>\n]+>|[^)\s]+)\)/g, '$1')
-    .replace(/(\*\*|__|~~|`)(.+?)\1/g, '$2').replace(/[\t\r\n]+/g, ' ');
 }
 
 const cellAt = (row: string[], n: number) => row[n] ?? '';

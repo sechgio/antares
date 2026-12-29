@@ -2,6 +2,7 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import import_module
 
 import pytest
 
@@ -353,7 +354,7 @@ def test_status_invalid_or_oversized_json_is_a_controlled_failure(provider_serve
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
 def test_streaming_matches_native_sdk_over_http(provider_server, monkeypatch, provider):
-    sdk = pytest.importorskip(provider)
+    sdk = import_module(provider)
     base, requests = provider_server
     base_url = base + "/gateway" + ("/v1" if provider == "openai" else "")
     ai_providers.put_config(provider, {"api_key": "test-key-1234", "base_url": base_url})

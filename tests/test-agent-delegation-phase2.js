@@ -16,7 +16,10 @@ async function main() {
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const tasks = require('../electron/agent-tasks');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-delegation-phase2-'));
-  const bridge = async (method) => {
+  const bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && ['agent_delegate', 'agent_read'].includes(params.method)) {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method === 'agent_internal_tools') return { tools: [
       { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object', properties: {} } },
     ] };
@@ -61,8 +64,13 @@ async function main() {
       modelSeen.push(`${requestModel.provider}/${requestModel.id}`);
       return fauxAssistantMessage('Fork con modelo propio OK');
     }
-    if (input.includes('SOLO_DIRECTO')) return fauxAssistantMessage('Informe directo completo');
-    if (input.includes('Resultado del agente Directo')) return fauxAssistantMessage('Directo recibido');
+    if (input.includes('SOLO_DIRECTO')) return fauxAssistantMessage('Informe directo completo\n\nDetalle verificable');
+    if (input.includes('Resultado del agente Directo')) {
+      if (callCount(context, 'agent_read')) return fauxAssistantMessage('Directo recibido');
+      directBrief = input;
+      const session_id = /agent_read\(session_id="([^"]+)"\)/.exec(input)?.[1];
+      return fauxAssistantMessage([fauxToolCall('agent_read', { session_id })], { stopReason: 'toolUse' });
+    }
     if (input.includes('Delega directo')) {
       return callCount(context, 'agent_delegate') < 4 ? fauxAssistantMessage([fauxToolCall('agent_delegate', {
         agent: direct.id, task: 'SOLO_DIRECTO: comprueba el expediente', max_rounds: 2, idle_minutes: 0,
@@ -96,6 +104,7 @@ async function main() {
   let writer;
   let forker;
   let direct;
+  let directBrief;
   try {
     ({ profile: writer } = await runtime.handlers.agent_profile_save({
       name: 'Continuo', instructions: 'SOLO_CONTINUO: responde con el resultado del encargo', tools: null,
@@ -112,7 +121,7 @@ async function main() {
       name: 'Directo', instructions: 'SOLO_DIRECTO: responde con el resultado del encargo', tools: null,
     }));
     const { session: parent } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
-    await runtime.handlers.agent_tools_set({ session_id: parent.id, names: ['agent_delegate', 'agent_check', 'canvas_list'] });
+    await runtime.handlers.agent_tools_set({ session_id: parent.id, names: ['agent_delegate', 'agent_check', 'agent_read', 'canvas_list'] });
     await tasks.stop();
     faux.setResponses(Array.from({ length: 40 }, () => respond));
 
@@ -228,6 +237,12 @@ async function main() {
     const directCheck = await tasks.checkDelegations({ session_id: directChild.id }, parent.id);
     assert.equal(directCheck.status, 'delivered');
     assert.equal(directCheck.rounds, 0, 'no se consumió ninguna reanudación');
+    const { readDelegation } = require('../electron/agent-delegation-lookup');
+    assert.match(directBrief, /Informe directo completo/);
+    assert.doesNotMatch(directBrief, /Detalle verificable/);
+    const detail = (await messages(parent.id)).messages.flatMap((m) => m.tool_calls || []).find((c) => c.name === 'agent_read');
+    assert.match(JSON.parse(detail.result).output, /Detalle verificable/);
+    await assert.rejects(readDelegation({ session_id: directChild.id }, thinkingParent.id), /no es una delegación/);
 
     await tasks.delegate(writer, {
       agent: writer.id, task: 'SOLO_CONTINUO: TERCERA PARTE', resume: child.id,

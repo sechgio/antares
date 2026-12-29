@@ -5,11 +5,11 @@ function makeHarness(isPackaged = true) {
   const state = { loadFileCalls: 0, loadURLCalls: [], logEvents: [], calls: [], windowOpts: null, currentURL: 'file:///app/dist/index.html' };
 
   const webContents = new EventEmitter();
-  webContents.session = {
+  webContents.session = Object.assign(new EventEmitter(), {
     webRequest: { onHeadersReceived: () => {}, onBeforeSendHeaders: () => {} },
     setPermissionRequestHandler: (handler) => { state.permissionRequest = handler; },
     setPermissionCheckHandler: (handler) => { state.permissionCheck = handler; },
-  };
+  });
   webContents.setBackgroundThrottling = () => {};
   webContents.setWindowOpenHandler = () => {};
   webContents.isLoadingMainFrame = () => false;
@@ -63,6 +63,11 @@ async function main() {
 
     assert(state.loadFileCalls === 1, 'createWindow carga el renderer empaquetado con loadFile');
     assert(state.windowOpts && state.windowOpts.show === false, 'la ventana nace oculta hasta que el contenido está listo');
+    const renderer = state.win.webContents;
+    renderer.mainFrame = { frames: [{ url: 'antares-page://frame/living-0123456789abcdef0123456789abcdef/content.html' }] };
+    const download = { prevented: false, preventDefault() { this.prevented = true; } };
+    renderer.session.emit('will-download', download, { getURL: () => 'blob:null/test' }, renderer);
+    assert(download.prevented, 'la sesión bloquea descargas desde la página interactiva');
 
     state.loadFileRejects = true;
     state.win.webContents.emit('did-fail-load', {}, -6, 'ERR_FILE_NOT_FOUND', 'file:///x', true);
@@ -107,6 +112,8 @@ async function main() {
 
     assert(!fireReload(state.win.webContents, { key: 'F12', control: false }).prevented,
       'la build instalada no intercepta F12');
+    renderer.emit('destroyed');
+    assert(renderer.session.listenerCount('will-download') === 0, 'destruir la ventana retira el listener de descarga');
     const dev = makeHarness(false);
     require('../electron/window-manager.js').createWindow(true);
     const contents = dev.win.webContents;

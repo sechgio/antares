@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { stubModule } = require('./helpers/harness');
+const { stubModule, runCases } = require('./helpers/harness');
 
 stubModule('electron/agent-cua.js', { TOOLS: new Map(), run: async () => ({}), approvalContext: () => ({}), close: () => {} });
 stubModule('electron/agent-browser.js', { ...require('../electron/agent-browser'), TOOLS: {} });
@@ -28,6 +28,9 @@ async function main() {
     const faux = fauxProvider();
     const state = { reads: 0, requests: 0, holdRead: false, waiting: false, fail: null, changing: false };
     const bridge = async (method, params) => {
+      if (method === 'agent_internal_approval_ensure' && ['skills_read', 'agent_delegate'].includes(params.method)) {
+        return require('./helpers/manual-approval')(params);
+      }
       if (method === 'agent_internal_tools') {
         if (state.fail === 'tools') { state.fail = null; throw new Error('Catálogo temporalmente no disponible'); }
         return { tools: [{ name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true,
@@ -486,14 +489,9 @@ async function main() {
       } finally { await f.close(); }
     },
   };
-  if (process.argv[2]) assert.ok(Object.hasOwn(cases, process.argv[2]), 'caso de prueba desconocido');
-  let failed = false;
-  for (const [name, run] of Object.entries(cases)) {
-    if (process.argv[2] && process.argv[2] !== name) continue;
-    try { await run(); console.log(`[PASS] ${name}`); }
-    catch (error) { failed = true; console.error(`[FAIL] ${name}`, error); }
-  }
-  if (failed) process.exitCode = 1;
+  const selected = process.argv[2];
+  if (selected) assert.ok(Object.hasOwn(cases, selected), 'caso de prueba desconocido');
+  await runCases(selected ? { [selected]: cases[selected] } : cases);
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });

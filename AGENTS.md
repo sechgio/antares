@@ -14,6 +14,7 @@ Solo cambian por decisión explícita del desarrollador.
 
 ## Alcance
 
+- Prioriza la experiencia de escritorio en Windows al diseñar y verificar la interfaz. Comprueba primero las interacciones con ratón y teclado en una ventana de escritorio y después en ventanas estrechas.
 - Resuelve la petición con el diff correcto más pequeño y conserva el comportamiento observable ajeno. Renombrados, refactors, formato de líneas ajenas y deuda vista de paso quedan fuera: repórtala con `archivo:línea`.
 - Pregunta antes de cambiar contratos de `shared/`, IPC, esquema Canvas, migraciones o RLS, o de eliminar una API.
 - El worktree puede tener cambios ajenos: no los descartes (`reset --hard`, `checkout --`) y stagea por ruta. `push:ship` y `pr-fix:ship` hacen `git add -A` si el índice está vacío.

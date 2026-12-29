@@ -177,3 +177,24 @@ it('abre el detalle de una habilidad activa con su origen y ubicación', async (
   expect(within(dialog).getByText('Biblioteca')).toBeInTheDocument();
   expect(review).not.toHaveBeenCalled();
 });
+
+it.each(['approve','edit','dismiss'] as const)('revisa el borrador y confirma la decisión %s con su hash',async action=>{
+ const row={name:'cierre-mensual',description:'Conciliar el padrón',hash:'b'.repeat(64),key:'a'.repeat(64),content:'## Pasos\nComparar importes',frequency:3,last:1700000000000,sessions:3,verified:2,diff:'-Anterior\n+Nuevo'};
+ vi.spyOn(agentApi,'agentSkillsList').mockResolvedValue({skills:[],library:'',warnings:[],truncated:false,suggestions:[row]});
+ const decide=vi.spyOn(agentApi,'agentSkillDecide').mockResolvedValue({approved:action!=='dismiss'});
+ render(<ComplementosView/>);
+ fireEvent.click(within(screen.getByRole('complementary',{name:'Personalizar'})).getByRole('button',{name:'Habilidades'}));
+ const section=await screen.findByRole('region',{name:'Sugeridas'});
+ expect(section).toHaveTextContent('3 sesiones');
+ fireEvent.click(within(section).getByRole('button',{name:/cierre-mensual/}));
+ const dialog=screen.getByRole('dialog');
+ expect(dialog).toHaveTextContent('Comparar importes');
+ expect(dialog).toHaveTextContent('Anterior');
+ if(action==='edit'){
+   fireEvent.click(within(dialog).getByRole('button',{name:'Editar y aprobar'}));
+   fireEvent.change(within(dialog).getByRole('textbox'),{target:{value:'Contenido revisado'}});
+ }
+ expect(decide).not.toHaveBeenCalled();
+ fireEvent.click(within(dialog).getByRole('button',{name:action==='dismiss'?'Descartar':action==='edit'?'Guardar y aprobar':'Aprobar'}));
+ await waitFor(()=>expect(decide).toHaveBeenCalledWith({key:row.key,hash:row.hash,action,...(action==='edit'&&{content:'Contenido revisado'})}));
+});

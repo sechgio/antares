@@ -29,12 +29,28 @@ export function workingPhrase(seed: string): string {
   return heldPhrase(WORKING_PHRASES, seed);
 }
 
+const SERVICE_STATUS = new Map([
+  ['gmail_search', 'Buscando en Gmail'],
+  ['outlook_search', 'Buscando en Outlook'],
+  ['outlook_get', 'Leyendo el correo en Outlook'],
+  ['mail_draft', 'Preparando el correo'],
+  ['mail_send', 'Enviando el correo'],
+  ['gsheets_read', 'Leyendo la hoja de Google'],
+  ['gsheets_update_range', 'Actualizando la hoja de Google'],
+  ['gsheets_append', 'Añadiendo filas a la hoja de Google'],
+  ['document_prepare', 'Revisando los datos del documento'],
+  ['document_generate', 'Preparando el documento'],
+  ['page_create', 'Creando la página'],
+  ['living_ui_render', 'Preparando la tarjeta interactiva'],
+]);
+
+const READ_TOOLS = new Set(['fs_read', 'file_read', 'fs_list', 'skills_read', 'skills_list']);
+
 export function toolStatus(name: string): string | null {
   if (name === 'shell_output') return 'Esperando resultados';
   if (name === 'shell_run' || name.startsWith('shell_job')) return 'Ejecutando algunos comandos';
   if (name === 'fs_search' || name === 'sessions_search') return 'Investigando';
-  if (name === 'fs_read' || name === 'fs_list' || name === 'skills_read' || name === 'skills_list')
-    return 'Leyendo el archivo';
+  if (READ_TOOLS.has(name)) return 'Leyendo el archivo';
   if (name === 'fs_write' || name === 'fs_edit' || name === 'skill_create') return 'Tomando nota';
   if (name === 'web_read' || name === 'web_text' || name === 'web_screenshot') return 'Leyendo un poco';
   if (name.startsWith('web_')) return 'Navegando por páginas';
@@ -50,7 +66,7 @@ export function toolStatus(name: string): string | null {
   if (name === 'agent_message') return 'Enviando un mensaje';
   if (name === 'subagent_run' || name.startsWith('agent_')) return 'Consultando con otro agente';
   if (name === 'ask_user') return 'Necesita tu respuesta';
-  return null;
+  return SERVICE_STATUS.get(name) ?? null;
 }
 
 const MAX_STATUS_CHARS = 60;
@@ -90,21 +106,53 @@ function compactProgress(messages: AgentMessage[], start: number): string | null
 
 export function conversationWorkLabel(messages: AgentMessage[], start: number, calls: AgentToolCall[],
   active: AgentToolCall | undefined, compact: boolean): string {
-  const status = liveStatus(activityText(active, compact), modelStatus(calls));
-  return compact && !awaitsSomeone(status) ? compactProgress(messages, start) ?? status : status;
+  const status = turnStatus(messages, calls);
+  if (compact && !active && !status) return compactProgress(messages, start) ?? 'Trabajando en ello';
+  return liveStatus(activityText(active, compact), status);
+}
+
+const FILE_RESEARCH = new Set(['fs_list', 'fs_search', 'fs_read', 'file_read']);
+
+function activityKind(call: AgentToolCall): string {
+  return FILE_RESEARCH.has(call.name) ? 'file-research' : call.name;
+}
+
+export function turnStatus(messages: AgentMessage[], calls: AgentToolCall[]): string | null {
+  if (!calls.some(call => call.name === 'status_set')) return null;
+  let activity: string | undefined;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') break;
+    const batch = messages[i].tool_calls;
+    if (!batch?.length) continue;
+    const work = batch.filter(call => !['task_reflect', 'task_plan', 'status_set', 'task_report'].includes(call.name)
+      && (call.status === 'running' || call.status === 'done'));
+    if (activity && work.length && !work.some(call => activityKind(call) === activity)) return null;
+    const status = modelStatus(batch.filter(call => call.name === 'status_set'));
+    if (status) return status;
+    if (batch.some(call => call.name === 'task_plan' && !SETTLED_FAILURES.includes(call.status))) return null;
+    if (!activity && work.length) activity = activityKind(work[0]);
+  }
+  return null;
 }
 
 export function modelStatus(calls: { name: string; status: string; params?: Record<string, unknown> }[]): string | null {
-  const call = [...calls]
-    .reverse()
-    .find((item) => ['status_set', 'task_plan'].includes(item.name) && !SETTLED_FAILURES.includes(item.status));
+  const call = [...calls].reverse()
+    .find(item => ['status_set', 'task_plan'].includes(item.name) && !SETTLED_FAILURES.includes(item.status));
   const raw = call?.name === 'status_set' ? call.params?.status : null;
-  if (typeof raw !== 'string') return null;
-  const text = raw.replace(/\s+/g, ' ').replace(/^est[aá]\s+/i, '').replace(/^[\s."'«»]+|[\s."'«»]+$/g, '').slice(0, MAX_STATUS_CHARS).trimEnd();
-  return text ? text.charAt(0).toLocaleUpperCase('es') + text.slice(1) : null;
+  return typeof raw === 'string' ? statusText(raw) : null;
 }
 
-function awaitsSomeone(label: string): boolean {
+function statusText(raw: string): string | null {
+  const text = raw.replace(/\s+/g, ' ').replace(/^[\s."'«»]+|[\s."'«»]+$/g, '').replace(/^(?:est[aá]|is)\s+/i, '');
+  if (!text) return null;
+  const label = text.charAt(0).toLocaleUpperCase('es') + text.slice(1);
+  if (label.length <= MAX_STATUS_CHARS) return label;
+  const segments = new Intl.Segmenter('es').segment(label);
+  const end = segments.containing(MAX_STATUS_CHARS - 1)?.index ?? MAX_STATUS_CHARS - 1;
+  return label.slice(0, end).trimEnd() + '…';
+}
+
+export function awaitsSomeone(label: string): boolean {
   return label === 'Necesita tu respuesta' || label === 'Esperando un evento' || [...WAIT_LABELS.values()].includes(label);
 }
 
@@ -125,9 +173,14 @@ const WAIT_LABELS: ReadonlyMap<unknown, string> = new Map([
   ['http', 'Esperando respuesta del sitio'],
 ]);
 
-function compactToolStatus(tool: string): string {
+function compactToolStatus(tool: string, path: unknown): string {
   if (tool === 'fs_search' || tool === 'fs_list') return 'Buscando el archivo';
-  if (tool === 'fs_read') return 'Leyendo el archivo';
+  if ((tool === 'fs_read' || tool === 'file_read') && typeof path === 'string') {
+    if (/\.pdf$/i.test(path)) return 'Leyendo el PDF';
+    if (/\.(xlsx?|xlsm|csv|ods)$/i.test(path)) return 'Leyendo la hoja de cálculo';
+    if (/\.(docx?|odt)$/i.test(path)) return 'Leyendo el documento';
+    if (/\.(jpe?g|png|webp|bmp|tiff?)$/i.test(path)) return 'Leyendo la imagen';
+  }
   if (tool === 'fs_write' || tool === 'fs_edit') return 'Actualizando el archivo';
   if (tool.startsWith('web_')) return 'Consultando información';
   return toolStatus(tool) ?? 'Trabajando en ello';
@@ -141,6 +194,12 @@ function agentActivity(tool: string, agent: unknown, agentName?: (agent: string)
   return tool === 'agent_message' ? `Escribiendo a ${name}` : `Consultando a ${name}`;
 }
 
+function detailedToolStatus(tool: string, path: unknown): string {
+  const file = typeof path === 'string' ? path.split(/[\\/]/).pop() : '';
+  if (FILE_VERBS[tool] && file) return `${FILE_VERBS[tool]} ${file}`;
+  return toolStatus(tool) ?? 'Trabajando en ello';
+}
+
 export function activityText(
   call?: { name: string; params?: Record<string, unknown> },
   compact = false,
@@ -149,11 +208,10 @@ export function activityText(
   const tool = call?.name;
   if (!tool) return 'Trabajando en ello';
   if (tool === 'wait_event') return WAIT_LABELS.get(call.params?.kind) ?? 'Esperando un evento';
+  if (tool === 'file_read' && Array.isArray(call.params?.reconcile)) return 'Comparando las hojas de cálculo';
+  if (tool === 'page_create' && call.params?.artifact_id) return 'Actualizando la página';
   const named = agentActivity(tool, call.params?.agent, agentName);
   if (named) return named;
-  if (compact) return compactToolStatus(tool);
   const path = call.params?.path;
-  const file = typeof path === 'string' ? path.split(/[\\/]/).pop() : '';
-  if (FILE_VERBS[tool] && file) return `${FILE_VERBS[tool]} ${file}`;
-  return toolStatus(tool) ?? 'Trabajando en ello';
+  return compact ? compactToolStatus(tool, path) : detailedToolStatus(tool, path);
 }

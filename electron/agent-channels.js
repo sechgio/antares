@@ -4,6 +4,7 @@ const catalog = require('../shared/agent-channels.json');
 
 const CHANNELS = catalog.channels;
 const RULES = Object.freeze(['ask', 'allow', 'deny']);
+const MANUAL_CHANNELS = new Set(['mensajes', 'terminal', 'other']);
 const PREFIXES = catalog.prefixes || [];
 
 function channelFor(name, moduleId) {
@@ -41,4 +42,4 @@ function validateRules(raw) {
   return rules;
 }
 
-module.exports = { CHANNELS, RULES, channelFor, channelLabel, validateRules };
+module.exports = { MANUAL_CHANNELS, CHANNELS, RULES, channelFor, channelLabel, validateRules };

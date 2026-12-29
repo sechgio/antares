@@ -31,6 +31,7 @@ const agentLoop = require('./agent-loop');
 const messageAdmission = require('./agent-message-admission');
 const projection = require('./agent-projection');
 const { validateRules } = require('./agent-channels');
+const { resolvePermission, validateToolRules } = require('./agent-tool-permissions');
 const compactionPolicy = require('./agent-compaction');
 const { compactionRegistry } = require('./agent-compaction-registry');
 const { loadPi, selectStorage, settingsFor } = require('./agent-pi-runtime');
@@ -213,8 +214,11 @@ async function _open(options = {}) {
     shared.boot = crypto.randomUUID();
     shared.state = {
       harness,
+      scanSubmissions: storage.scanSubmissions.bind(storage),
       models,
       requestAttempts,
+      batches: new Map(),
+      batchWindowMs: require('./agent-attention').windowFor(options),
       registry,
       SessionsDoc,
       ProfilesDoc,
@@ -304,9 +308,14 @@ async function restoreWatcher(session, pending, live) {
   }
 }
 
+function validateStoredToolRules(session) {
+  if (session.tool_rules !== undefined) validateToolRules(session.tool_rules);
+}
+
 async function _indexConversations() {
   const doc = await shared.state.harness.snapshot(shared.state.SessionsDoc, ctx());
   for (const session of Object.values((doc && doc.sessions) || {})) {
+    validateStoredToolRules(session);
     shared.convToSession.set(session.conversationId, session.id);
   }
 }
@@ -1035,8 +1044,15 @@ async function saveSessionRule(sessionId, channel, rule) {
   return result.audit;
 }
 
-async function sessionRulesSet(params) {
-  const sessionId = _text(params.id, 'la conversación', 120, true);
+function parseSessionRules(params) {
+  let toolRules;
+  if (params.tool_rules !== undefined) {
+    try {
+      toolRules = validateToolRules(params.tool_rules);
+    } catch (err) {
+      throw validation(err.message);
+    }
+  }
   let rules = null;
   if (params.rules !== undefined) {
     try {
@@ -1046,10 +1062,16 @@ async function sessionRulesSet(params) {
     }
   }
   const scopedRules = parseScopedRules(params);
-  if (rules === null && scopedRules === null) throw validation('Indica las reglas de canal o las reglas con alcance');
+  if (toolRules === undefined && rules === null && scopedRules === null) throw validation('Indica las reglas de canal o las reglas con alcance');
+  return { toolRules, rules, scopedRules };
+}
+
+async function sessionRulesSet(params) {
+  const sessionId = _text(params.id, 'la conversación', 120, true);
+  const { toolRules, rules, scopedRules } = parseSessionRules(params);
   const session = await requireSession(sessionId);
   const { pi } = shared.deps;
-  return shared.state.harness.commit(async (tx) => {
+  const result = await shared.state.harness.commit(async (tx) => {
     const live = await tx.doc(pi.LiveDoc, session.conversationId);
     const inbox = await tx.doc(pi.InboxDoc, session.conversationId);
     if (live.run || inbox.items.length) throw validation('Espera a que termine el turno para cambiar los permisos');
@@ -1063,6 +1085,11 @@ async function sessionRulesSet(params) {
       if (savedRules) current.approval_rules = savedRules;
       else delete current.approval_rules;
     }
+    if (toolRules) {
+      validateStoredToolRules(current);
+      if (toolRules.length) current.tool_rules = toolRules;
+      else delete current.tool_rules;
+    }
     if (scopedRules !== null) {
       if (scopedRules.length) current.scoped_rules = scopedRules;
       else delete current.scoped_rules;
@@ -1075,6 +1102,8 @@ async function sessionRulesSet(params) {
       audit: policy.audit.slice(-50).map((entry) => ({ ...entry })),
     };
   }, ctx());
+  await refreshSessionAutonomy(session);
+  return result;
 }
 
 async function _syncReasoning(session) {
@@ -1360,8 +1389,7 @@ async function workspaceSet(params) {
 }
 
 function chatDelivery(params) {
-  const correction = params.correction === true;
-  return { correction, whenBusy: correction || params.delivery === 'steer' ? 'steer' : 'followUp' };
+  return require('./agent-attention').delivery(params);
 }
 
 function excelJsonHint(text) {
@@ -1522,10 +1550,11 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
     );
   }
   await Promise.all([agentLoop.refreshTools(), providerRegistry.ensureProvider(session.provider, session.model)]);
-  await _syncReasoning(session);
-  const conv = await conversation(sessionId);
-  const { mentionedBots, mentionText } = await resolveBotMentions(content);
-  const configuredTools = (await conv.agent(ctx())).tools;
+  const [conv, { mentionedBots, mentionText }] = await Promise.all([
+    conversation(sessionId), resolveBotMentions(content), _syncReasoning(session),
+  ]);
+  const initialAgent = await conv.agent(ctx());
+  const configuredTools = initialAgent.tools;
   const explicitCollaboration = explicitBotCollaboration(mentionedBots, content, mentionText);
   const delegationTool = configuredTools.some((tool) => tool.name === 'agent_delegate')
     ? 'agent_delegate'
@@ -1535,7 +1564,6 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
       'Activa agent_delegate o subagent_run en Herramientas del agente para delegar en un bot; mencionar no habilita herramientas',
     );
   }
-  loadSkillCatalog(configuredTools);
   await projection.observeTranscript(session);
   let skill = null;
   if (params.skill_id !== undefined) {
@@ -1555,6 +1583,10 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
   const attached = _takeAttachments(params.attachments);
   const paths = attached.filter((a) => a.kind === 'files').map((a) => a.path);
   const folders = attached.filter((a) => a.kind === 'folder').map((a) => a.path);
+  const { deliveryHint, localReadTool } = require('./agent-turn-input');
+  const localRead = !skill && localReadTool(mentionText, paths.length > 0);
+  const includeSkills = !skill && (!configuredTools.some((tool) => tool.name === 'skills_list') || !localRead);
+  if (includeSkills) loadSkillCatalog(configuredTools);
   const files =
     paths.length || folders.length
       ? await bridge('agent_internal_grants_add', {
@@ -1591,20 +1623,16 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
   }
   const workspace = fileContext?.workspace || files.workspace;
   const designNote = require('./agent-design-tools').projectNote(fileContext?.design_project);
-  const attachedNote = [
-    attached.length
-      ? `Archivos adjuntos por el usuario:\n${attached.map((a) => `- ${a.path} (${a.kind === 'folder' ? 'carpeta' : 'archivo'})`).join('\n')}`
-      : '',
-    workspace
-      ? `Espacio de trabajo activo: ${workspace}. Esta es la carpeta de trabajo de la conversación, no un adjunto de solo lectura. ` +
-        'Usa fs_* para leer, crear y editar archivos ahí; shell_run y shell_job_start sin cwd arrancan en esa carpeta. ' +
-        'Conserva los modos de aprobación y verifica los resultados.'
-      : 'Sin carpeta de trabajo activa: las rutas relativas se resuelven en los borradores de la conversación.',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
-  const agentConfig = await conv.agent(ctx());
-  const skillIndex = skillsIndex(session, agentConfig.tools);
+  const attachedNote = workspace
+    ? `Espacio de trabajo activo: ${workspace}. ` +
+      (localRead ? 'Usa rutas relativas dentro de esta carpeta. ' :
+        'Esta es la carpeta de trabajo de la conversación, no un adjunto de solo lectura. ' +
+        'Usa fs_* para leer, crear y editar archivos ahí; shell_run y shell_job_start sin cwd arrancan en esa carpeta. ') +
+      'Conserva los modos de aprobación y verifica los resultados.'
+    : 'Sin carpeta de trabajo activa: las rutas relativas se resuelven en los borradores de la conversación.';
+  const agentConfig = mentionedTools.length || attached.length || skill || session.delegation
+    ? await conv.agent(ctx()) : initialAgent;
+  const skillIndex = includeSkills ? skillsIndex(session, agentConfig.tools) : null;
   const delegatedGuidance = session.delegation ? [SKILLS_GUIDE, ...legacyNotes(agentConfig.instructions)] : [];
   const botsNote = botMentionNote(mentionedBots, delegationTool, explicitCollaboration, configuredTools);
   const invokedSkillNote = skill
@@ -1618,20 +1646,21 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
     mentions.context,
     designNote,
     attachedNote,
-    require('./agent-turn-input').deliveryHint(mentionText, agentConfig.tools, paths.some((file) => files.granted.includes(file))),
+    deliveryHint(mentionText, agentConfig.tools, paths.some((file) => files.granted.includes(file))),
     excelReconciliationHint(mentionText, files.granted, agentConfig.tools, shared.toolSpecs.get('file_read')?.inputSchema),
     skillIndex?.note,
     ...delegatedGuidance,
     botsNote,
     invokedSkillNote,
     attached.length
-      ? `${shared.ATTACHMENTS_MARKER}\n${JSON.stringify(attached.map((item) => ({ path: item.path, folder: item.kind === 'folder' })))}`
+      ? 'Archivos adjuntos por el usuario. Usa el path completo de cada adjunto. folder=true (carpeta) o false (archivo).\n' +
+        `${shared.ATTACHMENTS_MARKER}\n${JSON.stringify(attached.map((item) => ({ path: item.path, folder: item.kind === 'folder' })))}`
       : '',
   ]
     .filter(Boolean)
     .join('\n\n');
   const images = await _inlineImages(
-    conv,
+    agentConfig.model,
     attached,
     (files.rejected || []).map((item) => item.path),
   );
@@ -1651,7 +1680,8 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
 }
 
 async function sendNewMessage(session, content, requestId, params, delivery) {
-  const { correction, whenBusy } = delivery;
+  const { whenBusy } = delivery;
+  const correction = params.correction === true;
   const { conv, input, skill, skillIndex, files, mentions, title, approvals } =
     await prepareChatSubmission(session, content, requestId, params, delivery);
   if (!projection.isRunning(session.conversationId)) {
@@ -1680,10 +1710,10 @@ async function sendNewMessage(session, content, requestId, params, delivery) {
       modules: (mentions.modules || []).map((id) => ({ id, label: mentions.labels?.[id] || id })),
       attachments: Array.isArray(params.attachments) ? params.attachments.slice(0, MAX_ATTACHMENTS).map(String) : [],
     },
-    (admissionId) => submitChatInput(session, conv, { type: 'input', content: input, whenBusy, requestId: admissionId }, skill, skillIndex),
+    (admissionId) => require('./agent-attention').offer(session,
+      { type: 'input', content: input, whenBusy, requestId: admissionId }, delivery.level,
+      (draft) => submitChatInput(session, conv, draft, skill, skillIndex), approvals),
   );
-  if (whenBusy === 'steer' && receipt.status === 'queued')
-    require('./agent-generation-steering').interruptGeneration(session.conversationId);
   if (correction) shared.turns.get(session.conversationId)?.calls.clear();
   try {
     require('./agent-browser').resetUserActivity(session.id);
@@ -1788,6 +1818,15 @@ async function _resolveResource(sessionId, resource) {
   return (await bridge('agent_internal_file_resolve', { session_id: sessionId, resource })).path;
 }
 
+async function fileOpenHtml(params) {
+  const sessionId = String(params.session_id || '');
+  await requireSession(sessionId);
+  const source = await _resolveResource(sessionId, params.resource);
+  if (!/^\.html?$/i.test(path.extname(source))) throw validation('Selecciona un archivo HTML');
+  await (shared.browser || require('./agent-browser')).openHtml(source, sessionId);
+  return { opened: true };
+}
+
 async function fileSave(params) {
   const sessionId = String(params.session_id || '');
   await requireSession(sessionId);
@@ -1840,25 +1879,24 @@ async function _pastedFiles(data) {
   return out;
 }
 
-async function _inlineImages(conv, attached, rejected) {
+async function _inlineImages(ref, attached, rejected) {
   const candidates = attached.filter(
     (a) => a.kind === 'files' && !rejected.includes(a.path) && IMAGE_MIME[path.extname(a.path).toLowerCase()],
   );
   if (!candidates.length) return [];
-  const ref = (await conv.agent(ctx())).model;
   const model = ref && shared.state.models.getModel(ref.provider, ref.modelId);
   if (!model || !model.input.includes('image')) return [];
-  const images = [];
-  for (const item of candidates) {
+  const { mapWithConcurrency } = require('./autoimg-concurrency');
+  const images = await mapWithConcurrency(candidates, 3, async (item) => {
     const stat = await fs.promises.stat(item.path);
-    if (!stat || !stat.isFile() || stat.size > MAX_INLINE_IMAGE_BYTES) continue;
-    images.push({
+    if (!stat.isFile() || stat.size > MAX_INLINE_IMAGE_BYTES) return null;
+    return {
       type: 'image',
       data: (await fs.promises.readFile(item.path)).toString('base64'),
       mimeType: IMAGE_MIME[path.extname(item.path).toLowerCase()],
-    });
-  }
-  return images;
+    };
+  });
+  return images.filter(Boolean);
 }
 
 function _takeAttachments(ids) {
@@ -1930,18 +1968,24 @@ function skillsIndex(session, tools) {
   return {
     index,
     note:
-      'Skills disponibles. Si alguna encaja con el encargo, aunque sea en parte, cárgala con skills_read antes de actuar ' +
-      'y sigue sus instrucciones; skills_list encuentra además las de carpetas adjuntas y del perfil.\n' +
+      'Skills disponibles. Usa skills_read para la especialidad requerida. skills_list incluye también carpetas adjuntas y perfil.\n' +
       index,
   };
+}
+
+function memoryDependencies(session, profile) {
+  if (session.incognito === true || profile?.memory_scope === 'none') return { tools: [], accounts: {} };
+  const tools = currentToolVersions();
+  const read = tools.find((tool) => tool.name === 'skills_read');
+  if (read && toolRegistry.profileFilter(profile)?.(read.name) === false) read.available = false;
+  return { tools, accounts: _accounts() };
 }
 
 function memoryContext(session, text, profile, workSessions) {
   return bridge('agent_internal_memory_context', {
     session_id: session.id,
     text,
-    tools: currentToolVersions(),
-    accounts: _accounts(),
+    ...memoryDependencies(session, profile),
     profile_id: session.profile?.id,
     memory_scope: profile?.memory_scope ?? null,
     incognito: session.incognito === true,
@@ -2044,6 +2088,9 @@ async function toolsList(params = {}) {
       ...(Array.isArray(t.providers) ? { providers: t.providers } : {}),
       ...(typeof t.mcp_server_id === 'string' ? { mcp_server_id: t.mcp_server_id } : {}),
       ...(enabled ? { enabled: enabled.has(t.name) } : {}),
+      ...(session && t.name !== require('./agent-mcp-proxy').MCP_CALL
+        ? { permission: resolvePermission(t, session, shared.globalRules) }
+        : {}),
     })),
   };
 }
@@ -2519,6 +2566,7 @@ module.exports = {
     agent_attach: attach,
     agent_file_preview: filePreview,
     agent_file_info: fileInfo,
+    agent_file_open_html: fileOpenHtml,
     agent_file_save: fileSave,
     agent_context_remove_file: contextRemoveFile,
     agent_workspace_set: workspaceSet,

@@ -5,13 +5,14 @@ const { splitMemorySnapshot } = require('./agent-prompts');
 const { turnInput } = require('./agent-turn-input');
 const { bridge, shared } = require('./agent-shared');
 const { searchSessions } = require('./agent-tool-dispatch');
-const { sessionProfile } = require('./agent-tool-registry');
+const { profileFilter, sessionProfile } = require('./agent-tool-registry');
+const { historyHints, hintNote } = require('./agent-session-history');
 const { messageText, turnState } = require('./agent-turn-state');
 const { turnWork } = require('./agent-work-context');
 const { allowsMemory, traceRequest } = require('./agent-memory-trace');
 
 const RECALL =
-  /\b(?:recuerd\w*|antes|anteriormente|cu[aá]l (?:es|era|fue)|c[oó]mo (?:era|qued[oó])|remember|previously)\b/i;
+  /\b(?:recuerd\w*|antes(?!\s+de\s+\p{L}+(?:ar|er|ir)\b)|anteriormente|cu[aá]l (?:es|era|fue)|c[oó]mo (?:era|qued[oó])|remember|previously)\b/iu;
 const MESSAGE_DATE =
   /\b(?:cu[aá]ndo|(?:en )?qu[eé] (?:fecha|d[ií]a))\s+(?:fue que )?(?:te (?:ped[ií]|dije|cont[eé]|solicit[eé]|escrib[ií])|me dijiste|hablamos|guardaste|olvidaste)(?!\p{L})/iu;
 const turnSelections = new WeakMap();
@@ -32,6 +33,11 @@ function readMemoryRevision() {
   });
   revisionReads.set(state, batch);
   return batch.promise;
+}
+
+async function validMemory({ revision, validUntil, memoryUnavailable }) {
+  if (memoryUnavailable || (validUntil && validUntil <= Date.now())) return false;
+  return revision === undefined || revision === await readMemoryRevision();
 }
 
 function withoutMemorySnapshots(messages) {
@@ -119,51 +125,54 @@ function historyNote(history, redact, asksDate, selected) {
     : '';
 }
 
+function memoryAccess(profile) {
+  const allows = profileFilter(profile);
+  return [profile?.memory_scope, allows?.('skills_read') !== false, allows?.('session_read_turns') !== false].join('|');
+}
+
 async function prepareTurnRequest(messages, session, profile, context) {
   if (!session) return { messages, redact: memoryRedactor() };
   const current = messages.findLastIndex(turnInput);
   const input = current < 0 ? '' : turnInput(messages[current]);
-  const work = await turnWork(session, input);
+  let work = await turnWork(session, input, allowsMemory(session, profile));
   const text = work.query ? `${input}\n${work.query}` : input;
   const read = (activeProfile) => require('./agent-runtime').memoryContext(session, text, activeProfile, work.memorySessions);
   const turn = turnState(session.conversationId);
   const run = shared.turnRuns.get(session.conversationId);
-  const key = JSON.stringify([run, text, session.profile?.id, profile?.memory_scope, session.incognito, work.memorySessions]);
-  const cached = run == null ? undefined : turnSelections.get(turn);
+  const key = JSON.stringify([run, text, session.profile?.id, memoryAccess(profile), session.incognito, work.memorySessions]);
+  const cached = turnSelections.get(turn);
   let selected;
   let history = [];
+  let hints = [];
+  let hintCache = {};
   let allowed = allowsMemory(session, profile);
   const asksDate = MESSAGE_DATE.test(input);
   const lookup = (asksDate || RECALL.test(input)) && allowed && !work.memorySessions;
   try {
-    const reuse = cached?.key === key;
-    selected = session.delegation ? {} : reuse ? cached.selected : await read(profile);
+    if (cached?.key === key) ({ selected, hintCache } = cached);
+    else selected = session.delegation ? {} : await read(profile);
+    if (allowed) hints = await historyHints(input, session, profile, selected, context, work.memorySessions, hintCache);
     if (lookup && (asksDate || !(selected.matched ?? !!selected.context))) {
       const query = input.replace(asksDate ? MESSAGE_DATE : RECALL, '').trim().slice(0, 200) || input.slice(0, 200);
-      ({ matches: history } = await searchSessions({ query, limit: 3 }, session.id, context, true));
+      ({ matches: history } = await searchSessions({ query, limit: 3 }, session.id, context, true, selected));
     }
     const freshProfile = await sessionProfile(session);
     allowed = allowsMemory(session, freshProfile);
-    const revision = selected.revision === undefined ? undefined : await readMemoryRevision();
-    const sameScope = freshProfile?.memory_scope === profile?.memory_scope;
-    if (
-      !sameScope ||
-      (selected.revision !== undefined && selected.revision !== revision) ||
-      (selected.valid_until && selected.valid_until <= Date.now())
-    ) {
-      selected = await read(freshProfile);
+    const fresh = () => validMemory({ revision: selected.revision, validUntil: selected.valid_until });
+    const sameScope = memoryAccess(freshProfile) === memoryAccess(profile);
+    if (!sameScope || !(await fresh())) {
+      selected = session.delegation ? {} : await read(freshProfile);
+      if (!sameScope) work = await turnWork(session, input, false);
       history = [];
-      if (
-        selected.revision !== undefined &&
-        (selected.revision !== await readMemoryRevision() ||
-          (selected.valid_until && selected.valid_until <= Date.now()))
-      )
-        selected = undefined;
+      hints = [];
+      hintCache = {};
+      if (!(await fresh())) selected = undefined;
     }
     if (run != null && sameScope && selected?.revision !== undefined)
-      turnSelections.set(turn, { key, selected });
+      turnSelections.set(turn, { key, selected, hintCache });
     else turnSelections.delete(turn);
   } catch {
+    console.warn('No se pudo verificar la memoria vigente. Se omitió el contexto privado del turno.');
     turnSelections.delete(turn);
     selected = undefined;
     history = [];
@@ -177,15 +186,22 @@ async function prepareTurnRequest(messages, session, profile, context) {
     : messages;
   const target = current < 0 ? redacted.findLastIndex((message) => message.role === 'user') : current;
   const cleaned = traceRequest(redacted, messages, current, allowed && !!selected,
-    allowed && target >= 0 ? selected?.consulted ?? [] : [], turn, session.incognito || history.length);
+    allowed && target >= 0 ? selected?.consulted ?? [] : [], turn, session.incognito || history.length || hints.length);
+  if (!selected) work = {};
+  const ledger = redact(work.ledger);
+  turn.skillLinks = allowed ? selected?.skill_links : undefined;
+  turn.checkpointWork = checkpointWork(work, selected, ledger);
   const note = [
     redact(work.note),
+    ledger,
+    allowed && hintNote(session.id, hints),
     allowed && selected?.context &&
       `Memoria vigente. Si difiere de una cita histórica o del resumen, usa esta versión.\n${selected.context}`,
     allowed && selected?.references?.length &&
       'Referencias disponibles si un recuerdo sustenta la respuesta o el usuario pide su origen. ' +
       `Omite los recuerdos ajenos al pedido.\n${JSON.stringify(selected.references)}`,
     lookup && historyNote(history, redact, asksDate, selected),
+    allowed && selected?.skill_links?.length && redact(require('./agent-skill-candidates').skillHint(input, selected.skill_links)),
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -200,4 +216,16 @@ async function prepareTurnRequest(messages, session, profile, context) {
   return { messages: prepared, redact };
 }
 
-module.exports = { prepareTurnRequest, withoutMemorySnapshots, memoryRedactor, redactMemoryMessages };
+function checkpointWork(work, selected, ledger) {
+  return {
+    workId: work.workId,
+    workVersion: work.workVersion,
+    workSince: work.workSince,
+    ledgerTokens: Math.ceil((ledger?.length || 0) / 4),
+    memoryUnavailable: !selected,
+    revision: selected?.revision,
+    validUntil: selected?.valid_until,
+  };
+}
+
+module.exports = { validMemory, prepareTurnRequest, withoutMemorySnapshots, memoryRedactor, redactMemoryMessages };

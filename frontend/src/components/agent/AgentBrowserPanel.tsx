@@ -123,6 +123,29 @@ function BrowserControlStatus({
   );
 }
 
+function useBrowserState(reportFailure: (active: boolean, message: string) => void) {
+  const [snapshot, setState] = useState<AgentBrowserState | null>(null);
+  const [draftAddress, setDraftAddress] = useState<string | null>(null);
+  const state = snapshot ?? EMPTY;
+  useEffect(() => {
+    let alive = true;
+    void agentApi
+      .agentBrowser('state')
+      .then((next) => {
+        if (alive) setState(current => current ?? next);
+      })
+      .catch(() => reportFailure(alive, 'No se pudo consultar el estado del navegador.'));
+    const stop = onNotify((method, params) => {
+      if (method === 'agent.browser' && params && typeof params === 'object') setState(params as AgentBrowserState);
+    });
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [reportFailure]);
+  return { state, ready: snapshot !== null, setState, address: draftAddress ?? state.url, draftAddress, setDraftAddress };
+}
+
 export default function AgentBrowserPanel({
   onClose,
   onAnnotate,
@@ -137,9 +160,7 @@ export default function AgentBrowserPanel({
   const reportFailure = useCallback((active: boolean, message: string) => {
     if (active) addToast({ type: 'error', message });
   }, [addToast]);
-  const [state, setState] = useState<AgentBrowserState>(EMPTY);
-  const [address, setAddress] = useState('');
-  const [editing, setEditing] = useState(false);
+  const { state, ready, setState, address, draftAddress, setDraftAddress } = useBrowserState(reportFailure);
   const [width, setWidth] = useState<number | null>(null);
   const [layout, setLayout] = useState({ width: 340, available: 0 });
   const [drag, setDrag] = useState<{ pointerId: number; x: number; width: number } | null>(null);
@@ -178,27 +199,6 @@ export default function AgentBrowserPanel({
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [state.busy_until, state.user_control, userTab]);
-
-  useEffect(() => {
-    let alive = true;
-    void agentApi
-      .agentBrowser('state')
-      .then((next) => {
-        if (alive) setState(next);
-      })
-      .catch(() => reportFailure(alive, 'No se pudo consultar el estado del navegador.'));
-    const stop = onNotify((method, params) => {
-      if (method === 'agent.browser' && params && typeof params === 'object') setState(params as AgentBrowserState);
-    });
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [reportFailure]);
-
-  useEffect(() => {
-    if (!editing) setAddress(state.url);
-  }, [state.url, editing]);
 
   const menuVisibility = useMenuVisibility(menu.popupRef, viewportRef, menu.position, pageOnTop);
 
@@ -585,7 +585,7 @@ export default function AgentBrowserPanel({
             onSubmit={(event) => {
               event.preventDefault();
               if (!address.trim()) return;
-              setEditing(false);
+              setDraftAddress(null);
               addressRef.current?.blur();
               void run('open', { url: address, ...selectedTab });
             }}
@@ -593,17 +593,17 @@ export default function AgentBrowserPanel({
             <input
               ref={addressRef}
               value={address}
-              onChange={(event) => setAddress(event.target.value)}
+              onChange={(event) => setDraftAddress(event.target.value)}
               onFocus={(event) => {
-                setEditing(true);
+                setDraftAddress(state.url);
                 event.target.select();
               }}
-              onBlur={() => setEditing(false)}
+              onBlur={() => setDraftAddress(null)}
               placeholder="Busca o escribe una URL"
               aria-label="Dirección del navegador del agente"
               spellCheck={false}
               className={`agent-browser-address h-6 w-full rounded-md bg-transparent px-2 text-sm outline-none transition-colors placeholder:text-[var(--text-muted)] hover:bg-[color-mix(in_srgb,var(--bg-input)_22%,transparent)] focus:bg-[color-mix(in_srgb,var(--bg-input)_35%,transparent)] focus:shadow-[inset_0_-1px_0_0_var(--border-medium)] ${
-                editing && address ? 'text-left text-[var(--text-primary)]' : 'text-center text-[var(--text-secondary)]'
+                draftAddress ? 'text-left text-[var(--text-primary)]' : 'text-center text-[var(--text-secondary)]'
               }`}
             />
           </form>
@@ -654,7 +654,7 @@ export default function AgentBrowserPanel({
               </p>
             </div>
           )}
-          {!state.open && !externalAgent && (
+          {ready && !state.open && !externalAgent && (
             <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
               <Globe size={24} className="mb-1.5 text-[var(--text-muted)]" />
               <p className="text-base font-medium text-[var(--text-primary)]">

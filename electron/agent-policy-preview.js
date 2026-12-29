@@ -16,6 +16,7 @@ const SAMPLES = new Map([
   ['mail_send', { label: 'Enviar un correo' }],
   ['slack_post', { label: 'Publicar un mensaje en Slack' }],
   ['skill_create', { label: 'Crear una habilidad' }],
+  ['computer_use_action', { label: 'Actuar en una aplicación' }],
   ['cua_launch_app', { label: 'Iniciar una aplicación' }],
   ['cua_click', { label: 'Hacer clic en un control de una aplicación' }],
   ['cua_drag', { label: 'Arrastrar dentro de una aplicación' }],
@@ -45,7 +46,7 @@ function policyPreview({ mode, sampleActions = [...SAMPLES.keys()] }) {
     const autoSource =
       gate === 'review' && autoApprovalSource({ mode, rule, neverAutoApprove, webAllowed: () => false });
     const decision = gate === 'review' ? (autoSource && !manualOnly ? 'allow' : 'ask') : gate;
-    return { action, label, decision, alwaysAsk: neverAutoApprove || manualOnly };
+    return { action, label, decision, alwaysAsk: decision === 'ask' && (neverAutoApprove || manualOnly) };
   });
 }
 

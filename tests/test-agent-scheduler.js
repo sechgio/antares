@@ -1,5 +1,6 @@
 'use strict';
-require('./helpers/agent-test-timing').useFastAgentTiming();
+const timing = require('./helpers/agent-test-timing');
+timing.useFastAgentTiming();
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -11,15 +12,6 @@ const verifyControls = require('./helpers/agent-scheduler-controls');
 const verifyHandoff = require('./helpers/agent-scheduler-handoff');
 const verifyContinuationLimit = require('./helpers/agent-scheduler-continuation');
 
-async function until(check, timeout = 12000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('La comprobación del planificador no terminó a tiempo');
-}
-
 function waitForAbort(signal, onStart) {
   signal.throwIfAborted();
   return new Promise((_, reject) => {
@@ -27,6 +19,8 @@ function waitForAbort(signal, onStart) {
     onStart();
   });
 }
+
+const until = (check, timeout = 12000) => timing.until(check, timeout, 50, 'La comprobación del planificador no terminó a tiempo');
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
@@ -36,6 +30,9 @@ async function main() {
   const approvals = new Map();
   let approvalSeq = 0;
   const bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && params.method === 'task_report') {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method === 'agent_internal_tools') return { tools: [
       { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object' } },
     ] };

@@ -158,7 +158,7 @@ async function settleScheduledTask(state, session, task) {
 }
 
 async function settleScheduledResult(state, session, task, submission, requestId, at) {
-  const outcome = await submissionOutcome(session, submission);
+  const outcome = await require('./agent-artifact-verification').taskResult(session, task, await submissionOutcome(session, submission));
   const turn = shared.turns.get(session.conversationId);
   const acceptance = deliveryAcceptance(outcome, {
     recurring: isRecurring(task),

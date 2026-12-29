@@ -97,6 +97,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
     bleedMm, onBleedMm, showCropMarks, onShowCropMarks,
     showPlaceholders, onShowPlaceholders, busy, onExport, onPrint, error,
   } = props;
+  const exportDisabled = busy || rows.length === 0 || (exportScope === 'single' && !rows[rowIndex]);
 
   return (
     <aside className="canvas-generate-aside">
@@ -497,9 +498,9 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
                     : 'Se exportará solo la fila seleccionada.'}
               </p>
 
-              <div className="space-y-1.5 pt-0.5">
+              <div className="print-entry-actions space-y-2 pt-1">
                 <Button variant="none" size="none"
-                  disabled={busy || rows.length === 0 || (exportScope === 'single' && !rows[rowIndex])}
+                  disabled={exportDisabled}
                   className="canvas-btn-primary !h-9 w-full justify-center gap-2"
                   onClick={onExport}
                 >
@@ -507,8 +508,8 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
                   {busy ? 'Generando…' : exportScope === 'all' ? 'PDF Consolidado' : 'Descargar PDF'}
                 </Button>
                 <Button variant="none" size="none"
-                  disabled={rows.length === 0 || exportScope === 'all'}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-md border py-1.5 text-2xs font-medium transition-colors disabled:opacity-40"
+                  disabled={exportDisabled || exportScope === 'all'}
+                  className="flex h-9 w-full items-center justify-center gap-2 rounded-md border text-sm font-medium disabled:opacity-40"
                   style={{
                     borderColor: 'var(--cv-border-strong)',
                     background: 'var(--cv-hover)',
@@ -516,7 +517,7 @@ export default function GenerateSidebar(props: GenerateSidebarProps) {
                   }}
                   onClick={onPrint}
                 >
-                  <Printer size={12} /> Imprimir
+                  <Printer size={14} /> Imprimir
                 </Button>
               </div>
             </div>

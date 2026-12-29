@@ -48,6 +48,7 @@ function fakeChild(args, options) {
 childProcess.spawn = (exe, args, options) => fakeChild(args, options);
 
 const cua = require('../electron/agent-cua');
+const { toolFailure } = require('../electron/agent-script');
 const { nativeToolSpecs, nativeToolContext } = require('../electron/agent-native-tools');
 
 function fixture(id, snapshot, elements = [], extra = {}) {
@@ -60,7 +61,7 @@ async function testTargets() {
   const remember = (state) => cua.remember('get_window_state', {}, state, sessionId);
   const target = { pid: 72, element_token: 's00000002:0' };
   const field = { role: 'Edit', label: 'Cantidad', element_token: target.element_token };
-  remember(fixture(1, 's00000001'));
+  remember(fixture(1, 's00000001', [{ ...field, label: 'Precio', element_token: 's00000001:0' }]));
   remember(fixture(2, 's00000002', [field]));
   const context = cua.approvalContext('cua_type_text', target, sessionId);
   assert(context.window === 'Documento 2' && context.element.includes('Cantidad'),
@@ -73,9 +74,30 @@ async function testTargets() {
   answers.list_windows.structuredContent.windows = [1, 2].map((id) =>
     ({ pid: 72, window_id: id, title: 'Documento ' + id, app_name: 'Editor.exe' }));
   answers.type_text = { structuredContent: { effect: 'confirmed' } };
-  const result = await cua.run('cua_type_text', { ...target, text: '12' }, { sessionId });
+  const before = calls.length;
+  for (const mismatch of [{ pid: 88 }, { window_id: 1 }]) {
+    await rejects(cua.run('cua_type_text', { ...target, ...mismatch, text: '12' }, { sessionId }), /control.*ventana/i);
+  }
+  assert(calls.length === before, 'un PID o HWND incompatible con el token se rechaza antes de llamar al driver');
+  answers.list_windows.structuredContent.invalidated_snapshot_ids = ['s00000002'];
+  await rejects(cua.run('cua_type_text', { ...target, text: '12' }, { sessionId }), /control.*ventana/i);
+  assert(calls.at(-1).name === 'list_windows', 'la revalidación que invalida el token detiene la escritura');
+  throws(() => approve(target), /ventana/i);
+  assert(approve({ pid: 72, element_token: 's00000001:0' }).element.includes('Precio'), 'A conserva su control');
+  delete answers.list_windows.structuredContent.invalidated_snapshot_ids;
+  const fresh = { pid: 72, element_token: 's00000005:0', text: '12' };
+  remember(fixture(2, 's00000005', [{ ...field, label: 'Importe', element_token: fresh.element_token }]));
+  const pending = cua.run('cua_type_text', fresh, { sessionId });
+  remember(fixture(2, 's00000005', [{ ...field, element_token: fresh.element_token }]));
+  await rejects(pending, /control.*cambi/i);
+  assert(!calls.slice(before).some((c) => c.name === 'type_text'), 'una relectura que reutiliza el token detiene el envío');
+  assert(approve(fresh).element.includes('Cantidad'), 'la nueva lectura conserva su propio control para aprobar');
+  answers.type_text.structuredContent.invalidated_snapshot_ids = ['s00000005'];
+  const result = await cua.run('cua_type_text', fresh, { sessionId });
   assert(result.pid === 72 && result.window_id === 2 && result.target_label === 'Cantidad' && result.target_role === 'Edit',
-    'se puede verificar la escritura contra el campo de la ventana correcta');
+    'el recibo conserva el campo de la ventana correcta aunque la escritura invalide el token');
+  throws(() => approve(fresh), /ventana/i);
+  remember(fixture(2, 's00000002', [field]));
   answers.list_windows.structuredContent.windows[1].title = 'Otro documento';
   const sent = calls.filter((c) => c.name === 'type_text').length;
   await rejects(cua.run('cua_type_text', { ...target, text: '12' }, { sessionId }), /ventana/i);
@@ -267,10 +289,19 @@ async function main() {
   assert(!('app' in cua.approvalContext('cua_click', { window_id: 55 }, 'conv-B')),
     'la conversación B no hereda las ventanas descubiertas por A');
 
-  answers.list_windows.structuredContent.windows = [listed.windows[0]];
+  answers.list_windows.structuredContent.windows = listed.windows;
   answers.click = { content: [{ type: 'text', text: 'Clicked' }], structuredContent: { effect: 'suspected_noop', delivery: { mode: 'background' } } };
   const noop = await cua.run('cua_click', { pid: 42, window_id: 7, element_token: 's00000001:0' }, { sessionId: 's1' });
   assert(noop.effect === 'suspected_noop' && noop.note.includes('no la des por hecha'), 'un clic sin efecto avisa de que no está hecho');
+  assert(!cua.approvalContext('cua_click', { window_id: 8 }, 's1').app,
+    'revalidar el destino no incorpora otras ventanas a la sesión');
+  answers.list_windows.structuredContent.windows = [listed.windows[0]];
+  for (const effect of ['refused', 'suspected_noop', 'unverifiable']) {
+    assert(toolFailure({ effect }), `el recibo ${effect} no cuenta como éxito`);
+  }
+  for (const effect of ['confirmed', 'applied']) {
+    assert(!toolFailure({ effect }), `el recibo ${effect} sigue siendo válido`);
+  }
 
   answers.type_text = { isError: true, content: [{ type: 'text', text: 'Stale element token' }], structuredContent: { code: 'stale' } };
   let failure = null;

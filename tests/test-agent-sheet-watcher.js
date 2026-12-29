@@ -34,7 +34,11 @@ test('sondea como máximo cada cinco minutos, espera tras 429 y detecta cambios 
     shared.state = null;
     shared.deps = null;
   });
+  session.tool_rules = [{ scope: 'tool', target: 'gsheets_read', level: 'blocked' }];
   watcher.start();
+  await watcher.syncWatchers();
+  assert.equal(read.mock.callCount(), 0);
+  delete session.tool_rules;
   await watcher.syncWatchers();
   const now = task.sheet_cursor.at;
   const minute = 60_000;

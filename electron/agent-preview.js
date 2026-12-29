@@ -297,7 +297,7 @@ function releaseDocument(url) {
 
 const PAGE_SCHEME = 'antares-page';
 const PAGE_HOST = 'frame';
-const PAGE_PATH = /^\/[0-9a-f]{32}\/(index|content)\.html$/;
+const PAGE_PATH = /^\/(?:living-)?[0-9a-f]{32}\/(index|content)\.html$/;
 const boundPageProtocols = new WeakSet();
 
 function pageRecord(url) {
@@ -347,24 +347,64 @@ function pageResponse(url, method = 'GET') {
   };
 }
 
-function rememberPage(pathname, html, csp) {
-  pages.set(pathname, { html, csp });
+function rememberPage(pathname, html, csp, source) {
+  pages.set(pathname, { html, csp, source });
   while (pages.size > 16) pages.delete(pages.keys().next().value);
 }
 
-async function openPage(page, colorScheme) {
-  const { documents, CSP, SHELL_CSP } = require('./agent-pages');
-  const rendered = documents(page, colorScheme);
-  const id = crypto.randomBytes(16).toString('hex');
-  rememberPage(`/${id}/index.html`, rendered.shell, SHELL_CSP);
-  rememberPage(`/${id}/content.html`, rendered.content, CSP);
+function registerPage(rendered, source) {
+  const { CSP, SHELL_CSP } = require('./agent-pages');
+  const id = (rendered.csp ? 'living-' : '') + crypto.randomBytes(16).toString('hex');
+  rememberPage(`/${id}/index.html`, rendered.shell, SHELL_CSP, source);
+  rememberPage(`/${id}/content.html`, rendered.content, rendered.csp ?? CSP);
   return `${PAGE_SCHEME}://${PAGE_HOST}/${id}/index.html`;
 }
 
+async function openPage(page, colorScheme) {
+  return registerPage(require('./agent-pages').documents(page, colorScheme));
+}
+
+async function htmlPreview(filename, scope) {
+  const stat = await fs.promises.stat(filename);
+  if (!stat.isFile() || !/\.html?$/i.test(filename) || key(await fs.promises.realpath(filename)) !== key(filename))
+    throw new Error('El HTML ya no está disponible');
+  if (stat.size > 5 * 1024 * 1024) throw new Error('El HTML supera el límite de 5 MiB');
+  const identity = fileIdentity(stat);
+  const local = localPreviews.get(scope);
+  const liveUrl = local && key(local.root) === key(path.dirname(filename))
+    ? `${origin}${local.prefix}${encodeURIComponent(path.basename(filename))}` : null;
+  return {
+    matches(url) {
+      if (!url) return false;
+      if (url === liveUrl) return true;
+      const source = pageRecord(url)?.source;
+      return !!source && source.scope === scope && source.filename === filename && source.identity === identity;
+    },
+    async createUrl() {
+      const file = await fs.promises.open(filename, 'r');
+      try {
+        if (fileIdentity(await file.stat()) !== identity) throw new Error('El HTML cambió antes de abrirse');
+        const content = await file.readFile('utf8');
+        if (fileIdentity(await file.stat()) !== identity) throw new Error('El HTML cambió durante la lectura');
+        const shell = require('./agent-pages').pageShell(path.basename(filename));
+        return registerPage({ shell, content }, { scope, filename, identity });
+      } finally {
+        await file.close();
+      }
+    },
+  };
+}
+
+function renderEmbed(page, colorScheme) {
+  const { embedded, documents, CSP } = require('./agent-pages');
+  if (!page.living_ui) return { content: embedded(page, colorScheme), csp: CSP };
+  return documents(page, colorScheme);
+}
+
 async function embedPage(page, colorScheme) {
-  const { embedded, CSP } = require('./agent-pages');
-  const id = crypto.randomBytes(16).toString('hex');
-  rememberPage(`/${id}/content.html`, embedded(page, colorScheme), CSP);
+  const id = (page.living_ui ? 'living-' : '') + crypto.randomBytes(16).toString('hex');
+  const { content, csp } = renderEmbed(page, colorScheme);
+  rememberPage(`/${id}/content.html`, content, csp);
   return `${PAGE_SCHEME}://${PAGE_HOST}/${id}/content.html`;
 }
 
@@ -424,6 +464,6 @@ function originUrl() {
 }
 
 module.exports = {
-  open, owns, releaseLocalPreview, openPage, embedPage, isPage, releasePage, openDocument, releaseDocument,
+  open, owns, releaseLocalPreview, openPage, htmlPreview, embedPage, isPage, releasePage, openDocument, releaseDocument,
   close, originUrl, pageResponse, registerPageScheme, installPageProtocol,
 };

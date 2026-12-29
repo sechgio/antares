@@ -17,7 +17,10 @@ async function main() {
   const { conversation } = require('../electron/agent-shared');
   const projection = require('../electron/agent-projection');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-delegation-phase5-'));
-  const bridge = async (method) => {
+  const bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && params.method === 'task_report') {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method === 'agent_internal_tools')
       return {
         tools: [

@@ -331,6 +331,7 @@ describe('API Client', () => {
   it('clears version timers and drops the startup budget after the first response', async () => {
     _resetBackendReadyForTests();
     mockInvoke.mockResolvedValue({ version: '0.3.6' });
+    const realTimeout = globalThis.setTimeout;
     vi.useFakeTimers();
     const timer = vi.spyOn(globalThis, 'setTimeout');
     try {
@@ -342,9 +343,11 @@ describe('API Client', () => {
         expect(vi.getTimerCount()).toBe(0);
       }
     } finally {
-      timer.mockRestore();
+      vi.restoreAllMocks();
       vi.useRealTimers();
     }
+    vi.restoreAllMocks();
+    expect(globalThis.setTimeout).toBe(realTimeout);
   });
 
   it.each(['backend.starting', 'backend.restarting', 'status', 'manual restart'])('restores the startup budget after %s', async (signal) => {

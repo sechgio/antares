@@ -266,6 +266,12 @@ def _observed_window(root: Path, active: JsonObject | None, expected_hwnd: int |
     return window
 
 
+def _observation_controls(result: JsonObject, active: JsonObject | None, elements: bool, target: str | None) -> None:
+    if elements and active:
+        _desktop_observation.read_controls(result, active, target, _scale())
+    result["note"] = result["note"] if result.get("controls_summary") else "Observación sin coordenadas de controles."
+
+
 def observe(root: Path, elements: bool = True, *, target: str | None = None, expected_hwnd: int | None = None) -> JsonObject:
     global _last
     _last = None
@@ -279,10 +285,9 @@ def observe(root: Path, elements: bool = True, *, target: str | None = None, exp
         "image": {"path": shot["path"], "mime": shot["mime"]},
         "active_window": active["title"] if active else None,
         "windows": [f"{w['title']}{' (minimizada)' if w['minimized'] else ''}" for w in windows],
-        "note": "La captura es local. Usa las coordenadas de los controles visibles de la ventana activa.",
+        "note": "En controls_summary, cada par (x, y) indica el centro de un control de la ventana activa.",
     }
-    if elements and active:
-        _desktop_observation.read_controls(result, active, target, _scale())
+    _observation_controls(result, active, elements, target)
     if window:
         if Window.active(_user32(), root, _screen()) != window:
             raise policy.DriverRefused("La ventana cambió durante la observación. Vuelve a observar el escritorio.")

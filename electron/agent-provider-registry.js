@@ -110,6 +110,7 @@ async function ensureProvider(providerId, modelId) {
 }
 
 const OPENAI_NATIVE_HOST = /(^|\.)(openai\.com|openrouter\.ai|openai\.azure\.com)$/i;
+const PROMPT_CACHE_ORIGIN = /^https:\/\/(?:api\.x\.ai|api\.openai\.com|openrouter\.ai|[a-z0-9-]+\.openai\.azure\.com)$/;
 const LONG_CACHE_HOST = /(^|\.)(openai\.com|openrouter\.ai|anthropic\.com)$/i;
 
 function modelDefinition(info, id, api, verified, catalogModel) {
@@ -295,9 +296,9 @@ function cappedOpenAIApi(api) {
         const next = options && options.onPayload ? await options.onPayload(payload, target) : undefined;
         const body = prepareOpenAITools(next === undefined ? payload : next, target, model);
         const sessionId = options?.sessionId;
-        if (sessionId && options.cacheRetention !== 'none' && !body?.prompt_cache_key) {
+        if (sessionId && options.cacheRetention !== 'none' && body?.prompt_cache_key === undefined) {
           const url = URL.parse(target?.baseUrl || model?.baseUrl || '');
-          if (url?.origin === 'https://api.x.ai') return { ...body, prompt_cache_key: sessionId };
+          if (PROMPT_CACHE_ORIGIN.test(url?.origin)) return { ...body, prompt_cache_key: sessionId };
         }
         return internalReasoning(body, model, options?.antaresRequest?.kind);
       },
@@ -341,12 +342,22 @@ function modelCandidates(primary, { backups, selected }) {
   return { refs, first };
 }
 
+function takeModelRequest(modelRequests, options) {
+  if (options?.antaresRequest) return undefined;
+  const request = modelRequests.get(options?.sessionId);
+  modelRequests.delete(options?.sessionId);
+  return request;
+}
+
+function optionsForRequest(request, options) {
+  return request ? { ...options, delegated: request.delegated } : options;
+}
+
 function routeModelRequests(models, retry, modelRequests) {
   const stream = models.streamSimple.bind(models);
   models.streamSimple = (primary, input, options) => {
-    const request = modelRequests.get(options?.sessionId);
-    modelRequests.delete(options?.sessionId);
-    options = { ...options, delegated: request?.delegated };
+    const request = takeModelRequest(modelRequests, options);
+    options = optionsForRequest(request, options);
     const open = (opts) => request?.route
       ? streamWithFallbacks(primary, input, opts, request)
       : stream(primary, request?.prepare(primary, input, opts) ?? input, opts);

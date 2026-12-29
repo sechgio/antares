@@ -6,14 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const runtime = require('../electron/agent-runtime');
 
-async function until(check, timeout = 20000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 40));
-  }
-  throw new Error('La espera no terminó a tiempo');
-}
+const timing = require('./helpers/agent-test-timing');
+const until = (check, timeout = 20000) => timing.until(check, timeout, 40);
 
 function textOf(transcript) {
   return (transcript.messages || []).map((message) => String(message.content || '')).join('\n');
@@ -26,8 +20,12 @@ async function main() {
   const tasks = require('../electron/agent-tasks');
   const work = require('../electron/agent-work');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-work-'));
+  fs.writeFileSync(path.join(dir, 'compaction.json'), JSON.stringify({ keep_recent_tokens: 32 }));
   const memoryQueries = [];
   const bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && params.method === 'session_read_turns') {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method === 'agent_internal_tools') {
       return {
         tools: [
@@ -83,22 +81,12 @@ async function main() {
         tools: null,
       })
     ).profile;
-    const { session: chatA } = await runtime.handlers.agent_session_create({
-      provider: 'faux',
-      model: 'faux-1',
-      profile_id: ana.id,
+    const createChat = (profile, options = {}) => runtime.handlers.agent_session_create({
+      provider: 'faux', model: 'faux-1', profile_id: profile.id, ...options,
     });
-    const { session: chatB } = await runtime.handlers.agent_session_create({
-      provider: 'faux',
-      model: 'faux-1',
-      profile_id: beto.id,
-    });
-    const { session: otherA } = await runtime.handlers.agent_session_create({
-      provider: 'faux',
-      model: 'faux-1',
-      profile_id: ana.id,
-      title: 'Otro de Ana',
-    });
+    const { session: chatA } = await createChat(ana);
+    const { session: chatB } = await createChat(beto);
+    const { session: otherA } = await createChat(ana, { title: 'Otro de Ana' });
     const added = await work.act(
       'work_item',
       { action: 'add', title: 'Cierre', done_means: 'El total cuadra' },
@@ -220,9 +208,7 @@ async function main() {
     const report = delivery.delegationReport(childSession, []);
     assert.match(report, /no pudo terminar|failed/);
 
-    const ownWorker = (
-      await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: worker.id })
-    ).session;
+    const { session: ownWorker } = await createChat(worker);
     const workerItem = await work.act(
       'work_item',
       { action: 'add', title: 'Corte', done_means: 'Impreso' },
@@ -271,7 +257,7 @@ async function main() {
     const policy = require('../electron/agent-work-policy');
     const { markDelivered } = policy;
     const recipient = await conversation(chatB.id);
-    const { session: closingChat } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: beto.id });
+    const { session: closingChat } = await createChat(beto);
     const closingRecipient = await conversation(closingChat.id);
     const conversationPrototype = Object.getPrototypeOf(recipient);
     const { submit } = conversationPrototype;
@@ -372,6 +358,7 @@ async function main() {
     const assignment = (await work.act('work_item', {
       action: 'add', title: 'Padrón Norte de noviembre', done_means: 'Copia revisada',
       next_step: 'Revisar la copia', blockers: 'Falta el anexo', decisions: 'Usar una copia de trabajo',
+      explored: 'Exportar a Word',
     }, chatA.id)).item;
     await Promise.all([chatA, chatB, otherA].map(async ({ id }) => (await conversation(id)).waitForIdle(ctx())));
     const send = async (sessionId, content, correction = false) => {
@@ -385,7 +372,7 @@ async function main() {
       assert.ok(context?.includes(content), 'el proveedor recibió el turno solicitado');
       return context;
     };
-    await send(chatA.id, 'Detalle de la hoja anterior. '.repeat(320).trim());
+    await send(chatA.id, 'OT-81722 ' + 'Detalle de la hoja anterior. '.repeat(320).trim());
     const originalCondition = 'No toques el original';
     const amended = await send(chatA.id, originalCondition);
     const protectedItem = (await work.act('work_item', { action: 'show', id: assignment.id }, chatA.id)).item;
@@ -402,12 +389,26 @@ async function main() {
     await runtime.shutdown();
     await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
     await tasks.stop();
+    const { searchSessions } = require('../electron/agent-tool-dispatch');
+    const { matches } = await searchSessions({ query: '81722' }, chatA.id, ctx());
+    assert.equal(matches[0].session_id, chatA.id);
+    await runtime.handlers.agent_tools_set({ session_id: chatA.id, names: ['session_read_turns'] });
+    const target = { session_id: chatA.id, message_id: matches[0].message_id, before: 0, after: 0 };
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('session_read_turns', target)], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Leído'),
+    ]);
+    await runtime.handlers.agent_message_send({ session_id: chatA.id, content: 'Consulta OT-81722' });
+    await (await conversation(chatA.id)).waitForIdle(ctx());
+    const reading = (await messages(chatA.id)).messages.flatMap((m) => m.tool_calls || [])
+      .find((call) => call.name === 'session_read_turns');
+    assert.ok(JSON.parse(reading.result).turns[0].content.endsWith('hoja anterior.'), 'lectura literal tras reiniciar');
     const unrelated = (await work.act('work_item', {
       action: 'add', title: 'Padrón de octubre', done_means: 'Verificar totales de octubre',
     }, chatA.id)).item;
     const resumed = await send(otherA.id, 'Sigue con el padrón de noviembre');
     assert.match(memoryQueries.at(-1), /Revisar la copia/, 'la memoria se elige con el expediente retomado');
-    for (const required of [originalCondition, 'Revisar la copia', 'Falta el anexo', 'Copia revisada']) {
+    for (const required of [originalCondition, 'Revisar la copia', 'Falta el anexo', 'Copia revisada', 'Explorado (no aprobado): Exportar a Word']) {
       assert.ok(resumed.includes(required), `la ficha rehidratada incluye ${required}`);
     }
     assert.ok(!resumed.includes(unrelated.done_means));
@@ -420,7 +421,8 @@ async function main() {
       assert.ok(ambiguous.includes(candidate.title));
       assert.ok(!ambiguous.includes(candidate.done_means));
     }
-    await send(otherA.id, `Retoma el expediente #${assignment.number}`);
+    const request = `Retoma el expediente #${assignment.number} ${'a'.repeat(530)} compara ambos totales`;
+    await send(otherA.id, request);
     const delegated = await tasks.delegate(
       beto, { task: 'Revisa la copia' }, otherA.id,
       { taskId: 'original-audit', agent: async () => ({ tools: [{ name: 'canvas_list' }] }) }, {},
@@ -433,7 +435,9 @@ async function main() {
     await tasks.startChild(await requireSession(delegated.session_id));
     await (await conversation(delegated.session_id)).waitForIdle(ctx());
     assert.ok(brief?.includes(originalCondition), 'el delegado recibe la condición vigente');
-    assert.ok(!/Falta el anexo|Usar una copia de trabajo/.test(brief), 'el delegado recibe solo sus condiciones');
+    for (const detail of [request, 'Usar una copia de trabajo', 'Copia revisada', 'Explorado (no aprobado): Exportar a Word'])
+      assert.ok(brief.includes(detail), 'recibe la petición, decisiones y criterio de terminado');
+    assert.ok(!brief.includes('Falta el anexo'), 'no copia el resto del expediente');
     assert.equal(fs.readFileSync(original, 'utf8'), 'Contenido original');
     await send(otherA.id, 'Corrección: ahora puedes modificar el original', true);
     await assert.rejects(
@@ -448,9 +452,7 @@ async function main() {
     assert.deepEqual(untouched.user_conditions.map(({ text }) => text), [restoredCondition], 'vuelve a proteger el original');
     assert.equal(fs.readFileSync(original, 'utf8'), 'Contenido original');
 
-    const { session: decisionChat } = await runtime.handlers.agent_session_create({
-      provider: 'faux', model: 'faux-1', profile_id: ana.id, title: 'Revisión del periodo',
-    });
+    const { session: decisionChat } = await createChat(ana, { title: 'Revisión del periodo' });
     const decisionItem = (await work.act('work_item', {
       action: 'add', title: 'Revisión del periodo', done_means: 'Periodo elegido',
     }, decisionChat.id)).item;

@@ -254,7 +254,7 @@ function pauseAfterOutcome(doc, task, reason, at) {
 }
 
 async function settleQueueResult(state, session, task, submission, at) {
-  const outcome = await submissionOutcome(session, submission);
+  const outcome = await require('./agent-artifact-verification').taskResult(session, task, await submissionOutcome(session, submission));
   const turn = shared.turns.get(session.conversationId);
   const acceptance = deliveryAcceptance(outcome, {
     openSteps: (turn?.remaining || []).length > 0 || (turn?.failed || []).length > 0,

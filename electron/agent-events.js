@@ -395,8 +395,14 @@ async function evaluateDelegation(record) {
     return !live.run && !(inbox.items || []).length;
   }, ctx());
   if (!idle) return { done: false, state: { status: job.status, working: true } };
+  return evaluateIdleChild(child);
+}
+
+async function evaluateIdleChild(child) {
+  const result = await require('./agent-tasks').delegationAnswer(child);
+  if (result === undefined) return { done: false, state: { status: 'working', working: true } };
   return { done: true, finalStatus: 'delivered', result: { kind: 'delegation', event: 'delivered',
-    session_id: child.id, result: await require('./agent-tasks').delegationAnswer(child), note: DELEGATION_NOTE } };
+      session_id: child.id, result, note: DELEGATION_NOTE } };
 }
 
 async function evaluate(record) {

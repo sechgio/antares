@@ -1,4 +1,5 @@
 import { _invoke, AntaresAPIError } from './core';
+import type { PrintDuplex, PrintMode, PrintOrientation, PrintPaper, PrintQuality } from './toolsApi';
 import { createConcurrencyLimiter } from '../utils/concurrency';
 import type { AgentDelegation, AgentRole, AgentRoom } from './agentDelegation';
 import type { AgentPlanStatus } from './agentPlan';
@@ -13,6 +14,8 @@ export type CanvasLayersResult = Required<Pick<CanvasDocument, 'id' | 'updatedAt
   createdLayers: { id: string; name: string }[];
 };
 
+export type ToolPermissionLevel = 'always_allow' | 'auto_review' | 'needs_approval' | 'blocked';
+export type AgentToolRule = { scope: 'tool' | 'module'; target: string; level: ToolPermissionLevel };
 export type AgentPermissionMode = 'ask' | 'auto' | 'full';
 export type AgentCredentialPass = {
   id: string;
@@ -112,6 +115,7 @@ export interface AgentSession {
   last_error: string | null;
   permission_mode?: AgentPermissionMode;
   approval_rules?: AgentApprovalRules;
+  tool_rules?: AgentToolRule[];
   scoped_rules?: AgentScopedRule[];
   reasoning_effort?: AgentReasoningEffort;
   reasoning_levels?: AgentReasoningEffort[];
@@ -324,6 +328,15 @@ interface AgentMessageMentions {
 }
 
 export interface AgentToolSpec {
+  permission?: {
+    level?: ToolPermissionLevel;
+    source?: 'tool' | 'module' | 'channel' | 'mode';
+    group: string;
+    channel: AgentChannel;
+    manual: boolean;
+    base: ToolPermissionLevel;
+    rule?: AgentChannelRule;
+  };
   name: string;
   enabled?: boolean;
   gated: boolean;
@@ -357,6 +370,7 @@ export interface AgentApproval {
   params: Record<string, unknown>;
   fingerprint?: string;
   status: AgentApprovalStatus;
+  manual_only?: boolean;
   created_at: number;
   decided_at: number | null;
   channel?: AgentChannel | null;
@@ -486,6 +500,7 @@ export interface AgentImageArtifact extends Omit<AgentDocumentArtifact, 'kind' |
   files: (Omit<AgentDocumentArtifact['files'][number], 'pages'> & { title: string; width: number; height: number })[];
 }
 export interface AgentPageArtifact extends Omit<AgentDocumentArtifact, 'kind' | 'files'> {
+  living_snapshot?: boolean;
   kind: 'page';
   title: string;
   files: Omit<AgentDocumentArtifact['files'][number], 'pages'>[];
@@ -645,6 +660,19 @@ export interface AgentSkillReviewFile extends Omit<WriteDiffPreview, 'unchanged'
   unreadable?: boolean;
 }
 
+export interface SkillSuggestion {
+  name: string;
+  description: string;
+  key: string;
+  hash: string;
+  content: string;
+  diff: string;
+  frequency: number;
+  sessions: number;
+  verified: number;
+  last: number;
+}
+
 export interface AgentSkillReview {
   skill: AgentSkill;
   hash: string;
@@ -667,7 +695,7 @@ export interface AgentDailyUsage {
   cost_usd: number | null;
 }
 
-type AgentArtifactActionResult = { png_base64?: string; html?: string; pages?: number; sha256?: string; reviewed?: boolean; approval?: AgentApproval; cancelled?: boolean; opened?: boolean; url?: string; design_current?: boolean;
+type AgentArtifactActionResult = { code?: { html: string; script: string }; saved_id?: string; png_base64?: string; html?: string; pages?: number; sha256?: string; reviewed?: boolean; approval?: AgentApproval; cancelled?: boolean; opened?: boolean; url?: string; design_current?: boolean;
   revisions?: { revision: number; parent_revision: number | null; at?: number; provenance?: Record<string, unknown>; files?: { index?: number; name?: string; sha256?: string; bytes?: number; available?: boolean }[] }[];
   tombstoned?: boolean; restored?: number };
 
@@ -706,6 +734,9 @@ export const agentApi = {
 
   agentSessionPermissionsSet: (id: string, permission_mode: AgentPermissionMode) =>
     _invoke<{ session: AgentSession }>('agent_session_permissions_set', { id, permission_mode }),
+
+  agentToolRulesSet: (id: string, tool_rules: AgentToolRule[]) =>
+    _invoke<{ session: AgentSession; audit: AgentRuleAudit[] }>('agent_session_rules_set', { id, tool_rules }),
 
   agentSessionRulesSet: (id: string, rules: AgentApprovalRules) =>
     _invoke<{ session: AgentSession; audit: AgentRuleAudit[] }>('agent_session_rules_set', { id, rules }),
@@ -886,7 +917,8 @@ export const agentApi = {
   agentCanvasApplyLayers: (params: Record<string, unknown>) =>
     _invoke<CanvasLayersResult>('agent_canvas_apply_layers', params),
 
-  agentArtifactAction: (params: { session_id: string; artifact_id: string; file_index: number; action: 'preview' | 'embed' | 'review' | 'open' | 'open_in_browser' | 'save' | 'print' | 'versions' | 'restore' | 'save_design_adjustments';
+  agentArtifactAction: (params: { session_id: string; artifact_id: string; file_index: number; action: 'preview' | 'embed' | 'review' | 'open' | 'open_in_browser' | 'save' | 'print' | 'versions' | 'restore' | 'save_design_adjustments' | 'save_living_ui';
+    panel_id?: string; state_json?: string;
     color_scheme?: 'light' | 'dark';
     adjustments?: Record<string, Record<string, string | number>>;
     request_id?: string; sha256?: string; page?: number; full_size?: boolean; printer_name?: string; copies?: number; pages?: string; duplex?: string; quality?: string; revision?: number }) =>
@@ -895,10 +927,25 @@ export const agentApi = {
   agentFileInfo: (session_id: string, resources: string[]) =>
     _invoke<{ files: AgentFileInfo[] }>('agent_file_info', { session_id, resources }),
 
+  agentFileOpenHtml: (session_id: string, resource: string) =>
+    _invoke<{ opened: true }>('agent_file_open_html', { session_id, resource }),
+
   agentFileSave: (session_id: string, resource: string) =>
     _invoke<{ saved?: true; cancelled?: true; name?: string }>('agent_file_save', { session_id, resource }),
 
-  agentPrintersList: () => _invoke<{ printers: { name: string; default: boolean }[] }>('printers_list'),
+  agentPrintersList: (query?: {
+    printer_name: string;
+    duplex?: PrintDuplex;
+    orientation: PrintOrientation;
+    include_modes?: boolean;
+    quality_for?: PrintMode;
+  }) =>
+    _invoke<{
+      printers: { name: string; default: boolean }[];
+      paper_sizes?: PrintPaper[];
+      print_modes?: PrintMode[];
+      qualities?: PrintQuality[];
+    }>('printers_list', query),
 
   agentQuestionAnswer: (session_id: string, question_id: string, answers: Record<string, string>) =>
     _invoke<{ question: AgentQuestion }>('agent_question_answer', { session_id, question_id, answers }),
@@ -928,8 +975,11 @@ export const agentApi = {
   agentMemoryShare: (id: string, version: number, profile_ids: string[]) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_share', { id, version, profile_ids }),
   agentSkillsList: (includeReviewable = false) =>
-    _invoke<{ skills: AgentSkill[]; library: string; warnings: string[]; truncated: boolean }>(
+    _invoke<{ skills: AgentSkill[]; suggestions?: SkillSuggestion[]; library: string; warnings: string[]; truncated: boolean }>(
       'agent_skills_list', includeReviewable ? { include_reviewable: true } : undefined),
+
+  agentSkillDecide: (decision: { key: string; hash: string; action: 'approve' | 'edit' | 'dismiss'; content?: string }) =>
+    _invoke<{ approved: boolean }>('agent_skill_decide', decision),
 
   agentSkillCreate: (p: AgentSkillCreateParams) =>
     _invoke<{ skill: AgentSkill }>('agent_skill_create', p),

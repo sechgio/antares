@@ -84,6 +84,9 @@ try {
     'un dominio allow necesita un host válido',
   );
 
+  assert(engine.autoApprovalSource({
+    mode: 'full', rule: 'allow', neverAutoApprove: true, webAllowed: () => true, scoped: { decision: 'allow' },
+  }) === null, 'ni la regla con alcance ni el dominio de confianza evitan la aprobación individual');
   const shellTargets = engine.extractTargets('shell_run', { command: 'git status' });
   assert(shellTargets.command === 'git status', 'extrae el comando de shell_run');
   const fsTargets = engine.extractTargets('fs_write', { path: FILE });
@@ -280,7 +283,7 @@ try {
       ['web_open', ['ask', 'allow', 'allow']],
       ['web_click', ['ask', 'ask', 'allow']],
       ['fs_write', ['ask', 'ask', 'allow']],
-      ['shell_run', ['ask', 'ask', 'allow']],
+      ['shell_run', ['ask', 'ask', 'ask']],
       ['terminal_denied', ['block', 'block', 'block']],
       ...[...NEVER_AUTO_APPROVE].map((action) => [action, ['ask', 'ask', 'ask']]),
     ]);

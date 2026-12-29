@@ -17,7 +17,10 @@ async function main() {
   const rooms = require('../electron/agent-rooms');
   const work = require('../electron/agent-work');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-rooms-'));
-  const bridge = async (method) => {
+  const bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && params.method === 'agent_room') {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method === 'agent_internal_tools') return { tools: [
       { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object', properties: {} } },
     ] };

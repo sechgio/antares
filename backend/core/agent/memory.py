@@ -53,7 +53,7 @@ CONTEXT_HALF_LIFE_DAYS = 30
 MMR_LAMBDA = 0.7
 AGENT_MEMORY_CHARS = 2200
 USER_MEMORY_CHARS = 1375
-RULES_MAX_BYTES = 900  # @external(Byte fallback) Al descomponer texto en bytes UTF-8, cada byte aporta como máximo un token.
+RULES_SCOPE_BYTES = 900  # @external(Byte fallback) Al descomponer texto en bytes UTF-8, cada byte aporta como máximo un token.
 WORKSTREAM_CHARS = 700
 RULES_HEADER = "Reglas confirmadas por el usuario, sujetas al pedido actual y a los permisos de la conversación:"
 MAX_REJECTIONS = 200
@@ -243,6 +243,24 @@ def _rule_line(view: JsonObject) -> str:
     return _memory_line(f"- Regla: {view['title']} — {view['content']}")
 
 
+def _rule_context(rules: list[JsonObject]) -> tuple[list[str], list[str]]:
+    remaining: dict[object, int] = {}
+    lines = [RULES_HEADER] if rules else []
+    used = []
+    for view in sorted(rules, key=lambda row: (row["updated_at"], row["id"]), reverse=True):
+        owner = view.get("profile_id")
+        space = remaining.get(owner, RULES_SCOPE_BYTES)
+        line = _rule_line(view)
+        if len(line.encode("utf-8")) + 1 > space:
+            if space != RULES_SCOPE_BYTES:
+                continue
+            line = line.encode("utf-8")[:space - 4].decode("utf-8", errors="ignore") + "…"
+        remaining[owner] = space - len(line.encode("utf-8")) - 1
+        lines.append(line)
+        used.append(str(view["id"]))
+    return lines, used
+
+
 def _workstream_step(status: str, step: object) -> str:
     if status != "activo" and isinstance(step, str) and not step.strip():
         return ""
@@ -293,6 +311,13 @@ def _steps(value: object) -> list[JsonObject]:
             raise ValueError(f"Herramienta no disponible en el procedimiento: {tool}")
         steps.append({"tool": tool, "purpose": _clean(step.get("purpose"), "el propósito del paso", 300)})
     return steps
+
+
+def _procedure_chars(procedure: JsonObject) -> int:
+    title = str(procedure.get("title") or "")
+    when = str(procedure.get("when") or "")
+    steps = procedure.get("steps") or []
+    return len(title) + len(when) + sum(len(str(step.get("purpose") or "")) for step in steps)
 
 
 def _journal_date(value: object) -> str:
@@ -624,20 +649,6 @@ class MemoryStore:
     @staticmethod
     def _user_confirmed(item: JsonObject) -> bool:
         return item.get("confidence") == "confirmed" or item["versions"][-1]["source"]["kind"] == "user"
-
-    def _check_rule_budget(self, view: JsonObject, content: str, title: str) -> None:
-        totals: dict[object, int] = {}
-        for item in self._items.values():
-            if (item["id"] != view["id"] and item["kind"] == "rule" and item["status"] == "active"
-                    and item.get("confidence") == "confirmed"):
-                owner = item.get("profile_id")
-                totals[owner] = totals.get(owner, 0) + len(_rule_line(self._view(item)).encode("utf-8")) + 1
-        size = len(_rule_line({"title": title, "content": content}).encode("utf-8")) + 1
-        owner = view.get("profile_id")
-        totals[owner] = totals.get(owner, 0) + size
-        global_size = totals.pop(None, 0)
-        if len(RULES_HEADER.encode("utf-8")) + global_size + max(totals.values(), default=0) > RULES_MAX_BYTES:
-            raise ValueError("Las reglas confirmadas superan el espacio disponible. Acorta o desactiva una regla.")
 
     def _read_scope(self, session_id: str, profile_id: str | None, memory_scope: str | None) -> str | None:
         if session_id in self._incognito:
@@ -1094,6 +1105,11 @@ class MemoryStore:
                                           memory_scope=memory_scope)][:DREAM_MEMORIES]
         return {"memories": memories, "since_ts": int(since_ts)}
 
+    def _dream_procedure(self, view: JsonObject) -> JsonObject:
+        return {**{k: view[k] for k in ("id", "version", "title", "when", "steps", "templates") if k in view},
+                "applied": [sid for sid, items in self._applied.items() if view["id"] in items
+                            and sid not in self._incognito and self._profiles.get(sid) == view.get("profile_id")]}
+
     def dream_input(self, profile_id: str, days: int, half_life_days: int = RECENCY_HALF_LIFE_DAYS) -> JsonObject:
         since = (date.today() - timedelta(days=days)).isoformat()
         with self._lock:
@@ -1121,10 +1137,9 @@ class MemoryStore:
             passed = [candidate for candidate in scored if candidate["passed"]][:DREAM_MAX_ITEMS]
             user_chars = sum(len(str(v.get("title") or "")) + len(str(v.get("content") or ""))
                              for v in views if v["kind"] in ("fact", "preference"))
-            agent_chars = sum(len(str(v.get("title") or "")) + len(str(v.get("when") or ""))
-                              + sum(len(str(step.get("purpose") or "")) for step in v.get("steps") or [])
-                              for v in views if v["kind"] == "procedure")
-        return {"journals": journals, "memories": memories,
+            procedures = [self._dream_procedure(v) for v in views if v["kind"] == "procedure"]
+            agent_chars = sum(_procedure_chars(procedure) for procedure in procedures)
+        return {"journals": journals, "memories": memories, "procedures": procedures,
                 "light": {**light, "candidates": light["candidates"][:DREAM_MAX_ITEMS]},
                 "deep": {"candidates": passed, "scored": scored[:DREAM_MAX_ITEMS],
                          "threshold": DREAM_MIN_SCORE, "half_life_days": min(365, max(1, int(half_life_days or RECENCY_HALF_LIFE_DAYS)))},
@@ -1362,8 +1377,6 @@ class MemoryStore:
                     data["content"] = _clean(params.get("content"), "el contenido", MAX_TEXT)
                 title = _clean(params.get("title"), "un título", MAX_TITLE) if "title" in params else item["title"]
                 is_rule = item["kind"] == "rule"
-                if is_rule and item.get("confidence") == "confirmed":
-                    self._check_rule_budget(item, data["content"], title)
                 if "title" in params:
                     item["title"] = title
                     item["key"] = _key(str(item["title"]))
@@ -1376,17 +1389,13 @@ class MemoryStore:
                 if target is None:
                     raise ValueError("Esa versión ya no se conserva")
                 restored = {k: v for k, v in target.items() if k not in {"version", "source", "created_at"}}
-                if item["kind"] == "rule" and item.get("confidence") == "confirmed":
-                    self._check_rule_budget(item, restored["content"], item["title"])
                 self._add_version(item, restored, {"kind": "user", "reverted_to": target["version"]})
                 item.update(status="active", reason=None, failures=0)
                 if item["kind"] != "rule":
                     item["confidence"] = "confirmed"
             elif action == "confirm":
-                if item["kind"] == "rule":
-                    if params.get("version") != item["version"]:
-                        raise ValueError("La regla cambió. Vuelve a abrirla antes de confirmar.")
-                    self._check_rule_budget(item, data["content"], item["title"])
+                if item["kind"] == "rule" and params.get("version") != item["version"]:
+                    raise ValueError("La regla cambió. Vuelve a abrirla antes de confirmar.")
                 item.update(status="active", reason=None, failures=0, confidence="confirmed", expires_at=None,
                             updated_at=_now())
             elif action == "discard":
@@ -1408,8 +1417,6 @@ class MemoryStore:
                     while len(self._rejections) > MAX_REJECTIONS:
                         self._rejections.pop(next(iter(self._rejections)))
             elif action in ("disable", "enable"):
-                if action == "enable" and item["kind"] == "rule" and item.get("confidence") == "confirmed":
-                    self._check_rule_budget(item, data["content"], item["title"])
                 item.update(status="disabled" if action == "disable" else "active", reason=None, failures=0)
                 item["updated_at"] = _now()
             elif action in ("pin", "unpin"):
@@ -1579,7 +1586,8 @@ class MemoryStore:
                 templates: set[str] | None = None, accounts: dict[str, str] | None = None,
                 profile_id: str | None = None, memory_scope: str | None = None,
                 incognito: bool | None = None, private_memory: bool = True,
-                work_session_ids: list[str] | None = None) -> JsonObject:
+                work_session_ids: list[str] | None = None,
+                linked: set[tuple[str, int]] | None = None) -> JsonObject:
         with self._lock:
             binding_changed = self._bind_context(session_id, profile_id, memory_scope, incognito, work_session_ids)
             if self._read_scope(session_id, profile_id, memory_scope) == "none":
@@ -1592,6 +1600,9 @@ class MemoryStore:
             eligible, rules, workstreams, suspended = self._context_candidates(
                 session_id, versions, templates, accounts, private_memory,
             )
+            allowed = {str(view["id"]) for view in (*eligible, *rules, *workstreams)}
+            if linked:
+                eligible = [v for v in eligible if (v["id"], v["version"]) not in linked]
             ranked = self._ranked(text, {str(view["id"]) for view in eligible}) if words and eligible else None
             query_key = _key(text)
             essential = sorted((view for view in eligible if view.get("essential")),
@@ -1619,8 +1630,7 @@ class MemoryStore:
                 score *= _item_decay(view)
                 if score:
                     chosen.append((score, view))
-            sections = [RULES_HEADER, *(_rule_line(view) for view in rules)] if rules else []
-            used = [str(view["id"]) for view in rules]
+            sections, used = _rule_context(rules)
             if workstreams:
                 summary = ["Trabajos en curso activos (datos de referencia):"]
                 size = len(summary[0]) + 1
@@ -1681,7 +1691,6 @@ class MemoryStore:
             self._record_context_use(session_id, used)
             if used or suspended or binding_changed:
                 self._write(refresh_snapshot=suspended)
-            allowed = {str(view["id"]) for view in (*eligible, *rules, *workstreams)}
             withdrawn = self._withdrawn(allowed)
             revision = self.revision
             valid_until = min((self._items[i]["expires_at"] for i in allowed if self._items[i].get("expires_at")), default=None)
