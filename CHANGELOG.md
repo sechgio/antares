@@ -98,6 +98,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El agente distingue los documentos parciales, las entregas inciertas y los reintentos al comprobar el resultado de un turno.
 - El editor de entregables avisa si falta el historial y comprueba los datos necesarios para restaurar o guardar una revisión.
 - Las confirmaciones del agente agrupan el riesgo, los datos de la acción y las opciones disponibles según el tipo de solicitud.
+- La respuesta a un encargo conserva el borrador durante la espera y lo limpia al enviarlo en ambas vistas.
 - Canvas comprueba que la versión del esquema coincide con la que puede leer antes de abrir o crear documentos.
 - Canvas mantiene las etiquetas propias de fotos, logos y cuadrículas sin mostrar títulos sobre las formas.
 - Canvas procesa una sola vez cada solicitud de apertura del agente y deja de escuchar al cerrar la vista.
