@@ -1236,6 +1236,24 @@ const makePanel = (type: string, props: Record<string, unknown>, extra: Partial<
 const renderPanel = (panel: AgentPanel, onPanelRespond = vi.fn().mockResolvedValue(undefined)) => ({
   onPanelRespond, ...render(<AssistantTurn messages={panelTurn} panels={[panel]} sessionId="s1" onPanelRespond={onPanelRespond} />) });
 
+it('sustituye el indicador de tarjeta por el error y lo retira al completarse', () => {
+  const turn = (status: 'queued' | 'running' | 'failed' | 'done') => (
+    <AssistantTurn compact messages={[{ role: 'assistant', ts: 1, content: '', tool_calls: [
+      { id: 'card', name: 'living_ui_render', params: {}, gated: false, status },
+    ] }]} />
+  );
+  const { rerender } = render(turn('queued'));
+  expect(screen.getByText('Generando tarjeta…')).toBeInTheDocument();
+  rerender(turn('running'));
+  expect(screen.getByText('Generando tarjeta…')).toBeInTheDocument();
+  rerender(turn('failed'));
+  expect(screen.queryByText('Generando tarjeta…')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('No se pudo crear la tarjeta.');
+  rerender(turn('done'));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText('Generando tarjeta…')).toBeNull();
+});
+
 it('integra la tarjeta en el mensaje al llegar el texto sin reiniciar la miniapp ni duplicar la actividad', async () => {
   const embed = vi.spyOn(agentApi, 'agentArtifactAction').mockResolvedValue({
     url: 'antares-page://frame/abc/content.html', sha256: 'inline', code: { html: '<output>', script: 'run()' },

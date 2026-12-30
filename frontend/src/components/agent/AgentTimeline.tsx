@@ -420,6 +420,18 @@ function markRetries(entries: ActivityEntry[]) {
   }
 }
 
+function appendMessageText(entries: ActivityEntry[], message: AgentMessage, index: number, answer: AgentMessage | null) {
+  if (message.reasoning) {
+    entries.push({
+      kind: 'reasoning', key: `reasoning-${index}`, text: message.reasoning, ms: message.reasoning_ms,
+      streaming: !!message.partial && !message.content && !message.tool_calls?.length,
+    });
+  }
+  if (message.content?.trim() && message !== answer) {
+    entries.push({ kind: 'note', key: `note-${index}`, text: message.content });
+  }
+}
+
 function collectAssistantActivity({
   messages, answer, panels, compact, showConnectionIssues,
 }: {
@@ -434,12 +446,15 @@ function collectAssistantActivity({
   const drafts = new Map<string, MailDraftPreview>();
   const discarded = new Set<string>();
   const connectionIssues = new Map<string, NonNullable<ReturnType<typeof connectionIssue>>>();
-  messages.forEach((message, index) => {
-    if (!compact && message.reasoning) {
-      entries.push({ kind: 'reasoning', key: `reasoning-${index}`, text: message.reasoning, ms: message.reasoning_ms,
-        streaming: !!message.partial && !message.content && !message.tool_calls?.length });
-    }
-    if (!compact && message.content?.trim() && message !== answer) entries.push({ kind: 'note', key: `note-${index}`, text: message.content });
+  const panelsByCall = new Map<string, AgentPanel[]>();
+  const includedPanels = new Set<string>();
+  for (const panel of panels) {
+    const group = panelsByCall.get(panel.call_id);
+    if (group) group.push(panel);
+    else panelsByCall.set(panel.call_id, [panel]);
+  }
+  for (const [index, message] of messages.entries()) {
+    if (!compact) appendMessageText(entries, message, index, answer);
     for (const call of message.tool_calls ?? []) {
       if (call.name === 'status_set' || (call.name === 'task_plan' && !['failed', 'interrupted', 'denied'].includes(call.status))) continue;
       if (call.name === 'task_reflect') {
@@ -461,13 +476,14 @@ function collectAssistantActivity({
       const items = answeredQuestion(call);
       if (items) answered.set(call.id, items);
       entries.push({ kind: 'call', key: call.id, call, round: index });
-      for (const panel of panels.filter((item) => item.call_id === call.id)) {
+      for (const panel of panelsByCall.get(call.id) ?? []) {
+        includedPanels.add(panel.id);
         entries.push({ kind: 'panel', key: `panel-${panel.id}`, panel });
       }
     }
-  });
-  for (const panel of panels.filter((item) => !entries.some((entry) => entry.kind === 'panel' && entry.panel.id === item.id))) {
-    entries.push({ kind: 'panel', key: `panel-${panel.id}`, panel });
+  }
+  for (const panel of panels) {
+    if (!includedPanels.has(panel.id)) entries.push({ kind: 'panel', key: `panel-${panel.id}`, panel });
   }
   markRetries(entries);
   if (showConnectionIssues) collectConnectionIssues(entries, connectionIssues);
@@ -536,6 +552,10 @@ function AssistantTurnView(props: AssistantTurnProps) {
   return <AssistantTurnBody {...props} />;
 }
 
+function isCardStep(entry: StepEntry): entry is Extract<StepEntry, { kind: 'call' }> {
+  return entry.kind === 'call' && entry.call.name === 'living_ui_render';
+}
+
 function AssistantTurnBody({ messages, agent, onUndo, startedAt, closedAt, active, artifactIds, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
   const last = messages[messages.length - 1];
   const answer = last?.content && (!last.tool_calls?.length || last.tool_calls.some((call) => call.name === 'ask_user')) ? last : null;
@@ -556,9 +576,10 @@ function AssistantTurnBody({ messages, agent, onUndo, startedAt, closedAt, activ
     ? cards.map(panel => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)
     : null;
   const finalAnswer = compact && !inlineCards ? null : answer;
+  const cardSteps = steps.filter(isCardStep);
   const activitySteps = steps.filter(entry => {
     if (entry.kind === 'reasoning') return !hideReasoning || entry.streaming;
-    if (entry.kind !== 'call' || view === 'verbose' || entry.call.name !== 'living_ui_render') return true;
+    if (view === 'verbose' || !isCardStep(entry)) return true;
     if (entry.call.status === 'running' || entry.call.status === 'queued') return false;
     return entry.call.status !== 'done' || !inlineCards || !cards.some(panel => panel.call_id === entry.call.id);
   });
@@ -590,10 +611,9 @@ function AssistantTurnBody({ messages, agent, onUndo, startedAt, closedAt, activ
           {inlineCards}
         </AssistantAnswer>
       )}
-      {steps.map(entry => entry.kind === 'call' && entry.call.name === 'living_ui_render' && entry.call.status === 'failed'
+      {cardSteps.map(entry => entry.call.status === 'failed'
         && <p key={entry.key} role="alert">No se pudo crear la tarjeta. {errorText(entry.call.result ?? '')}</p>)}
-      {steps.some(entry => entry.kind === 'call' && entry.call.name === 'living_ui_render'
-        && ['running', 'queued'].includes(entry.call.status) && !cards.some(panel => panel.call_id === entry.call.id))
+      {cardSteps.some(entry => ['running', 'queued'].includes(entry.call.status) && !cards.some(panel => panel.call_id === entry.call.id))
         && <div role="status" className="agent-panel__skeleton h-36"><span className="sr-only">Generando tarjeta…</span></div>}
       {onOpenModule && [...connectionIssues.values()].map(({ provider, error, action }) => (
         <div key={provider} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2">
