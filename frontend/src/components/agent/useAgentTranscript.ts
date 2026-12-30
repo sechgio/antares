@@ -27,6 +27,7 @@ import { transcriptHasPendingHandoff, useTranscriptPolling } from './useTranscri
 import { useOptimisticMessages } from './useOptimisticMessages';
 import { useAgentProgress } from './useAgentProgress';
 import { useFollowBottom } from './useFollowBottom';
+import { useHistoryNavigation } from './useHistoryNavigation';
 import {
   beginTranscriptRead,
   cachedTranscript,
@@ -86,8 +87,7 @@ export function useAgentTranscript({
     useOptimisticMessages(sessionId, storedMessages);
   const [earlier, setEarlier] = useState<AgentMessagePage | null>(null);
   const [before, setBefore] = useState<number | null>(null);
-  const [historyBusy, setHistoryBusy] = useState(false);
-  const [historyTarget, setHistoryTarget] = useState<number | null>(null);
+  const { historyBusy, historyTarget, setHistoryTarget, resetHistory, beginHistory, isLoading } = useHistoryNavigation();
   const [historySearchOpen, setHistorySearchOpen] = useState(false);
   const [credentialsOpen, setCredentialsOpen] = useState(false);
   const [artifactShelfOpen, setArtifactShelfOpen] = useState(false);
@@ -95,7 +95,6 @@ export function useAgentTranscript({
     { session: string; id: string; kind: 'task' | 'decision' } |
     { session: string; id: number; kind: 'message' }
   ) | null>(null);
-  const historyRequest = useRef(0);
   const loadedEarlier = useRef(false);
   const prependAnchor = useRef<{ node: HTMLElement; top: number } | null>(null);
   const transcriptRevision = useRef<number | null>(null);
@@ -268,15 +267,13 @@ export function useAgentTranscript({
     sessionIdRef.current = sessionId;
     atBottomRef.current = true;
     setShowJump(false);
-    historyRequest.current += 1;
+    resetHistory();
     loadedEarlier.current = false;
     transcriptRevision.current = null;
     lastLiveUpdate.current = 0;
     const cached = cachedTranscript(sessionId) ?? EMPTY_TRANSCRIPT;
     setEarlier(null);
     setBefore(cached.before ?? null);
-    setHistoryBusy(false);
-    setHistoryTarget(null);
     setArtifactShelfOpen(false);
     setCredentialsOpen(false);
     rememberSession(sessionId, remember);
@@ -288,7 +285,7 @@ export function useAgentTranscript({
     setMessagesStale(false);
     if (sessionId) void loadMessages(sessionId, false);
     else setRunning(false);
-  }, [sessionId, loadMessages, applyTranscript]);
+  }, [sessionId, loadMessages, applyTranscript, resetHistory]);
 
   useEffect(() => {
     if (!sessionId) return undefined;
@@ -335,6 +332,7 @@ export function useAgentTranscript({
   };
 
   const jumpToEnd = () => {
+    resetHistory();
     if (earlier) setEarlier(null);
     atBottomRef.current = true;
     setShowJump(false);
@@ -359,19 +357,20 @@ export function useAgentTranscript({
 
   const visitHistory = async (target?: number) => {
     const cursor = target ?? (earlier ? earlier.before : before);
-    if (historyBusy || cursor === null || !sessionId) return true;
-    if (target !== undefined) atBottomRef.current = false;
-    if (target !== undefined && (earlier?.messages ?? messages).some((message) => message.id === target)) {
-      setHistoryTarget(target);
-      return true;
-    }
-    const request = ++historyRequest.current;
-    setHistoryBusy(true);
+    if (cursor === null || !sessionId || (target === undefined && isLoading())) return true;
+    const request = beginHistory();
     try {
+      if (target !== undefined) {
+        atBottomRef.current = false;
+        if ((earlier?.messages ?? messages).some((message) => message.id === target)) {
+          setHistoryTarget(target);
+          return true;
+        }
+      }
       const page = await (target === undefined
         ? agentApi.agentMessagesBefore(sessionId, cursor)
         : agentApi.agentMessagesAround(sessionId, target));
-      if (request !== historyRequest.current || sessionId !== sessionIdRef.current) return true;
+      if (!request.isCurrent()) return true;
       if (target !== undefined) {
         if (!page.messages.some((message) => message.id === target))
           throw new Error('El mensaje ya no está disponible');
@@ -393,18 +392,19 @@ export function useAgentTranscript({
       }
       return true;
     } catch (error) {
-      if (request === historyRequest.current)
-        addToast({ message: errorMessage(error, 'No se pudo cargar el historial'), type: 'error' });
+      if (!request.isCurrent()) return true;
+      addToast({ message: errorMessage(error, 'No se pudo cargar el historial'), type: 'error' });
       return false;
     } finally {
-      if (request === historyRequest.current) setHistoryBusy(false);
+      request.finish();
     }
   };
 
   const jumpToOrigin = async (kind: Parameters<typeof agentApi.agentMessageOrigin>[1], ref: string) => {
+    const request = beginHistory();
     try {
       const { id } = await agentApi.agentMessageOrigin(sessionId, kind, ref);
-      if (sessionId !== sessionIdRef.current) return;
+      if (!request.isCurrent()) return;
       if (id !== null) await visitHistory(id);
       else if (kind === 'artifact') {
         const card = document.getElementById(`agent-artifact-${ref}`);
@@ -412,8 +412,10 @@ export function useAgentTranscript({
         else addToast({ message: 'No se encontró el turno de este entregable', type: 'warning' });
       }
     } catch (error) {
-      if (sessionId === sessionIdRef.current)
+      if (request.isCurrent())
         addToast({ message: errorMessage(error, 'No se pudo abrir el origen'), type: 'error' });
+    } finally {
+      request.finish();
     }
   };
 

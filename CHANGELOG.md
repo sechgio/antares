@@ -15,6 +15,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las vistas previas de escritura y revisión de habilidades muestran y cuentan las líneas que comienzan con dos signos más o menos.
 - El empaquetado de Windows prepara y verifica el controlador de automatización, su licencia y el manifiesto antes de generar los instaladores.
 - Canvas vuelve a mostrar a los colaboradores cuando el servicio de presencia añade una referencia de conexión.
+- Abrir el origen de un entregable tiene prioridad sobre la precarga de mensajes. Se respeta el último destino elegido.
 
 ## [0.12.2] — 2026-12-29
 

@@ -2029,12 +2029,17 @@ it.each([false, true])('salta desde Entregables al turno que produjo el archivo 
   });
   const origin = vi.spyOn(agentApi, 'agentMessageOrigin').mockResolvedValue({ id: 12 });
   const around = vi.spyOn(agentApi, 'agentMessagesAround').mockResolvedValue({ before: null, messages: [produced] });
+  const page = deferred<Awaited<ReturnType<typeof agentApi.agentMessagesBefore>>>();
+  const before = vi.spyOn(agentApi, 'agentMessagesBefore').mockReturnValue(page.promise);
   render(<AgentView />);
   await screen.findByText('Turno 5');
   if (inPage) expect(screen.queryByText(produced.content)).not.toBeInTheDocument();
+  else await waitFor(() => expect(before).toHaveBeenCalledWith('s1', 25));
   fireEvent.click(await screen.findByRole('button', { name: 'Entregables' }));
   const shelf = screen.getByRole('dialog', { name: 'Entregables de la conversación' });
   fireEvent.click(within(shelf).getByRole('button', { name: 'entrega.pdf' }));
+  await act(async () => page.resolve({ before: null, messages: [] }));
+  if (!inPage) expect(around).toHaveBeenCalledWith('s1', 12);
   const message = await screen.findByText(produced.content);
   expect(message.closest('[data-entry-ids]')).toHaveFocus();
   expect(origin).toHaveBeenCalledWith('s1', 'artifact', 'r1');
