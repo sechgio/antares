@@ -3,6 +3,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import { agentApi } from '../../api/agentApi';
+import { useCanvasOpenRequest } from './hooks/useCanvasOpenRequest';
 import { registerAgentCanvasEditor } from '../agent/canvasEditor';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import './canvas.css';
@@ -1161,24 +1162,12 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     [history.document.layers, setAllLayers],
   );
 
-  const onOpenDocRef = useRef(onOpenDoc);
+  const onSidebarOpenDoc = useCanvasOpenRequest(onOpenDoc);
   const isOpenDirtyRef = useLiveRef(isOpenDirty);
-  onOpenDocRef.current = onOpenDoc;
-  useEffect(() => {
-    const openRequested = () => {
-      const id = sessionStorage.getItem('agent:open:canvas');
-      if (!id) return;
-      sessionStorage.removeItem('agent:open:canvas');
-      void onOpenDocRef.current(id);
-    };
-    openRequested();
-    window.addEventListener('agent:open-module', openRequested);
-    return () => window.removeEventListener('agent:open-module', openRequested);
-  }, []);
   useEffect(() => registerAgentCanvasEditor({
     get: () => history.documentRef.current,
     dirty: isOpenDirty,
-    open: (id) => { void onOpenDocRef.current(id); },
+    open: onSidebarOpenDoc,
     applyLayers: async (params) => {
       const current = history.documentRef.current;
       if (isOpenDirtyRef.current()) throw new Error('Canvas tiene cambios sin guardar');
@@ -1209,15 +1198,10 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
       if (!await onSave({ silent: true })) throw new Error('No se pudo guardar Canvas; la edición se conserva para revisarla');
       return { id: current.id, updatedAt: history.documentRef.current.updatedAt, fields_changed: Object.keys(values).length };
     },
-  }), [history, isOpenDirty, isOpenDirtyRef, onSave, handleConflict, refreshList, flashStatus]);
+  }), [history, isOpenDirty, isOpenDirtyRef, onSidebarOpenDoc, onSave, handleConflict, refreshList, flashStatus]);
   const onNewRef = useRef(onNew);
   onNewRef.current = onNew;
   onDeleteDocRef.current = onDeleteDoc;
-
-  const onSidebarOpenDoc = useCallback((id: string) => {
-    void onOpenDocRef.current(id);
-  }, []);
-
 
   const [isTemplatePickerOpen, setIsTemplatePickerOpen] = useState(false);
 

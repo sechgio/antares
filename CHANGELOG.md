@@ -20,6 +20,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - La radio ignora búsquedas canceladas y oculta el enlace del artista anterior mientras resuelve el perfil actual.
 - Canvas comprueba que la versión del esquema coincide con la que puede leer antes de abrir o crear documentos.
 - Canvas mantiene las etiquetas propias de fotos, logos y cuadrículas sin mostrar títulos sobre las formas.
+- Canvas procesa una sola vez cada solicitud de apertura del agente y deja de escuchar al cerrar la vista.
 
 ## [0.12.2] — 2026-12-29
 
