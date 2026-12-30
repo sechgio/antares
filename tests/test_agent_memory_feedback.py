@@ -27,6 +27,100 @@ def test_temporary_and_explicit_consent(reopen_memory):
     assert "PDF" not in other.context("b", "Informe", {})["context"]
 
 
+@pytest.mark.parametrize("action", ["save", "reject"])
+def test_committed_decision_survives_feedback_write_failure(reopen_memory, monkeypatch, caplog, action):
+    from backend.core.agent import memory_feedback
+
+    mem = reopen_memory()
+    [proposal] = observe(mem, "Siempre usa PDF")
+    key = proposal["id"]
+
+    def fail(*args):
+        raise OSError("Disco lleno")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(memory_feedback, "atomic_write_text", fail)
+        result = mem.feedback("a", key, action)
+    assert "propuesta" in caplog.text
+    expected = ["saved"] if action == "save" else []
+    assert [c["status"] for c in result["cards"]] == expected
+    other = reopen_memory()
+    assert [c["status"] for c in other.feedback("a")["cards"]] == expected
+    [recovered] = memory_feedback._load(other)
+    assert "content" not in recovered and "title" not in recovered
+    with pytest.raises(ValueError):
+        other.feedback("b", key, action)
+    revision = other.current_revision()
+    retried = other.feedback("a", key, action)
+    assert [c["status"] for c in retried["cards"]] == expected
+    assert other.current_revision() == revision
+    if action == "save":
+        assert retried["retire_message"] == proposal["message_id"]
+        assert [item["version"] for item in other.items()] == [1]
+        assert not other.feedback("a", key, "undo")["cards"]
+    else:
+        assert not observe(other, "Siempre usa PDF", session="b")
+    reopened = reopen_memory()
+    assert not reopened.items()
+    assert not reopened.feedback("a")["cards"]
+
+
+def test_undo_after_interrupted_retirement_does_not_reopen_proposal(reopen_memory):
+    from backend.core.agent import memory_feedback
+
+    mem = reopen_memory()
+    [proposal] = observe(mem, "Siempre usa PDF")
+    key = proposal["id"]
+    pending = memory_feedback._load(mem)
+    mem.feedback("a", key, "save")
+    memory_feedback._write(mem, pending)
+
+    other = reopen_memory()
+    assert not other.feedback("a", key, "undo")["cards"]
+    assert not reopen_memory().feedback("a")["cards"]
+
+
+def test_interrupted_preference_update_does_not_overwrite_a_later_edit(reopen_memory, monkeypatch):
+    from backend.core.agent import memory_feedback
+
+    mem = reopen_memory()
+    observe(mem, "Guarda esta preferencia: siempre usa PDF")
+    [proposal] = observe(mem, "Siempre usa Excel", session="b")
+
+    def fail(*args):
+        raise OSError("Disco lleno")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(memory_feedback, "atomic_write_text", fail)
+        mem.feedback("b", proposal["id"], "save")
+        with pytest.raises(OSError, match="Disco lleno"):
+            mem.feedback("b", proposal["id"], "undo")
+    [updated] = mem.items()
+    assert updated["version"] == 2 and updated["content"] == proposal["content"]
+    mem.update(updated["id"], {"action": "edit", "content": "Prefiero CSV"})
+    other = reopen_memory()
+    with pytest.raises(ValueError, match="cambió"):
+        other.feedback("b", proposal["id"], "save")
+    assert other.items()[0]["content"] == "Prefiero CSV"
+
+
+def test_primary_memory_write_failure_leaves_proposal_retryable(reopen_memory, monkeypatch):
+    mem = reopen_memory()
+    [proposal] = observe(mem, "Siempre usa PDF")
+
+    def fail(*args):
+        raise OSError("Memoria ocupada")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(memory, "atomic_write_text", fail)
+        with pytest.raises(OSError, match="Memoria ocupada"):
+            mem.feedback("a", proposal["id"], "save")
+    assert not mem.items()
+    other = reopen_memory()
+    assert other.feedback("a")["cards"] == [proposal]
+    assert other.feedback("a", proposal["id"], "save")["cards"][0]["status"] == "saved"
+
+
 def test_correct_confirmed_preference_and_undo(reopen_memory):
     mem = reopen_memory()
     original = mem.remember("a", {"kind": "preference", "title": "Fechas", "content": "Fecha en formato largo"})

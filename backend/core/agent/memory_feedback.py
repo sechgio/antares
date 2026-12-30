@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from backend.core.integrations.types import JsonObject
 from backend.utils.atomic_write import atomic_write_text
+from backend.utils.secondary_errors import report_secondary_failure
 
 from .memory import (
     _TEMPORARY_PREFERENCE,
@@ -199,10 +200,45 @@ def observe(mem: MemoryStore, session: str, signal: JsonObject) -> None:
     _write(mem, rows)
 
 
+def _committed_decisions(mem: MemoryStore, session: str, profile: str | None) -> dict[str, str]:
+    decisions = {r["memory_id"]: "reject" for r in mem._rejections.values()
+                 if r.get("memory_id") and r.get("profile_id") == profile}
+    for item in mem._items.values():
+        if item.get("profile_id") != profile or item["status"] != "active":
+            continue
+        source = item["versions"][-1]["source"]
+        key = source.get("feedback_id")
+        if key and source.get("session_id") == session and source.get("kind") == "user" and not mem._expired(item):
+            decisions[key] = "save"
+    return decisions
+
+
+def _retire(mem: MemoryStore, rows: list[JsonObject], row: JsonObject, action: str) -> None:
+    row.pop("content")
+    row.pop("title")
+    if action in ("save", "reject"):
+        with report_secondary_failure("La decisión se guardó, pero no se pudo retirar la propuesta de memoria."):
+            _write(mem, rows)
+    else:
+        _write(mem, rows)
+
+
+def _decision_result(mem: MemoryStore, rows: list[JsonObject], row: JsonObject, action: str) -> JsonObject:
+    result = _cards(mem, row["session_id"], "", "", rows)
+    if action in ("once", "save"):
+        result["retire_message"] = row["message_id"]
+    return result
+
+
 def cards(mem: MemoryStore, session: str, card_id: str, action: str) -> JsonObject:
-    rows = _load(mem)
+    return _cards(mem, session, card_id, action, _load(mem))
+
+
+def _cards(mem: MemoryStore, session: str, card_id: str, action: str, rows: list[JsonObject]) -> JsonObject:
     profile = mem._profiles.get(session)
     visible = [r for r in rows if r["session_id"] == session and r["profile"] == profile]
+    needs_decisions = any(row.get("content") or row["id"] == card_id for row in visible)
+    decisions = _committed_decisions(mem, session, profile) if needs_decisions else {}
     result = []
     for row in visible:
         key = row["id"]
@@ -216,6 +252,14 @@ def cards(mem: MemoryStore, session: str, card_id: str, action: str) -> JsonObje
                 return cards(mem, session, "", "")
             result.append({**card, "id": review_id, "status": "review", "content": row["correction"],
                            "title": row["review"]})
+        committed = decisions.get(key)
+        if committed and "base" in row:
+            if row.get("content"):
+                undoing = key == card_id and action == "undo" and committed == "save"
+                _retire(mem, rows, row, "undo" if undoing else committed)
+            if key == card_id and action == committed:
+                return _decision_result(mem, rows, row, action)
+            continue
         if row.get("content") and _safe_version(row["title"], row):
             if not row.get("requested") and mem._is_rejected(row["title"], row["content"], profile):
                 continue
@@ -228,15 +272,15 @@ def cards(mem: MemoryStore, session: str, card_id: str, action: str) -> JsonObje
                 elif action == "reject":
                     mem._reject(profile, row["title"], row["content"], key)
                     mem._write()
-                row.pop("content")
-                row.pop("title")
-                _write(mem, rows)
-                result_cards = cards(mem, session, "", "")
-                if action in ("once", "save"):
-                    result_cards["retire_message"] = row["message_id"]
-                return result_cards
+                _retire(mem, rows, row, action)
+                return _decision_result(mem, rows, row, action)
             result.append({**card, "status": "proposal", "content": row["content"], "title": row["title"],
                            "previous": existing["versions"][-1]["content"] if existing else None})
+    return _stored_cards(mem, session, card_id, action, result)
+
+
+def _stored_cards(mem: MemoryStore, session: str, card_id: str, action: str, result: list[JsonObject]) -> JsonObject:
+    profile = mem._profiles.get(session)
     for item in mem._items.values():
         version = item["versions"][-1]
         source = version["source"]

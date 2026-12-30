@@ -99,6 +99,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Canvas procesa una sola vez cada solicitud de apertura del agente y deja de escuchar al cerrar la vista.
 - La preparación de PDF consolidados comprueba las filas y las imágenes por separado antes de aplicar la plantilla.
 - Si falla el historial al restaurar un borrador, se conserva la versión anterior para que puedas reintentar la restauración.
+- Guardar o rechazar una preferencia conserva la decisión si falla la retirada de la propuesta. Reintentar no duplica el recuerdo.
 - Al cerrar Antares mientras se reanuda una rutina, el índice de conversaciones se cierra después de los turnos pendientes y libera su archivo SQLite en Windows.
 - En Windows, al editar una habilidad en una ruta larga, Antares puede guardar la revisión anterior aunque el nombre temporal completo supere el límite de la ruta.
 - La confirmación para copiar un flujo aparece dentro de la galería y permite cancelar sin perder la revisión ni cambiar el portapapeles.
