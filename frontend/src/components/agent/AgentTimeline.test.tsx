@@ -525,6 +525,38 @@ it('coloca cada resultado en el turno que lo produjo y no repite el mismo archiv
   expect([...placed.values()].flat()).toHaveLength(2);
 });
 
+it('asigna al último turno propietario los archivos repetidos y respeta el orden sin resultados huérfanos', () => {
+  const turns = groupTurns([
+    { role: 'assistant', content: '', ts: 1, tool_calls: [
+      { id: 'a', name: 'formatos_generate', params: {}, gated: false, status: 'done', result: '{"artifact":{"id":"x"}}' },
+    ] },
+    { role: 'user', content: 'Actualiza', ts: 2 },
+    { role: 'assistant', content: '', ts: 3, tool_calls: [
+      { id: 'b', name: 'formatos_generate', params: {}, gated: false, status: 'done', result: '{"artifact":{"id":"x"}}' },
+      { id: 'c', name: 'formatos_generate', params: {}, gated: false, status: 'done', result: '{"artifact":{"id":"y"}}' },
+      { id: 'd', name: 'formatos_generate', params: {}, gated: false, status: 'failed', result: 'incompleto' },
+    ] },
+  ]);
+  const files = ['y', 'sin-turno', 'x'].map(id => ({
+    id, family: 'formato', template_id: 'd', template_revision: 'r',
+    files: [{ name: id, sha256: id, pages: 1, mime: 'application/pdf', size: 10 }],
+  }));
+  const linked = placeArtifacts(turns, files, false);
+  expect([...linked.keys()]).toEqual([2]);
+  expect(linked.get(2)?.map(file => file.id)).toEqual(['y', 'x']);
+  expect(placeArtifacts(turns, files).get(2)).toEqual(files);
+  expect(linked.get(2)).toHaveLength(2);
+});
+
+it('mantiene la salida y el error de la terminal en orden al desplegar el resultado', () => {
+  render(<MessageRow msg={{ role: 'assistant', content: '', ts: 1, tool_calls: [{
+    id: 't', name: 'shell_run', params: { command: 'npm test' }, status: 'failed', gated: true,
+    result: JSON.stringify({ exit_code: 1, stdout: 'primera\nsegunda\n', stderr: 'tercera\n', error: 'cuarta' }),
+  }] }} />);
+  fireEvent.click(screen.getByRole('button', { name: /npm test/ }));
+  expect(screen.getByText('primera').parentElement).toHaveTextContent('primerasegundaterceracuarta');
+});
+
 it('muestra la terminal con su carpeta y el código de salida en la cabecera', () => {
   render(<MessageRow msg={{ role: 'assistant', content: '', ts: 1, tool_calls: [{
     id: 't', name: 'shell_run', params: { command: 'npm test', cwd: 'C:\\proyecto' }, status: 'failed', gated: true,
