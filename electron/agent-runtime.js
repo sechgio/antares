@@ -23,6 +23,7 @@ const {
   providerCallId,
 } = require('./agent-shared');
 const profileOptions = require('./agent-profile-options');
+const { clearOutputs } = require('./agent-tool-outputs');
 const providerRegistry = require('./agent-provider-registry');
 const toolRegistry = require('./agent-tool-registry');
 const agentWork = require('./agent-work');
@@ -1186,12 +1187,6 @@ async function stopSessionActivity(sessionId) {
   if (failures.length) throw new Error(`No se pudo ${failures.join(', ')}. Reintenta el borrado.`);
 }
 
-function clearSessionOutputs(sessionId) {
-  for (const [key, output] of shared.state.toolOutputs || []) {
-    if (output.sessionId === sessionId) shared.state.toolOutputs.delete(key);
-  }
-}
-
 async function sessionDelete(params) {
   const sessionId = String((params && params.id) || '');
   const session = await requireSession(sessionId);
@@ -1202,7 +1197,7 @@ async function sessionDelete(params) {
     shared.watchers.delete(session.conversationId);
   }
   await deleteSessionAndPlan(sessionId);
-  clearSessionOutputs(sessionId);
+  clearOutputs(shared.state.toolOutputs, sessionId);
   shared.state.memoryPrefixes?.delete(session.conversationId);
   shared.state.pendingCompactionMetrics?.delete(sessionId);
   require('./agent-browser').closeConversationSurface(sessionId);
@@ -2599,6 +2594,7 @@ async function shutdown() {
   require('./agent-cua').close();
   if (shared.state) {
     const harness = shared.state.harness;
+    clearOutputs(shared.state.toolOutputs);
     shared.state = null;
     try {
       await harness.close(ctx());

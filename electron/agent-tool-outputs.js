@@ -1,14 +1,71 @@
 'use strict';
 
-const { randomUUID } = require('node:crypto');
+const { createCipheriv, createDecipheriv, generateKeySync, randomBytes, randomUUID } = require('node:crypto');
 
 const PAGE_SIZE = 2400;
+const MAX_CACHED_UNITS = 8 * 1024 * 1024;
+const BLOCK_PAGES = 8;
+const BLOCK_SIZE = PAGE_SIZE * BLOCK_PAGES;
+
+function storeLargeOutput({ sessionId, total, text, index }) {
+  const { DatabaseSync } = require('node:sqlite');
+  // @external(SQLite) Una ruta vacía crea una base temporal que SQLite elimina al cerrarla.
+  const db = new DatabaseSync('');
+  try {
+    const key = generateKeySync('aes', { length: 256 });
+    db.exec('PRAGMA cache_size=-512; BEGIN; CREATE TABLE blocks (id INTEGER PRIMARY KEY, iv BLOB, data BLOB, tag BLOB)');
+    const insert = db.prepare('INSERT INTO blocks VALUES (?, ?, ?, ?)');
+    for (let page = 0; page < index.length; page += BLOCK_PAGES) {
+      const id = page / BLOCK_PAGES;
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', key, iv);
+      cipher.setAAD(Buffer.from(String(id)));
+      const block = text.slice(index[page], index[page + BLOCK_PAGES]);
+      const data = Buffer.concat([cipher.update(block, 'utf16le'), cipher.final()]);
+      insert.run(id, iv, data, cipher.getAuthTag());
+    }
+    db.exec('COMMIT');
+    return { sessionId, total, db, key };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function readBlock({ db, key }, id) {
+  const row = db.prepare('SELECT iv, data, tag FROM blocks WHERE id = ?').get(id);
+  if (!row) throw new Error('Falta un bloque de la salida de la herramienta');
+  const decipher = createDecipheriv('aes-256-gcm', key, row.iv);
+  decipher.setAAD(Buffer.from(String(id)));
+  decipher.setAuthTag(row.tag);
+  return Buffer.concat([decipher.update(row.data), decipher.final()]).toString('utf16le');
+}
 
 function slice(entry, start, count) {
+  if (entry.db) {
+    const block = Math.floor(start / BLOCK_SIZE);
+    const offset = start % BLOCK_SIZE;
+    let chunk = readBlock(entry, block);
+    if (offset + count > BLOCK_SIZE && (block + 1) * BLOCK_SIZE < entry.total) {
+      chunk += readBlock(entry, block + 1);
+    }
+    return Array.from(chunk).slice(offset, offset + count);
+  }
   const page = Math.floor(start / PAGE_SIZE);
   const offset = start % PAGE_SIZE;
   const chunk = entry.text.slice(entry.index[page], entry.index[page + Math.ceil((offset + count) / PAGE_SIZE)]);
   return Array.from(chunk).slice(offset, offset + count);
+}
+
+function discard(cache, id, entry) {
+  entry.db?.close();
+  cache.delete(id);
+}
+
+function clearOutputs(cache, sessionId) {
+  for (const [id, entry] of cache || []) {
+    if (sessionId === undefined || entry.sessionId === sessionId) discard(cache, id, entry);
+  }
 }
 
 function preview(cache, sessionId, text, isError) {
@@ -22,11 +79,11 @@ function preview(cache, sessionId, text, isError) {
   }
   if (entry.total <= 6000) return text;
   const output_id = 'local:' + randomUUID();
-  cache.set(output_id, entry);
+  cache.set(output_id, text.length > MAX_CACHED_UNITS ? storeLargeOutput(entry) : entry);
   let size = 0;
   for (const [id, data] of [...cache].reverse()) {
-    size += data.text.length;
-    if (id !== output_id && size > 8 * 1024 * 1024) cache.delete(id);
+    size += data.text?.length ?? MAX_CACHED_UNITS;
+    if (size > MAX_CACHED_UNITS) discard(cache, id, data);
   }
   for (let side = 2800; ; side = Math.floor(side / 2)) {
     const summary = JSON.stringify({
@@ -81,4 +138,4 @@ function previewForTool(name, state, sessionId, result) {
   return preview(state.toolOutputs, sessionId, result.text, result.isError);
 }
 
-module.exports = { preview, read, previewForTool, attachToolImage };
+module.exports = { preview, read, previewForTool, attachToolImage, clearOutputs };
