@@ -14,9 +14,14 @@ export function responseScope(session: AgentSession | null, loaded: string, agen
   return { sessionId: session.id, agent, personal: profiles.find(item => item.id === 'antares-personal'), saved };
 }
 
-export function LatestPreference({ messages }: { messages: AgentMessage[] }) {
-  const message = [...messages].reverse().find(part => part.role === 'user');
-  return message && <PreferenceSuggestion key={message.id ?? message.ts} text={message.content} />;
+export function LatestPreference({ messages, active = true }: { messages: AgentMessage[]; active?: boolean }) {
+  const scope = useContext(ResponseContext);
+  if (!active || (!scope?.personal && !scope?.agent) || scope.agent?.memory_scope === 'none') return null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.role === 'user') return <PreferenceSuggestion key={message.id ?? message.ts} text={message.content} />;
+  }
+  return null;
 }
 
 export function excludeFromCases(session: AgentSession | null, loaded: string) {

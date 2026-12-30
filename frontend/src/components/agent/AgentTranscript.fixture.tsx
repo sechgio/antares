@@ -65,11 +65,13 @@ export function Transcript({
   messages,
   sessionId = 's1',
   working = false,
+  preferences,
   view = 'normal',
 }: {
   messages: AgentMessage[];
   sessionId?: string;
   working?: boolean;
+  preferences?: Pick<ComponentProps<typeof AgentTranscript>, 'session' | 'profiles' | 'onPreferenceSaved'>;
   view?: TranscriptState['transcriptView'];
 }) {
   const { attention, announcement } = useConversationAttention({
@@ -88,7 +90,8 @@ export function Transcript({
       <AgentTranscript
         transcript={{ ...transcriptFor(messages, view), messagesSessionId: sessionId, attention, announcement }}
         admitting={false}
-        session={null}
+        session={preferences?.session ?? null}
+        onPreferenceSaved={preferences?.onPreferenceSaved}
         sessionId={sessionId}
         showHero={false}
         agentIdentity={identity}
@@ -103,7 +106,7 @@ export function Transcript({
         decideWithRule={asyncNoop}
         activeProfile={null}
         onOpenModule={noop}
-        profiles={profiles}
+        profiles={preferences?.profiles ?? profiles}
         acceptedProposals={accepted}
         onReviewProfile={noop}
         onOpenProfile={asyncNoop}

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
@@ -49,6 +49,35 @@ it('conserva el resultado al ocultar el aviso de detención', () => {
   expect(screen.getByText('Requiere acción')).toBeVisible();
   expect(screen.getByText('Revisa B2')).toBeVisible();
   expect(screen.queryByText(stop)).not.toBeInTheDocument();
+});
+
+it('ofrece solo la última preferencia explícita en el chat activo y respeta el descarte y la privacidad', async () => {
+  const session = { id: 's1', title: 'Chat', provider: 'local', model: 'local', created_at: 0, updated_at: 0, last_error: null };
+  const profile = { id: 'antares-personal', name: 'Personal', instructions: '', starter: '', description: '',
+    tools: null, created_at: 0, updated_at: 0 };
+  const preferences = { session, profiles: [profile], onPreferenceSaved: vi.fn() };
+  const messages: AgentMessage[] = [
+    { id: 1, role: 'user', content: 'Desde ahora responde más corto', ts: 1 },
+    { id: 2, role: 'assistant', content: 'De acuerdo', ts: 2 },
+  ];
+  const offer = /guardar esta preferencia/;
+  const { rerender } = render(<Transcript messages={messages} preferences={preferences} />);
+  expect(screen.getByText(offer)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Guardar para mí' })).toBeEnabled();
+  fireEvent.click(screen.getByText('Ahora no'));
+  rerender(<Transcript messages={[...messages]} preferences={preferences} />);
+  expect(screen.queryByText(offer)).toBeNull();
+  const next: AgentMessage[] = [...messages, { id: 3, role: 'user', content: 'Desde ahora usa usted', ts: 3 }];
+  rerender(<Transcript messages={next} preferences={preferences} />);
+  expect(screen.getByText(offer)).toBeVisible();
+  rerender(<Transcript messages={next} preferences={{ ...preferences, session: { ...session, incognito: true } }} />);
+  expect(screen.queryByText(offer)).toBeNull();
+  rerender(<Transcript messages={next} sessionId="s2" preferences={preferences} />);
+  expect(screen.queryByText(offer)).toBeNull();
+  rerender(<Transcript messages={[...next, { id: 4, role: 'user', content: 'Solo esta vez responde corto', ts: 4 }]} preferences={preferences} />);
+  expect(screen.queryByText(offer)).toBeNull();
+  await act(async () => {});
+  expect(preferences.onPreferenceSaved).not.toHaveBeenCalled();
 });
 
 it('la respuesta terminada ofrece copia desde el chat', () => {

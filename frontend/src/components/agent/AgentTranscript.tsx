@@ -33,7 +33,7 @@ import AgentHandoffs from './AgentHandoffs';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 import { AgentChatIdeas } from './AgentProactive';
 import AgentOnboarding, { AgentWelcome } from './AgentOnboarding';
-import { ResponseContext, responseScope, excludeFromCases } from './ResponseFeedback';
+import { LatestPreference, ResponseContext, responseScope, excludeFromCases } from './ResponseFeedback';
 import { FeedbackProvider } from './MemoryFeedback';
 import { profileNeedsOnboarding } from './onboardingCatalog';
 import { TranscriptTurn, type TurnActions } from './TranscriptTurn';
@@ -113,6 +113,11 @@ function transcriptReady(loading: boolean, changing: boolean, messageCount: numb
 function firstEntryId(turn?: TimelineTurn) {
   if (!turn) return undefined;
   return turn.role === 'user' ? turn.message.id : turn.messages[0].id;
+}
+
+function canSuggestPreference(session: AgentSession | null, transcript: ReturnType<typeof useAgentTranscript>) {
+  return !transcript.earlier && !transcript.changingSession && !transcript.messagesStale &&
+    session?.memory_mode !== 'none' && session?.memory_mode !== 'read-only';
 }
 
 function memoryFeedbackScope(
@@ -420,6 +425,7 @@ export function AgentTranscript({
             />
           </div>
         )}
+        <LatestPreference key={`preference:${sessionId}`} messages={messages} active={canSuggestPreference(session, transcript)} />
         <AgentChatIdeas key={sessionId} sessionId={sessionId} settings={activeProfile?.proactive} show={!earlier} />
         {questionTurn === null &&
           questions.map((question) => (
