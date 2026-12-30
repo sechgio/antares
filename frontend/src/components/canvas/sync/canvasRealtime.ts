@@ -180,6 +180,10 @@ export async function subscribeCanvasDocument(
     }
   }
 
+  function isCurrentPresence(generation: number, initial: CanvasPresence) {
+    return !closed && generation === connection && initial === currentPresence;
+  }
+
   const subscription: CanvasRealtimeSubscription = {
     async updatePresence(nextPresence) {
       if (closed || !isPresence(nextPresence)) return false;
@@ -231,7 +235,7 @@ export async function subscribeCanvasDocument(
       pending = undefined;
       const initial = currentPresence;
       void subscription.updatePresence(initial).then((tracked) => {
-        if (!tracked && !closed && generation === connection && initial === currentPresence) handlers.onStatus('error');
+        if (!tracked && isCurrentPresence(generation, initial)) handlers.onStatus('error');
       });
     });
   } catch {

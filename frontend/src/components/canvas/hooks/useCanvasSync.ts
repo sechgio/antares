@@ -60,6 +60,10 @@ function isLaterTimestamp(next: string, previous?: string | null): boolean {
   return Number.isNaN(previousMs) || nextMs > previousMs;
 }
 
+function collaborationStatus(status: CanvasRealtimeStatus, presenceFailed: boolean): CanvasRealtimeStatus {
+  return presenceFailed && status === 'live' ? 'error' : status;
+}
+
 export function useCanvasSync({
   historyDocRef,
   isOpenDirty,
@@ -477,7 +481,7 @@ export function useCanvasSync({
     runCloudSync,
     syncing,
     syncStatus,
-    realtimeStatus: presenceFailed && realtimeStatus === 'live' ? 'error' : realtimeStatus,
+    realtimeStatus: collaborationStatus(realtimeStatus, presenceFailed),
     collaborators,
   };
 }
