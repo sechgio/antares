@@ -223,20 +223,23 @@ export default function SkillsView({ onTrySkill }: { onTrySkill?: (skill: AgentS
     }
   };
 
+  const presentReview = async (skill: AgentSkill, reviewId: string, review: AgentSkillReview) => {
+    if (!review.pending) {
+      setDetail({ ...review, skill: { ...skill, ...review.skill } });
+      return;
+    }
+    const result = await agentApi.agentSkillApprove(reviewId, review.hash);
+    if (!result.approved) return;
+    addToast({ message: `Habilidad «${review.skill.name}» aprobada`, type: 'success' });
+    await refresh();
+  };
+
   const openReview = async (skill: AgentSkill) => {
     const reviewId = reviewKey(skill);
     setReviewLoadingId(reviewId);
     try {
       const { review } = await agentApi.agentSkillReview(reviewId);
-      if (!review.pending) {
-        setDetail({ ...review, skill: { ...skill, ...review.skill } });
-        return;
-      }
-      // Electron muestra la revisión y solo envía la aprobación al backend tras el clic en la vista aislada.
-      const result = await agentApi.agentSkillApprove(reviewId, review.hash);
-      if (!result.approved) return;
-      addToast({ message: `Habilidad «${review.skill.name}» aprobada`, type: 'success' });
-      await refresh();
+      await presentReview(skill, reviewId, review);
     } catch (err) {
       const message = errorMessage(err, 'No se pudo revisar la habilidad');
       if (message !== 'Acción cancelada') addToast({ message, type: 'error' });

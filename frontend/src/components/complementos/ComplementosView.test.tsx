@@ -114,6 +114,30 @@ it('normaliza las vocales acentuadas al crear una habilidad', async () => {
 });
 
 
+it('permite reintentar si falla la confirmación protegida sin actualizar el catálogo', async () => {
+  const skill = { id: '1'.repeat(24), review_id: '2'.repeat(24), review_status: 'pending' as const,
+    name: 'resumen', description: 'Resume documentos' };
+  const list = vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({
+    skills: [skill], library: 'C:/skills', warnings: [], truncated: false,
+  });
+  const hash = 'a'.repeat(64);
+  vi.spyOn(agentApi, 'agentSkillReview').mockResolvedValue({ review: { skill, hash, pending: true, files: [] } });
+  const approve = vi.spyOn(agentApi, 'agentSkillApprove')
+    .mockRejectedValueOnce(new Error('No se pudo confirmar'))
+    .mockResolvedValueOnce({ skill, approved: false });
+  render(<ComplementosView />);
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
+  const trigger = await screen.findByRole('button', { name: /Revisar$/ });
+  fireEvent.click(trigger);
+  await waitFor(() => expect(addToast).toHaveBeenCalledWith({ type: 'error', message: 'No se pudo confirmar' }));
+  expect(trigger).toBeEnabled();
+  fireEvent.click(trigger);
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(2));
+  expect(approve).toHaveBeenLastCalledWith(skill.review_id, hash);
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(addToast).toHaveBeenCalledTimes(1);
+});
+
 it('abre una sola revisión protegida y actualiza el catálogo solo al aprobar la versión revisada', async () => {
   const skill = { id: 'c'.repeat(24), review_id: 'd'.repeat(24), review_status: 'pending' as const, name: 'pdf-review', description: 'Revisa documentos PDF' };
   const list = vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({
