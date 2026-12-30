@@ -422,12 +422,16 @@ class AgentStore:
     def update_artifact_file_hashes(self, session_id: str, artifact_id: str, hashes: dict[int, str]) -> None:
         """Apunta los archivos del artefacto a los bytes restaurados en borradores."""
         with self._lock:
-            for item in (self._artifacts.get(session_id) or {}).get("items", []):
+            entry = self._artifacts.get(session_id, {})
+            for position, item in enumerate(entry.get("items", [])):
                 if item["id"] == artifact_id:
-                    for index, digest in hashes.items():
-                        if 0 <= index < len(item.get("files", [])):
-                            item["files"][index]["sha256"] = digest
-                    atomic_write_json(self._artifacts_path, self._artifacts)
+                    files = [{**file, "sha256": hashes[i]} if i in hashes else file
+                             for i, file in enumerate(item.get("files", []))]
+                    items = list(entry["items"])
+                    items[position] = {**item, "files": files}
+                    bucket = {**entry, "items": items}
+                    atomic_write_json(self._artifacts_path, {**self._artifacts, session_id: bucket})
+                    self._artifacts[session_id] = bucket
                     return
             raise ValueError("Artefacto no encontrado")
 

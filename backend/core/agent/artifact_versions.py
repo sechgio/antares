@@ -11,15 +11,17 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 from backend.core.agent import drafts
 from backend.core.exceptions import DatabaseError
 from backend.utils.atomic_write import atomic_write_json
+from backend.utils.secondary_errors import report_secondary_failure
 
 MAX_REVISIONS = 20
 MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -216,7 +218,48 @@ def read_file(base: Path, session_id: str, artifact_id: str, digest: str, limit:
         return None
 
 
-def restore(base: Path, session_id: str, artifact_id: str, revision: int, drafts_dir: Path) -> dict:
+@contextmanager
+def _restored_files(drafts_dir: Path, staged: list[tuple[Path, bytes, str]]) -> Iterator[None]:
+    drafts_dir.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=".restore-", dir=drafts_dir))
+    prepared: list[tuple[Path, Path, Path | None]] = []
+    published: list[tuple[Path, Path | None]] = []
+    failures: list[OSError] = []
+    try:
+        for i, (target, content, _) in enumerate(staged):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            replacement = work / f"{i}.new"
+            with replacement.open("xb") as stream:
+                stream.write(content)
+            backup = work / f"{i}.old" if target.exists() else None
+            if backup is not None:
+                shutil.copy2(target, backup)
+            prepared.append((target, replacement, backup))
+        for target, replacement, backup in prepared:
+            replacement.replace(target)
+            published.append((target, backup))
+        yield
+    except BaseException:
+        for target, backup in reversed(published):
+            try:
+                if backup is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    backup.replace(target)
+            except OSError as exc:
+                failures.append(exc)
+        if failures:
+            errors = ExceptionGroup("Errores al recuperar los borradores", failures)
+            raise DatabaseError(f"No se pudo revertir la restauración. Se conservaron las copias en {work.name}") from errors
+        raise
+    finally:
+        if not failures:
+            with report_secondary_failure("No se pudo retirar la carpeta temporal de restauración."):
+                shutil.rmtree(work)
+
+
+def restore(base: Path, session_id: str, artifact_id: str, revision: int, drafts_dir: Path, *,
+            commit_hashes: Callable[[dict[int, str]], None] | None = None) -> dict:
     """Copia los bytes de una revisión de vuelta a los borradores.
 
     Verifica cada hash antes de escribir y exige que todos los archivos de la
@@ -236,6 +279,7 @@ def restore(base: Path, session_id: str, artifact_id: str, revision: int, drafts
             raise ValueError("La revisión no conserva sus bytes; no se puede restaurar")
         version_dir = _content_root(base) / safe_id / str(revision)
         staged: list[tuple[Path, bytes, str]] = []
+        hashes: dict[int, str] = {}
         for file in files:
             blob = version_dir / str(file["index"])
             if not blob.is_file():
@@ -247,9 +291,8 @@ def restore(base: Path, session_id: str, artifact_id: str, revision: int, drafts
             if target is None:
                 raise ValueError("La revisión apunta fuera del espacio de artefactos; no se puede restaurar")
             staged.append((target, content, str(file.get("path") or "")))
-        for target, content, _rel in staged:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            tmp = target.with_name(target.name + ".restore-tmp")
-            tmp.write_bytes(content)
-            tmp.replace(target)
+            hashes[int(file["index"])] = str(file["sha256"])
+        with _restored_files(drafts_dir, staged):
+            if commit_hashes is not None:
+                commit_hashes(hashes)
         return {"restored": len(staged), "paths": [rel for _t, _c, rel in staged]}

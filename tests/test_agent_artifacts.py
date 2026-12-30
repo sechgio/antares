@@ -344,6 +344,41 @@ def test_restore_recovers_exact_bytes_and_updates_the_record(tmp_path):
     assert json.loads(path.read_text(encoding="utf-8"))["content"][0]["text"] == "versión dos"
 
 
+def test_restore_rolls_back_files_and_hashes_if_catalog_write_fails(tmp_path, monkeypatch):
+    import hashlib
+
+    store = agent.AgentStore(tmp_path / "agent")
+    root = store.drafts_dir("s1")
+    root.mkdir(parents=True)
+    paths = [root / "a.pdf", root / "b.pdf"]
+    for version in (1, 2):
+        content = f"v{version}".encode()
+        for path in paths:
+            path.write_bytes(content)
+        files = [{"path": str(path), "name": path.name, "sha256": hashlib.sha256(content).hexdigest()} for path in paths]
+        store.add_artifact("s1", {"id": "pair", "kind": "page", "template_revision": str(version), "files": files},
+                           expected_revision="1" if version == 2 else None)
+    request = {"artifact_id": "pair", "action": "restore", "revision": 1}
+
+    def fail(*args):
+        raise OSError("Disco lleno")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(agent, "atomic_write_json", fail)
+        with pytest.raises(OSError, match="Disco lleno"):
+            artifacts.action(store, "s1", request)
+
+    reopened = agent.AgentStore(store.base_dir)
+    assert store.artifacts_for("s1") == reopened.artifacts_for("s1")
+    for index in range(2):
+        _, _, path = artifacts.verified_file(reopened, "s1", {**request, "file_index": index})
+        assert path.read_bytes() == b"v2"
+    assert artifacts.action(reopened, "s1", request)["restored"] == 2
+    assert all(path.read_bytes() == b"v1" for path in paths)
+    artifacts.action(reopened, "s1", {**request, "revision": 2})
+    assert all(path.read_bytes() == b"v2" for path in paths)
+
+
 def test_restore_rejects_foreign_sessions_and_bad_revisions(sample):
     store, _, params = sample
     artifact_id = params["artifact_id"]

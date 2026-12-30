@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -80,6 +81,80 @@ def test_record_preserves_provenance_and_restores_exact_bytes(layout):
     assert outcome["restored"] == 1
     assert (drafts / "reporte.pdf").read_bytes() == b"version-1"
     assert hashlib.sha256((drafts / "reporte.pdf").read_bytes()).hexdigest() == digest
+
+
+def _record_pair(base, drafts):
+    files = []
+    for name in ("a.pdf", "b.pdf"):
+        digest, path = _write(drafts, name, b"v1")
+        files.append({"name": name, "path": path, "sha256": digest})
+    artifact_versions.record(base, "s1", {"id": "pair", "files": files}, drafts)
+    for file in files:
+        _write(drafts, file["name"], b"v2")
+
+
+def test_restore_does_not_touch_unrelated_temporary_names(layout):
+    base, drafts = layout
+    _record_pair(base, drafts)
+    other = drafts / "a.pdf.restore-tmp"
+    other.write_bytes(b"ajeno")
+    directory = drafts / "b.pdf.restore-tmp"
+    directory.mkdir()
+    before = set(drafts.iterdir())
+
+    result = artifact_versions.restore(base, "s1", "pair", 1, drafts)
+
+    assert result["restored"] == 2
+    assert other.read_bytes() == b"ajeno" and directory.is_dir()
+    assert set(drafts.iterdir()) == before
+    assert [path.read_bytes() for path in sorted(drafts.glob("*.pdf"))] == [b"v1", b"v1"]
+
+
+@pytest.mark.parametrize("missing_first", [False, True])
+def test_failed_second_replace_rolls_back_the_whole_revision(layout, monkeypatch, missing_first):
+    base, drafts = layout
+    _record_pair(base, drafts)
+    first, second = drafts / "a.pdf", drafts / "b.pdf"
+    if missing_first:
+        first.unlink()
+    original = {path: path.read_bytes() for path in drafts.iterdir()}
+    replace = Path.replace
+
+    def fail_second(source, target):
+        if target == second:
+            assert first.read_bytes() == b"v1"
+            raise PermissionError("Destino ocupado")
+        return replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", fail_second)
+        with pytest.raises(PermissionError, match="Destino ocupado"):
+            artifact_versions.restore(base, "s1", "pair", 1, drafts)
+
+    assert {path: path.read_bytes() for path in drafts.iterdir()} == original
+    artifact_versions.restore(base, "s1", "pair", 1, drafts)
+    assert first.read_bytes() == second.read_bytes() == b"v1"
+
+
+def test_restore_preserves_backup_if_rollback_is_blocked(layout, monkeypatch):
+    from backend.core.exceptions import DatabaseError
+
+    base, drafts = layout
+    _record_pair(base, drafts)
+    replace = Path.replace
+    first = drafts / "a.pdf"
+
+    def lock_after_first(source, target):
+        if target == first and first.read_bytes() == b"v2":
+            return replace(source, target)
+        raise PermissionError("Destino ocupado")
+
+    monkeypatch.setattr(Path, "replace", lock_after_first)
+    with pytest.raises(DatabaseError, match="conservaron las copias") as failure:
+        artifact_versions.restore(base, "s1", "pair", 1, drafts)
+    [recovery] = [path for path in drafts.iterdir() if path.is_dir()]
+    assert recovery.name in str(failure.value)
+    assert (recovery / "0.old").read_bytes() == b"v2"
 
 
 def test_restore_refuses_unknown_or_incomplete_revision(layout):

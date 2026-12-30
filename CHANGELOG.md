@@ -10,6 +10,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Las páginas, imágenes y PDF ya guardados siguen disponibles si falla el registro de su historial de versiones.
+- Al restaurar una versión, Antares conserva los archivos ajenos y revierte los reemplazos si falla otro archivo o el guardado del catálogo.
 
 ## [0.12.2] — 2026-12-29
 

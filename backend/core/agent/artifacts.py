@@ -132,11 +132,11 @@ def action(store: AgentStore, session_id: str, params: JsonObject) -> JsonObject
         revision = params.get("revision")
         if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
             raise ValueError("Indica la revisión exacta que quieres restaurar")
-        outcome = artifact_versions.restore(store.base_dir, session_id, str(artifact["id"]), revision, store.drafts_dir(session_id))
-        history = artifact_versions.versions(store.base_dir, session_id, str(artifact["id"]))
-        match = next((item for item in history["revisions"] if item["revision"] == revision), None)
-        hashes = {int(f["index"]): str(f["sha256"]) for f in (match or {}).get("files", [])}
-        store.update_artifact_file_hashes(session_id, str(artifact["id"]), hashes)
+        artifact_id = str(artifact["id"])
+        outcome = artifact_versions.restore(
+            store.base_dir, session_id, artifact_id, revision, store.drafts_dir(session_id),
+            commit_hashes=lambda hashes: store.update_artifact_file_hashes(session_id, artifact_id, hashes),
+        )
         record = next((item for item in store.artifacts_for(session_id) if item["id"] == artifact["id"]), artifact)
         artifact_versions.record(store.base_dir, session_id, record, store.drafts_dir(session_id),
                                  {"session_id": session_id, "restored_from": revision})
