@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { BookmarkCheck, Undo2 } from 'lucide-react';
 import { agentApi, type MemoryCard, type MemoryDecision } from '../../api/agentApi';
 import Button from '../ui/Button';
@@ -19,11 +19,19 @@ export function FeedbackProvider({ sessionId, revision, children }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const sequence = useRef(0);
-  const changing = useRef('');
+  const changing = useRef(false);
+  useLayoutEffect(() => {
+    sequence.current++;
+    changing.current = false;
+    setBusy(false);
+    setData(undefined);
+    setError('');
+  }, [sessionId]);
+
   useEffect(() => {
+    if (!sessionId || changing.current) return;
     const request = ++sequence.current;
     setError('');
-    if (!sessionId || changing.current === sessionId) return;
     void agentApi.agentMemoryFeedback(sessionId).then(({ cards }) => {
       if (sequence.current === request) setData({ session: sessionId, cards });
     }).catch(() => {
@@ -32,20 +40,23 @@ export function FeedbackProvider({ sessionId, revision, children }: {
   }, [sessionId, revision]);
 
   async function decide(card: MemoryCard, action: MemoryDecision) {
-    changing.current = sessionId;
-    sequence.current++;
+    changing.current = true;
+    const request = ++sequence.current;
     setBusy(true);
     setError('');
     try {
       const { cards } = await agentApi.agentMemoryFeedback(sessionId, card.id, action);
+      if (request !== sequence.current) return;
       const text = action === 'undo' ? 'Cambio deshecho' : action === 'reject' ? 'Se omitirá esta sugerencia' :
         action === 'once' && card.status !== 'review' ? 'Solo esta vez. No se guardó la preferencia.' : '';
       setData({ session: sessionId, cards, notice: { message: card.message_id, text } });
     } catch {
-      setError('No se pudo aplicar el cambio. Revisa la versión vigente en Memoria.');
+      if (request === sequence.current) setError('No se pudo aplicar el cambio. Revisa la versión vigente en Memoria.');
     } finally {
-      changing.current = '';
-      setBusy(false);
+      if (request === sequence.current) {
+        changing.current = false;
+        setBusy(false);
+      }
     }
   }
   const value = data?.session === sessionId && sessionId ? { ...data, busy, decide } : null;
