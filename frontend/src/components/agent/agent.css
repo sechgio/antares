@@ -101,7 +101,7 @@
     content: attr(aria-description) / "";
     grid-column: 1;
     font-size: var(--font-size-xs);
-    font-weight: 400;
+    font-weight: var(--font-weight-regular);
     color: var(--text-secondary);
   }
   .agent-memory-scope option:checked {
@@ -116,7 +116,7 @@
     grid-area: 1 / 2 / 3;
     place-self: center;
     font-size: var(--font-size-base);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     color: var(--accent-text);
   }
 }
