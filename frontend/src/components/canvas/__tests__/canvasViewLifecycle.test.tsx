@@ -95,12 +95,14 @@ let latestStageTool: CanvasTool | null = null;
 type OpenMenu = (id: string | null, x: number, y: number, pointMm?: { x: number; y: number }) => void;
 let latestMenu: CanvasContextMenuState | null = null;
 let latestStageActions: {
+  onSelectIds?: (ids: string[]) => void;
   onContextMenu?: OpenMenu;
   onDrawLayer?: (tool: CanvasTool, rect: DrawRect) => void;
   onPreviewLayers?: (layers: CanvasDocument['layers']) => void;
   onCancelGesture?: () => void;
 } | null = null;
 let latestRightPanelProps: {
+  bulkOpacityValue?: number | null;
   pageMarginMm?: number;
   onPageMarginChange?: (mm: number) => void;
 } | null = null;
@@ -110,6 +112,7 @@ vi.mock('../editor/DesignStage', () => ({
     children,
     document,
     tool,
+    onSelectIds,
     onContextMenu,
     onDrawLayer,
     onPreviewLayers,
@@ -122,6 +125,7 @@ vi.mock('../editor/DesignStage', () => ({
     children?: React.ReactNode;
     document: CanvasDocument;
     tool: CanvasTool;
+    onSelectIds: (ids: string[]) => void;
     onContextMenu: OpenMenu;
     onDrawLayer: (tool: CanvasTool, rect: DrawRect) => void;
     onPreviewLayers: (layers: CanvasDocument['layers']) => void;
@@ -133,7 +137,7 @@ vi.mock('../editor/DesignStage', () => ({
   }) => {
     latestStageDocument = document;
     latestStageTool = tool;
-    latestStageActions = { onContextMenu, onDrawLayer, onPreviewLayers, onCancelGesture };
+    latestStageActions = { onSelectIds, onContextMenu, onDrawLayer, onPreviewLayers, onCancelGesture };
     return (
       <div data-testid="mock-design-stage">
         {showLeftReopen && <button type="button" onClick={onShowLeftPanel}>Abrir izquierdo</button>}
@@ -426,6 +430,26 @@ describe('CanvasView lifecycle', () => {
     });
     act(() => latestStageActions?.onContextMenu?.(null, 180, 240));
     expect(latestMenu).toMatchObject({ editKind: null, refIsText: false, underCursor: undefined });
+  });
+
+  it('distingue opacidad uniforme, mixta y sin selección al volver a seleccionar', async () => {
+    docA.layers = [
+      createLayer('rect', { id: 'a', cssVars: { '--opacity': '45' } }),
+      createLayer('rect', { id: 'b', cssVars: { '--opacity': '45' } }),
+      createLayer('rect', { id: 'c', cssVars: {} }),
+    ];
+    await renderReady();
+    const select = (...ids: string[]) => act(() => latestStageActions?.onSelectIds?.(ids));
+    select('a', 'b');
+    expect(latestRightPanelProps?.bulkOpacityValue).toBe(45);
+    select('b', 'c');
+    expect(latestRightPanelProps?.bulkOpacityValue).toBeNull();
+    select('c');
+    expect(latestRightPanelProps?.bulkOpacityValue).toBe(100);
+    select();
+    expect(latestRightPanelProps?.bulkOpacityValue).toBeUndefined();
+    select('a');
+    expect(latestRightPanelProps?.bulkOpacityValue).toBe(45);
   });
 
   it('restores the previous tool when focus is lost while Space is held', async () => {

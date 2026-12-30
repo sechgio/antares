@@ -30,6 +30,10 @@ const DEFAULT_SIZES: Record<PlaceableTool, { w: number; h: number }> = {
   signature: { w: 60, h: 20 },
 };
 
+export function isPlaceableTool(tool: CanvasTool): tool is PlaceableTool {
+  return Object.prototype.hasOwnProperty.call(DEFAULT_SIZES, tool);
+}
+
 function placeLine(layer: CanvasLayer, rect: DrawRect, width: number, useDefault: boolean) {
   const strokePx = strokeWeightForNewLine();
   layer.cssVars['--background-color'] = 'transparent';

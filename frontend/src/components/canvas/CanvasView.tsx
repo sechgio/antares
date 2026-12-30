@@ -92,7 +92,7 @@ import {
 } from './ops/pages';
 import { applyLivePanelLayerChange } from './ops/gridLayout';
 import { logoSideHasConflict } from './ops/logoSide';
-import { placeLayer } from './ops/placeLayer';
+import { isPlaceableTool, placeLayer } from './ops/placeLayer';
 import type { DrawRect } from './ops/drawHelpers';
 import { clampGuidePos, moveGuide } from './ops/guides';
 import { selectionBounds } from './ops/selectionTransform';
@@ -142,6 +142,15 @@ import Button from '@/components/ui/Button';
 const GeneratePanel = lazy(() => import('./editor/GeneratePanel'));
 
 const CANVAS_OWNED_SHELL_CHORDS = ['ctrl+0', 'ctrl+shift+g', 'ctrl+shift+i', 'ctrl+shift+v'] as const;
+
+function selectionOpacity(layers: CanvasLayer[], selectedIds: ReadonlySet<string>) {
+  const selected = layers.filter((layer) => selectedIds.has(layer.id));
+  if (!selected.length) return undefined;
+  const first = selected[0].cssVars['--opacity'];
+  if (!selected.every((layer) => layer.cssVars['--opacity'] === first)) return null;
+  const opacity = Number(first ?? '100');
+  return Number.isFinite(opacity) ? clampOpacity(opacity) : undefined;
+}
 
 function renderFindBar(open: boolean, bar: React.JSX.Element) {
   return open ? bar : null;
@@ -862,9 +871,7 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
 
   const onStageDrawLayer = useCallback(
     (drawTool: CanvasTool, rect: DrawRect) => {
-      if (drawTool === 'select' || drawTool === 'hand' || drawTool === 'lasso' || drawTool === 'bend' || drawTool === 'cut') {
-        return;
-      }
+      if (!isPlaceableTool(drawTool)) return;
       const document = historyDocRef.current;
       const { layer, next } = placeLayer(document, pageIndexRef.current, drawTool, rect);
       setHistoryDocument(next);
@@ -1002,15 +1009,10 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     return b ? { x: b.x, y: b.y } : null;
   }, [history.document.layers, selectedContentIds]);
 
-  const bulkOpacityValue = useMemo(() => {
-    const sel = history.document.layers.filter((l) => selectedContentIdSet.has(l.id));
-    if (sel.length === 0) return undefined;
-    const first = sel[0].cssVars['--opacity'];
-    const allSame = sel.every((l) => l.cssVars['--opacity'] === first);
-    if (!allSame) return null;
-    const n = Number(first ?? '100');
-    return Number.isFinite(n) ? clampOpacity(n) : undefined;
-  }, [history.document.layers, selectedContentIdSet]);
+  const bulkOpacityValue = useMemo(
+    () => selectionOpacity(history.document.layers, selectedContentIdSet),
+    [history.document.layers, selectedContentIdSet],
+  );
 
   const onMoveLayer = useCallback(
     (draggedId: string, targetId: string, position: LayerTreeDropPosition) => {

@@ -34,12 +34,19 @@ it.each([
 it('actualiza las celdas y conserva el borde y la escala al cambiar los datos de una tabla', () => {
   const layer = createLayer('table', {
     cssVars: { '--border-color': '#abcdef' },
-    meta: { rowsData: JSON.stringify({ cells: [['A', 'B'], ['C', 'D']] }) },
+    meta: {
+      rowsData: JSON.stringify({
+        cells: [
+          ['A', 'B'],
+          ['C', 'D'],
+        ],
+      }),
+    },
   });
   const props = { selected: false, interactive: true, scale: 2, onSelect: vi.fn(), onLayerPointerDown: vi.fn() };
   const view = render(<LayerNode layer={layer} {...props} />);
-  expect(view.getAllByRole('cell').map(cell => cell.textContent)).toEqual(['A', 'B', 'C', 'D']);
+  expect(view.getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['A', 'B', 'C', 'D']);
   expect(view.getByText('A')).toHaveStyle({ padding: '2px 4px', border: '1px solid #abcdef' });
   view.rerender(<LayerNode layer={{ ...layer, meta: {} }} {...props} />);
-  expect(view.getAllByRole('cell').map(cell => cell.textContent)).toEqual(['', '']);
+  expect(view.getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['', '']);
 });
