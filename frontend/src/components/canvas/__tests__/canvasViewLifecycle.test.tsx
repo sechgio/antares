@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createEmptyDocument, type CanvasDocument, type CanvasTool } from '../types';
 import { abortActivePointerGestureSession, createPointerGestureSession } from '../ops/pointerGestureSession';
 import { createLayer } from '../constants';
+import type { CanvasContextMenuState } from '../editor/ContextMenu';
 import type { DrawRect } from '../ops/drawHelpers';
 
 const pdfImportMocks = vi.hoisted(() => ({
@@ -91,7 +92,10 @@ vi.mock('../presets/loadPresets', () => ({
 
 let latestStageDocument: CanvasDocument | null = null;
 let latestStageTool: CanvasTool | null = null;
+type OpenMenu = (id: string | null, x: number, y: number, pointMm?: { x: number; y: number }) => void;
+let latestMenu: CanvasContextMenuState | null = null;
 let latestStageActions: {
+  onContextMenu?: OpenMenu;
   onDrawLayer?: (tool: CanvasTool, rect: DrawRect) => void;
   onPreviewLayers?: (layers: CanvasDocument['layers']) => void;
   onCancelGesture?: () => void;
@@ -106,6 +110,7 @@ vi.mock('../editor/DesignStage', () => ({
     children,
     document,
     tool,
+    onContextMenu,
     onDrawLayer,
     onPreviewLayers,
     onCancelGesture,
@@ -117,6 +122,7 @@ vi.mock('../editor/DesignStage', () => ({
     children?: React.ReactNode;
     document: CanvasDocument;
     tool: CanvasTool;
+    onContextMenu: OpenMenu;
     onDrawLayer: (tool: CanvasTool, rect: DrawRect) => void;
     onPreviewLayers: (layers: CanvasDocument['layers']) => void;
     onCancelGesture: () => void;
@@ -127,7 +133,7 @@ vi.mock('../editor/DesignStage', () => ({
   }) => {
     latestStageDocument = document;
     latestStageTool = tool;
-    latestStageActions = { onDrawLayer, onPreviewLayers, onCancelGesture };
+    latestStageActions = { onContextMenu, onDrawLayer, onPreviewLayers, onCancelGesture };
     return (
       <div data-testid="mock-design-stage">
         {showLeftReopen && <button type="button" onClick={onShowLeftPanel}>Abrir izquierdo</button>}
@@ -158,7 +164,10 @@ vi.mock('../editor/PageLayerPreview', () => ({
 }));
 
 vi.mock('../editor/ContextMenu', () => ({
-  default: () => null,
+  default: ({ menu }: { menu: CanvasContextMenuState }) => {
+    latestMenu = menu;
+    return null;
+  },
 }));
 
 vi.mock('../editor/PathEditToolbar', () => ({
@@ -240,6 +249,7 @@ describe('CanvasView lifecycle', () => {
     vi.mocked(api.canvasSaveHistory).mockResolvedValue({ success: true });
     pdfImportMocks.inspectPdfFile.mockReset();
     pdfImportMocks.importPdfFile.mockReset();
+    latestMenu = null;
     latestStageActions = null;
   });
 
@@ -365,6 +375,57 @@ describe('CanvasView lifecycle', () => {
 
     fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
     expect(currentStageDocument().layers).toEqual(originalLayers);
+  });
+
+  it('crea la cuadrícula y sus fotos en una sola operación reversible', async () => {
+    await renderReady();
+    const original = currentStageDocument();
+    act(() => latestStageActions?.onDrawLayer?.('grid', { x: 1, y: 2, w: 100, h: 80 }));
+    const created = currentStageDocument().layers.slice(original.layers.length);
+    expect(created.map(layer => layer.type)).toEqual(['grid', 'imageSlot', 'imageSlot', 'imageSlot', 'imageSlot']);
+    const [grid, ...slots] = created;
+    expect(slots.map(slot => slot.meta?.index)).toEqual([0, 1, 2, 3]);
+    for (const slot of slots) {
+      expect(slot.parentId).toBe(grid.id);
+      expect(slot.pageIndex).toBe(grid.pageIndex);
+    }
+    fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
+    expect(currentStageDocument().layers).toEqual(original.layers);
+    fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true, shiftKey: true });
+    expect(currentStageDocument().layers.slice(original.layers.length)).toEqual(created);
+  });
+
+  it('conserva la dirección del trazo y descarta herramientas que no crean capas', async () => {
+    await renderReady();
+    const original = currentStageDocument();
+    const rect = { x: -10, y: 4, w: 30, h: 12, x0: 20, y0: 4, x1: -10, y1: 16 };
+    for (const tool of ['select', 'hand', 'lasso', 'bend', 'cut'] as const) {
+      act(() => latestStageActions?.onDrawLayer?.(tool, rect));
+    }
+    expect(currentStageDocument().layers).toEqual(original.layers);
+    act(() => latestStageActions?.onDrawLayer?.('line', rect));
+    const added = currentStageDocument().layers[original.layers.length];
+    expect(added.meta?.path).toEqual({ points: [{ x: 30, y: 0 }, { x: 0, y: 12 }], closed: false });
+    expect(added.cssVars).toMatchObject({ '--translate-x': '-10mm', '--translate-y': '4mm' });
+    expect(latestStageTool).toBe('select');
+  });
+
+  it('ordena las capas bajo el cursor y limpia las opciones al abrir el menú en el fondo', async () => {
+    docA.layers = [
+      createLayer('rect', { id: 'back', name: 'Fondo', cssVars: boxCss('10mm', '10mm', '40mm', '40mm') }),
+      createLayer('text', { id: 'front', name: 'Texto', cssVars: boxCss('10mm', '10mm', '40mm', '40mm') }),
+    ];
+    await renderReady();
+    act(() => latestStageActions?.onContextMenu?.('front', 90, 120, { x: 15, y: 15 }));
+    expect(latestMenu).toMatchObject({
+      x: 90,
+      y: 120,
+      editKind: 'text',
+      refIsText: true,
+      underCursor: [{ id: 'front', name: 'Texto' }, { id: 'back', name: 'Fondo' }],
+    });
+    act(() => latestStageActions?.onContextMenu?.(null, 180, 240));
+    expect(latestMenu).toMatchObject({ editKind: null, refIsText: false, underCursor: undefined });
   });
 
   it('restores the previous tool when focus is lost while Space is held', async () => {
