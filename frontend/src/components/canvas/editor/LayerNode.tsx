@@ -1,13 +1,12 @@
 import { memo, useEffect, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { CanvasLayer } from '../types';
-import { mmToScreenPx } from '../ops/drawHelpers';
+import { renderLayerContent } from './renderLayerContent';
 import { applyInstanceOverrides } from '../ops/components';
 import { resolveBooleanRender } from '../ops/booleanOps';
 import {
   canFocusFieldBinding,
   canInlineEditLayer,
   caretIndexFromPoint,
-  fieldDesignLabel,
   justifyContentForTextAlign,
   wordRangeAt,
   type InlineEditStartOpts,
@@ -15,20 +14,12 @@ import {
   type InlineTextStyle,
 } from '../ops/inlineEdit';
 import { clipPathForLayer } from '../ops/shapePaths';
-import { isTextualLayerType, isVectorShapeLayerType } from '../layerKinds';
-import {
-  buildLayerPaintStyle,
-  cssDeclarationsToStyle,
-  DEFAULT_LAYER_FONT,
-  DEFAULT_LINE_HEIGHT,
-  keepSpreadOnlyShadows,
-} from '../ops/layerPaint';
-import { imageContentInlineStyle } from '../ops/layerStyle';
+import { isTextualLayerType } from '../layerKinds';
+import { DEFAULT_LINE_HEIGHT } from '../ops/layerPaint';
+import { resolveLayerPaint, type LayerPaintCache } from './resolveLayerPaint';
 import { layerGeometry } from '../ops/layerGeometry';
 import { ensureLinePath } from '../ops/pathGeometry';
 import { buildLineSvgContent } from '../ops/lineSvg';
-import { parseTableData } from '../ops/tableData';
-import { getBlobUrl } from '../utils/imageBlobStore';
 
 interface LayerNodeProps {
   layer: CanvasLayer;
@@ -54,58 +45,6 @@ interface LayerNodeProps {
   onEditStyle?: (id: string, style: InlineTextStyle) => void;
   onCommitEdit?: () => void;
   onStartPathEdit?: (id: string) => void;
-}
-
-const imgStyleCache = new WeakMap<CanvasLayer['cssVars'], CSSProperties>();
-
-function imgStyleFromCssVars(cssVars: CanvasLayer['cssVars']): CSSProperties {
-  const cached = imgStyleCache.get(cssVars);
-  if (cached) return cached;
-  const style: CSSProperties = {
-    ...cssDeclarationsToStyle(imageContentInlineStyle(cssVars).split(';')),
-    imageRendering: 'auto',
-  };
-  imgStyleCache.set(cssVars, style);
-  return style;
-}
-
-const paintKeyCache = new WeakMap<CanvasLayer['cssVars'], Map<string, string>>();
-function paintVarsKey(vars: CanvasLayer['cssVars'], scale: number, lineOverride: boolean): string {
-  let byScale = paintKeyCache.get(vars);
-  if (!byScale) {
-    byScale = new Map<string, string>();
-    paintKeyCache.set(vars, byScale);
-  }
-  const cacheKey = `${scale}|${lineOverride ? 1 : 0}`;
-  const hit = byScale.get(cacheKey);
-  if (hit !== undefined) return hit;
-  let key = cacheKey;
-  for (const k of Object.keys(vars)) {
-    if (k === '--translate-x' || k === '--translate-y') continue;
-    key += `|${k}=${vars[k as keyof typeof vars] ?? ''}`;
-  }
-  byScale.set(cacheKey, key);
-  return key;
-}
-
-function layerLabel(layer: CanvasLayer) {
-  if (isVectorShapeLayerType(layer.type)) return '';
-  switch (layer.type) {
-    case 'line':
-    case 'checkbox':
-    case 'signature':
-    case 'table':
-    case 'boolean':
-      return '';
-    case 'field': return fieldDesignLabel(layer);
-    case 'logo': return layer.meta?.side === 'right' ? 'Logo R' : 'Logo L';
-    case 'imageSlot': return `Foto ${(layer.meta?.index ?? 0) + 1}`;
-    case 'grid': return `Grid ${layer.meta?.cols ?? 2}×${layer.meta?.rows ?? 2}`;
-    case 'group': return 'Grupo';
-    case 'component': return layer.meta?.instanceOf ? 'Instancia' : 'Componente';
-    case 'image': return layer.value ? '' : 'Imagen';
-    default: return layer.value || layer.name;
-  }
 }
 
 function LayerNode({
@@ -141,7 +80,7 @@ function LayerNode({
     };
   }, [layerProp, masterLayer, data]);
   const editorRef = useRef<HTMLTextAreaElement>(null);
-  const paintCacheRef = useRef<{ key: string; paint: Record<string, string> } | null>(null);
+  const paintCacheRef = useRef<LayerPaintCache | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const onLayerPointerDownRef = useRef(onLayerPointerDown);
@@ -241,56 +180,16 @@ function LayerNode({
     );
   }
 
-  const hasExplicitRadius = Boolean(
-    layer.cssVars['--border-radius'] ||
-      layer.cssVars['--radius-tl'] ||
-      layer.cssVars['--radius-tr'] ||
-      layer.cssVars['--radius-br'] ||
-      layer.cssVars['--radius-bl'],
-  );
   const textAlign = layer.cssVars['--text-align'];
   const lineHeight = layer.cssVars['--line-height'] || DEFAULT_LINE_HEIGHT;
   const canEditText = canInlineEditLayer(layer);
   const canEditField = canFocusFieldBinding(layer);
   const highlighted = selected || editing || pathEditing;
 
-  const paintSource = isLine ? lineLayer.cssVars : layer.cssVars;
-  const paintDefer = moving ? 2 : panning ? 1 : 0;
-  const paintCacheKey = `${paintVarsKey(paintSource, scale, isLine)}|${clipPath ?? ''}|${hasExplicitRadius ? 1 : 0}|${layer.type}|${paintDefer}`;
-  let paint: Record<string, string>;
-  if (paintCacheRef.current?.key === paintCacheKey) {
-    paint = paintCacheRef.current.paint;
-  } else {
-    const paintVars = isLine
-      ? {
-          ...paintSource,
-          '--background-color': 'transparent',
-          '--fill-visible': '0',
-          '--border-width': '0px',
-          '--stroke-visible': '0',
-          '--border': '',
-        }
-      : paintSource;
-    paint = buildLayerPaintStyle(paintVars, { scale });
-    if (clipPath) {
-      paint.borderRadius = '0px';
-    } else if (!hasExplicitRadius && layer.type === 'ellipse') {
-      paint.borderRadius = '50%';
-    }
-    if (moving || panning) {
-      const { filter: _filter, ...rest } = paint;
-      if (moving) {
-        const { boxShadow: _shadow, ...rest2 } = rest;
-        paint = rest2;
-      } else {
-        const { boxShadow, ...rest2 } = rest;
-        const kept = boxShadow ? keepSpreadOnlyShadows(boxShadow) : '';
-        paint = kept ? { ...rest2, boxShadow: kept } : rest2;
-      }
-    }
-    paintCacheRef.current = { key: paintCacheKey, paint };
-  }
-
+  paintCacheRef.current = resolveLayerPaint(
+    paintCacheRef.current, layer, lineLayer.cssVars, scale, clipPath, moving, panning,
+  );
+  const { paint } = paintCacheRef.current;
   const { transform: _paintTransform, ...paintRest } = paint;
 
   const style: CSSProperties = {
@@ -330,15 +229,13 @@ function LayerNode({
     mixBlendMode: (layer.cssVars['--blend-mode'] as CSSProperties['mixBlendMode']) || undefined,
   };
 
-  if (selected || editing || pathEditing) {
+  if (highlighted) {
     if (paint.outline) {
       style.boxShadow = [paint.boxShadow, '0 0 0 calc(1px / var(--cv-camera-zoom, 1)) var(--cv-accent)'].filter(Boolean).join(',');
     } else {
       style.outline = 'calc(1px / var(--cv-camera-zoom, 1)) solid var(--cv-accent)';
     }
   }
-
-  const label = layerLabel(layer);
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (editing) {
@@ -350,28 +247,6 @@ function LayerNode({
     e.stopPropagation();
     onLayerPointerDownRef.current(layer.id, e);
   };
-
-  const isChromePlaceholder =
-    layer.type === 'imageSlot' || layer.type === 'logo' || layer.type === 'grid';
-
-  const textInnerStyle: CSSProperties = {
-    width: '100%',
-    lineHeight,
-    whiteSpace: 'pre-wrap',
-    fontFamily: layer.cssVars['--font-family'] || DEFAULT_LAYER_FONT,
-    fontSize: 'inherit',
-    color: 'inherit',
-    textAlign: (textAlign as CSSProperties['textAlign']) || 'left',
-    fontStyle: (layer.cssVars['--font-style'] as CSSProperties['fontStyle']) || undefined,
-    textDecoration: (layer.cssVars['--text-decoration'] as CSSProperties['textDecoration']) || undefined,
-    letterSpacing: layer.cssVars['--letter-spacing'] || 'normal',
-    textTransform: (layer.cssVars['--text-transform'] as CSSProperties['textTransform']) || undefined,
-  };
-
-  const tablePreview = layer.type === 'table' ? parseTableData(layer.meta?.rowsData) : null;
-  const signatureName = layer.type === 'signature' ? layer.value || 'Firma' : '';
-  const checkboxMark = layer.type === 'checkbox' && layer.meta?.checked ? '✓' : '';
-  const imageSrc = layer.type === 'image' && layer.value ? getBlobUrl(layer.value) : '';
 
   return (
     <div
@@ -508,154 +383,7 @@ function LayerNode({
             cursor: 'text',
           }}
         />
-      ) : layer.type === 'boolean' && booleanRender ? (
-        <div
-          data-testid="canvas-boolean-stack"
-          style={{
-            position: 'relative',
-            width: '100%',
-            height: '100%',
-            isolation: 'isolate',
-            pointerEvents: 'none',
-          }}
-        >
-          {booleanRender.order.map((item) => (
-            <div
-              key={item.layerId}
-              data-boolean-operand={item.layerId}
-              style={{
-                position: 'absolute',
-                left: mmToScreenPx(item.offsetXMm, scale),
-                top: mmToScreenPx(item.offsetYMm, scale),
-                width: mmToScreenPx(item.widthMm, scale),
-                height: mmToScreenPx(item.heightMm, scale),
-                backgroundColor: item.inverted
-                  ? '#000000'
-                  : item.backgroundColor || layer.cssVars['--background-color'] || '#ffffff',
-                clipPath: item.clipPath,
-                mixBlendMode: (item.blendMode as CSSProperties['mixBlendMode']) || undefined,
-                opacity: item.inverted ? 1 : undefined,
-              }}
-            />
-          ))}
-        </div>
-      ) : layer.type === 'image' && imageSrc ? (
-        <img
-          src={imageSrc}
-          alt=""
-          draggable={false}
-          decoding="async"
-          loading="lazy"
-          style={imgStyleFromCssVars(layer.cssVars)}
-        />
-      ) : layer.type === 'line' ? (
-        <div
-          data-testid="canvas-line-svg"
-          style={{ width: '100%', height: '100%', pointerEvents: 'none' }}
-          dangerouslySetInnerHTML={{ __html: lineSvg }}
-        />
-      ) : layer.type === 'rect' ||
-        layer.type === 'ellipse' ||
-        layer.type === 'arrow' ||
-        layer.type === 'polygon' ||
-        layer.type === 'star' ||
-        layer.type === 'diamond' ||
-        layer.type === 'hexagon' ||
-        layer.type === 'pentagon' ? null : layer.type === 'checkbox' ? (
-        <div
-          data-testid="canvas-checkbox-mark"
-          style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontWeight: 700,
-            fontSize: 'inherit',
-            color: 'inherit',
-            boxSizing: 'border-box',
-            pointerEvents: 'none',
-          }}
-        >
-          {checkboxMark}
-        </div>
-      ) : layer.type === 'signature' ? (
-        <div
-          data-testid="canvas-signature-preview"
-          style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'flex-end',
-            padding: `${Math.max(1, scale)}px`,
-            boxSizing: 'border-box',
-            color: 'inherit',
-            pointerEvents: 'none',
-          }}
-        >
-          <div
-            style={{
-              borderTop: '1px solid currentColor',
-              paddingTop: `${Math.max(1, scale)}px`,
-              fontSize: 'inherit',
-              textAlign: 'center',
-            }}
-          >
-            {signatureName}
-          </div>
-        </div>
-      ) : layer.type === 'table' && tablePreview ? (
-        <table
-          data-testid="canvas-table-preview"
-          style={{
-            width: '100%',
-            height: '100%',
-            borderCollapse: 'collapse',
-            tableLayout: 'fixed',
-            fontSize: 'inherit',
-            color: 'inherit',
-            pointerEvents: 'none',
-          }}
-        >
-          <tbody>
-            {tablePreview.cells.map((row, ri) => (
-              <tr key={ri}>
-                {row.map((cell, ci) => (
-                  <td
-                    key={ci}
-                    style={{
-                      border: `1px solid ${layer.cssVars['--border-color'] || '#cbd5e1'}`,
-                      padding: `${Math.max(1, scale)}px ${Math.max(2, 2 * scale)}px`,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {cell}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : isChromePlaceholder ? (
-        <span
-          style={{
-            width: '100%',
-            textAlign: 'center',
-            fontSize: 10 * scale,
-            color: '#94a3b8',
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-          }}
-        >
-          {label}
-        </span>
-      ) : isTextualLayerType(layer.type) ? (
-        <span style={textInnerStyle}>{label}</span>
-      ) : (
-        <span style={{ width: '100%', lineHeight, whiteSpace: 'pre-wrap' }}>{label}</span>
-      )}
+      ) : renderLayerContent(layer, scale, lineSvg, booleanRender)}
     </div>
   );
 }
