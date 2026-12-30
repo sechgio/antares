@@ -44,6 +44,12 @@ let activeSubscription: Awaited<ReturnType<typeof subscribeCanvasDocument>> = nu
 let subscriptionStatus: ((status: string) => void) | undefined;
 let authStateChangeHandler: ((event: string) => void) | undefined;
 
+function deferTrack() {
+  let acknowledge!: (result: string) => void;
+  channel.track.mockReturnValueOnce(new Promise<string>((resolve) => { acknowledge = resolve; }));
+  return acknowledge;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   channel.on.mockImplementation(function (this: unknown, _type: string, _filter: unknown, _callback: unknown) {
@@ -181,6 +187,48 @@ describe('canvas realtime transport', () => {
 
     expect(channel.track).toHaveBeenCalledTimes(initialTrackCalls + 1);
     expect(channel.track).toHaveBeenLastCalledWith({ ...presence, mode: 'editing' });
+  });
+
+  it('publishes viewing again when saving before editing is acknowledged', async () => {
+    activeSubscription = await subscribeCanvasDocument('doc-1', presence, {
+      onSaved: vi.fn(), onPresence: vi.fn(), onStatus: vi.fn(),
+    });
+    await activeSubscription.updatePresence(presence);
+    const acknowledge = deferTrack();
+    const editing = activeSubscription.updatePresence({ ...presence, mode: 'editing' });
+    const saved = activeSubscription.updatePresence(presence);
+    acknowledge('ok');
+    expect(await Promise.all([editing, saved])).toEqual([true, true]);
+    expect(channel.track.mock.calls.map(([value]) => value.mode)).toEqual(['viewing', 'editing', 'viewing']);
+  });
+
+  it('retries a failed edit even if the initial viewing confirmation arrived late', async () => {
+    const acknowledge = deferTrack();
+    channel.track.mockResolvedValueOnce('error');
+    activeSubscription = await subscribeCanvasDocument('doc-1', presence, {
+      onSaved: vi.fn(), onPresence: vi.fn(), onStatus: vi.fn(),
+    });
+    const next = { ...presence, mode: 'editing' as const };
+    const editing = activeSubscription.updatePresence(next);
+    acknowledge('ok');
+    expect(await editing).toBe(false);
+    expect(await activeSubscription.updatePresence(next)).toBe(true);
+    expect(channel.track.mock.calls.map(([value]) => value.mode)).toEqual(['viewing', 'editing', 'editing']);
+  });
+
+  it('skips an obsolete save when editing resumes before the first edit is confirmed', async () => {
+    activeSubscription = await subscribeCanvasDocument('doc-1', presence, {
+      onSaved: vi.fn(), onPresence: vi.fn(), onStatus: vi.fn(),
+    });
+    await activeSubscription.updatePresence(presence);
+    const acknowledge = deferTrack();
+    const next = { ...presence, mode: 'editing' as const };
+    const editing = activeSubscription.updatePresence(next);
+    const saved = activeSubscription.updatePresence(presence);
+    const resumed = activeSubscription.updatePresence(next);
+    acknowledge('ok');
+    await Promise.all([editing, saved, resumed]);
+    expect(channel.track.mock.calls.map(([value]) => value.mode)).toEqual(['viewing', 'editing']);
   });
 
   it('retracks presence after a channel rejoin', async () => {
