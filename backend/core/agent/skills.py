@@ -555,10 +555,11 @@ def library_catalog(library: Path) -> JsonObject:
 
 def _diff_preview(before: str, after: str) -> JsonObject:
     diff = list(difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=2))
+    body = diff[2:]
     shown = diff[:_REVIEW_DIFF_LINES]
     return {"preview": "\n".join(shown), "truncated": len(diff) > _REVIEW_DIFF_LINES,
-            "added_lines": sum(1 for line in diff if line.startswith("+") and not line.startswith("+++")),
-            "removed_lines": sum(1 for line in diff if line.startswith("-") and not line.startswith("---"))}
+            "added_lines": sum(1 for line in body if line.startswith("+")),
+            "removed_lines": sum(1 for line in body if line.startswith("-"))}
 
 
 def _review_diffs(record: JsonObject | None, snapshot: JsonObject) -> list[JsonObject]:

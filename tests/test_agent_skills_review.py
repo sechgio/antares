@@ -104,6 +104,20 @@ def test_library_catalog_reuses_yaml_and_reads_edited_manifest(store, monkeypatc
     assert skills.library_catalog(library)["skills"] == []
 
 
+def test_skill_review_counts_content_that_looks_like_diff_headers(store):
+    library = store.base_dir / "skills"
+    target = install(library, body="--antes")
+    approve(store, target)
+    skill_id = skills.library_catalog(library)["skills"][0]["id"]
+    install(library, body="++despues")
+
+    review = skills.review_detail(skill_id, {}, library)
+    assert review["pending"] is True
+    [change] = review["files"]
+    assert "---antes\n+++despues" in change["preview"]
+    assert change["added_lines"] == change["removed_lines"] == 1
+
+
 def test_edited_skill_folder_requires_diff_review_and_exact_hash_approval(store):
     library = store.base_dir / "skills"
     target = install(library, body="Cuerpo inicial")
