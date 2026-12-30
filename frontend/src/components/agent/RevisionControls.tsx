@@ -37,10 +37,15 @@ export function RevisionControls({ request, onSaved }: {
     const data = await agentApi.agentArtifactAction({ ...request, action: 'revision_detail', revision });
     setPast({ ...revisionDetail(data), revision });
   }
-  async function save(change: { action: 'restore'; revision: number } | { action: 'save_markdown'; markdown: string }) {
+  function currentHash() {
     const sha256 = request.sha256 ?? current?.sha256;
     if (!sha256) throw new Error('No se pudo comprobar la versión actual.');
-    const data = await agentApi.agentArtifactAction({ ...request, ...change, sha256 });
+    return sha256;
+  }
+  async function save(change: { action: 'restore'; revision: number } | { action: 'save_markdown'; markdown: string }) {
+    const data = await agentApi.agentArtifactAction(change.action === 'restore'
+      ? { ...request, ...change }
+      : { ...request, ...change, sha256: currentHash() });
     setVersions(undefined);
     setPast(undefined);
     onSaved(data.sha256);

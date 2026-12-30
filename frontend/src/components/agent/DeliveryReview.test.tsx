@@ -3,12 +3,29 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { agentApi } from '../../api/agentApi';
 import { ToastProvider } from '../../hooks/useToast';
 import { PagePanel } from './PageFrame';
+import { RevisionControls } from './RevisionControls';
 import SpreadsheetGrid from './SpreadsheetGrid';
 import { TurnTabs } from './TurnTabs';
 import { FileSessionContext, FilePreviewContext } from './filePreviewContext';
 import MessageMarkdown from './MessageMarkdown';
 
 afterEach(() => { vi.restoreAllMocks(); });
+
+it('restaura una revisión exacta de un archivo que solo devuelve el detalle', async () => {
+  const request = { session_id: 's1', artifact_id: 'file', file_index: 0 };
+  const saved = vi.fn();
+  const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async params => {
+    if (params.action === 'versions') return { revisions: [{ revision: 4, parent_revision: null }] };
+    if (params.action === 'restore') return { restored: 1 };
+    return { detail: params.action === 'revision_detail' && params.revision === 4 ? 'Inicial' : 'Actual' };
+  });
+  render(<RevisionControls request={request} onSaved={saved} />);
+  fireEvent.click(screen.getByText('Versiones y edición'));
+  fireEvent.click(await screen.findByText('Comparar v4'));
+  fireEvent.click(await screen.findByText('Restaurar v4'));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  expect(action).toHaveBeenLastCalledWith({ ...request, action: 'restore', revision: 4 });
+});
 
 it('no presenta un historial incompleto como una lista vacía', async () => {
   vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async request =>
