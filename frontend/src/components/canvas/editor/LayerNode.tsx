@@ -15,7 +15,7 @@ import {
   type InlineTextStyle,
 } from '../ops/inlineEdit';
 import { clipPathForLayer } from '../ops/shapePaths';
-import { isTextualLayerType } from '../layerKinds';
+import { isTextualLayerType, isVectorShapeLayerType } from '../layerKinds';
 import {
   buildLayerPaintStyle,
   cssDeclarationsToStyle,
@@ -86,6 +86,26 @@ function paintVarsKey(vars: CanvasLayer['cssVars'], scale: number, lineOverride:
   }
   byScale.set(cacheKey, key);
   return key;
+}
+
+function layerLabel(layer: CanvasLayer) {
+  if (isVectorShapeLayerType(layer.type)) return '';
+  switch (layer.type) {
+    case 'line':
+    case 'checkbox':
+    case 'signature':
+    case 'table':
+    case 'boolean':
+      return '';
+    case 'field': return fieldDesignLabel(layer);
+    case 'logo': return layer.meta?.side === 'right' ? 'Logo R' : 'Logo L';
+    case 'imageSlot': return `Foto ${(layer.meta?.index ?? 0) + 1}`;
+    case 'grid': return `Grid ${layer.meta?.cols ?? 2}×${layer.meta?.rows ?? 2}`;
+    case 'group': return 'Grupo';
+    case 'component': return layer.meta?.instanceOf ? 'Instancia' : 'Componente';
+    case 'image': return layer.value ? '' : 'Imagen';
+    default: return layer.value || layer.name;
+  }
 }
 
 function LayerNode({
@@ -318,31 +338,7 @@ function LayerNode({
     }
   }
 
-  let label = layer.value || layer.name;
-  if (layer.type === 'field') label = fieldDesignLabel(layer);
-  else if (layer.type === 'logo') label = `Logo ${layer.meta?.side === 'right' ? 'R' : 'L'}`;
-  else if (layer.type === 'imageSlot') label = `Foto ${(layer.meta?.index ?? 0) + 1}`;
-  else if (
-    layer.type === 'rect' ||
-    layer.type === 'line' ||
-    layer.type === 'ellipse' ||
-    layer.type === 'arrow' ||
-    layer.type === 'polygon' ||
-    layer.type === 'diamond' ||
-    layer.type === 'hexagon' ||
-    layer.type === 'pentagon' ||
-
-    layer.type === 'star' ||
-    layer.type === 'checkbox' ||
-    layer.type === 'signature' ||
-    layer.type === 'table'
-  )
-    label = '';
-  else if (layer.type === 'grid') label = `Grid ${layer.meta?.cols ?? 2}×${layer.meta?.rows ?? 2}`;
-  else if (layer.type === 'group') label = 'Grupo';
-  else if (layer.type === 'component') label = layer.meta?.instanceOf ? 'Instancia' : 'Componente';
-  else if (layer.type === 'boolean') label = '';
-  else if (layer.type === 'image') label = layer.value ? '' : 'Imagen';
+  const label = layerLabel(layer);
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (editing) {
@@ -643,8 +639,6 @@ function LayerNode({
             ))}
           </tbody>
         </table>
-      ) : layer.type === 'field' ? (
-        <span style={textInnerStyle}>{label}</span>
       ) : isChromePlaceholder ? (
         <span
           style={{
@@ -657,7 +651,7 @@ function LayerNode({
         >
           {label}
         </span>
-      ) : layer.type === 'text' ? (
+      ) : isTextualLayerType(layer.type) ? (
         <span style={textInnerStyle}>{label}</span>
       ) : (
         <span style={{ width: '100%', lineHeight, whiteSpace: 'pre-wrap' }}>{label}</span>
