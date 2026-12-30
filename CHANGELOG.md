@@ -7,6 +7,10 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Las páginas, imágenes y PDF ya guardados siguen disponibles si falla el registro de su historial de versiones.
+
 ## [0.12.2] — 2026-12-29
 
 ### Added

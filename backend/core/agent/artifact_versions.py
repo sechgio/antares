@@ -13,15 +13,34 @@ import json
 import shutil
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from backend.core.agent import drafts
+from backend.core.exceptions import DatabaseError
 from backend.utils.atomic_write import atomic_write_json
 
 MAX_REVISIONS = 20
 MAX_FILE_BYTES = 100 * 1024 * 1024
 
 _lock = threading.Lock()
+
+
+class PublishedArtifactHistoryError(DatabaseError):
+    """El catálogo ya apunta a los archivos y deben conservarse aunque falle el historial."""
+
+
+@contextmanager
+def pending_files(paths: list[Path]) -> Iterator[None]:
+    try:
+        yield
+    except PublishedArtifactHistoryError:
+        raise
+    except Exception:
+        for path in paths:
+            path.unlink(missing_ok=True)
+        raise
 
 
 def _now_ms() -> int:

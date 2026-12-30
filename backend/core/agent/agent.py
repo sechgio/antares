@@ -414,8 +414,10 @@ class AgentStore:
             artifact_versions.record(
                 self.base_dir, session_id, record, self.drafts_dir(session_id), {"session_id": session_id},
             )
-        except (OSError, ValueError) as exc:
-            raise DatabaseError("El artefacto se guardó, pero no se pudo completar su historial de revisiones.") from exc
+        except Exception as exc:
+            raise artifact_versions.PublishedArtifactHistoryError(
+                "El artefacto se guardó, pero no se pudo completar su historial de revisiones."
+            ) from exc
 
     def update_artifact_file_hashes(self, session_id: str, artifact_id: str, hashes: dict[int, str]) -> None:
         """Apunta los archivos del artefacto a los bytes restaurados en borradores."""

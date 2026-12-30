@@ -89,6 +89,33 @@ def test_full_receipt_and_question_isolation(tmp_path):
     assert store.questions_for("s1") == []
 
 
+@pytest.mark.parametrize("kind", ["pdf", "image"])
+def test_history_failure_keeps_published_files(sample, monkeypatch, kind):
+    from PIL import Image
+
+    from backend.core.exceptions import DatabaseError
+
+    store, path, _ = sample
+
+    def fail(*args):
+        raise OSError("Disco lleno")
+
+    monkeypatch.setattr(agent.artifact_versions, "_write_index", fail)
+    if kind == "image":
+        path = path.with_suffix(".png")
+        Image.new("RGB", (2, 2)).save(path)
+    with pytest.raises(DatabaseError, match="historial"):
+        if kind == "image":
+            artifacts.show_images(store, "s1", {"images": [{"path": str(path)}]})
+        else:
+            artifacts.backend_pdf(store, "s1", "sellador_apply", {"saved_path": str(path)}, "op2")
+
+    reopened = agent.AgentStore(store.base_dir)
+    _, published = reopened.artifacts_for("s1")
+    _, _, copy = artifacts.verified_file(reopened, "s1", {"artifact_id": published["id"]})
+    assert copy != path and copy.read_bytes() == path.read_bytes()
+
+
 def test_backend_pdf_is_registered_without_large_inline_payload(sample):
     store, path, _ = sample
     result = artifacts.backend_pdf(store, "s1", "sellador_apply", {"pdf_base64": base64.b64encode(path.read_bytes()).decode("ascii"),

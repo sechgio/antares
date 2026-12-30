@@ -119,6 +119,34 @@ def test_failed_page_write_preserves_artifacts_and_files(store, monkeypatch, rev
     assert {path: path.read_bytes() for path in drafts.iterdir()} == before
 
 
+@pytest.mark.parametrize("update", [False, True])
+def test_history_failure_keeps_published_page_after_restart(store, monkeypatch, update):
+    from backend.core.exceptions import DatabaseError
+
+    args = {}
+    if update:
+        first = create(store)["artifact"]
+        args = {"artifact_id": first["id"], "expected_revision": first["template_revision"]}
+
+    def fail(*args):
+        raise OSError("Disco lleno")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(agent.artifact_versions, "_write_index", fail)
+        with pytest.raises(DatabaseError, match="historial") as error:
+            create(store, title="Publicada", **args)
+        assert isinstance(error.value.__cause__, OSError)
+
+    reopened = agent.AgentStore(store.base_dir)
+    [current] = reopened.artifacts_for("s1")
+    assert payload(reopened, current)["title"] == "Publicada"
+    if update:
+        assert current["id"] == first["id"]
+    retry = create(reopened, title="Siguiente", artifact_id=current["id"],
+                   expected_revision=current["template_revision"])["artifact"]
+    assert payload(reopened, retry)["title"] == "Siguiente"
+
+
 def test_name_collision_does_not_remove_an_existing_draft(store, monkeypatch):
     from types import SimpleNamespace
 

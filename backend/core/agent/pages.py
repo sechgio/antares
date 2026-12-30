@@ -6,7 +6,7 @@ import json
 import uuid
 from typing import TYPE_CHECKING
 
-from backend.core.agent import computer_files, drafts
+from backend.core.agent import artifact_versions, computer_files, drafts
 from backend.core.integrations.types import JsonObject
 
 if TYPE_CHECKING:
@@ -229,14 +229,11 @@ def _write(payload: JsonObject, store: AgentStore, session_id: str, existing: Js
     if "initial_state" in payload:
         artifact["living_snapshot"] = True
     output_stream = target.open("xb")
-    try:
+    with artifact_versions.pending_files([target]):
         with output_stream:
             output_stream.write(content)
         saved = store.add_artifact(session_id, artifact,
                                    expected_revision=existing["template_revision"] if existing else None)
-    except Exception:
-        target.unlink(missing_ok=True)
-        raise
     props = {"artifact_id": saved["id"], "sha256": digest, "title": payload["title"]}
     if "living_ui" in payload:
         props["living_ui"] = payload["living_ui"]

@@ -51,7 +51,7 @@ def show_images(store: AgentStore, session_id: str, params: JsonObject) -> JsonO
     files: list[JsonObject] = []
     created: list[Path] = []
     total = 0
-    try:
+    with artifact_versions.pending_files(created):
         for item in images:
             if not isinstance(item, dict):
                 raise ValueError("Indica la ruta de cada imagen")
@@ -93,10 +93,6 @@ def show_images(store: AgentStore, session_id: str, params: JsonObject) -> JsonO
                           "sha256": hashlib.sha256(content).hexdigest()})
         return {"artifact": store.add_artifact(session_id, {
             "id": uuid.uuid4().hex, "kind": "image", "family": "image", "module": "documents", "files": files})}
-    except Exception:
-        for target in created:
-            target.unlink(missing_ok=True)
-        raise
 
 
 def verified_file(store: AgentStore, session_id: str, params: JsonObject) -> tuple[JsonObject, JsonObject, Path]:
@@ -243,15 +239,12 @@ def backend_pdf(store: AgentStore, session_id: str, method: str, result: JsonObj
     target = root / f"{uuid.uuid4().hex[:12]}_{drafts.safe_name(result.get('filename') or 'documento.pdf')}"
     with target.open("xb") as stream:
         stream.write(content)
-    try:
+    with artifact_versions.pending_files([target]):
         file = documents._verify_pdf(target)
         artifact = {"id": op_id, "module": modules.module_for(method), "family": "pdf",
                     "template_id": method, "template_revision": file["sha256"], "files": [file]}
         return {**{key: value for key, value in result.items() if key not in {"pdf_base64", "content_base64"}},
                 "artifact": store.add_artifact(session_id, artifact)}
-    except Exception:
-        target.unlink(missing_ok=True)
-        raise
 
 
 def validate_print(store: AgentStore, session_id: str, params: JsonObject) -> None:
