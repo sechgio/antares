@@ -1,7 +1,10 @@
 import { StrictMode } from 'react';
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import RadioWidget from './RadioWidget';
+import * as artists from './artist';
+import * as core from './core';
+import { useArtistUrl, useStationSearch } from './queries';
 import { createPlayer } from './player';
 import { artistProfile, resolveArtist, trackCredit } from './artist';
 import { uniqueStations, validStation } from './core';
@@ -25,6 +28,73 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.stubGlobal('BroadcastChannel', BroadcastChannelStub);
+});
+
+describe('radio queries', () => {
+  const station = { id: 'b', name: 'B', url: 'https://b.test/stream' };
+
+  it.each(['reject', 'resolve'])('ignores late %s after a newer search succeeds', async (outcome) => {
+    let finish!: () => void;
+    const search = vi.spyOn(core, 'searchStations')
+      .mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finish = () => outcome === 'reject' ? reject(new DOMException('Cancelled', 'AbortError')) : resolve([]);
+      }))
+      .mockResolvedValue([station]);
+    const old = 'old-' + outcome;
+    const { result, rerender } = renderHook(q => useStationSearch(q, true), { initialProps: old });
+    rerender('new-' + outcome);
+    await act(async () => {});
+    expect(result.current.data).toEqual([station]);
+    expect(search.mock.calls[0][1]?.aborted).toBe(true);
+    await act(async () => finish());
+    expect(result.current).toEqual({ data: [station], isError: false, isFetching: false });
+    rerender(old);
+    await act(async () => {});
+    expect(search).toHaveBeenCalledTimes(3);
+    expect(result.current.data).toEqual([station]);
+  });
+
+  it('reports current search failures and clears the error when disabled', async () => {
+    vi.spyOn(core, 'searchStations').mockRejectedValue(new Error('offline'));
+    const { result, rerender } = renderHook(enabled => useStationSearch('offline', enabled), { initialProps: true });
+    await act(async () => {});
+    expect(result.current).toEqual({ data: [], isFetching: false, isError: true });
+    rerender(false);
+    expect(result.current).toEqual({ data: [], isFetching: false, isError: false });
+  });
+
+  it('hides the previous artist until the new profile resolves and reuses cached profiles', async () => {
+    let finish!: (url: string) => void;
+    const resolve = vi.spyOn(artists, 'resolveArtist').mockResolvedValueOnce('url-A')
+      .mockImplementationOnce(() => new Promise(done => { finish = done; }));
+    const { result, rerender } = renderHook(name => useArtistUrl(name, true), { initialProps: 'Artist A' });
+    await act(async () => {});
+    expect(result.current).toBe('url-A');
+    rerender('Artist B');
+    expect(result.current).toBeNull();
+    await act(async () => finish('url-B'));
+    expect(result.current).toBe('url-B');
+    rerender('Artist A');
+    expect(result.current).toBe('url-A');
+    expect(resolve).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the link empty if the current artist lookup and retry fail', async () => {
+    vi.useFakeTimers();
+    try {
+      const resolve = vi.spyOn(artists, 'resolveArtist').mockResolvedValueOnce('url-C')
+        .mockRejectedValue(new Error('offline'));
+      const { result, rerender } = renderHook(name => useArtistUrl(name, true), { initialProps: 'Artist C' });
+      await act(async () => {});
+      expect(result.current).toBe('url-C');
+      rerender('Artist D');
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(resolve).toHaveBeenCalledTimes(3);
+      expect(result.current).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('RadioWidget station helpers', () => {

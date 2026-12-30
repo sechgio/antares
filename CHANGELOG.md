@@ -17,6 +17,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Canvas vuelve a mostrar a los colaboradores cuando el servicio de presencia añade una referencia de conexión.
 - Abrir el origen de un entregable tiene prioridad sobre la precarga de mensajes. Se respeta el último destino elegido.
 - El tema y la caché de ubicaciones conservan los archivos de formatos incompatibles. La caché descarta coordenadas fuera de rango.
+- La radio ignora búsquedas canceladas y oculta el enlace del artista anterior mientras resuelve el perfil actual.
 
 ## [0.12.2] — 2026-12-29
 

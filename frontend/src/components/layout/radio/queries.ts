@@ -37,13 +37,11 @@ export function useIcecastMetadata(
 const artistCache = new Map<string, string | null>();
 
 export function useArtistUrl(artist: string, enabled: boolean): string | null {
-  const [url, setUrl] = useState<string | null>(() =>
-    artist ? (artistCache.get(artist) ?? null) : null,
-  );
+  const [profile, setProfile] = useState(() => ({ artist, url: artistCache.get(artist) ?? null }));
   useEffect(() => {
     if (!enabled || !artist) return;
     if (artistCache.has(artist)) {
-      setUrl(artistCache.get(artist) ?? null);
+      setProfile({ artist, url: artistCache.get(artist) ?? null });
       return;
     }
     const ctrl = new AbortController();
@@ -53,7 +51,7 @@ export function useArtistUrl(artist: string, enabled: boolean): string | null {
         const href = await resolveArtist(artist, ctrl.signal);
         if (!cancelled) {
           artistCache.set(artist, href);
-          setUrl(href);
+          setProfile({ artist, url: href });
         }
       } catch {
         if (ctrl.signal.aborted || cancelled) return;
@@ -69,7 +67,7 @@ export function useArtistUrl(artist: string, enabled: boolean): string | null {
       ctrl.abort();
     };
   }, [artist, enabled]);
-  return artist ? url : null;
+  return profile.artist === artist ? profile.url : null;
 }
 
 const searchCache = new Map<string, { at: number; data: Station[] }>();
@@ -92,12 +90,17 @@ export function useStationSearch(query: string, enabled: boolean) {
     }
     const ctrl = new AbortController();
     setState({ data: hit?.data ?? [], isFetching: true, isError: false });
-    searchStations(query, ctrl.signal)
-      .then((data) => {
+    async function search() {
+      try {
+        const data = await searchStations(query, ctrl.signal);
+        if (ctrl.signal.aborted) return;
         searchCache.set(query, { at: Date.now(), data });
         setState({ data, isFetching: false, isError: false });
-      })
-      .catch(() => setState({ data: [], isFetching: false, isError: true }));
+      } catch {
+        if (!ctrl.signal.aborted) setState({ data: [], isFetching: false, isError: true });
+      }
+    }
+    void search();
     return () => ctrl.abort();
   }, [query, enabled]);
   return state;
