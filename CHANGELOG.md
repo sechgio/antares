@@ -21,6 +21,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Canvas comprueba que la versión del esquema coincide con la que puede leer antes de abrir o crear documentos.
 - Canvas mantiene las etiquetas propias de fotos, logos y cuadrículas sin mostrar títulos sobre las formas.
 - Canvas procesa una sola vez cada solicitud de apertura del agente y deja de escuchar al cerrar la vista.
+- La preparación de PDF consolidados comprueba las filas y las imágenes por separado antes de aplicar la plantilla.
 
 ## [0.12.2] — 2026-12-29
 

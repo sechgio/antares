@@ -42,6 +42,28 @@ def batch(tmp_path, monkeypatch):
     return store, source, output, params
 
 
+@pytest.mark.parametrize("guided_mode,images,fields,ready", [
+    (False, [], {"OT": "A", "FECHA_TRABAJO": "2026-12-30"}, False),
+    (False, ["photo"], {"OT": "A"}, False),
+    (True, ["a", "b"], {}, False),
+    (True, [], {}, True),
+])
+def test_consolidated_row_requirements_before_render(monkeypatch, guided_mode, images, fields, ready):
+    from backend.handlers import templates
+
+    monkeypatch.setattr(pdf_workflow, "_batch_template_profile", lambda name: {"image_limit": 1})
+    monkeypatch.setattr(templates, "templates_list", lambda params: {"templates": [{"name": "row.html"}]})
+    monkeypatch.setattr(templates, "template_get", lambda params: {"content": "{{ reports | length }} filas"})
+    result = pdf_workflow._render_html_pdf({
+        "template_name": "row.html", "_html_only": True, "expected_pages": 1,
+        "_guided_contexts": guided_mode, "contexts": [{"data": fields, "images": images}],
+    })
+    if ready:
+        assert result == {"html": "1 filas"}
+    else:
+        assert result == {"ready": False, "reason": "Resuelve todas las filas antes de exportar"}
+
+
 def photo(path, stable=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (24, 24), "red").save(path)

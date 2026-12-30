@@ -100,20 +100,91 @@ def _batch_template_profile(name: str) -> JsonObject:
             "image_limit": min(6, max(limits, default=6)) if photos else 0}
 
 
+def _batch_rows_ready(params: JsonObject, template_name: object, expected_pages: object) -> bool:
+    if not template_name or not isinstance(expected_pages, int) or isinstance(expected_pages, bool) or expected_pages < 1:
+        raise ValueError("Revisa la cantidad de filas del reporte consolidado")
+    limit = _batch_template_profile(str(template_name))["image_limit"]
+    contexts = params.get("contexts")
+    if not isinstance(contexts, list) or len(contexts) != expected_pages:
+        return False
+    guided = params.get("_guided_contexts")
+    minimum = 1 if limit and not guided else 0
+    for item in contexts:
+        if not isinstance(item, dict) or not minimum <= len(item.get("images") or []) <= limit:
+            return False
+        if not guided and any(not (item.get("data") or {}).get(key) for key in ("OT", "FECHA_TRABAJO")):
+            return False
+    return True
+
+
+def _nested_report_data(template_name: str, data: JsonObject) -> JsonObject:
+    nested: JsonObject = {}
+    for field, value in data.items():
+        nested_target = nested
+        parts = field.split(".")
+        for part in parts[:-1]:
+            nested_target = nested_target.setdefault(part, {})
+        if template_name == "fichas_tecnicas/ficha_tecnica.html" and field in {"productos", "personal_tecnico"} and value:
+            try:
+                value = json.loads(value) if isinstance(value, str) else value
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Revisa el contenido JSON del campo {field}") from exc
+            if not isinstance(value, list):
+                raise ValueError(f"El campo {field} debe contener una lista JSON")
+        nested_target[parts[-1]] = value
+    if template_name == "fichas_tecnicas/ficha_tecnica.html":
+        nested.setdefault("os_numero", data["OT"])
+        nested.setdefault("fecha", data["FECHA_TRABAJO"])
+    else:
+        header = nested.setdefault("header", {})
+        header.setdefault("sgio", data["OT"])
+        if template_name.startswith("informes_v2/"):
+            header.setdefault("fecha_ejecucion", data["FECHA_TRABAJO"])
+        elif data.get("FECHA_TRABAJO"):
+            work_date = date.fromisoformat(data["FECHA_TRABAJO"])
+            metadata = nested.setdefault("metadata", {})
+            metadata.setdefault("dia", work_date.day)
+            metadata.setdefault("anio", work_date.year)
+            metadata.setdefault("mes", ("ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
+                                        "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE")[work_date.month - 1])
+    return nested
+
+
+def _prepare_html_reports(
+    params: JsonObject, template_name: str, contexts: list[JsonObject], consolidated: bool,
+) -> tuple[list[JsonObject], dict[str, str]] | JsonObject:
+    from backend.utils.image_data import build_image_uris
+
+    paths = params.get("localImagePaths") or {}
+    if not isinstance(paths, dict) or sum(Path(p).stat().st_size for p in paths.values()) > 100 * 1024 * 1024:
+        raise ValueError("Las imágenes del lote exceden el máximo de 100 MiB")
+    if consolidated:
+        digests = params.get("photo_digests") or {}
+        if any(hashlib.sha256(Path(p).read_bytes()).hexdigest() != digests.get(ref) for ref, p in paths.items()):
+            return {"ready": False, "reason": "Las fotos cambiaron; vuelve a preparar el lote"}
+    uris = build_image_uris({}, paths)
+    reports: list[JsonObject] = []
+    for item in contexts:
+        images = item.get("images") or []
+        if any(ref not in uris for ref in images):
+            return {"ready": False, "reason": "Esperando imágenes válidas para la plantilla"}
+        data = item.get("data") or {}
+        if consolidated and template_name.startswith(("technical_reports/", "informes_v2/", "fichas_tecnicas/")):
+            data = _nested_report_data(template_name, data)
+        reports.append({"data": data, "images": [
+            {"path": uris[ref], "name": ref.removeprefix("flow-image:"), "coords": "",
+             "date": time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(Path(paths[ref]).stat().st_mtime))}
+            for ref in images
+        ]})
+    return reports, uris
+
+
 def _render_html_pdf(params: JsonObject) -> JsonObject:
     html = params.get("html")
     template_name = params.get("template_name")
     expected_pages = params.get("expected_pages")
-    if expected_pages is not None:
-        if not template_name or not isinstance(expected_pages, int) or isinstance(expected_pages, bool) or expected_pages < 1:
-            raise ValueError("Revisa la cantidad de filas del reporte consolidado")
-        profile = _batch_template_profile(str(template_name))
-        contexts = params.get("contexts")
-        if not isinstance(contexts, list) or len(contexts) != expected_pages or any(
-            not isinstance(item, dict) or not (0 if params.get("_guided_contexts") else 1 if profile["image_limit"] else 0) <= len(item.get("images") or []) <= profile["image_limit"]
-            or (not params.get("_guided_contexts") and any(not (item.get("data") or {}).get(key) for key in ("OT", "FECHA_TRABAJO"))) for item in contexts
-        ):
-            return {"ready": False, "reason": "Resuelve todas las filas antes de exportar"}
+    if expected_pages is not None and not _batch_rows_ready(params, template_name, expected_pages):
+        return {"ready": False, "reason": "Resuelve todas las filas antes de exportar"}
     if template_name:
         from jinja2 import StrictUndefined, UndefinedError
         from jinja2.sandbox import SandboxedEnvironment
@@ -133,58 +204,10 @@ def _render_html_pdf(params: JsonObject) -> JsonObject:
         if contexts is not None:
             if not isinstance(contexts, list) or not contexts:
                 return {"ready": False, "reason": "Esperando datos e imágenes de los paneles"}
-            from backend.utils.image_data import build_image_uris
-
-            paths = params.get("localImagePaths") or {}
-            if not isinstance(paths, dict) or sum(Path(p).stat().st_size for p in paths.values()) > 100 * 1024 * 1024:
-                raise ValueError("Las imágenes del lote exceden el máximo de 100 MiB")
-            if expected_pages is not None:
-                digests = params.get("photo_digests") or {}
-                if any(hashlib.sha256(Path(p).read_bytes()).hexdigest() != digests.get(ref) for ref, p in paths.items()):
-                    return {"ready": False, "reason": "Las fotos cambiaron; vuelve a preparar el lote"}
-            uris = build_image_uris({}, paths)
-            reports: list[JsonObject] = []
-            for item in contexts:
-                images = item.get("images") or []
-                if any(ref not in uris for ref in images):
-                    return {"ready": False, "reason": "Esperando imágenes válidas para la plantilla"}
-                data = item.get("data") or {}
-                if expected_pages is not None and template_name.startswith(("technical_reports/", "informes_v2/", "fichas_tecnicas/")):
-                    nested: JsonObject = {}
-                    for field, value in data.items():
-                        nested_target = nested
-                        parts = field.split(".")
-                        for part in parts[:-1]:
-                            nested_target = nested_target.setdefault(part, {})
-                        if template_name == "fichas_tecnicas/ficha_tecnica.html" and field in {"productos", "personal_tecnico"} and value:
-                            try:
-                                value = json.loads(value) if isinstance(value, str) else value
-                            except json.JSONDecodeError as exc:
-                                raise ValueError(f"Revisa el contenido JSON del campo {field}") from exc
-                            if not isinstance(value, list):
-                                raise ValueError(f"El campo {field} debe contener una lista JSON")
-                        nested_target[parts[-1]] = value
-                    if template_name == "fichas_tecnicas/ficha_tecnica.html":
-                        nested.setdefault("os_numero", data["OT"])
-                        nested.setdefault("fecha", data["FECHA_TRABAJO"])
-                    else:
-                        header = nested.setdefault("header", {})
-                        header.setdefault("sgio", data["OT"])
-                        if template_name.startswith("informes_v2/"):
-                            header.setdefault("fecha_ejecucion", data["FECHA_TRABAJO"])
-                        elif data.get("FECHA_TRABAJO"):
-                            work_date = date.fromisoformat(data["FECHA_TRABAJO"])
-                            metadata = nested.setdefault("metadata", {})
-                            metadata.setdefault("dia", work_date.day)
-                            metadata.setdefault("anio", work_date.year)
-                            metadata.setdefault("mes", ("ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
-                                                        "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE")[work_date.month - 1])
-                    data = nested
-                reports.append({"data": data, "images": [
-                    {"path": uris[ref], "name": ref.removeprefix("flow-image:"), "coords": "",
-                     "date": time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(Path(paths[ref]).stat().st_mtime))}
-                    for ref in images
-                ]})
+            prepared = _prepare_html_reports(params, template_name, contexts, expected_pages is not None)
+            if isinstance(prepared, dict):
+                return prepared
+            reports, uris = prepared
             context = {"title": Path(template_name).stem, "logo_left": None, "logo_right": None,
                        "logo_center": None, "reports": reports, **context}
             if template_name == "evidencia-volanteo.html":
