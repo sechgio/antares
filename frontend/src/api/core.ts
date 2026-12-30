@@ -214,6 +214,8 @@ function parseIpcInvokeError(err: unknown): AntaresAPIError | null {
   return null;
 }
 
+const skillConfirmations = new Set(['agent_skill_create', 'agent_skill_approve', 'agent_skill_decide']);
+
 const _invokeOnce = async <T>(method: string, params?: Record<string, unknown> | object): Promise<T> => {
   if (!window.electronAPI) {
     throw new AntaresAPIError('Electron IPC no disponible', -32000, 'INTERNAL_ERROR');
@@ -225,6 +227,7 @@ const _invokeOnce = async <T>(method: string, params?: Record<string, unknown> |
   let timer: ReturnType<typeof setTimeout> | undefined;
   const invokePromise = window.electronAPI.invoke(method, params as Record<string, unknown>) as Promise<T>;
   try {
+    if (skillConfirmations.has(method)) return await invokePromise;
     const result = await Promise.race<T>([
       invokePromise,
       new Promise<never>((_, reject) => {

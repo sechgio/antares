@@ -5,7 +5,7 @@ import { agentApi } from '../../api/agentApi';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { errorMessage } from '../../utils/errors';
 import Button from '../ui/Button';
-import { DialogSurface } from '../ui/Dialog';
+import { InlineReview } from '../ui/Dialog';
 import { useAgentPageFrame, usePageActions } from './PageFrame';
 import { PanelViewer } from './PanelViewer';
 import type { PagePanelProps } from './panelSchemas';
@@ -301,7 +301,7 @@ export default function LivingUiCard({ sessionId, panelId, page, flags }: Props)
         </Button>
       )}
       {preview && flags.allow_send && (
-        <DialogSurface portal labelledBy={panelId + '-send'} onClose={() => setPreview('')} className="max-w-lg p-5">
+        <InlineReview labelledBy={panelId + '-send'} onClose={() => setPreview('')}>
           <h3 id={panelId + '-send'} className="font-semibold">
             Enviar estado al agente
           </h3>
@@ -316,7 +316,7 @@ export default function LivingUiCard({ sessionId, panelId, page, flags }: Props)
               Confirmar envío
             </Button>
           </div>
-        </DialogSurface>
+        </InlineReview>
       )}
       {viewer && embed && show && (
         <PanelViewer

@@ -58,6 +58,8 @@ def test_computer_tools_are_registered_with_their_permission_level():
         assert name in agent_chat.gated_methods()
     assert specs["shell_job_status"]["gated"] is False
     assert "shell_job_status" not in agent_chat.gated_methods()
+    for name in ("shell_run", "shell_job_start"):
+        assert "requiere aprobación salvo en Acceso completo" in specs[name]["description"]
 
 
 def test_workspace_write_read_edit_and_search_round_trip(store):
@@ -84,6 +86,45 @@ def test_list_current_directory_reports_when_names_are_incomplete(store, monkeyp
     (root / "dos.txt").touch()
     partial = _run(store, "fs_list", path=".")
     assert len(partial["entries"]) == 1 and partial["truncated"] is True
+    assert partial["file_count"] == 2 and partial["next_offset"] == 1
+    last = _run(store, "fs_list", path=".", offset=partial["next_offset"])
+    assert last["file_count"] == 2 and last["truncated"] is False
+    assert [e["name"] for e in partial["entries"] + last["entries"]] == ["dos.txt", "uno.txt"]
+
+
+def test_list_pages_follow_the_output_budget_and_stay_in_the_workspace(store, tmp_path):
+    root = store.drafts_dir("s1")
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "subcarpeta").mkdir()
+    for index in range(80):
+        (root / f"foto-{index:03}.jpg").touch()
+    names = []
+    offset = 0
+    while True:
+        result = _run(store, "fs_list", path=".", offset=offset)
+        assert result["file_count"] == 80
+        assert result["entries"]
+        names.extend(entry["name"] for entry in result["entries"])
+        if not result["truncated"]:
+            break
+        offset = result["next_offset"]
+        assert offset == len(names) <= 81
+    assert offset > 0
+    assert names == ["subcarpeta", *(f"foto-{index:03}.jpg" for index in range(80))]
+    with pytest.raises(ValueError):
+        _run(store, "fs_list", path=str(tmp_path), offset=1)
+    for invalid in (-1, True, "1"):
+        with pytest.raises(ValueError):
+            _run(store, "fs_list", path=".", offset=invalid)
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n", "\r", ""])
+def test_read_template_distinguishes_final_newline_without_changing_numbered_lines(store, ending):
+    source = "Pedido {{numero}}\nCliente {{cliente}}" + ending
+    _run(store, "fs_write", path="plantilla.txt", content=source)
+    template = _run(store, "fs_read", path="plantilla.txt")
+    assert template["content"] == "1\tPedido {{numero}}\n2\tCliente {{cliente}}"
+    assert template["final_newline"] == ending
 
 
 def test_read_unique_document_requires_one_visible_file_at_workspace_root(store, tmp_path):
@@ -861,14 +902,18 @@ def test_shell_jobs_use_workspace_and_keep_logs_in_drafts(store, tmp_path):
     assert list(store.drafts_dir("s1").glob("shell-*.json"))
 
 
-def test_task_reflect_records_the_reflection_and_returns_the_next_step():
+def test_task_reflect_records_the_reflection_and_returns_the_next_step(store):
     with pytest.raises(ValueError, match="distinto a continuaci"):
-        task_plan.reflect({"unexpected_outcome": "El archivo no existe", "analysis": "Ruta mal escrita"})
+        task_plan.reflect({"unexpected_outcome": "El archivo no existe", "analysis": "Ruta mal escrita"}, store, "s1")
     out = task_plan.reflect({
         "unexpected_outcome": "  fs_read devolvió\n«no existe»  ",
         "analysis": "La ruta usa barras invertidas",
         "next_step": "Listar la carpeta para obtener la ruta real",
-    })
+    }, store, "s1")
+    saved = json.loads((store.base_dir / "memory.json").read_text(encoding="utf-8"))
+    version = next(iter(saved["items"].values()))["versions"][0]
+    assert out["analysis"] in version["content"]
+    assert version["source"]["session_id"] == "s1"
     assert out == {
         "recorded": True,
         "unexpected_outcome": "fs_read devolvió «no existe»",
@@ -945,8 +990,9 @@ def test_task_plan_resolves_dependencies_and_ready_steps():
         {"title": "Publicar", "status": "pending", "dependencies": ["Editar"]},
     ]})
     assert out["ready"] == ["Editar"]
-    assert out["remaining"] == ["Editar", "Publicar"]
-    assert out["blocked"] == [{"title": "Publicar", "waiting_for": ["Editar"]}]
+    assert out["remaining"] == ["Editar", "Publicar", "Comprobar el resultado"]
+    assert out["blocked"] == [{"title": "Publicar", "waiting_for": ["Editar"]},
+                              {"title": "Comprobar el resultado", "waiting_for": ["Editar", "Publicar"]}]
     assert out["needs_in_progress"] is True
     assert out["next_step"] == "Editar" and out["next"] == "Sigue con: Editar"
 

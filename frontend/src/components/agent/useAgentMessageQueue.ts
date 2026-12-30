@@ -7,6 +7,7 @@ import { useConversationDrafts } from './useConversationDrafts';
 import { textWithMessageReply } from './messageReply';
 import { savePendingSend, useMessageQueueStorage } from './agentMessageQueueStorage';
 import type { useAgentTranscript } from './useAgentTranscript';
+import { useTurnStop } from './useTurnStop';
 import { admitOrRecover, useRestoreQueuedSends, useSendSettlement } from './useAgentSendRecovery';
 import { chooseRequestId, clearOptimisticDraft, draftActions, startOptimisticDraft, type SendIntent, type SendReceipt } from './agentSendIntent';
 
@@ -38,6 +39,7 @@ export function useAgentMessageQueue({
     | 'setRunning'
     | 'loadMessages'
     | 'running'
+    | 'stoppingId'
     | 'pending'
     | 'awaitingResponse'
     | 'atBottomRef'
@@ -90,7 +92,7 @@ export function useAgentMessageQueue({
   const restoredDrafts = useRef(new Map<string, { requestId: string; version: number }>());
   const correctionInFlightRef = useRef(false);
   const [sendingCorrection, setSendingCorrection] = useState(false);
-  const [stopping, setStopping] = useState(false);
+  const { stopping, hardStopping, stop } = useTurnStop(sessionId, transcript.stoppingId);
 
   useRestoreQueuedSends(sessionId, sessionId === messagesSessionId && !messagesStale, queued, setQueued);
 
@@ -433,21 +435,13 @@ export function useAgentMessageQueue({
     });
   };
 
-  const cancelTurn = async () => {
+  const cancelTurn = async (mode?: 'hard' | 'graceful') => {
     if (!sessionId) return;
-    setStopping(true);
     setQueued((q) => q.map((item) => (item.session === sessionId ? { ...item, failed: true } : item)));
     try {
-      try {
-        await admissions.current.get(sessionId);
-      } finally {
-        await agentApi.agentTurnCancel(sessionId);
-        await loadMessages(sessionId);
-      }
+      await stop(mode, admissions.current.get(sessionId), () => loadMessages(sessionId));
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudo detener el turno'), type: 'error' });
-    } finally {
-      setStopping(false);
     }
   };
   return {
@@ -466,6 +460,7 @@ export function useAgentMessageQueue({
     restoredDrafts,
     sendingCorrection,
     stopping,
+    hardStopping,
     queuedForSession,
     visibleReceipts,
     receiptsQuiet,

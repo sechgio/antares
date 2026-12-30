@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { Blocks, Sparkles } from 'lucide-react';
+import type { AgentSkill } from '../../api/agentApi';
 import type { ConnectionProviderSpec } from '../../api/connectionsApi';
 import ConnectionsView from '../connections/ConnectionsView';
 import { ProviderIcon } from '../connections/connectionIcons';
@@ -16,7 +17,7 @@ const NAV_ROW = 'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-lef
 const NAV_IDLE = 'text-[var(--text-secondary)] hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] hover:text-[var(--text-primary)]';
 const NAV_ON = 'bg-[var(--bg-input)] text-[var(--text-primary)]';
 
-export default function ComplementosView() {
+export default function ComplementosView({ onTrySkill }: { onTrySkill?: (skill: AgentSkill) => void }) {
   const [section, setSection] = useState<Section>('complementos');
   const [providers, setProviders] = useState<ConnectionProviderSpec[]>([]);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -96,7 +97,7 @@ export default function ComplementosView() {
           <div hidden={section !== 'complementos'} className="h-full">
             <ConnectionsView detailId={detailId} onDetailChange={setDetailId} onProvidersChange={setProviders} />
           </div>
-          {section === 'habilidades' && <SkillsView />}
+          {section === 'habilidades' && <SkillsView onTrySkill={onTrySkill} />}
         </div>
       </div>
     </div>

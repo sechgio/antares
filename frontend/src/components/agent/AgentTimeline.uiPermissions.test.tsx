@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ApprovalCard } from './AgentTimeline';
 
-it('muestra el contexto de equipo y concede la app desde el tercer botón', () => {
+it.each([true, false])('muestra el contexto y decide una vez con permiso de app %s', grant => {
   const decide = vi.fn();
   render(<ApprovalCard busy={false} onDecide={decide} approval={{
     id: 'approval-ui', session_id: 'session', call_id: 'call', method: 'cua_click',
@@ -12,8 +12,10 @@ it('muestra el contexto de equipo y concede la app desde el tercer botón', () =
   expect(screen.getByText('Aplicación: notepad.exe')).toBeInTheDocument();
   expect(screen.getByText('Ventana: Sin título - Bloc de notas')).toBeInTheDocument();
   expect(screen.getByText('Elemento: Edit «Búsqueda»')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /Permitir esta acción y las siguientes sobre notepad.exe/ }));
-  expect(decide).toHaveBeenCalledWith('approval-ui', true, { grantApp: true });
-  fireEvent.click(screen.getByRole('button', { name: 'Permitir esta acción' }));
-  expect(decide).toHaveBeenCalledWith('approval-ui', true);
+  const app = screen.getByRole('button', { name: /Permitir esta acción y las siguientes sobre notepad.exe/ });
+  const once = screen.getByRole('button', { name: 'Revisar y confirmar' });
+  fireEvent.click(grant ? app : once);
+  fireEvent.click(grant ? once : app);
+  if (grant) expect(decide).toHaveBeenCalledExactlyOnceWith('approval-ui', true, { grantApp: true });
+  else expect(decide).toHaveBeenCalledExactlyOnceWith('approval-ui', true);
 });

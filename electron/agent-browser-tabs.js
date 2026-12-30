@@ -439,11 +439,9 @@ function engines() {
 }
 
 function confirmSessionAttach() {
-  const { dialog } = require('electron');
-  if (!dialog || typeof dialog.showMessageBox !== 'function') return Promise.resolve(true);
   const win = require('./window-manager').getMainWindow();
-  return dialog
-    .showMessageBox(win && !win.isDestroyed() ? win : undefined, {
+  return require('./confirmation-bar')
+    .confirmInApp(win, {
       type: 'question',
       buttons: ['Adjuntar mi sesión', 'Cancelar'],
       defaultId: 1,
@@ -451,7 +449,7 @@ function confirmSessionAttach() {
       title: 'Mi sesión de Chrome',
       message: '¿Quieres que el agente navegue con tu sesión de Chrome?',
       detail:
-        'El agente usará tus cookies y sesión activa de Chrome. Abrir un dominio que no esté en ' +
+        'El agente abrirá su propia pestaña con tus cookies y sesión activa. Chrome también puede pedirte permiso. Abrir un dominio que no esté en ' +
         '«Permitir siempre» pedirá tu aprobación en cada caso. Puedes volver al navegador integrado cuando quieras.',
     })
     .then((response) => response && response.response === 0);

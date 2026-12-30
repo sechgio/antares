@@ -38,6 +38,37 @@ function tableCells(line: string): string[] {
   return [...cells, cell.trim()];
 }
 
+function listStep(item: MarkdownListItem, body: string[]) {
+  const continuation = body.join('\n').trim();
+  return continuation ? { ...item, continuation } : item;
+}
+
+const FORMULA = /^(?:=|\$\$|\\\[)/;
+
+function continuation(lines: string[], start: number, depth: number) {
+  const body: string[] = [];
+  let fence = '';
+  let equationEnd = '';
+  let indent = 0;
+  for (let n = start; n < lines.length; n += 1) {
+    const line = lines[n];
+    const trimmed = line.trimStart();
+    if (equationEnd) {
+      if (trimmed.trimEnd() === equationEnd) equationEnd = '';
+    } else if (!fence && trimmed) {
+      if (/^(?:[-*•]|\d+[.)])\s+/.test(trimmed)) break;
+      const width = line.length - trimmed.length;
+      if (width <= depth && !FORMULA.test(trimmed)) break;
+      if (trimmed.trimEnd() === '$$') equationEnd = '$$';
+      if (trimmed.trimEnd() === '\\[') equationEnd = '\\]';
+      indent = width;
+      fence = FENCE.exec(trimmed)?.[1] ?? '';
+    } else if (fence && closesFence(trimmed, fence)) fence = '';
+    body.push(line.slice(Math.min(indent, line.length - trimmed.length)));
+  }
+  return body;
+}
+
 export function parseBlocks(source: string): Block[] {
   const blocks: Block[] = [];
   const lines = source.replace(/\r\n/g, '\n').split('\n');
@@ -107,10 +138,13 @@ export function parseBlocks(source: string): Block[] {
         kind,
         ...(numbered ? { start: Number(numbered[2]) } : {}),
       };
+      const body = continuation(lines, i + 1, item.depth);
+      i += body.length;
       const latest = blocks[blocks.length - 1];
+      const step = listStep(item, body);
       if (latest && (latest.kind === 'ul' || latest.kind === 'ol') && (latest.kind === kind || item.depth > 0))
-        latest.items.push(item);
-      else blocks.push({ kind, items: [item] });
+        latest.items.push(step);
+      else blocks.push({ kind, items: [step] });
     } else if (line.startsWith('>')) {
       const text = line.replace(/^>\s?/, '');
       if (previous?.kind === 'quote' && lines[i - 1].startsWith('>')) previous.text += `\n${text}`;
@@ -167,7 +201,7 @@ export function splitMarkdownBlocks(text: string): string[] | null {
     } else if (!trimmed) {
       afterBlank = true;
     } else {
-      if (afterBlank && lineStart > blockStart && !LIST_CONTINUATION.test(line)) {
+      if (afterBlank && lineStart > blockStart && !LIST_CONTINUATION.test(line) && !FORMULA.test(line)) {
         blocks.push(text.slice(blockStart, lineStart));
         blockStart = lineStart;
       }

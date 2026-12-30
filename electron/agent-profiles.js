@@ -34,11 +34,22 @@ const PROFILE_PROPOSAL_TOOL = {
     properties: {
       name: { type: 'string', minLength: 1, maxLength: 60 },
       description: { type: 'string', minLength: 1, maxLength: 200 },
-      instructions: { type: 'string', minLength: 1, maxLength: 4000 },
+      instructions: { type: 'string', minLength: 1, maxLength: 16_000 },
+      skill_ids: { type: 'array', maxItems: 32, items: { type: 'string', pattern: '^[a-f0-9]{24}$' } },
+      tools: { type: 'array', maxItems: 32, items: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,79}$' } },
     },
     required: ['name', 'description', 'instructions'],
   },
 };
+
+function suggestions(values, schema) {
+  const pattern = new RegExp(schema.items.pattern);
+  if (!Array.isArray(values) || values.length > schema.maxItems ||
+      values.some(value => typeof value !== 'string' || !pattern.test(value) || ONBOARDING_SECRET_RE.test(value))) {
+    throw new Error('Revisa las skills y herramientas sugeridas.');
+  }
+  return [...new Set(values)];
+}
 
 async function profileProposal(args, sessionId, { taskId, callId }) {
   const { requireSession, validation } = require('./agent-shared');
@@ -48,7 +59,12 @@ async function profileProposal(args, sessionId, { taskId, callId }) {
   const { createHash } = require('node:crypto');
   const id = createHash('sha256').update(JSON.stringify([sessionId, taskId, callId])).digest('hex');
   const proposal = { id };
-  for (const [field, { maxLength }] of Object.entries(PROFILE_PROPOSAL_TOOL.inputSchema.properties)) {
+  for (const [field, schema] of Object.entries(PROFILE_PROPOSAL_TOOL.inputSchema.properties)) {
+    if (schema.type === 'array') {
+      if (args?.[field] !== undefined) proposal[field] = suggestions(args[field], schema);
+      continue;
+    }
+    const { maxLength } = schema;
     const value = typeof args?.[field] === 'string' ? args[field].trim() : '';
     if (!value || value.length > maxLength || ONBOARDING_SECRET_RE.test(value)) {
       throw new Error(`Usa texto sin secretos de 1 a ${maxLength} caracteres en ${field}. Ejemplo: {"name":"Revisor","description":"Revisa informes","instructions":"Señala datos faltantes y explica cómo verificarlos."}`);

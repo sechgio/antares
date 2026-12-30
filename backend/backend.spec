@@ -65,6 +65,7 @@ _datas = [
     (str(project_dir / 'shared' / 'ipc-method-catalog.json'), 'shared'),
     (str(project_dir / 'shared' / 'agent-modules.json'), 'shared'),
     (str(project_dir / 'shared' / 'agent-tool-output.json'), 'shared'),
+    (str(project_dir / 'shared' / 'agent-response.json'), 'shared'),
     (str(project_dir / 'shared' / 'agent-plan.json'), 'shared'),
     (str(project_dir / 'shared' / 'canvas-schema.json'), 'shared'),
     (str(project_dir / 'shared' / 'design-schema.json'), 'shared'),

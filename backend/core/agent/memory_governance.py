@@ -17,6 +17,10 @@ RETIRE_REASONS = frozenset({"stale", "done", "wrong", "not-a-lesson"})
 MAX_FORGET = 20
 
 
+def retirement_limit(total: int) -> int:
+    return int(total * LOSS_CAP)
+
+
 def _line(view: JsonObject) -> str:
     return f"{view.get('title') or ''} — {view.get('content') or ''}"
 
@@ -32,8 +36,13 @@ def _confirmed(store: Any, item: JsonObject) -> bool:
 
 def _secret(text: str) -> bool:
     from backend.core.agent.memory import _SECRET_RE
+    from backend.core.agent.memory_safety import validate_reference
 
-    return bool(_SECRET_RE.search(text))
+    try:
+        validate_reference(text, _SECRET_RE)
+    except ValueError:
+        return True
+    return False
 
 
 def _candidates(store: Any, session_id: str) -> list[JsonObject]:
@@ -41,7 +50,8 @@ def _candidates(store: Any, session_id: str) -> list[JsonObject]:
     for item in store._items.values():
         if item.get("kind") not in TIDY_KINDS or item.get("status") != "active":
             continue
-        if store._expired(item) or not store._owned_for_work(item, session_id):
+        if ((item.get("pending_format") and item.get("confidence") != "confirmed")
+                or store._expired(item) or not store._owned_for_work(item, session_id)):
             continue
         rows.append(item)
     return sorted(rows, key=lambda item: str(item["id"]))
@@ -177,7 +187,7 @@ def tidy(store: Any, session_id: str, params: JsonObject) -> JsonObject:
                 raise ValueError("topic no puede contener secretos")
             planned.add(line["id"])
             changes.append(("archived", line["id"], topic.strip() if isinstance(topic, str) else ""))
-        if lines and len(planned) / len(lines) > LOSS_CAP:
+        if len(planned) > retirement_limit(len(lines)):
             raise ValueError("tidy no puede retirar más del 25 % de las líneas de este snapshot")
         from backend.core.agent.memory import _now
 

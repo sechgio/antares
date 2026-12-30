@@ -31,25 +31,35 @@ function withModelPolicy(handler, policy, phase, current) {
     const ref = task.state.checkpoint.model ?? (await runtime.agent(context)).model;
     const model = ref && runtime.models.getModel(ref.provider, ref.modelId);
     const compaction = policyForWindow(policy, model?.workingWindow);
-    const hard = phase === 'prepare' && model?.workingWindow;
+    let hard;
+    if (phase === 'prepare' && model && policy.enabled) {
+      const { sessions, sessionForConversation } = require('./agent-shared');
+      const session = (await sessions())[await sessionForConversation(runtime.conversationId, runtime, context)];
+      const threshold = session && require('./agent-compaction-threshold').effectiveThreshold(session, model);
+      if (threshold && threshold.source !== 'recommended') hard = threshold.compact;
+      else if (model.workingWindow) hard = Math.ceil(model.workingWindow * hardCompactRatio);
+    }
     const settings = runtime.settings;
     const readContext = runtime.context.bind(runtime);
     const cutoff = phase === 'select'
       ? require('./agent-checkpoint').cutoffFor(runtime.conversationId, task.input.instructions)
       : undefined;
+    const compactionView = {};
     const properties = {
+      compactionView: { configurable: true, value: compactionView },
       settings: { configurable: true, value: { ...settings, compaction: hard ? { ...compaction, backgroundTokens: 0 } : compaction } },
       requestCutoff: { configurable: true, value: task.state.checkpoint.cutoff },
       context: { configurable: true, value: async (id, ctx, tail) => {
         const range = current && (cutoff || typeof tail === 'number') ? { ...tail, at: cutoff ?? tail } : cutoff ?? tail;
         const view = await readContext(id, ctx, range);
+        if (phase === 'select') compactionView.selected = view;
         return current && phase === 'prepare' ? measurePreparedContext(view, scopedModel, compaction) : measuredContext(view);
       } },
     };
     let scopedModel = model;
     if (hard) {
       // @external(Pi Durable) El disparador usa tokens > contextWindow - reserveTokens antes de preparar el envío.
-      const contextWindow = Math.ceil(hard * hardCompactRatio) - 1 + compaction.reserveTokens;
+      const contextWindow = hard - 1 + compaction.reserveTokens;
       scopedModel = { ...model, contextWindow };
       properties.models = { configurable: true, value: Object.create(runtime.models, {
         getModel: { value: () => scopedModel },

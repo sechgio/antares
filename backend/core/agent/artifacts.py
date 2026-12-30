@@ -121,26 +121,94 @@ def verified_file(store: AgentStore, session_id: str, params: JsonObject) -> tup
     return artifact, file, path
 
 
+def _revision_action(store: AgentStore, session_id: str, params: JsonObject) -> JsonObject:
+    from backend.core.agent import pages
+
+    artifact, file, path = verified_file(store, session_id, params)
+    index = params.get("file_index", 0)
+    digest = file["sha256"]
+    content = path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != digest:
+        raise ValueError("El archivo cambió")
+    operation = params["action"]
+    revision = params.get("revision")
+    if revision is not None and operation != "save_markdown":
+        history = artifact_versions.versions(store.base_dir, session_id, artifact["id"])
+        digest = next((f["sha256"] for row in history["revisions"] if row["revision"] == revision
+                       for f in row["files"] if f["index"] == index), None)
+        historical = digest and artifact_versions.read_file(store.base_dir, session_id, artifact["id"], digest, 100 * 1024**2, index=index)
+        if not historical:
+            raise ValueError("La revisión ya no está disponible")
+        content = historical[0]
+    if artifact["kind"] != "page":
+        if operation != "revision_detail":
+            raise ValueError("Selecciona una página")
+        detail = f"{file['name']}\n{len(content)} bytes\n{digest}"
+        if file["name"].lower().endswith(".pdf"):
+            import pymupdf
+
+            with pymupdf.open(stream=content, filetype="pdf") as document:
+                detail = "\n".join(page.get_text()[:4000] for page in document.pages(stop=min(20, len(document)))) or detail
+        return {"detail": detail}
+    payload = json.loads(content)
+    if operation == "revision_detail":
+        return {"detail": payload.get("markdown") or json.dumps(payload, indent=2, ensure_ascii=False)[:80000],
+                **({"markdown": payload["markdown"]} if isinstance(payload.get("markdown"), str) else {}), "sha256": digest}
+    if not params.get("sha256"):
+        raise ValueError("Indica la versión que estás editando")
+    if operation == "save_markdown":
+        if "markdown" not in payload:
+            raise ValueError("La página no es un documento Markdown")
+        result = pages.create({"artifact_id": artifact["id"], "title": artifact["title"],
+                               "expected_revision": file["sha256"], "markdown": params.get("markdown")}, store, session_id)
+    else:
+        if revision is None:
+            raise ValueError("Selecciona una versión para restaurar")
+        result = pages._write(payload, store, session_id, artifact)
+    panel = next((p for p in store.panels_for(session_id) if p["type"] == "page"
+                  and p["props"]["artifact_id"] == artifact["id"]), None)
+    if panel:
+        store.add_panel(session_id, panel["id"], panel["call_id"], result["panel"])
+    return {"sha256": result["artifact"]["template_revision"], "restored": int(operation == "restore")}
+
+
+def _versions(store: AgentStore, session_id: str, params: JsonObject) -> JsonObject:
+    operation = params["action"]
+    artifact = next((item for item in store.artifacts_for(session_id) if item["id"] == params.get("artifact_id")), None)
+    if artifact is None:
+        raise ValueError("El artefacto no pertenece a esta conversación")
+    if operation == "versions":
+        return artifact_versions.versions(store.base_dir, session_id, str(artifact["id"]))
+    revision = params.get("revision")
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+        raise ValueError("Indica la revisión exacta que quieres restaurar")
+    from backend.core.agent.pages import MIME
+
+    if artifact.get("kind") == "page" and artifact["files"][0].get("mime") == MIME:
+        return _revision_action(store, session_id, {**params, "sha256": params.get("sha256", artifact["template_revision"])})
+    if params.get("sha256"):
+        verified_file(store, session_id, params)
+    artifact_id = str(artifact["id"])
+    outcome = artifact_versions.restore(
+        store.base_dir, session_id, artifact_id, revision, store.drafts_dir(session_id),
+        commit_hashes=lambda hashes: store.update_artifact_file_hashes(session_id, artifact_id, hashes),
+    )
+    record = next((item for item in store.artifacts_for(session_id) if item["id"] == artifact["id"]), artifact)
+    artifact_versions.record(store.base_dir, session_id, record, store.drafts_dir(session_id),
+                             {"session_id": session_id, "restored_from": revision})
+    return {**outcome, "revision": revision}
+
+
 def action(store: AgentStore, session_id: str, params: JsonObject) -> JsonObject:
+    from backend.core.agent import draft_revisions
+
+    if draft_revisions.handles(params):
+        return draft_revisions.action(store, session_id, params)
     operation = params.get("action")
+    if operation in ("save_markdown", "revision_detail"):
+        return _revision_action(store, session_id, params)
     if operation in ("versions", "restore"):
-        artifact = next((item for item in store.artifacts_for(session_id) if item["id"] == params.get("artifact_id")), None)
-        if artifact is None:
-            raise ValueError("El artefacto no pertenece a esta conversación")
-        if operation == "versions":
-            return artifact_versions.versions(store.base_dir, session_id, str(artifact["id"]))
-        revision = params.get("revision")
-        if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
-            raise ValueError("Indica la revisión exacta que quieres restaurar")
-        artifact_id = str(artifact["id"])
-        outcome = artifact_versions.restore(
-            store.base_dir, session_id, artifact_id, revision, store.drafts_dir(session_id),
-            commit_hashes=lambda hashes: store.update_artifact_file_hashes(session_id, artifact_id, hashes),
-        )
-        record = next((item for item in store.artifacts_for(session_id) if item["id"] == artifact["id"]), artifact)
-        artifact_versions.record(store.base_dir, session_id, record, store.drafts_dir(session_id),
-                                 {"session_id": session_id, "restored_from": revision})
-        return {**outcome, "revision": revision}
+        return _versions(store, session_id, params)
     index = params.get("file_index", 0)
     if operation == "file" and type(index) is int and index == 0 and isinstance(params.get("sha256"), str):
         from backend.core.agent import pages

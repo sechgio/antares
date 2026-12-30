@@ -4,10 +4,10 @@ const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { shared, ctx, bridge } = require('./agent-shared');
 const { contextChanges, checkpointUsage, usageCounts } = require('./agent-cache-telemetry');
-const { compactRatio } = require('../shared/agent-context.json');
-const { estimateRequest } = require('./agent-request-budget');
+const { effectiveThreshold } = require('./agent-compaction-threshold');
+const { estimateRequest, pruneForSummary } = require('./agent-request-budget');
 const { allowsMemory } = require('./agent-memory-trace');
-const { guardDataDirectives, redactSecrets } = require('./agent-compaction');
+const { guardDataDirectives, journalPayload, redactSecrets } = require('./agent-compaction');
 const { instruction, generate } = require('./agent-checkpoint-schema');
 const ledger = require('./agent-ledger');
 const policy = require('./agent-work-policy');
@@ -37,7 +37,7 @@ function capture(fit, api, session, profile, turn) {
         scope: profile?.memory_scope,
         options: { sessionId, cacheRetention, reasoning, delegated: options.delegated },
         ...turn.checkpointWork,
-        checkpoint: contextChanges(prefix).checkpoint,
+        checkpoint: turn.checkpointWork?.originalCheckpoint ?? contextChanges(prefix).checkpoint,
         at: Date.now(),
       });
     }
@@ -87,7 +87,8 @@ async function current(job, apply) {
       JSON.stringify(now.incognito_periods) !== JSON.stringify(session.incognito_periods) ||
       now.profile?.id !== session.profile?.id ||
       now.model !== session.model ||
-      now.provider !== session.provider
+      now.provider !== session.provider ||
+      now.compaction_threshold_tokens !== session.compaction_threshold_tokens
     )
       return false;
     const head = await tx.latestHeadMarker(id);
@@ -104,7 +105,7 @@ async function start(job) {
   const counts = usageCounts(usage);
   const measured = Number(usage.totalTokens) || Object.values(counts).reduce((a, b) => a + b, 0);
   job.tokens = measured || estimateRequest(job.prefix, await import('@earendil-works/pi-ai/utils/estimate'));
-  if (job.tokens < model.workingWindow * compactRatio || !(await current(job))) return;
+  if (job.tokens < effectiveThreshold(job.session, model).compact || !(await current(job))) return;
   const conv = await state.harness.conversation(id, ctx());
   const taskId = await conv.compact(job.ticket, ctx());
   const task = await state.harness.waitForTask(taskId, ctx());
@@ -184,12 +185,15 @@ async function persist(job, result, profile, redact, runtime) {
   if (!(await validMemory(job))) return false;
   const saved = await current(job, (doc, now) => saveUpdates(doc, now, job, result));
   if (!saved) return false;
-  const entries = result.memory_writes
+  const cited = result.memory_writes
     .filter(({ content }) => job.citations.some((row) => row.quotes.has(content)))
     .map(({ title, content }) => ({ title: redactSecrets(redact(title)), content: redactSecrets(redact(content)) }));
+  const episode = job.citations.length && !session.incognito_periods?.length ? result.episode : null;
+  const entries = journalPayload({ episode, entries: cited });
   if (entries.length) {
     if (!(await validMemory(job)) || !(await current(job))) return false;
-    await bridge('agent_internal_memory_flush', { session_id: session.id, entries });
+    const flushed = await bridge('agent_internal_memory_flush', { session_id: session.id, entries });
+    if (flushed.rejected) console.warn('[agent] La memoria rechazó entradas del checkpoint.');
     return current(job);
   }
   return true;
@@ -212,7 +216,7 @@ async function checkpoint(compaction, runtime, withdrawn, recordUsage, fallback)
   const input = {
     ...prefix,
     messages: [
-      ...prefix.messages,
+      ...pruneForSummary(prefix.messages),
       {
         role: 'user',
         content: [{ type: 'text', text: instruction }],

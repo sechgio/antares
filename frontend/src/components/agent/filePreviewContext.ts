@@ -1,6 +1,7 @@
 import type { AgentFilePreviewTarget } from '../../api/agentApi';
 import { createContext } from 'react';
 
+export const FileSessionContext = createContext('');
 export const FilePreviewContext = createContext<((resource: string) => void) | null>(null);
 export const HtmlOpenContext = createContext<((resource: string) => void) | null>(null);
 export const FileForwardContext = createContext<((resource: string) => void) | null>(null);
@@ -13,7 +14,7 @@ export type ArtifactPreviewTarget = {
 export const ArtifactPreviewContext = createContext<((target: ArtifactPreviewTarget) => void) | null>(null);
 
 export function localPreviewResource(href: string): string | null {
-  let resource = href.replace(/^<|>$/g, '');
+  let resource = href.replace(/^<|>$/g, '').replace(/^(?:attachment|sandbox|adj):(?:\/{1,3})?(?:mnt\/data\/)?/i, '');
   try {
     if (/^file:/i.test(resource)) {
       const url = new URL(resource);
@@ -25,5 +26,5 @@ export function localPreviewResource(href: string): string | null {
     }
   } catch { return null; }
   if (resource.startsWith('//') || resource.startsWith('\\\\') || /[\x00-\x1f]/.test(resource)) return null;
-  return /\.(pdf|xlsx?|xlsm|csv|tsv|docx|png|jpe?g|gif|webp|bmp|tiff?|txt|md|json|xml|html?|css|js|jsx|ts|tsx|py|yaml|yml|log|sql|ini|toml)$/i.test(resource) ? resource : null;
+  return /\.(zip|pdf|xlsx?|xlsm|csv|tsv|docx|png|jpe?g|gif|webp|bmp|tiff?|txt|md|json|xml|html?|css|js|jsx|ts|tsx|py|yaml|yml|log|sql|ini|toml)$/i.test(resource) ? resource : null;
 }

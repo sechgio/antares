@@ -89,6 +89,64 @@ def test_full_receipt_and_question_isolation(tmp_path):
     assert store.questions_for("s1") == []
 
 
+def test_four_questions_distinguish_files_and_only_default_presentation(tmp_path):
+    store = agent.AgentStore(tmp_path / "store")
+    for folder in ("Ventas", "Compras"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "abril.pdf").touch()
+    files = sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.glob("*/abril.pdf"))
+    items = [
+        {"id": "file", "prompt": "¿Qué archivo uso?", "options": files},
+        {"id": "date", "prompt": "¿Qué significa 03/04?", "reason": "Falta la fecha del recordatorio"},
+        {"id": "format", "prompt": "¿En qué formato?", "kind": "format", "assumption": "PDF",
+         "recommended": "PDF", "options": ["PDF", "DOCX"]},
+        {"id": "extra", "prompt": "¿Qué anexo incluyo?"},
+    ]
+    store.add_question("s", "q", {"questions": items})
+    pending = store.questions_for("s")[0]["questions"]
+    assert len(pending) == 4
+    assert pending[0]["options"] == ["Compras/abril.pdf", "Ventas/abril.pdf"]
+    assert pending[2]["recommended"] == pending[2]["assumption"] == "PDF"
+    for invalid in ({"assumption": "3 de abril"}, {"options": ["abril.pdf", "abril.pdf"]},
+                    {"recommended": "Inventado", "options": files}, {"reason": 42}):
+        with pytest.raises(ValueError):
+            store.add_question("s", "bad", {"questions": [{**items[1], **invalid}]})
+
+
+def test_answers_survive_restart_but_omissions_only_last_one_turn(tmp_path):
+    store = agent.AgentStore(tmp_path)
+    items = [{"id": "file", "prompt": "¿Qué archivo?", "options": ["A", "B"]},
+             {"id": "date", "prompt": "¿Qué fecha?"},
+             {"id": "format", "prompt": "Formato", "kind": "format", "assumption": "PDF"}]
+    store.add_question("s", "first", {"questions": items}, {"turn": 1})
+    with pytest.raises(ValueError):
+        store.answer_question("s", "first", {"file": "A"})
+    result = store.answer_question("s", "first", {"file": "A", "date": "", "format": ""})
+    assert result["answers"] == {"file": "A"}
+    assert result["omitted"] == ["date", "format"]
+    with pytest.raises(ValueError):
+        store.answer_question("s", "first", {"file": "B", "date": "", "format": ""})
+    store = agent.AgentStore(tmp_path)
+    repeated = [{**items[0], "id": "other", "prompt": "Qué   archivo"}, *items[1:]]
+    same = store.add_question("s", "again", {"questions": repeated}, {"turn": 1})
+    assert same["status"] == "answered" and same["answers"] == {"other": "A"}
+    assert same["omitted"] == ["date", "format"]
+    assert same["assumptions"] == {"format": "PDF"}
+    retry = store.add_question("s", "with-options", {"questions": [
+        {**items[1], "options": ["3 de abril", "4 de marzo"]},
+        {"id": "new-format", "prompt": "Formato", "kind": "required"},
+    ]}, {"turn": 1})
+    assert retry["status"] == "answered" and retry["omitted"] == ["date", "new-format"]
+    assert not retry["assumptions"]
+    store.add_question("s", "next", {"questions": repeated}, {"turn": 2})
+    assert [q["id"] for q in store.questions_for("s")[0]["questions"]] == ["date", "format"]
+    assert store.answer_question("s", "next", {"date": "", "format": "DOCX"})["answers"] == {"other": "A", "format": "DOCX"}
+    store.add_question("different", "new", {"questions": repeated}, {"turn": 2, "resolved": ["date"]})
+    assert [q["id"] for q in store.questions_for("different")[0]["questions"]] == ["other", "format"]
+    changed = [{**items[0], "options": ["C", "D"]}]
+    assert store.add_question("s", "changed", {"questions": changed})["status"] == "pending"
+
+
 @pytest.mark.parametrize("kind", ["pdf", "image"])
 def test_history_failure_keeps_published_files(sample, monkeypatch, kind):
     from PIL import Image

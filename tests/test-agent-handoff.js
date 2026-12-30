@@ -110,7 +110,7 @@ async function main() {
       return fauxAssistantMessage('Fecha registrada: 4 de diciembre.');
     }
     if (input.startsWith('Consulta @bot:') || input.startsWith('@bot:')) {
-      if (!used(context, 'agent_delegate')) return tool('agent_delegate', { agent: 'Revisor', task: 'No ejecutar' });
+      if (!used(context, 'agent_delegate')) return tool('agent_delegate', { agent: 'Revisor', task: 'No ejecutar', done_when: 'Revisión documentada' });
       return fauxAssistantMessage('Puedo contarte qué revisa ese Bot.');
     }
     if (input.startsWith('Línea base: revisa')) {
@@ -136,7 +136,7 @@ async function main() {
             module: 'documents',
             gated: false,
             replay_safe: true,
-            inputSchema: { type: 'object' },
+            inputSchema: require('./helpers/agent-tool-schema').backendSchema('file_read'),
           },
         ],
       };
@@ -296,6 +296,7 @@ async function main() {
     assert.equal(visible.handoffs.length, 2);
     assert.equal(visible.handoffs[1].result, draft);
     assert.equal(visible.handoffs[1].review, 'pending');
+    assert.equal((await delegated('draft')).delegation.completion.requiresAction, true);
     assert.match(visible.handoffs[0].evidence, /file_read/);
     assert(visible.plan.steps.every(({ status }) => status === 'pending'));
     assert.equal(visible.messages.filter((m) => m.notice).length, 0);
@@ -304,6 +305,7 @@ async function main() {
     const closing = [{ id: 'draft', status: 'done' }];
     assert(await require('../electron/agent-handoff').planConflict(origin.id, closing));
     await handoff('draft', { action: 'respond', confirm: true });
+    assert.equal((await delegated('draft')).delegation.completion.outcome, 'succeeded');
     assert.equal(await require('../electron/agent-handoff').planConflict(origin.id, closing), '');
 
     await Promise.all([assign('question', reviewer), assign('question', reviewer)]);

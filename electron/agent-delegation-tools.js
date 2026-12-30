@@ -33,12 +33,14 @@ const ROLE_PROMPT = {
   reviewer: 'Revisa el material, contrasta la evidencia y emite un veredicto claro. Solo puedes leer datos: no modifiques nada.',
 };
 
-function roleInstructions(profile, role, visible) {
-  if (visible) return `Eres el agente «${profile.name}» de Antares. Responde en español. ` +
+function roleInstructions(profile, role, visible, language) {
+  const policy = require('../shared/agent-response.json');
+  const rule = policy.names[language] ? 'Idioma elegido para resultados y avances: ' + policy.names[language] + '.' : policy.language;
+  if (visible) return `Eres el agente «${profile.name}» de Antares. ${rule} ` +
     'Limítate al encargo asignado. Entrega hallazgos o un borrador de texto en tu respuesta. Usa task_report ' +
     'para registrar el resultado o la pregunta exacta que necesita el usuario. Cita las páginas que hayas leído. ';
   return `Eres el agente «${profile.name}» de Antares, con rol ${role === 'reviewer' ? 'revisor' : 'explorador'}. ` +
-    `Responde en español. ${ROLE_PROMPT[role]} ` +
+    `${rule} ${ROLE_PROMPT[role]} ` +
     'Si algo bloquea tu encargo y la conversación principal debe saberlo antes de tu informe, avísale con ' +
     `agent_wake_parent (máximo ${MAX_WAKES_PER_ROUND} veces por ronda) o deja un avance con agent_progress_note. ` +
     'Si la conversación principal te inscribe en una sala, participa en tu turno con agent_room. Cierra una vez con agent_report. ';
@@ -204,6 +206,12 @@ async function delegationActivity(child) {
   if (job.delivery?.state === 'unreachable') return 'informe sin entregar';
   if (child.continuation) return 'aparcada esperando continuación';
   return 'sin turno en curso';
+}
+
+async function waitingDelegation(child, waitId) {
+  const result = await require('./agent-delegation-idle').warning(child, waitId);
+  if (result) return { done: true, result };
+  return { done: false, state: { status: child.delegation.status, working: true } };
 }
 
 async function lastTool(conv) {
@@ -450,7 +458,19 @@ async function stopDelegation(args, sessionId) {
   return { stopped: true, session_id: child.id, agent: child.profile?.name || 'delegado', status: 'cancelled' };
 }
 
+const ASSIGNMENT = {
+  type: 'object',
+  properties: {
+    objective: { type: 'string', minLength: 1 },
+    inputs: { type: 'array', items: { type: 'string' } },
+    constraints: { type: 'array', items: { type: 'string' } },
+    done_when: { type: 'string', minLength: 1 },
+  },
+  required: ['objective', 'inputs', 'constraints', 'done_when'],
+};
+
 module.exports = {
+  ASSIGNMENT,
   isLegacyChild,
   recordChildStart,
   roleInstructions,
@@ -466,6 +486,7 @@ module.exports = {
   requireDelegation,
   delegationsWith,
   delegationActivity,
+  waitingDelegation,
   roster,
   checkDelegations,
   readTranscript,

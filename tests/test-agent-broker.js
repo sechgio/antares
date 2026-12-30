@@ -1,41 +1,10 @@
 'use strict';
 
-const makeBridge = require('./helpers/agent-broker-bridge');
+const { open, createSession, waitFor, waitIdle } = require('./helpers/agent-broker-session');
 const { assert, finish } = require('./helpers/harness');
 const runtime = require('../electron/agent-runtime');
 const toolDispatch = require('../electron/agent-tool-dispatch');
 const { ctx, shared } = require('../electron/agent-shared');
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function waitFor(predicate, timeoutMs = 10000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) return true;
-    await sleep(60);
-  }
-  return false;
-}
-
-async function waitIdle(sessionId) {
-  return waitFor(async () => !(await runtime.handlers.agent_turn_status({ session_id: sessionId })).running);
-}
-
-async function open(responses) {
-  const { MemoryStorage } = await import('@earendil-works/pi-durable');
-  const { fauxProvider } = await import('@earendil-works/pi-ai');
-  const { bridge, state } = makeBridge();
-  await runtime.open({ storage: new MemoryStorage(), bridge, skipImport: true });
-  const faux = fauxProvider();
-  runtime._internal._providerOverrides.set('faux', faux.provider);
-  faux.setResponses(responses);
-  return { faux, state };
-}
-
-async function createSession() {
-  const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
-  return session;
-}
 
 async function main() {
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
@@ -186,6 +155,14 @@ async function main() {
       'el recibo proyecta canal y fuente');
     assert(call.undo && call.undo.available === true && call.dispatch_id === state.dispatches[0].call_id,
       'el recibo expone el id durable y la posibilidad de deshacer');
+    const page = await runtime.handlers.agent_messages_page({ session_id: session.id });
+    const target = { session_id: session.id, message_id: page.messages.find(m => m.role === 'user').id };
+    const review = await runtime.handlers.agent_edit_preview(target);
+    assert(review.effects.length === 1 && review.effects[0].path === 'a.txt' && review.effects[0].undo.available,
+      'Editar identifica el archivo creado y su copia de deshacer');
+    const { session: edited } = await runtime.handlers.agent_session_fork({ ...target, edit_revision: review.revision });
+    assert(!(await runtime.handlers.agent_messages_page({ session_id: edited.id })).messages.length &&
+      !edited.approval_rules?.files && !state.undoCalls.length, 'editar el primer pedido empieza antes de él sin aprobar ni deshacer');
     const undone = await runtime.handlers.agent_effect_undo({ session_id: session.id, call_id: call.dispatch_id });
     assert(undone.undone === true && state.undoCalls.length === 1,
       'Undo llega al backend con el id durable de la acción');
@@ -193,6 +170,9 @@ async function main() {
       const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
       return messages.some((message) => /deshizo/.test(String(message.content)) && /archivo\.txt/.test(String(message.content)));
     }), 'el Undo avisa al agente de que el archivo ya no conserva lo escrito');
+    await require('node:assert/strict').rejects(
+      runtime.handlers.agent_session_fork({ ...target, edit_revision: review.revision }), /cambió/,
+    );
     const harness = shared.state.harness;
     const original = harness.conversation;
     try {
@@ -276,8 +256,16 @@ async function main() {
     const pendingFile = () => [...state.approvals.values()].find((a) => a.status === 'pending');
     assert(await waitFor(pendingFile), 'volver a preguntar detiene la siguiente escritura');
     assert(state.dispatches.length === 2, 'la tercera escritura espera la decisión');
-    await runtime.handlers.agent_deny({ approval_id: pendingFile().id });
+    const denied = pendingFile().id;
+    await runtime.handlers.agent_deny({ approval_id: denied, reason: 'Solo resume' });
     assert(await waitIdle(session.id), 'rechazar la escritura reanuda el turno');
+    const history = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(history.messages.some(message => message.role === 'tool_result' && message.content.includes('Solo resume')),
+      'el agente recibe la alternativa elegida por el usuario');
+    await require('node:assert/strict').rejects(runtime.handlers.agent_approve({ approval_id: denied, channel: 'files', rule: 'allow' }));
+    const sessions = await runtime.handlers.agent_sessions_list({});
+    assert(sessions.sessions.find(item => item.id === session.id).approval_rules.files === 'ask',
+      'una segunda respuesta no puede guardar otra regla');
     await runtime.shutdown();
   }
 
@@ -338,19 +326,103 @@ async function main() {
   }
 
   {
+    const command = (name) => fauxAssistantMessage([fauxToolCall(name, { command: 'Write-Output prueba' })],
+      { stopReason: 'toolUse' });
+    const { state } = await open([
+      command('shell_run'), command('shell_job_start'), fauxAssistantMessage('hecho'),
+      command('shell_run'), fauxAssistantMessage('bloqueado'),
+      command('shell_run'), fauxAssistantMessage('cancelado'),
+    ]);
+    const session = await createSession();
+    await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['shell_run', 'shell_job_start'] });
+    const send = () => runtime.handlers.agent_message_send({ session_id: session.id, content: 'ejecuta' });
+    await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
+    await send();
+    assert(await waitIdle(session.id), 'PowerShell y los trabajos de fondo terminan sin interacción');
+    assert(state.dispatches.length === 2 && state.dispatches.every((d) => d.approval_source === 'full'),
+      'cada ejecución conserva la autorización de Acceso completo');
+    shared.securityReviewProvider = async () => ({ verdict: 'block', reason: 'riesgo' });
+    try {
+      await send();
+      assert(await waitIdle(session.id) && state.dispatches.length === 2 &&
+        [...state.approvals.values()][2]?.source === 'reviewer', 'el revisor aún puede bloquear PowerShell');
+    } finally {
+      shared.securityReviewProvider = null;
+    }
+    await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'auto' });
+    await send();
+    assert(await waitFor(() => state.approvals.size === 4), 'al salir de Acceso completo vuelve la confirmación');
+    await runtime.handlers.agent_deny({ approval_id: [...state.approvals.values()][3].id });
+    assert(await waitIdle(session.id) && state.dispatches.length === 2, 'el comando rechazado no se ejecuta');
+    await runtime.shutdown();
+  }
+
+  {
     const { state } = await open([
       fauxAssistantMessage([fauxToolCall('shell_run', { command: 'Remove-Item .\\tmp -Recurse' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([fauxToolCall('fs_read', { path: 'acceso.txt' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('hecho'),
     ]);
     const session = await createSession();
     await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
+    await runtime.handlers.agent_session_rules_set({ id: session.id, rules: { terminal: 'ask' } });
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'ejecuta' });
-    assert(await waitFor(() => state.approvals.size === 1), 'Acceso completo exige aprobación del terminal');
-    assert(state.dispatches.length === 0, 'el comando destructivo no se ejecuta por el modo');
-    await runtime.handlers.agent_approve({ approval_id: [...state.approvals.values()][0].id });
-    assert(await waitIdle(session.id), 'el turno del terminal termina tras aprobar');
-    assert(state.dispatches.length === 1 && state.dispatches[0].approval_source === 'manual',
-      'el comando de terminal tiene una aprobación manual');
+    assert(await waitIdle(session.id), 'la regla de preguntar del terminal no detiene el chat en Acceso completo');
+    const [denied] = state.approvals.values();
+    assert(denied?.status === 'denied' && denied.source === 'full' && !state.dispatches.some(d => d.method === 'shell_run'),
+      'una regla de preguntar impide ejecutar el comando sin autorización');
+    assert(state.dispatches.length === 1 && state.dispatches[0].method === 'fs_read',
+      'el mismo turno continúa con la lectura autorizada');
+    const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(messages.at(-1).outcome === 'requiere_accion' && /regla.*confirmación/i.test(messages.at(-1).content),
+      'el chat explica el bloqueo aunque el modelo responda hecho');
+    await runtime.shutdown();
+  }
+
+  {
+    const { state } = await open([
+      fauxAssistantMessage([fauxToolCall('fs_write', { path: 'archivo.cmd', content: 'prueba' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Hecho'),
+    ]);
+    const { id } = await createSession();
+    await runtime.handlers.agent_session_permissions_set({ id, permission_mode: 'full' });
+    await runtime.handlers.agent_session_rules_set({ id, tool_rules: [{ scope: 'tool', target: 'fs_write', level: 'auto_review' }] });
+    await runtime.handlers.agent_message_send({ session_id: id, content: 'Guarda el archivo' });
+    assert(await waitIdle(id), 'una revisión inconclusa no detiene Acceso completo');
+    const { messages, pending_approvals } = await runtime.handlers.agent_messages_list({ session_id: id });
+    assert(!pending_approvals.length && !state.dispatches.length, 'la escritura no se ejecuta ni espera confirmación');
+    const answer = messages.at(-1).content;
+    assert(/bloqueó la escritura del archivo/.test(answer) && !/pendiente comprobar|Hecho/.test(answer),
+      'el chat explica el bloqueo sin pedir comprobar un archivo que no se escribió');
+    await runtime.shutdown();
+  }
+
+  {
+    const routine = { action: 'create', content: 'Revisa pedidos', condition: 'Hay pedidos nuevos', every_minutes: 1 };
+    const { state, faux } = await open([
+      fauxAssistantMessage([fauxToolCall('task_schedule', routine)], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Programada'),
+    ]);
+    const session = await createSession();
+    await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'full' });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Cada minuto revisa si hay pedidos nuevos' });
+    assert(await waitIdle(session.id), 'el intervalo corto no deja el chat esperando');
+    assert([...state.approvals.values()][0]?.status === 'denied' && !state.dispatches.length,
+      'Acceso completo no programa una rutina sin consentimiento');
+    await runtime.handlers.agent_session_permissions_set({ id: session.id, permission_mode: 'auto' });
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('task_schedule', routine)], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Programada'),
+    ]);
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Programa la revisión ahora' });
+    assert(await waitFor(() => state.approvals.size === 2), 'en automático el intervalo corto espera aprobación');
+    const approval = [...state.approvals.values()][1];
+    assert(approval.status === 'pending' && !state.dispatches.length, 'el agente aún no programó la rutina');
+    await runtime.handlers.agent_approve({ approval_id: approval.id });
+    assert(await waitIdle(session.id), 'la creación termina al aprobar');
+    const [task] = (await runtime.handlers.agent_tasks_list({ session_id: session.id })).tasks;
+    assert(task.interval_ms === 60000 && task.condition === 'Hay pedidos nuevos' && task.content.includes('noop'),
+      'la condición se comprueba cada minuto y contempla omitir la tarea');
     await runtime.shutdown();
   }
 

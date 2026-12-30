@@ -65,10 +65,11 @@ function canScheduleTrial(task: AgentTask) {
   );
 }
 
-export function TaskReplyBox({ question, busy, onSubmit }: {
+export function TaskReplyBox({ question, busy, onSubmit, inline = false }: {
   question?: string;
   busy: boolean;
   onSubmit: (response: string) => void;
+  inline?: boolean;
 }) {
   const [draft, setDraft] = useState('');
   const submit = () => {
@@ -78,21 +79,24 @@ export function TaskReplyBox({ question, busy, onSubmit }: {
     setDraft('');
   };
   return (
-    <div className="w-full space-y-1.5 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-yellow)_40%,transparent)] bg-[var(--bg-input)] px-3 py-2">
-      <p className="break-words text-sm text-[var(--accent-yellow)]">
-        Espera tu respuesta{question ? `: ${question}` : '.'}
-      </p>
+    <div className={inline ? 'space-y-2' : 'w-full space-y-1.5 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-yellow)_40%,transparent)] bg-[var(--bg-input)] px-3 py-2'}>
+      {inline ? <p className="break-words text-sm font-medium">{question}</p> : (
+        <p className="break-words text-sm text-[var(--accent-yellow)]">
+          Espera tu respuesta{question ? `: ${question}` : '.'}
+        </p>
+      )}
       <Textarea
         aria-label="Respuesta para el encargo"
         rows={2}
         maxLength={4000}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
-        className="w-full"
+        className={inline ? 'block w-full !border-[var(--border-medium)] !bg-[var(--bg-surface)]' : 'w-full'}
         placeholder="Escribe tu respuesta…"
       />
       <div className="flex justify-end">
-        <Button size="sm" disabled={busy || !draft.trim()} onClick={submit}>
+        <Button size="sm" disabled={busy || !draft.trim()} onClick={submit}
+          className={inline ? 'disabled:!text-[var(--text-primary)] motion-safe:enabled:active:scale-[0.97]' : ''}>
           Responder
         </Button>
       </div>

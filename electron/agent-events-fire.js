@@ -57,7 +57,11 @@ async function fireEvent(event) {
 
 function acceptFileVersion(doc, taskId, event) {
   const seen = doc.file_versions?.[taskId];
-  if (!seen) return true;
+  if (!seen) {
+    doc.file_versions ||= {};
+    doc.file_versions[taskId] = { [require('./agent-triggers').normalizePath(event.path)]: event.version };
+    return true;
+  }
   const key = require('./agent-triggers').normalizePath(event.path);
   if (seen[key] === event.version) return false;
   seen[key] = event.version;
@@ -91,7 +95,9 @@ function enqueueTrigger(doc, task, now, trigger_output, sheet_rows, filePath) {
 }
 
 function triggerFile(task, filePath) {
-  return task.field_report ? { field_report: { ...task.field_report, path: filePath } } : {};
+  if (task.field_report) return { field_report: { ...task.field_report, path: filePath } };
+  if (!filePath || task.trigger.type !== 'file_changed') return {};
+  return { trigger_output: require('./agent-loop').toolOutputBlock('file_changed', JSON.stringify({ path: filePath })) };
 }
 
 function pendingExternalItems(previous, inbox, id, trigger, items, activations) {

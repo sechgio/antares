@@ -7,7 +7,7 @@ const policyEngine = require('./agent-policy-engine');
 const mcpProxy = require('./agent-mcp-proxy');
 const { MAX_CALLS_PER_SIGNATURE } = require('./agent-turn-policy');
 const { computerBlock } = require('./agent-computer-evidence');
-const { resolveToolApproval } = require('./agent-tool-approval');
+const { resolveToolApproval, waitForDecision, notifyDecision } = require('./agent-tool-approval');
 const { ensureProvider } = require('./agent-provider-registry');
 const { profileToolFilter, toolEnabled, recordProfileUsage } = require('./agent-tool-registry');
 const {
@@ -65,7 +65,7 @@ function scopedDenyBlock(match) {
   return {
     block:
       `El usuario bloqueó ${match.reason} en las reglas con alcance. ` +
-      'No repitas esta acción: pide permiso, cambia la regla en Permisos o propone otra vía.',
+      'Respeta la restricción. No repitas esta acción ni la ejecutes por otra vía.',
   };
 }
 
@@ -115,7 +115,38 @@ async function mailRunAllowsSend(conversationId, context) {
   return true;
 }
 
+function previewBlock(call, turn) {
+  if (!turn?.previewOnly) return;
+  const spec = shared.toolSpecs.get(call.name);
+  if (!turn.planOnly && require('./agent-script').isReadOnlyTool(spec) && !['shell_run', 'script_run'].includes(call.name)) return;
+  return { block: 'Modo solo planificar. Entrega la propuesta sin ejecutar acciones. Espera otro mensaje del usuario.' };
+}
+
 async function beforeTool(call, api, context) {
+  if (require('./agent-task-control').stoppingTurn(api.conversationId)) return { block: 'El usuario pidió detener el turno.' };
+  if (call.name !== 'task_plan' || !call.arguments?.updates) return authorizeTool(call, api, context);
+  return authorizePlanUpdate(call, api, context);
+}
+
+async function authorizePlanUpdate(call, api, context) {
+  const id = await sessionForConversation(api.conversationId, api, context);
+  const saved = turnState(api.conversationId).currentPlan || await require('./agent-shared').readPlan(id);
+  if (!saved) return { block: 'Publica primero el plan completo con goal y steps.' };
+  if (call.arguments.steps) return { block: 'Envía steps o updates por separado.' };
+  const args = { ...require('./agent-shared').planFromParams(saved), ...call.arguments };
+  const result = await authorizeTool({ ...call, arguments: args }, api, context);
+  return result?.block ? result : { arguments: args, ...result };
+}
+
+async function authorizeTool(call, api, context) {
+  const turn = shared.turns.get(api.conversationId);
+  const blockedReason = turn?.permissionBlocks?.get(callSignature(call.name, call.arguments));
+  if (blockedReason) return { block: blockedReason + ' No repitas esta acción.' };
+  if (turn?.rejected?.has(callSignature(call.name, call.arguments))) {
+    return { block: 'El usuario ya rechazó esta acción. Sigue su indicación sin volver a solicitarla.' };
+  }
+  const preview = previewBlock(call, turn) || require('./agent-guidance').revisionBlock(turn, call);
+  if (preview) return preview;
   const admitted = await admitToolCall(call, api, context);
   if (admitted.block) return admitted.block;
   const blocked = await guardToolCall(admitted, api, context);
@@ -182,8 +213,22 @@ async function onboardingQuestionBlock({ call, sessionId }, api, context) {
   return null;
 }
 
+function validateDeclaredCall(call) {
+  if (call.name === 'mail_send' && call.arguments?.reviewed_message !== undefined) {
+    return gateBlock({ block: 'Solo el usuario puede editar el envío.' });
+  }
+  const declared = shared.toolSpecs.get(call.name);
+  if (declared?.inputSchema?.additionalProperties === false && !declared.mcp_server && declared.kind !== 'mcp') {
+    const problem = mcpProxy.validate(declared.inputSchema, call.arguments ?? {});
+    if (problem) return gateBlock({ block: problem });
+  }
+  return null;
+}
+
 async function admitToolCall(call, api, context) {
   const enabledName = call.name;
+  const invalid = validateDeclaredCall(call);
+  if (invalid) return invalid;
   const mcp = rewriteMcpCall(call);
   if (mcp.block) return mcp;
   call = mcp.call;
@@ -249,13 +294,7 @@ function guardRepetition(admitted, api) {
     repeated = { count: 0, executions: 0, outcome: undefined, exempt: false };
     calls.set(signature, repeated);
   }
-  if (repeated.uncertain) {
-    return {
-      block:
-        `El resultado anterior de ${call.name} quedó incierto y la acción podría haberse aplicado. ` +
-        'No la repitas: comprueba el estado con una herramienta de lectura o informa al usuario de qué necesitas para verificarlo.',
-    };
-  }
+  if (repeated.recoveryStop) return { block: repeated.recoveryStop };
   const failing = turnState(api.conversationId).failures.get(call.name);
   if (
     (repeated.recoveries || 0) >= MAX_RECOVERABLE_FAILURES ||
@@ -319,13 +358,17 @@ async function guardToolPolicy(admitted, api, context) {
       return gateBlock({ block: `Herramienta deshabilitada en esta conversación: ${enabledName}` });
     }
   }
-  const permission = resolvePermission(spec, session, shared.globalRules, call.arguments, webSessionOpen(call));
+  const permission = await require('./agent-routine-safety').routinePermission(
+    resolvePermission(spec, session, shared.globalRules, call.arguments, webSessionOpen(call)),
+    spec, call.arguments, sessionId, context,
+  );
   const { mode, channel, level, source } = permission;
   const record = (decision, reason) => notePermission(api, call.name, permission, decision, reason);
   if (level === 'blocked') {
     record('deny', 'Bloqueo explícito');
     const target = source === 'channel' ? `el canal «${channelLabel(channel)}»` : `la herramienta «${call.name}»`;
-    return gateBlock({ block: `El usuario bloqueó ${target} en esta conversación. No repitas esta acción.` });
+    const origin = permission.globalRule === 'deny' ? 'por regla global' : 'en esta conversación';
+    return gateBlock({ block: `El usuario bloqueó ${target} ${origin}. No repitas esta acción.` });
   }
   const scopedRules = scopedRulesFor(session);
   const mcpIdentity =
@@ -395,41 +438,6 @@ async function unattendedAllowlist(api, context, mode, spec) {
   const submissionId = shared.turnRuns.get(api.conversationId);
   if (!submissionId) return null;
   return shared.unattendedApps.get(submissionId) || null;
-}
-
-function waitForDecision(approvalId, context) {
-  const signal = context && context.abortSignal;
-  return new Promise((resolve, reject) => {
-    if (signal && signal.aborted) return reject(aborted());
-    let waiters = shared.decisionWaiters.get(approvalId);
-    if (!waiters) {
-      waiters = new Set();
-      shared.decisionWaiters.set(approvalId, waiters);
-    }
-    const timer = setTimeout(() => done(), 1500);
-    const done = () => {
-      clearTimeout(timer);
-      waiters.delete(done);
-      if (!waiters.size) shared.decisionWaiters.delete(approvalId);
-      if (signal) signal.removeEventListener('abort', onAbort);
-      resolve();
-    };
-    const onAbort = () => {
-      clearTimeout(timer);
-      waiters.delete(done);
-      if (!waiters.size) shared.decisionWaiters.delete(approvalId);
-      if (signal) signal.removeEventListener('abort', onAbort);
-      reject(aborted());
-    };
-    waiters.add(done);
-    if (signal) signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
-function notifyDecision(approvalId) {
-  const waiters = shared.decisionWaiters.get(approvalId);
-  if (!waiters) return;
-  for (const resolve of [...waiters]) resolve();
 }
 
 function waitResource(context, delayMs = 400) {

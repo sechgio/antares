@@ -9,6 +9,7 @@ const tasks = require('../electron/agent-tasks');
 const { conversation, deleteSessionAndPlan, readPlan, savePlan, sessions } = require('../electron/agent-shared');
 const projection = require('../electron/agent-projection');
 const { until } = require('./helpers/agent-test-timing');
+const { backendSchema } = require('./helpers/agent-tool-schema');
 
 async function main() {
   const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
@@ -71,7 +72,7 @@ async function main() {
             gated: false,
             replay_safe: true,
             module: 'plan',
-            inputSchema: { type: 'object', properties: {} },
+            inputSchema: backendSchema('task_plan'),
           },
         ],
       };
@@ -191,14 +192,14 @@ async function main() {
     ), /paso sin completar/, 'un paso ya verificado no se vuelve a asignar');
     const delegated = await tasks.delegate(
       profile,
-      { agent: profile.id, task: 'Contrasta el anexo', step_id: 'contrastar' },
+      { agent: profile.id, task: 'Contrasta el anexo', done_when: 'Informe con evidencia', step_id: 'contrastar' },
       parent.id,
       apiFor('plan-turno-1', 'call-1'),
       {},
     );
     assert.equal(delegated.step_id, 'contrastar');
     await assert.rejects(tasks.delegate(
-      profile, { task: 'Encargo duplicado', step_id: 'contrastar' }, parent.id, apiFor('plan-duplicado', 'call-0'), {},
+      profile, { task: 'Encargo duplicado', done_when: 'Informe con evidencia', step_id: 'contrastar' }, parent.id, apiFor('plan-duplicado', 'call-0'), {},
     ), /ya tiene una delegación en curso/, 'un segundo delegado no toma el mismo paso en paralelo');
     const child = (await sessions())[delegated.session_id];
     await tasks.startChild(child);

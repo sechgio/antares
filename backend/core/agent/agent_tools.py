@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from backend.core.agent import (
@@ -13,6 +14,7 @@ from backend.core.agent import (
     design_canvas,
     design_project,
     documents,
+    draft_revisions,
     drafts,
     memory,
     pages,
@@ -71,37 +73,49 @@ READ_TOOLS = frozenset(name for name, spec in SPECS.items() if not spec["gated"]
 EFFECT_TOOLS = frozenset(name for name, spec in SPECS.items() if spec["gated"])
 
 
+def _shell_output(args: JsonObject, store: AgentStore, session_id: str, root: Path) -> JsonObject:
+    output_id = args.get("output_id")
+    if isinstance(output_id, str) and output_id.startswith("result:"):
+        op_id = output_id[7:]
+        if len(op_id) != 32 or not all(char in "0123456789abcdef" for char in op_id) or args.get("stream", "stdout") != "stdout":
+            raise ValueError("Identificador o canal de salida inválido")
+        return computer_shell.output_page(args, store.result_output(session_id, op_id))
+    return computer_shell.read_output(args, root)
+
+
 def run(name: str, args: JsonObject, store: AgentStore, session_id: str, token: Any = None,
         *, profile_id: str | None = None, memory_scope: str | None = None,
-        profile_skills: list[JsonObject] | None = None, memory_message_id: object = None) -> JsonObject:
+        skill_ids: list[str] | None = None, profile_skills: list[JsonObject] | None = None,
+        memory_message_id: object = None, reflection_context: JsonObject | None = None) -> JsonObject:
     root = store.drafts_dir(session_id)
     if name == "mcp_status":
         return {"servers": mcp_servers.server_statuses(refresh=args.get("refresh") is True)}
     if name in {"skills_list", "skills_read", "skill_create"}:
         return skills.run(name, args, store.grants_for(session_id), root, store.base_dir / "skills",
-                          agent_id=profile_id, profile_skills=profile_skills)
+                          agent_id=profile_id, profile_skills=profile_skills, skill_ids=skill_ids)
     if name.startswith("fs_"):
-        return computer_files.fit(computer_files.run(name, args, store.grants_for(session_id),
-                                                     store.workspace_dir(session_id)))
+        result = computer_files.run(name, args, store.grants_for(session_id), store.workspace_dir(session_id))
+        return computer_files.fit(draft_revisions.after_write(store, session_id, name, result))
     if name == "shell_run":
         return computer_files.fit(computer_shell.run(
             args, store.grants_for(session_id), root, token, workspace=store.workspace_dir(session_id),
             adopt=functools.partial(computer_jobs.adopt, root=root, session_id=session_id)))
     if name == "shell_output":
-        return computer_shell.read_output(args, root)
+        return _shell_output(args, store, session_id, root)
     if name == "shell_job_start":
         return computer_jobs.start(args, store.grants_for(session_id), root, session_id, token,
                                    workspace=store.workspace_dir(session_id))
-    if name == "shell_job_status":
-        return computer_jobs.status(args, root, session_id)
-    if name == "shell_job_cancel":
-        return computer_jobs.cancel(args, root, session_id)
+    if name in {"shell_job_status", "shell_job_cancel"}:
+        operation = {"shell_job_status": computer_jobs.status, "shell_job_cancel": computer_jobs.cancel}
+        return operation[name](args, root, session_id)
     if name.startswith("desktop_"):
         return computer_desktop.run(name, args, root, token)
     if name in {"task_plan", "status_set"}:
         return _run_task_plan(name, args)
     if name == "task_reflect":
-        return task_plan.reflect(args)
+        if memory_scope == "none":
+            reflection_context = {"private": True}
+        return task_plan.reflect(args, store, session_id, reflection_context)
     if name == "drafts_list":
         return drafts.list_drafts(root)
     if name == "drafts_save":
@@ -135,7 +149,7 @@ def run(name: str, args: JsonObject, store: AgentStore, session_id: str, token: 
     if name == "panel_show":
         if args.get("type") not in {"choice", "form", "table"}:
             raise ValueError("panel_show admite choice, form o table; para páginas usa page_create")
-        return {"panel": panels.validate(args)}
+        return {"panel": panels.prepare(args, store, session_id)}
     if name in {"memory_search", "memory_explain", "memory_remember", "procedure_learn", "memory_forget", "memory_tidy"}:
         return memory.run(name, args, store, session_id, profile_id=profile_id, memory_scope=memory_scope,
                           memory_message_id=memory_message_id)

@@ -108,4 +108,53 @@ function check(criteria, files, output, failures, inlineJson = false) {
   return manual;
 }
 
-module.exports = { check };
+const unit = /^(?:moneda|unidad(?:es)?|currency|units?|divisa)$/i;
+const amount = /^(?:importe|subtotal|monto|ventas|cantidad|amount|sales|quantity|total)(?:\s*\([^)]+\))?$/i;
+const valueOf = cell => String(cell ?? '').trim();
+
+function contrast(rows, field, group) {
+  const sums = new Map();
+  let cents = 0;
+  for (const row of rows) {
+    const raw = valueOf(row[field]);
+    if (!raw) continue;
+    if (!/^-?\d+(?:[.,]\d{1,2})?$/.test(raw)) return null;
+    const value = Math.round(Number(raw.replace(',', '.')) * 100);
+    const key = row[group];
+    const subtotal = (sums.get(key) ?? 0) + value;
+    cents += value;
+    if (![value, subtotal, cents].every(Number.isSafeInteger)) return null;
+    sums.set(key, subtotal);
+  }
+  if (!sums.size) return null;
+  const byGroup = [...sums.values()].reduce((a, b) => a + b, 0);
+  return { field, sum: cents / 100, ...(sums.size > 1 && { group, byGroup: byGroup / 100, matched: cents === byGroup }) };
+}
+
+function auditTable(data) {
+  if (data?.kind !== 'spreadsheet' || !Array.isArray(data.rows) || !Array.isArray(data.columns)) return;
+  const { rows, columns } = data;
+  const seen = new Set();
+  let empty = 0;
+  for (const row of rows) {
+    const values = columns.map(key => valueOf(row[key]));
+    empty += values.filter(v => !v).length;
+    seen.add(JSON.stringify(values));
+  }
+  const units = columns.filter(key => unit.test(key)).map(key => new Set(rows.map(row => valueOf(row[key]))));
+  const mixed = units.some(values => values.size > 1 || values.has(''));
+  const partial = rows.length !== data.total_rows || rows.length >= 5000;
+  const group = columns.find(key => !unit.test(key) && !amount.test(key));
+  const totals = mixed || partial ? [] : columns.filter(key => amount.test(key)).slice(0, 8)
+    .map(key => contrast(rows, key, group)).filter(Boolean);
+  return { rows: rows.length, partial, empty, duplicates: rows.length - seen.size,
+    units: units.map(values => [...values].slice(0, 10)), mixed, totals,
+    method: 'Filas visibles sin filtro. Incluye duplicados exactos, omite importes vacíos y contrasta la suma directa con subtotales por grupo cuando hay varios.' };
+}
+
+function includeAudit(spec, failed, parsed, text) {
+  const audit = !failed && ['file_read', 'fs_read'].includes(spec.name) && auditTable(parsed);
+  return audit ? JSON.stringify({ ...parsed, audit }) : text;
+}
+
+module.exports = { check, auditTable, includeAudit };

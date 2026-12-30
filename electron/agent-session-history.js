@@ -1,9 +1,10 @@
 'use strict';
 
 const { aborted, shared, sessions, validation } = require('./agent-shared');
-const { allowsMemory } = require('./agent-memory-trace');
+const { allowsMemory, datedMatch } = require('./agent-memory-trace');
 const { normal, profileFilter, sessionProfile } = require('./agent-tool-registry');
 const { sanitizeProviderError } = require('./agent-provider-registry');
+const { temporalQuery } = require('./agent-history-query');
 const { redactSecrets } = require('./agent-compaction');
 
 async function compactedRange(session, context) {
@@ -21,11 +22,14 @@ function authorized(current, session) {
   );
 }
 
-async function revalidate(current, selection) {
+async function revalidate(current, selection, tool) {
   if (selection && !(await require('./agent-memory-context').validMemory(selection))) return () => false;
   const latest = await sessions();
   const requester = latest[current.id];
-  const allowed = authorized(current, requester) && allowsMemory(requester, await sessionProfile(requester));
+  const profile = authorized(current, requester) && await sessionProfile(requester);
+  const allowed = authorized(current, requester) && allowsMemory(requester, profile) &&
+    (!tool || profileFilter(profile)?.(tool) !== false) &&
+    JSON.stringify(current.incognito_periods) === JSON.stringify(requester.incognito_periods);
   return (session) =>
     allowed &&
     authorized(current, latest[session.id]) &&
@@ -38,6 +42,7 @@ async function historyRedactor(current, profile, selected) {
   const redact = require('./agent-memory-context').memoryRedactor(memory.withdrawn);
   return {
     redact: (text) => redactSecrets(sanitizeProviderError(redact(text))),
+    semantic: memory.semantic_search === true,
     selection: { revision: memory.revision, validUntil: memory.valid_until },
   };
 }
@@ -122,6 +127,7 @@ function hintNote(sessionId, hints) {
 async function historyHints(input, session, profile, selected, context, memorySessions, cached) {
   if (!input || (memorySessions && !memorySessions.includes(session.id))) return [];
   if (profileFilter(profile)?.('session_read_turns') === false) return [];
+  const temporal = temporalQuery(input);
   const terms = identifiers(input);
   if (!terms.size) return [];
   const current = (await sessions())[session.id];
@@ -138,14 +144,15 @@ async function historyHints(input, session, profile, selected, context, memorySe
     for (const term of terms.keys()) if (normalized.includes(term)) return redact(text);
     return '';
   };
-  for await (const { entry, text } of documents(conv, range, current, filter, context)) {
+  for await (const { entry, text, ts } of documents(conv, range, current, filter, context)) {
+    if (temporal && !temporal.includes(ts)) continue;
     const normalized = normal(text);
     for (const [term, { matches }] of terms) {
       if (matches.length > 3) continue;
       const index = termIndex(normalized, term);
       if (index < 0) continue;
       const start = Math.max(0, index - Math.min(45, 150 - term.length));
-      matches.push({ message_id: entry.id, excerpt: text.slice(start, start + 150) });
+      matches.push(datedMatch({ message_id: entry.id, excerpt: text.slice(start, start + 150), ts }, true));
     }
   }
   if (!(await revalidate(current))(current)) return [];
@@ -160,7 +167,7 @@ async function historyHints(input, session, profile, selected, context, memorySe
 }
 
 function turn({ entry, message, text, ts }) {
-  return { message_id: entry.id, role: message.role, content: text, ts };
+  return datedMatch({ message_id: entry.id, role: message.role, content: text, ts });
 }
 
 async function followingTurns(conv, session, id, count, redact, context) {
@@ -192,7 +199,7 @@ async function readSessionTurns({ session_id, message_id, before = 2, after = 2 
   const session = map[session_id];
   const profile = await sessionProfile(current);
   const missing = 'Mensaje no disponible';
-  if (!allowsMemory(current, profile) || !authorized(current, session)) throw validation(missing);
+  if (!allowsMemory(current, profile) || profileFilter(profile)?.('session_read_turns') === false || !authorized(current, session)) throw validation(missing);
   const conv = await shared.state.harness.conversation(session.conversationId, context);
   if (!conv) throw validation(missing);
   const { redact, selection } = await historyRedactor(current, profile);
@@ -204,7 +211,7 @@ async function readSessionTurns({ session_id, message_id, before = 2, after = 2 
   }
   if (!turns.length) throw validation(missing);
   turns.push(...(await followingTurns(conv, session, message_id, after, redact, context)));
-  if (!(await revalidate(current, selection))(session)) throw validation(missing);
+  if (!(await revalidate(current, selection, 'session_read_turns'))(session)) throw validation(missing);
   return { session_id, turns };
 }
 

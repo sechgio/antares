@@ -40,7 +40,7 @@ const TOOLS = {
   excel_update_range: ['Actualizar un rango concreto de un libro de Excel en OneDrive de trabajo o escuela', {
     type: 'object', properties: {
       item_id: { type: 'string' }, worksheet: { type: 'string' }, range: { type: 'string' },
-      values: { type: 'array', maxItems: 5000, items: { type: 'array', items: {} } },
+      values: { type: 'array', maxItems: 5000, items: { type: 'array', items: { type: ['string', 'number', 'boolean', 'null'] } } },
       expected_etag: { type: 'string', description: 'eTag leído con onedrive_get' },
     },
     required: ['item_id', 'worksheet', 'range', 'values', 'expected_etag'],

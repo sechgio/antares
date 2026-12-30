@@ -214,10 +214,19 @@ export default function DesignStudio({
     }
   };
 
+  const sending = useRef(false);
   const sendToAgent = async (message: string) => {
     if (!sessionId) throw new Error('La conversación del agente aún no está lista');
-    await agentApi.agentMessageSend(sessionId, message, crypto.randomUUID());
-    setChatOpen(true);
+    if (sending.current) throw new Error('Ya hay un mensaje pendiente');
+    sending.current = true;
+    try {
+      if (!await confirm({ title: 'Enviar al agente del proyecto', description: message, confirmLabel: 'Enviar' }))
+        throw new Error('Envío cancelado');
+      await agentApi.agentMessageSend(sessionId, message, crypto.randomUUID());
+      setChatOpen(true);
+    } finally {
+      sending.current = false;
+    }
   };
 
   const askAgent = (board: string, path: string, label: string, text: string) =>

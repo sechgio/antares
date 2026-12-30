@@ -5,6 +5,11 @@ export interface ChartSeries {
 export interface ChartSpec {
   type: 'bar' | 'line' | 'pie';
   title: string;
+  unit?: string;
+  order?: 'asc' | 'desc';
+  valueLabels?: boolean;
+  source?: string;
+  alt?: string;
   labels: string[];
   series: ChartSeries[];
 }

@@ -11,6 +11,17 @@ import pytest
 from backend.core.agent import file_preview
 
 
+def test_zip_preview_lists_outputs_without_extracting(tmp_path: Path):
+    path = tmp_path / "resultados.zip"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("ventas.xlsx", b"datos")
+        archive.writestr("informes/reporte.pdf", b"pdf")
+    result = file_preview.render_file(path, {})
+    assert result["kind"] == "text"
+    assert "ventas.xlsx" in result["text"] and "informes/reporte.pdf" in result["text"]
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def test_pdf_pages_are_rendered_as_bounded_images_without_modifying_source(tmp_path: Path):
     import pymupdf
     from PIL import Image
@@ -66,7 +77,7 @@ def test_excel_preserves_sheet_and_row_order_with_pagination(tmp_path: Path):
     assert result["total_rows"] == 55 and result["total_columns"] == 2
     assert result["rows"] == [[str(number), f"Fila {number}"] for number in range(50, 55)]
     assert result["truncated"] is False
-    assert file_preview.render_file(path, {})["rows"] == [["Código", "Importe", "Fórmula"], ["001", "12", ""]]
+    assert file_preview.render_file(path, {})["rows"] == [["Código", "Importe", "Fórmula"], ["001", "12", "=2+2"]]
     assert path.read_bytes() == original
     reloaded = load_workbook(path)
     assert reloaded["Resumen"]["C2"].value == "=2+2"

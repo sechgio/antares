@@ -36,6 +36,24 @@ def run(store, tool, session_id="skills-session", **params):
     return agent_tools.run(tool, params, store, session_id)
 
 
+def test_profile_skills_filter_before_limit_and_guard_direct_access(store):
+    install(store.base_dir / "skills", "a-hidden")
+    install(store.base_dir / "skills", "z-selected")
+    ids = {item["name"]: item["id"] for item in run(store, "skills_list")["skills"]}
+    allowed = [ids["z-selected"]]
+    result = agent_tools.run("skills_list", {"limit": 1}, store, "skills-session", skill_ids=allowed)
+    assert [item["id"] for item in result["skills"]] == allowed
+    assert result["total"] == 1
+    assert agent_tools.run("skills_list", {}, store, "skills-session", skill_ids=[])["skills"] == []
+    for name, skill_id in ids.items():
+        args = {"skill_id": skill_id}
+        if name == "a-hidden":
+            with pytest.raises(ValueError, match="habilitada"):
+                agent_tools.run("skills_read", args, store, "skills-session", skill_ids=allowed)
+        else:
+            assert agent_tools.run("skills_read", args, store, "skills-session", skill_ids=allowed)["name"] == name
+
+
 def test_catalog_discovers_metadata_without_loading_instructions(store):
     install(store.base_dir / "skills", body="INSTRUCCION_PRIVADA")
     result = run(store, "skills_list")

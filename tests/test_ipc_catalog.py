@@ -239,10 +239,11 @@ def test_supabase_admin_invoke_allows_only_the_two_admin_functions() -> None:
             jsonschema.validate({**params, "function_name": "admin-create-user", **extra}, entry["inputSchema"])
 
 
-def test_agent_summary_resume_is_native_and_requires_a_session():
+@pytest.mark.parametrize("method", ["agent_summary_resume", "agent_compact"])
+def test_agent_compaction_is_native_and_requires_a_session(method):
     import jsonschema
 
-    entry = _catalog()["methods"]["agent_summary_resume"]
+    entry = _catalog()["methods"][method]
     assert entry["handler"] == "native:agent"
     assert entry.get("idempotent") is not True
     jsonschema.validate({"session_id": "s1"}, entry["inputSchema"])

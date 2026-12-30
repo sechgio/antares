@@ -42,6 +42,7 @@ async function main() {
     if (method === 'agent_internal_provider')
       return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
     if (method === 'agent_internal_effects') return { dispatches: [] };
+    if (method === 'agent_internal_memory_episodes') return { episodes: [] };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_memory_context') {
       memoryQueries.push(params.text);
@@ -174,7 +175,7 @@ async function main() {
 
     const child = await tasks.delegate(
       beto,
-      { agent: beto.id, task: 'Revisa el anexo', exclude_tools: ['agent_mail'] },
+      { agent: beto.id, task: 'Revisa el anexo', done_when: 'Informe con evidencia', exclude_tools: ['agent_mail'] },
       chatA.id,
       { taskId: 'work-child', agent: async () => ({ tools: [{ name: 'canvas_list' }] }) },
       {},
@@ -379,7 +380,10 @@ async function main() {
     assert.equal(protectedItem.user_conditions?.[0]?.text, originalCondition);
     assert.ok(amended.includes('Condiciones vigentes'), 'el proveedor recibe la ficha con las condiciones vigentes');
     assert.ok(protectedItem.user_conditions[0].source.submission_id);
-    faux.setResponses([fauxAssistantMessage('## Encargo actual\nPreparar el informe.'), fauxAssistantMessage('Entendido')]);
+    const summarize = ({ tools }) => fauxAssistantMessage(tools?.length
+      ? 'Sin recuerdos nuevos.'
+      : '## Encargo actual\nPreparar el informe.');
+    faux.setResponses([summarize, summarize]);
     const compacted = await (await conversation(chatA.id)).compact(undefined, ctx());
     const task = await runtime._internal.state().harness.waitForTask(compacted, ctx());
     assert.equal(task.state.outcome.status, 'completed');
@@ -402,7 +406,9 @@ async function main() {
     await (await conversation(chatA.id)).waitForIdle(ctx());
     const reading = (await messages(chatA.id)).messages.flatMap((m) => m.tool_calls || [])
       .find((call) => call.name === 'session_read_turns');
-    assert.ok(JSON.parse(reading.result).turns[0].content.endsWith('hoja anterior.'), 'lectura literal tras reiniciar');
+    const { turns } = await require('../electron/agent-session-history').readSessionTurns(target, chatA.id, ctx());
+    assert.ok(turns[0].content.endsWith('hoja anterior.'), 'lectura literal tras reiniciar');
+    assert.match(JSON.parse(reading.result).tail, /hoja anterior\."/);
     const unrelated = (await work.act('work_item', {
       action: 'add', title: 'Padrón de octubre', done_means: 'Verificar totales de octubre',
     }, chatA.id)).item;
@@ -424,7 +430,7 @@ async function main() {
     const request = `Retoma el expediente #${assignment.number} ${'a'.repeat(530)} compara ambos totales`;
     await send(otherA.id, request);
     const delegated = await tasks.delegate(
-      beto, { task: 'Revisa la copia' }, otherA.id,
+      beto, { task: 'Revisa la copia', done_when: 'Informe con evidencia' }, otherA.id,
       { taskId: 'original-audit', agent: async () => ({ tools: [{ name: 'canvas_list' }] }) }, {},
     );
     let brief;

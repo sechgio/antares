@@ -44,16 +44,18 @@ TOOL_SPECS: list[JsonObject] = [
         "module": "computer",
         "description": (
             "Equipo · fs_list (solo lectura): lista una carpeta del espacio de trabajo de la conversación o una "
-            "carpeta autorizada por el usuario; sin ruta muestra el espacio de trabajo y las rutas autorizadas"
+            "carpeta autorizada. file_count cuenta todos los archivos directos. Pasa next_offset como offset para "
+            "seguir leyendo nombres. Sin ruta muestra el espacio de trabajo y las rutas autorizadas."
         ),
-        "inputSchema": {"type": "object", "properties": {"path": _PATH}},
+        "inputSchema": {"type": "object", "properties": {"path": _PATH, "offset": {"type": "integer", "minimum": 0}}},
     },
     {
         "name": "fs_read",
         "gated": False,
         "module": "computer",
         "description": (
-            "Lee texto y Word con líneas numeradas, PDF, Excel/CSV o imágenes autorizados."
+            "Lee texto y Word con líneas numeradas, PDF, Excel/CSV o imágenes autorizados. "
+            "Al rellenar plantillas de texto conserva el salto final indicado por final_newline y omite la numeración."
         ),
         "inputSchema": {
             "type": "object",
@@ -254,19 +256,38 @@ def _entry(path: Path) -> JsonObject:
             "modified_ns": stat.st_mtime_ns}
 
 
+def _listing_page(result: JsonObject, children: list[Path], offset: int) -> JsonObject:
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise ValueError("El desplazamiento debe ser un entero no negativo")
+    result["file_count"] = sum(p.is_file() for p in children)
+    result["entries"] = [_entry(p) for p in children[offset:offset + _MAX_LIST]]
+    result["truncated"] = offset + len(result["entries"]) < len(children)
+    result["next_offset"] = len(children)
+    fit(result)
+    end = offset + len(result["entries"])
+    if offset < end < len(children):
+        result["next_offset"] = end
+    else:
+        del result["next_offset"]
+    return result
+
+
 def list_path(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonObject:
     root.mkdir(parents=True, exist_ok=True)
-    if not params.get("path"):
-        authorized = [{"path": str(g["path"]), "type": "folder" if g.get("mode") == "folder" else "file"}
-                      for g in grants.values()]
-        return {"workspace": str(root), "authorized": authorized,
-                "entries": [_entry(p) for p in sorted(root.iterdir())[:_MAX_LIST] if not p.is_symlink()]}
-    folder = resolve(params["path"], grants, root)
+    folder = resolve(params["path"], grants, root) if params.get("path") else root
     if not folder.is_dir():
         raise ValueError("La ruta no es una carpeta")
-    children = sorted(folder.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold()))
-    entries = [_entry(p) for p in children[:_MAX_LIST] if not p.is_symlink()]
-    return {"path": str(folder), "entries": entries, "truncated": len(children) > _MAX_LIST}
+    children = [p for p in folder.iterdir() if not p.is_symlink()]
+    result: JsonObject = {}
+    if params.get("path"):
+        children.sort(key=lambda p: (not p.is_dir(), p.name.casefold()))
+        result["path"] = str(folder)
+    else:
+        children.sort()
+        result["workspace"] = str(root)
+        result["authorized"] = [{"path": str(g["path"]), "type": "folder" if g.get("mode") == "folder" else "file"}
+                                for g in grants.values()]
+    return _listing_page(result, children, params.get("offset", 0))
 
 
 def _decode_with_encoding(data: bytes) -> tuple[str, str]:
@@ -334,6 +355,13 @@ def read_path(params: JsonObject, grants: dict[str, JsonObject], root: Path) -> 
     return _read_path(path, params, grants, root)
 
 
+def _text_format(path: Path, text: str) -> JsonObject:
+    if path.suffix.lower() == ".docx":
+        return {}
+    ending = next((s for s in ("\r\n", "\n", "\r") if text.endswith(s)), "")
+    return {"final_newline": ending}
+
+
 def _read_path(path: Path, params: JsonObject, grants: dict[str, JsonObject], root: Path) -> JsonObject:
     if path.is_dir():
         return list_path({"path": str(path)}, grants, root)
@@ -342,7 +370,8 @@ def _read_path(path: Path, params: JsonObject, grants: dict[str, JsonObject], ro
     if path.suffix.lower() in _DELEGATED:
         return documents.read_file({**params, "path": str(path)}, grants, root)
     _remember(path, root)
-    lines = _text_of(path).splitlines()
+    text = _text_of(path)
+    lines = text.splitlines()
     offset = max(1, int(params.get("offset") or 1))
     limit = max(1, min(4000, int(params.get("limit") or 400)))
     chunk: list[str] = []
@@ -354,6 +383,7 @@ def _read_path(path: Path, params: JsonObject, grants: dict[str, JsonObject], ro
         chunk.append(entry)
         size += len(entry) + 1
     result: JsonObject = {"path": str(path), "total_lines": len(lines), "offset": offset, "content": "\n".join(chunk)}
+    result.update(_text_format(path, text))
     if offset + len(chunk) <= len(lines):
         result["next_offset"] = offset + len(chunk)
     return result

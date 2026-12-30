@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/api';
 import { aiProvidersApi, type AiProviderSpec } from '@/api/aiProvidersApi';
 import type { DesignCanvasListItem, DesignCanvasTrashItem } from '@/api/designApi';
@@ -74,8 +74,10 @@ export default function DesignApp({ active = true, onConfigureProvider, onOpenMo
     }, (err) => setError(errorMessage(err, 'No se pudieron cargar los proveedores')));
   }, [active, setModel]);
 
+  const starting = useRef(false);
   const start = async (prompt: string, brief: string) => {
-    if (!model) return;
+    if (!model || starting.current) return;
+    starting.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -84,6 +86,7 @@ export default function DesignApp({ active = true, onConfigureProvider, onOpenMo
     } catch (err) {
       setError(errorMessage(err, 'No se pudo crear el proyecto'));
     } finally {
+      starting.current = false;
       setBusy(false);
     }
   };

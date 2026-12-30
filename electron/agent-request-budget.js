@@ -3,7 +3,7 @@
 const { control_tool_results: CONTROL_TOOL_RESULT_NAMES } = require('../shared/agent-tool-output.json');
 const { catalogForWindow } = require('./agent-openai-tools');
 const { trimWindowResult } = require('./agent-computer-evidence');
-const { clipMiddle, fitSummaryTranscript } = require('./agent-summary-transcript');
+const { clipMiddle, fitSummaryTranscript, unwrapCompactionSummary } = require('./agent-summary-transcript');
 const { textOf, deduplicateFileReads } = require('./agent-file-read-history');
 const { shared } = require('./agent-shared');
 
@@ -18,12 +18,6 @@ const RESERVE_FLOOR = 2048;
 const PI_CONTEXT_RESERVE = 4096;
 const MESSAGE_FRAMING_TOKENS = 4;
 const CONTROL_TOOL_RESULTS = new Set(CONTROL_TOOL_RESULT_NAMES);
-const COMPACTION_WRAPPER_RE =
-  /^The conversation history before this point was compacted into the following summary:\s*<summary>\s*([\s\S]*?)\s*<\/summary>\s*$/;
-
-function unwrapCompactionSummary(text) {
-  return String(text || '').match(COMPACTION_WRAPPER_RE)?.[1].trim() || null;
-}
 
 function requestBudget(contextWindow, maxTokens) {
   const window = Number(contextWindow) || 0;
@@ -211,7 +205,39 @@ function canPruneToolResult(message) {
   );
 }
 
-function pruneOldToolResults(messages, cut) {
+function pruneForSummary(messages) {
+  const cut = toolResultCount(messages) - KEEP_RECENT_TOOL_RESULTS;
+  if (cut <= 0) return messages;
+  const calls = new Map();
+  for (const message of messages) {
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) continue;
+    for (const call of message.content) {
+      if (call.type === 'toolCall') calls.set(call.id, call.arguments?.path);
+    }
+  }
+  return pruneOldToolResults(messages, cut, calls) || messages;
+}
+
+function outputReference(message) {
+  const text = textOf(message.content).replace(/^<tool_output [^>]+>\s*|\s*<\/tool_output>$/g, '').trim();
+  if (!text.startsWith('{')) return;
+  try {
+    const { output_id: id } = JSON.parse(text);
+    if (typeof id === 'string' && /^(?:local:|result:)?[a-zA-Z0-9_-]{1,128}$/.test(id)) return id;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+}
+
+function summaryReference(message, calls) {
+  const output = outputReference(message);
+  if (output) return ' Releer con shell_output ' + JSON.stringify({ output_id: output });
+  const path = calls.get(message.toolCallId);
+  const source = { id: message.toolCallId, ...(typeof path === 'string' && { path: path.slice(0, 512) }) };
+  return ' Referencia ' + JSON.stringify(source) + '. Para releer, consulta la fuente de la llamada original sin repetir efectos.';
+}
+
+function pruneOldToolResults(messages, cut, calls) {
   let seen = 0;
   let changed = false;
   const next = messages.map(function pruneResult(message) {
@@ -219,8 +245,11 @@ function pruneOldToolResults(messages, cut) {
     seen++;
     if (seen > cut || !canPruneToolResult(message)) return message;
     const chars = contentChars(message.content);
-    if (chars <= 160) return message;
-    const text = `[Resultado de ${message.toolName || 'herramienta'} omitido para ahorrar contexto: ${chars} caracteres]`;
+    if (chars <= (calls ? 4000 : 160)) return message;
+    const reference = calls ? summaryReference(message, calls) : '';
+    const notice = `[Resultado de ${message.toolName || 'herramienta'} omitido para ahorrar contexto: ${chars} caracteres]` + reference;
+    const wrapped = calls && textOf(message.content).startsWith('<tool_output ');
+    const text = wrapped ? require('./agent-loop').toolOutputBlock(message.toolName, notice) : notice;
     changed = true;
     return { ...message, content: [{ type: 'text', text }] };
   });
@@ -452,6 +481,7 @@ module.exports = {
   PI_CONTEXT_RESERVE,
   clipMiddle,
   compactMessages,
+  pruneForSummary,
   createRequestFitter,
   deduplicateFileReads,
   effectiveContext,

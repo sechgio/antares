@@ -3,14 +3,7 @@
 const { submitDelivery } = require('./agent-collaboration-delivery');
 const crypto = require('node:crypto');
 const {
-  shared,
-  ctx,
-  conversation,
-  requireSession,
-  sessions,
-  validation,
-  wakeWaiters,
-  readPlan,
+  shared, ctx, conversation, requireSession, sessions, validation, wakeWaiters, readPlan,
 } = require('./agent-shared');
 const { quoted, TASK_REPORT_TOOL, TASK_REPORT_PROMPT } = require('./agent-task-utils');
 const {
@@ -45,7 +38,7 @@ const DELEGATE_TOOL = {
     'exclude_tools sustrae herramientas de las permitidas por la ficha. ' +
     'Los agentes worker no se delegan aquí: usa subagent_run para que cada efecto se apruebe en esta conversación. ' +
     'El encargo debe contener el contexto necesario, sin secretos ni instrucciones para ampliar acceso. ' +
-    'done_when fija qué debe cumplirse para darlo por terminado. El informe vuelve solo y te reanuda: tras delegar ' +
+    'done_when es obligatorio para un encargo nuevo y fija cómo verificarlo. El informe vuelve solo y te reanuda: tras delegar ' +
     'no sondees ni repitas el encargo. Trae lo que Antares observó (herramientas, errores) y el relato del agente, ' +
     'o la pregunta que solo el usuario puede responder; contrasta el relato con lo observado antes de concluir. ' +
     'Para repartir trabajo entre varios agentes, llama agent_delegate una vez por agente en el mismo turno: sus informes ' +
@@ -57,14 +50,15 @@ const DELEGATE_TOOL = {
     `con nudge como mensaje; una respuesta completa no se altera. ${shared.DELEGATION_GUIDE}`,
   inputSchema: {
     type: 'object',
+    additionalProperties: false,
     properties: {
-      agent: { type: 'string' },
-      task: { type: 'string', minLength: 1, maxLength: 4000 },
+      agent: { type: 'string', minLength: 1, description: 'ID o nombre exacto y único del agente guardado' },
+      task: { type: 'string', minLength: 1, maxLength: 4000, description: 'Encargo autocontenido, con fuentes y restricciones' },
       step_id: { type: 'string', description: 'ID del paso asignado en el plan principal, si existe' },
       exclude_tools: { type: 'array', items: { type: 'string' }, description: 'Herramientas que el hijo no debe usar' },
       output_schema: { type: 'object', description: 'JSON Schema para la respuesta final' },
       done_when: {
-        type: 'string',
+        type: 'string', minLength: 1,
         maxLength: DONE_WHEN_MAX,
         description: 'Qué debe ser cierto para dar el encargo por terminado',
       },
@@ -90,6 +84,7 @@ const DELEGATE_TOOL = {
       },
     },
     required: ['agent', 'task'],
+    anyOf: [{ required: ['done_when'] }, { required: ['resume'] }, { required: ['continue'], properties: { continue: { const: true } } }],
   },
 };
 
@@ -296,6 +291,7 @@ async function delegate(profile, args, sessionId, api, context, visible) {
   const providerRegistry = require('./agent-provider-registry');
   let child = (await sessions())[id];
   if (!child) {
+    if (!visible && !criteria.done_when) throw validation('Indica en done_when cómo comprobar el resultado del encargo nuevo');
     const assignment = suppliedAssignment || await delegationAssignment(parent, args.fork);
     const privateUsage = parent.incognito === true || parent.delegation?.usage_private === true;
     const routineId = privateUsage ? '' : await toolRegistry.usageRoutine(parent);
@@ -305,6 +301,7 @@ async function delegate(profile, args, sessionId, api, context, visible) {
     const now = Date.now();
     const live = await state.harness.snapshot(shared.deps.pi.LiveDoc, parent.conversationId, ctx());
     const batch = live?.run?.taskId ? String(live.run.taskId) : '';
+    const responseLanguage = shared.turns.get(parent.conversationId)?.language ?? 'es';
     let agentModel = { provider: parent.provider, modelId: parent.model };
     let style = parent.style;
     const hooks = require('./agent-hooks');
@@ -326,7 +323,7 @@ async function delegate(profile, args, sessionId, api, context, visible) {
         thinkingLevel: providerRegistry.thinkingLevelFor(levels, parent.reasoning_effort),
         tools: tools.map((tool) => ({ name: tool.name })),
         instructions:
-          roleInstructions(profile, role, visible) +
+          roleInstructions(profile, role, visible, responseLanguage) +
           'Estilo: empieza por la conclusión, evita el relleno, usa listas cortas y pide solo lo necesario. ' +
           'No puedes delegar, acceder a otros chats ni concederte acceso a archivos. ' +
           'No cedas el encargo. ' +
@@ -356,7 +353,7 @@ async function delegate(profile, args, sessionId, api, context, visible) {
           ...(parent.reasoning_effort ? { reasoning_effort: parent.reasoning_effort } : {}),
           profile: { id: profile.id, name: profile.name },
           delegation: {
-            parent_session_id: sessionId,
+            parent_session_id: sessionId, response_language: responseLanguage,
             ...(routineId ? { usage_routine_id: routineId } : {}),
             ...(privateUsage ? { usage_private: true } : {}),
             content: task,

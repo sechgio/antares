@@ -229,6 +229,8 @@ async function basePromptEstimate(specs, { defaultToolNames, reminderTexts }) {
   const tools = estimateTextTokens(JSON.stringify(definitions));
   const reminders = reminderTexts().reduce((total, text) => total + estimateTextTokens(text), 0);
   return {
+    systemChars: SYSTEM_PROMPT.length,
+    toolsChars: JSON.stringify(definitions).length,
     tokens: system + tools + reminders,
     system,
     systemWithoutRendering,

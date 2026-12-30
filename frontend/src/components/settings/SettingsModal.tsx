@@ -102,6 +102,7 @@ function sectionActivity(selected: boolean): 'visible' | 'hidden' {
 function settingsReceivesKey(event: KeyboardEvent, dialog: HTMLDivElement | null) {
   if (event.defaultPrevented) return false;
   const target = event.target instanceof Element ? event.target : document.activeElement;
+  if (target?.closest('[data-settings-confirmation]')) return false;
   if (target !== document.body && target?.closest('[aria-modal="true"]') !== dialog) return false;
   return event.key === 'Escape' || !target?.closest('input, textarea, select, [contenteditable="true"]');
 }
@@ -260,6 +261,7 @@ export default function SettingsModal({ isOpen, animateEntry, section, onSection
               );
             })}
           </div>
+          <div data-settings-confirmation className="shrink-0" />
         </div>
       </div>
     </div>

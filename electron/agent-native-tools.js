@@ -20,7 +20,7 @@ const RANGE_VALUES = {
   type: 'object',
   properties: {
     range: { type: 'string', description: 'Rango A1 permitido de la hoja de AutoIMG' },
-    values: { type: 'array', items: { type: 'array', items: {} }, description: 'Filas de valores' },
+    values: { type: 'array', items: { type: 'array', items: { type: ['string', 'number', 'boolean', 'null'] } }, description: 'Filas de valores' },
   },
   required: ['range', 'values'],
 };
@@ -165,10 +165,11 @@ const CUA = require('./agent-cua').TOOLS;
 const DESIGN = require('./agent-design-tools').TOOLS;
 const SCRIPT_SPEC = {
   name: SCRIPT_TOOL,
-  description: 'Agente · script_run (solo lectura): ejecuta JavaScript en un sandbox sin require, process ni red '
-    + 'directa, y sin acceso directo a archivos. Solo puede llamar herramientas de lectura ya habilitadas con await tools.call(nombre, '
-    + 'argumentos); usa Promise.all para llamadas independientes y tools.list() para ver el catálogo. print(...) acumula '
-    + 'la salida; la respuesta trae un tope y el volcado (hasta el límite del archivo) queda en saved_path. Devuelve el valor con return.',
+  description: 'Agente · script_run (solo lectura): ejecuta Python limitado o JavaScript en un sandbox sin require, process ni red '
+    + 'directa, y sin acceso directo a archivos. Solo llama herramientas de lectura habilitadas. En JavaScript usa await tools.call(nombre, '
+    + 'argumentos), Promise.all para llamadas independientes, tools.list() para ver el catálogo y return para devolver el resultado. '
+    + 'print(...) acumula la salida y el volcado queda en saved_path. En Python usa await call_tool(nombre, dict), '
+    + 'tool_catalog y print(). La última expresión devuelve el valor. Ejemplo JS: return (await tools.call("fs_list", {})).file_count.',
   gated: false,
   kind: 'native',
   module: 'agent',
@@ -176,8 +177,8 @@ const SCRIPT_SPEC = {
   inputSchema: {
     type: 'object',
     properties: {
-      script: { type: 'string', minLength: 1, maxLength: SCRIPT_MAX_CHARS,
-        description: 'Cuerpo de una función async; usa return para devolver el resultado' },
+      language: { type: 'string', enum: ['javascript', 'python'], description: 'Por defecto javascript' },
+      script: { type: 'string', minLength: 1, maxLength: SCRIPT_MAX_CHARS },
       max_output_chars: { type: 'integer', minimum: 100, maximum: MAX_OUTPUT_CHARS,
         description: 'Tope de salida impresa devuelta; el resto queda en el archivo' },
     },
@@ -223,6 +224,46 @@ const PROFILE_ONBOARDING_SPEC = {
     required: ['confirmed', 'identity', 'user'],
   },
 };
+const CONNECTION_RESULTS = {
+  gdrive_search: 'Devuelve archivos e IDs para gdrive_get y un token de página.',
+  onedrive_search: 'Devuelve archivos e IDs para onedrive_get y la siguiente página.',
+  gdrive_get: 'Devuelve la versión. Para el contenido usa gdrive_download.',
+  onedrive_get: 'Devuelve eTag. Para el contenido usa onedrive_download.',
+  gsheets_metadata: 'Devuelve las pestañas. Para celdas usa gsheets_read.',
+  excel_worksheets: 'Devuelve las hojas. Para celdas usa excel_read_range.',
+  gsheets_read: 'Devuelve rango y valores. Para modificar usa gsheets_update_range.',
+  excel_read_range: 'Devuelve dirección y valores. Para modificar usa excel_update_range.',
+  gsheets_update_range: 'Devuelve el rango actualizado. Para filas nuevas usa gsheets_append.',
+  gsheets_append: 'Devuelve el resultado de la inserción. Para sustituir usa gsheets_update_range.',
+  excel_update_range: 'Devuelve la dirección actualizada. Comprueba el contenido con excel_read_range.',
+  github_workflow_runs: 'Devuelve ejecuciones e IDs para github_run_get.',
+  github_run_get: 'Devuelve una ejecución. Busca el ID con github_workflow_runs.',
+  slack_channels: 'Devuelve canales e IDs para slack_post.',
+  slack_post: 'Devuelve canal y marca de tiempo. Busca el destino con slack_channels.',
+  gmail_search: 'Para el cuerpo de un mensaje usa gmail_get con el ID devuelto.',
+  outlook_search: 'Para el cuerpo de un mensaje usa outlook_get con el ID devuelto.',
+  gmail_get: 'Si falta el ID usa gmail_search.',
+  outlook_get: 'Si falta el ID usa outlook_search.',
+};
+
+function connectionDescription(name, label, gated) {
+  if (name === 'mail_draft' || name === 'mail_send') return label;
+  const download = name.endsWith('_download');
+  const access = gated ? 'efecto: requiere aprobación del usuario' : download ? 'crea un borrador local' : 'solo lectura';
+  const detail = CONNECTION_RESULTS[name] || (download ? 'Devuelve el borrador y el origen. Para metadatos usa ' + name.replace('_download', '_get') + '.'
+    : name.endsWith('_upload') ? 'Devuelve el archivo y si reemplazó la versión anterior. Verifica el destino antes de repetir.' : '');
+  return `Conexiones · ${name} (${access}): ${label}. ${detail}`;
+}
+
+function rendererDescription(name, label, gated) {
+  if (name.endsWith('_export_pdf') || name === 'document_generate')
+    return label + '. Devuelve el PDF en borradores. Usa drafts_save para guardarlo fuera del chat.';
+  if (gated) return label + '. Modifica datos con aprobación. Comprueba el estado antes de repetir la acción.';
+  if (name.startsWith('espacios_'))
+    return label + '. Devuelve los datos de la sesión sin cambios. Para editar una tarea usa espacios_tarea_update.';
+  return label + '. Solo lectura. Consulta los campos antes de exportar el PDF.';
+}
+
 const SPECS = [
   ...leaseHttp.TOOLS,
   PROFILE_ONBOARDING_SPEC,
@@ -238,7 +279,7 @@ const SPECS = [
     inputSchema: EXPORT_SCHEMA,
   })),
   ...Object.entries(RENDERER_TOOLS).map(([name, [module, label, schema, gated]]) => ({
-    name, module, label, gated, kind: 'native', description: `${label} (${gated ? 'requiere aprobación' : 'lectura o borrador interno'})`,
+    name, module, label, gated, kind: 'native', description: rendererDescription(name, label, gated),
     inputSchema: schema || OBJECT, inheritSchema: !schema,
   })),
   ...Object.entries(WEB).map(([name, [label, schema, gated]]) => ({
@@ -251,12 +292,13 @@ const SPECS = [
   })),
   ...[...CUA.values()].map(({ name, label, gated, inputSchema }) => ({
     name, module: 'computer', label, gated, kind: 'native', inputSchema,
-    description: `Equipo · ${name} (${gated ? 'efecto: requiere aprobación del usuario' : 'solo lectura'}): ${label}`,
+    description: `Equipo · ${name} (${gated ? 'efecto: requiere aprobación del usuario' : 'solo lectura'}): ${label}` +
+      (name === 'cua_window_state' ? '. Prefiere element_token a coordenadas. Ante suspected_noop vuelve a leer el control antes de reintentar.' : ''),
   })),
   ...Object.entries(CLOUD).map(([name, service]) => {
     const [label, schema, gated] = service.TOOLS[name];
     return { name, module: 'connections', label, gated, kind: 'native', inputSchema: schema, providers: service.PROVIDERS,
-      description: `Conexiones · ${label} (${gated ? 'efecto: requiere aprobación del usuario' : 'lectura o borrador interno'})` };
+      description: connectionDescription(name, label, gated) };
   }),
   SCRIPT_SPEC,
 ];

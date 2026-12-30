@@ -18,11 +18,17 @@ function niceTicks(lo, hi) {
   const raw = (hi - lo || 1) / 4;
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  return boundedTicks(lo, hi, step);
+}
+
+function boundedTicks(lo, hi, step) {
+  if (lo === 0 && hi === 0) return [0, 1];
   const ticks = [];
   for (let v = Math.floor(lo / step) * step; v <= Math.ceil(hi / step) * step + step / 2; v += step) {
-    ticks.push(Number(v.toFixed(10)));
+    if (!Number.isFinite(v) || v + step === v || ticks.length > 10) return [lo, hi];
+    ticks.push(Number(v.toPrecision(15)));
   }
-  return ticks;
+  return ticks.length ? ticks : [lo, hi];
 }
 
 function parseChartSpec(source) {
@@ -46,7 +52,21 @@ function parseChartSpec(source) {
   if (!labels.length || !series.length) return null;
   if (series.some((s) => s.data.length !== labels.length || s.data.some((v) => !Number.isFinite(v)))) return null;
   if (type === 'pie' && (series[0].data.some((v) => v < 0) || !series[0].data.some((v) => v > 0))) return null;
-  return { type, title: raw.title ? String(raw.title) : '', labels, series };
+  return decorate(raw, { type, title: raw.title ? String(raw.title) : '', labels, series });
+}
+
+function decorate(raw, spec) {
+  const { labels, series } = spec;
+  for (const key of ['source', 'alt', 'unit']) if (typeof raw[key] === 'string') spec[key] = raw[key];
+  if (raw.valueLabels === true) spec.valueLabels = true;
+  if (raw.order === 'asc' || raw.order === 'desc') {
+    spec.order = raw.order;
+    const sign = raw.order === 'asc' ? 1 : -1;
+    const indexes = labels.map((_, i) => i).sort((a, b) => sign * (series[0].data[a] - series[0].data[b]));
+    spec.labels = indexes.map(i => labels[i]);
+    for (const row of series) row.data = indexes.map(i => row.data[i]);
+  }
+  return spec;
 }
 
 function horizontalChart(spec) {

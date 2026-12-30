@@ -5,6 +5,66 @@ const { test } = require('node:test');
 const ledger = require('../electron/agent-ledger');
 const { userCondition } = require('../electron/agent-work-context');
 
+test('una corrección no se captura ni se vuelve a insertar después de elegir Solo esta vez', () => {
+  const { parseCapture } = require('../electron/agent-memory-capture');
+  const text = 'Siempre usa PDF';
+  const evidence = [{ id: '1', text }];
+  const preferences = [{ title: 'Entrega', evidence: text }];
+  assert.deepEqual(parseCapture(JSON.stringify({ facts: [], preferences }), evidence).preferences, []);
+  const doc = { items: {} };
+  const session = { id: 's' };
+  const source = { session_id: 's', message_id: 1, submission_id: 2 };
+  const add = () => ledger.update(ledger.store(doc, session), { rules_add: [text] }, source, 'global', 10, 'correction');
+  add();
+  assert.match(ledger.context(doc, session), /PDF/);
+  ledger.retireCorrection(doc, session, 1);
+  add();
+  assert.equal(ledger.context(doc, session), '');
+});
+
+test('los marcadores del encargo prevalecen aunque también diga siempre', () => {
+  assert.equal(ledger.correctionScope('Para este expediente siempre usa azul'), 'work');
+  assert.equal(ledger.correctionScope('Para este encargo usa siempre PDF'), 'work');
+  assert.equal(ledger.correctionScope('No, solo hoy usa PDF'), 'turn');
+  assert.equal(ledger.correctionScope('Usa PDF por defecto'), 'durable');
+});
+
+test('la captura de fondo no convierte un cambio de formato en preferencia', () => {
+  const { citeCandidate } = require('../electron/agent-memory-capture');
+  const text = 'Mejor en PDF';
+  assert.equal(citeCandidate('Formato', text, [{ id: '1', text }]), false);
+  assert.equal(ledger.formatRequest('Pásalo a PDF'), 'PDF');
+  assert.equal(ledger.formatRequest('En Excel, por favor'), 'XLSX');
+  assert.equal(ledger.formatRequest('Compara el PDF con el Excel'), undefined);
+});
+
+test('la corrección dura en el encargo y nunca pasa sola a otra conversación', () => {
+  const doc = {};
+  const session = { id: 'a' };
+  const book = ledger.store(doc, session);
+  const rules_add = ['Solo hoy, usa rojo', 'No, así no, usa azul', 'Antepón siempre el día a la fecha'];
+  ledger.update(book, { rules_add }, { session_id: 'a', submission_id: 1 }, 'global', 1, 'correction');
+  assert.doesNotMatch(ledger.context(doc, session), /rojo/);
+  assert.match(ledger.context(doc, session), /azul/);
+  assert.match(ledger.context(doc, session), /fecha/);
+  assert.equal(ledger.context(doc, { id: 'b' }), '');
+  assert.ok(userCondition('Antepón siempre el día a la fecha'));
+  assert.ok(userCondition('En adelante usa PDF'));
+});
+
+test('solo evita las preguntas resueltas por esta conversación', () => {
+  const doc = {};
+  const session = { id: 's' };
+  const book = ledger.store(doc, session);
+  const source = { session_id: 's', submission_id: 1 };
+  ledger.update(book, { questions_add: ['¿Qué fecha?', '¿Qué formato?'] }, source, 'global', 1);
+  ledger.update(book, { questions_resolve: ['Qué fecha'] }, source, 'global', 2);
+  const items = [{ id: 'f', prompt: 'QUÉ  FECHA' }, { id: 'p', prompt: 'Qué formato' }];
+  assert.deepEqual(ledger.resolvedQuestions(doc, session, null, items), ['f']);
+  assert.deepEqual(ledger.resolvedQuestions(doc, { id: 'otra' }, null, items), []);
+  assert.deepEqual(ledger.resolvedQuestions(doc, { ...session, incognito: true }, null, items), []);
+});
+
 test('no guarda una regla global si se revoca el acceso antes de confirmar el envío', async () => {
   const { applyUserChange } = require('../electron/agent-work-context');
   const state = { WorkDoc: { items: {} }, ProfilesDoc: { profiles: { p: { memory_scope: 'none' } } } };
@@ -20,6 +80,10 @@ test('no guarda una regla global si se revoca el acceso antes de confirmar el en
 
 test('distingue restricciones y correcciones de saludos, negaciones de hechos y preguntas', () => {
   for (const text of [
+    'Entrega en PDF',
+    'Responde en inglés',
+    'Por favor, prepara el informe y no envíes nada',
+    'Devuelve solo texto',
     'No borres el PDF',
     '¡No uses el original!',
     'Por favor, no borres los archivos',
@@ -121,4 +185,33 @@ test('lee el formato anterior, prefiere decided y mantiene ambos nombres al edit
   assert.equal(doc.items[id].decisions, 'TXT');
   act('set', { id, expected_version: 3, decisions: 'PDF' });
   assert.equal(doc.items[id].decided, 'PDF');
+});
+
+test('el libro conserva prioridad sin duplicar condiciones en la vista compactada', () => {
+  const book = ledger.render({ rules: [{ text: 'Entrega en PDF.', source: {}, at: 1 }], questions: [] });
+  const message = { role: 'user', content: [{ type: 'text', text:
+    'The conversation history before this point was compacted into the following summary:\n\n<summary>\n' +
+    '## Extractos de mensajes del usuario\n"Entrega en PDF."\n"No envíes nada."\n\n' +
+    '## Resumen generado para continuidad\n> ## Pendientes y pasos restantes\n> - Entrega en PDF.\n> Revisa el anexo.\n</summary>' }] };
+  const view = ledger.mergeSummary([message], book);
+  const text = view[0].content[0].text;
+  assert.equal((text + book).split('Entrega en PDF').length, 2);
+  assert.match(text, /No envíes nada/);
+  assert.match(text, /Revisa el anexo/);
+  assert.equal(ledger.mergeSummary([message], '')[0], message);
+  assert.match(message.content[0].text, /Entrega en PDF/);
+});
+
+test('las condiciones de entrega del chat siguen vigentes tras repetirlas en otro chat', () => {
+  const doc = {};
+  const book = ledger.store(doc, { id: 'uno' });
+  const rules_add = ['Entrega en PDF', 'Responde en inglés', 'No envíes nada'];
+  for (const id of ['uno', 'dos']) {
+    const session = { id };
+    assert.equal(ledger.context(doc, session), '');
+    ledger.update(book, { rules_add }, { session_id: id, submission_id: 1 }, 'global', 1);
+  }
+  for (const id of ['uno', 'dos']) {
+    for (const rule of rules_add) assert.ok(ledger.context(doc, { id }).includes(rule));
+  }
 });

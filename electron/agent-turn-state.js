@@ -32,6 +32,7 @@ async function toolBudget(api, context, completedTask) {
 }
 
 async function settleToolRound(_output, results, api, context) {
+  await require('./agent-task-control').stopAtBoundary(api.conversationId, context?.abortSignal);
   const turn = turnState(api.conversationId);
   await trackSilentToolRound(turn, results, api, context);
   const stalled = repeatedBlockedRead(turn, results?.length);
@@ -96,7 +97,9 @@ async function blockModelFallback(api, context) {
   }, context);
 }
 
-async function pauseForBudget(api, context, reason = 'tool_budget') {
+async function pauseForBudget(api, context, reason = 'tool_budget', notice) {
+  const { action, hasTools } = require('./agent-turn-outcome');
+  const usedTools = hasTools(shared.turns.get(api.conversationId));
   const sessionId = await sessionForConversation(api.conversationId, api, context);
   const remaining = turnState(api.conversationId).remaining || [];
   await commitSessions((map) => {
@@ -119,8 +122,9 @@ async function pauseForBudget(api, context, reason = 'tool_budget') {
         entry: {
           kind: shared.NOTICE_KIND,
           data: {
+            ...(usedTools ? action('Reanuda el turno para completar la comprobación.') : {}),
             text:
-              (reason === 'usd_budget'
+              (notice ?? (reason === 'usd_budget'
                 ? 'El agente agotó su presupuesto diario en USD. Conservé un punto de continuación; ' +
                   'podrás reanudar mañana o al ampliar su presupuesto.'
                 : reason === 'token_budget'
@@ -128,7 +132,7 @@ async function pauseForBudget(api, context, reason = 'tool_budget') {
                     'podrás reanudar mañana o al ampliar su presupuesto.'
                   : reason === 'stalled_read'
                     ? 'Pausé el turno porque la misma lectura seguía fallando. Usa Reanudar cuando puedas probar otra vía.'
-                    : 'Este turno alcanzó su límite de pasos. Conservé un punto de continuación. Usa Reanudar para seguir.') +
+                    : 'Este turno alcanzó su límite de pasos. Conservé un punto de continuación. Usa Reanudar para seguir.')) +
               (remaining.length
                 ? `\nPendiente: ${remaining.map((title) => `«${shared.neutralizePlanText(title)}»`).join('; ')}\n${shared.PLAN_TITLE_TRUST}`
                 : ''),
@@ -201,7 +205,7 @@ function messageText(content, excludeContext = false) {
   return '';
 }
 
-function noteTurnStart(api, messages, sessionId, session) {
+function noteTurnStart(api, messages, sessionId, session, profile) {
   return (async () => {
     const turn = turnState(api.conversationId);
     const input = messages.findLast(
@@ -215,7 +219,10 @@ function noteTurnStart(api, messages, sessionId, session) {
       turn.pendingSilent = false;
       turn.roundProgress = false;
     }
+    const allowed = require('./agent-memory-trace').allowsMemory(session, profile);
+    if (!allowed) turn.reflection = null;
     if (turn.log) return;
+    turn.reflection = allowed ? { session, profile, calls: [] } : null;
     turn.log = {
       turn_id: `turn_${crypto.randomUUID()}`,
       session_id: sessionId || '',
@@ -271,7 +278,7 @@ function noteToolResult(api, name, text, isError) {
 }
 
 function recordToolResult(record, name, text, isError) {
-  if (/^(memory_|procedure_learn$|sessions_search$|session_read_turns$)/.test(name)) record.memoryPrivate = true;
+  if (/^(memory_|procedure_learn$|sessions_search$|session_read_turns$|task_reflect$)/.test(name)) record.memoryPrivate = true;
   record.tool_calls.push({
     name: String(name || ''),
     applied: !isError,
@@ -305,6 +312,14 @@ async function closeTurnLog(message, api) {
   const stopReason = message && message.stopReason;
   if (stopReason !== 'stop' && stopReason !== 'error' && stopReason !== 'aborted' && stopReason !== 'length') return;
   turn.log = null;
+  if (turn.reflection && stopReason !== 'aborted') {
+    require('./agent-reflection').schedule(shared.state, {
+      ...turn.reflection, turn_id: record.turn_id, inputTime: turn.emptyAnswerInput,
+      work_id: turn.checkpointWork?.workId,
+      input: turn.requestText, answer: messageText(message.content), outcome: message.outcome,
+      summary: message.summary, assessments: message.assessments,
+    });
+  }
   const error = message && message.errorMessage ? String(message.errorMessage) : null;
   try {
     await appendTurnAsync({

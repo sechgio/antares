@@ -24,6 +24,22 @@ beforeEach(() => {
   } as any;
 });
 
+it('espera la aprobación de una versión aunque la revisión tarde más que una llamada normal', async () => {
+  vi.useFakeTimers();
+  try {
+    const confirmation = Promise.withResolvers<{ skill: { name: string } }>();
+    mockInvoke.mockReturnValueOnce(confirmation.promise);
+    const result = api.agentSkillCreate({ name: 'revisar', description: 'Revisa', body: 'Lee.', expected_revision_id: 'a'.repeat(64) });
+    const check = expect(result).resolves.toEqual({ skill: { name: 'revisar' } });
+    await vi.advanceTimersByTimeAsync(120_000);
+    confirmation.resolve({ skill: { name: 'revisar' } });
+    await check;
+    expect(mockInvoke).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it.each([null, 42])('resolves a history timeout with receipt %s', async (receiptId) => {
   const run = { files: ['prueba.pdf'], options: {}, run_type: 'canvas_export' };
   mockInvoke.mockRejectedValueOnce(new Error('IPC timeout: history_save')).mockResolvedValueOnce({ id: receiptId });

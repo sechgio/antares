@@ -1,5 +1,36 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import { chartToMermaid, pieSlices, type ChartSpec } from '../../../../shared/chart-spec.js';
+import { chartToMermaid, horizontalChart, pieSlices, type ChartSpec } from '../../../../shared/chart-spec.js';
+import { downloadBlob } from './tableExport';
+
+function saveChart(root: HTMLElement | null, title: string) {
+  const svg = root?.querySelector('svg');
+  if (!svg) return;
+  const copy = svg.cloneNode(true) as SVGSVGElement;
+  const originals = [svg, ...svg.querySelectorAll('*')];
+  [copy, ...copy.querySelectorAll('*')].forEach((node, i) => {
+    const style = getComputedStyle(originals[i]);
+    for (const attr of ['fill', 'stroke', 'font-size', 'font-family', 'color', 'stroke-width']) {
+      node.setAttribute(attr, style.getPropertyValue(attr));
+    }
+  });
+  downloadBlob(new Blob([new XMLSerializer().serializeToString(copy)], { type: 'image/svg+xml' }), (title || 'Gráfico') + '.svg');
+}
+
+function labelPoint(el: Element, value: number, spec: ChartSpec) {
+  const attr = (name: string) => Number(el.getAttribute(name));
+  const horizontal = horizontalChart(spec);
+  const x = attr('cx') + attr('x') + attr('width') / 2;
+  const y = attr('cy') + attr('y') + (horizontal ? attr('height') / 2 + 4 : -4);
+  const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  label.setAttribute('x', String(x));
+  label.setAttribute('y', String(y));
+  label.setAttribute('text-anchor', 'middle');
+  label.setAttribute('fill', 'currentColor');
+  label.setAttribute('font-size', '11');
+  label.setAttribute('pointer-events', 'none');
+  label.textContent = [full.format(value), spec.unit].filter(Boolean).join(' ');
+  el.parentElement?.append(label);
+}
 
 export const PALETTE = [
   'var(--accent-primary)',
@@ -106,6 +137,18 @@ function dim(nodes: Element[], keep: Element | Set<Element> | null) {
   }
 }
 
+function chartAlt(spec: ChartSpec) {
+  return spec.alt || [spec.title, spec.unit, ...spec.series.map(s => s.name + ' · ' + spec.labels.map((label, i) => label + ' ' + s.data[i]).join(', '))].filter(Boolean).join('. ');
+}
+
+function ChartFooter({ spec, root, error }: { spec: ChartSpec; root: RefObject<HTMLDivElement | null>; error: boolean }) {
+  if (error) return null;
+  return <div className="flex flex-wrap gap-2 text-xs text-[var(--text-secondary)]">
+    {spec.unit && <span>{spec.unit}</span>}{spec.source && <span>Origen · {spec.source}</span>}
+    <button type="button" className="ml-auto underline" onClick={() => saveChart(root.current, spec.title)}>Descargar SVG</button>
+  </div>;
+}
+
 export function PeleChart({ spec, config }: { spec: ChartSpec; config?: PeleConfig }) {
   const ref = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -142,6 +185,7 @@ export function PeleChart({ spec, config }: { spec: ChartSpec; config?: PeleConf
     const points = groups.flatMap((group) => (group ? [...group.querySelectorAll('rect, circle')] : []));
     groups.forEach((group, si) => {
       group?.querySelectorAll('rect, circle').forEach((el, i) => {
+        if (spec.valueLabels) labelPoint(el, spec.series[si].data[i], spec);
         el.addEventListener('mouseenter', () => {
           dim(points, el);
           place(el, si, i);
@@ -175,7 +219,8 @@ export function PeleChart({ spec, config }: { spec: ChartSpec; config?: PeleConf
           </pre>
         </div>
       )}
-      <div ref={ref} hidden={error !== null} style={PELE_THEME} className="[&_svg]:max-w-full" />
+      <div ref={ref} role="img" aria-label={chartAlt(spec)} hidden={error !== null} style={PELE_THEME} className="[&_svg]:max-w-full" />
+      <ChartFooter spec={spec} root={ref} error={!!error} />
       {hover !== null && !error && (
         <div
           role="tooltip"

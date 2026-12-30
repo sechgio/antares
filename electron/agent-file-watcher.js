@@ -76,18 +76,14 @@ function handleEvent(folder, filename) {
 function ensureWatcher(folder) {
   const key = normalizePath(folder);
   if (watchers.has(key) || stopped) return false;
-  try {
-    const watcher = fs.watch(folder, { persistent: false }, (_eventType, filename) => handleEvent(folder, filename));
-    watcher.on('error', () => {
-      console.error('Se interrumpió la vigilancia de una carpeta.');
-      dropWatcher(key);
-    });
-    watchers.set(key, { watcher, folder });
-    return true;
-  } catch (err) {
-    console.warn('[agent] no se pudo vigilar la carpeta del trigger:', err?.message);
-    return false;
-  }
+  const watcher = fs.watch(folder, { persistent: false }, (_eventType, filename) => handleEvent(folder, filename));
+  watcher.on('error', () => {
+    console.error('Se interrumpió la vigilancia de una carpeta.');
+    dropWatcher(key);
+    void syncWatchers().catch(() => console.warn('No se pudo reactivar la vigilancia.'));
+  });
+  watchers.set(key, { watcher, folder });
+  return true;
 }
 
 async function authorizedFolder(task) {
@@ -160,13 +156,44 @@ async function catchUp(state, folder) {
   for (const full of pending) if (!stopped) settle(full, files.get(normalizePath(full)).version);
 }
 
-async function watchedTasks(doc) {
+async function pauseUnavailable(state, task) {
+  await state.harness.commit(async (tx) => {
+    const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
+    if (current?.status !== 'pending' || current.trigger?.path !== task.trigger.path) return;
+    require('./agent-routine-safety').pauseTrigger(current, 'Revisa la carpeta vigilada y sus permisos antes de reanudar.');
+  }, ctx());
+}
+
+async function watchedTasks(state, doc, issues) {
   const tasks = [];
   for (const task of Object.values(doc?.tasks ?? {})) {
     if (task?.status !== 'pending' || task.trigger?.type !== 'file_changed') continue;
-    if (await authorizedFolder(task)) tasks.push(task);
+    if (task.paused) continue;
+    try {
+      if (!(await authorizedFolder(task))) throw new Error('Sin autorización para vigilar la carpeta');
+      const stat = await fs.promises.stat(task.trigger.path);
+      if (!stat.isDirectory()) throw new Error('La ruta vigilada debe ser una carpeta');
+      await fs.promises.access(task.trigger.path, fs.constants.R_OK);
+      tasks.push(task);
+    } catch (error) {
+      await pauseUnavailable(state, task);
+      issues.push(error);
+    }
   }
   return tasks;
+}
+
+async function activateSchedule(result) {
+  if (result.scheduled.trigger?.type !== 'file_changed') return result;
+  try {
+    await syncWatchers();
+  } catch (error) {
+    const { harness, TasksDoc } = shared.state;
+    const task = (await harness.snapshot(TasksDoc, ctx())).tasks[result.scheduled.id];
+    if (!task?.paused || task.field_report) throw error;
+    return { scheduled: require('./agent-task-control').summarizeTask(task) };
+  }
+  return result;
 }
 
 async function syncWatchers() {
@@ -174,15 +201,25 @@ async function syncWatchers() {
   if (!state || stopped) return;
   const version = ++syncVersion;
   const doc = await state.harness.snapshot(state.TasksDoc, ctx());
-  const tasks = await watchedTasks(doc);
+  const issues = [];
+  const tasks = await watchedTasks(state, doc, issues);
   const needed = new Map(tasks.map((task) => [normalizePath(task.trigger.path), task.trigger.path]));
   if (version !== syncVersion) return;
   await recordInventories(state, doc, tasks);
   if (version !== syncVersion) return;
   for (const key of [...watchers.keys()]) if (!needed.has(key)) dropWatcher(key);
-  for (const folder of needed.values())
-    if (ensureWatcher(folder))
-      catchUp(state, folder).catch((err) => console.warn('[agent] revisión de pendientes falló:', err?.message));
+  for (const folder of needed.values()) {
+    try {
+      if (ensureWatcher(folder)) await catchUp(state, folder);
+    } catch (error) {
+      dropWatcher(normalizePath(folder));
+      for (const task of tasks) {
+        if (normalizePath(task.trigger.path) === normalizePath(folder)) await pauseUnavailable(state, task);
+      }
+      issues.push(error);
+    }
+  }
+  if (issues.length) throw issues[0];
 }
 
 function clearSettling() {
@@ -203,4 +240,4 @@ function reset() {
   stopped = false;
 }
 
-module.exports = { syncWatchers, stop, reset, _watchers: watchers };
+module.exports = { activateSchedule, syncWatchers, stop, reset, _watchers: watchers };

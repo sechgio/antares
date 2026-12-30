@@ -20,6 +20,7 @@ import ThemedSelect from '../ui/ThemedSelect';
 import { channelLabel } from './channels';
 import { ArtifactPreviewContext } from './filePreviewContext';
 import ImageGallery from './ImageGallery';
+import { RevisionControls } from './RevisionControls';
 import PageArtifactCard from './PageArtifactCard';
 
 function ArtifactAction({ label, icon: Icon, title = label, ...props }: {
@@ -81,7 +82,7 @@ export function ArtifactList({ artifacts, sessionId, onRefresh, onOpenModule }: 
 
 export default function ArtifactCard(props: ArtifactActions & { artifact: AgentArtifact }) {
   if (props.artifact.kind === 'image') return <ImageGallery artifacts={[props.artifact]} sessionId={props.sessionId} onRefresh={props.onRefresh} />;
-  if (props.artifact.kind === 'page') return <PageArtifactCard artifact={props.artifact} sessionId={props.sessionId} />;
+  if (props.artifact.kind === 'page') return <PageArtifactCard onRefresh={props.onRefresh} artifact={props.artifact} sessionId={props.sessionId} />;
   return <DocumentArtifactCard {...props} artifact={props.artifact} />;
 }
 
@@ -193,6 +194,7 @@ function DocumentArtifactCard({ artifact, sessionId, onRefresh, onOpenModule }: 
             title={isReviewed ? 'Imprimir' : 'Revisa la vista previa antes de imprimir'} />
         </div>
       </div>
+      <RevisionControls key={file.sha256} request={{ session_id: sessionId, artifact_id: artifact.id, file_index: fileIndex, sha256: file.sha256 }} onSaved={onRefresh} />
       {artifact.files.length > 1 && <div className="px-3 pb-3">
         <ThemedSelect value={String(fileIndex)} aria-label="Archivo del resultado"
           options={artifact.files.map((item, index) => ({ value: String(index), label: displayName(item.name) }))}

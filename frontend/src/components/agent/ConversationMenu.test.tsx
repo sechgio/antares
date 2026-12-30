@@ -70,3 +70,13 @@ it('renombra una sola vez, devuelve el foco y permite eliminar desde el mismo me
   fireEvent.click(screen.getByRole('menuitem', { name: /Eliminar/ }));
   expect(onDelete).toHaveBeenCalledOnce();
 });
+
+it('compacta desde el menú y lo cierra', () => {
+  const onCompact = vi.fn();
+  render(<ConversationMenu session={session} messages={messages} view="normal" onView={vi.fn()}
+    onRename={vi.fn()} onDelete={vi.fn()} onCopied={vi.fn()} onCompact={onCompact} />);
+  fireEvent.click(screen.getByLabelText('Opciones de la conversación'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Compactar contexto' }));
+  expect(onCompact).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('menu')).toBeNull();
+});

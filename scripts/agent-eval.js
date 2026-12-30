@@ -19,7 +19,8 @@ const { FIXTURES, hasGrader, validateCatalog } = require('./lib/agent-eval-tasks
 const TASKS = require('../tests/fixtures/agent-eval/scenarios');
 const LEGACY_TASKS = require('../tests/fixtures/agent-eval/legacy.json');
 const { sequential } = require('../tests/fixtures/agent-eval/excel-pilot');
-const SCENARIOS = [...TASKS, sequential, require('../tests/fixtures/agent-eval/ventana-densa')];
+const SCENARIOS = [...TASKS, sequential, require('../tests/fixtures/agent-eval/ventana-densa'),
+  ...require('../tests/fixtures/agent-eval/questions')];
 const CATALOG = [...SCENARIOS, ...LEGACY_TASKS];
 const MOCK_MIN_SUCCESS = 1;
 

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronLeft, ChevronRight, LayoutTemplate, Pencil, X } from 'lucide-react';
-import { agentApi, type AgentMemoryScope, type AgentModelRef, type AgentProfile, type AgentRole, type AgentToolSpec } from '../../api/agentApi';
+import { agentApi, type AgentMemoryScope, type AgentModelRef, type AgentProfile, type AgentRole } from '../../api/agentApi';
 import type { AiProviderSpec } from '../../api/aiProvidersApi';
 import { errorMessage } from '../../utils/errors';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
@@ -9,13 +9,17 @@ import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import AgentInstructionsFields, { guidanceSave } from './AgentInstructionsFields';
+import AgentInstructionsFields, { guidanceSave, initialGuidance } from './AgentInstructionsFields';
 import Toggle from '../ui/Toggle';
 import { AGENT_AVATAR_COLORS, BOT_MASCOT_IDS, BotAvatar, botMascotFor } from './AgentAvatar';
 import AgentRoutines, { AgentRoutineLimits } from './AgentRoutines';
+import SemanticSearchSettings from './SemanticSearchSettings';
 import { AgentProactiveFields, initialProactive } from './AgentProactive';
 import BotTemplatePicker from './BotTemplatePicker';
 import ModelPicker from './ModelPicker';
+import { useProfileTools } from './useProfileTools';
+import { ProfileFolders, ProfileSkills, ProfileSteps, useProfileOptions } from './ProfileOptions';
+import { canDeleteProfile } from './profileDefaults';
 import { METHOD_LABELS } from './methodLabels';
 import type { AgentProfileProposal } from './AgentProfileProposalCard';
 import { CARD, HINT, ModelFallbacks, Row, Section, TABS, TabBar, type Tab } from './AgentEditorParts';
@@ -38,6 +42,8 @@ function editorDraft(profile: AgentProfile | null, proposal: AgentProfileProposa
     name: fields?.name ?? '',
     description: fields?.description ?? '',
     instructions: fields?.instructions ?? '',
+    advanced: Boolean(fields),
+    primary: profile?.primary ?? false,
     identity: profile ? { id: profile.id } : proposal ? { proposal_id: proposal.id } : {},
     appearance: mascot || profile?.mascot ? { mascot } : {},
   };
@@ -70,21 +76,20 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const [routineMinMinutes, setRoutineMinMinutes] = useState(profile?.routine_min_minutes?.toString() ?? '');
   const [dreaming, setDreaming] = useState(profile?.dreaming ?? false);
   const [shareChats, setShareChats] = useState(profile?.share_chats ?? false);
-  const [primary, setPrimary] = useState(profile?.primary ?? false);
+  const [primary, setPrimary] = useState(draft.primary);
   const [proactive, setProactive] = useState(() => initialProactive(profile));
   const [recencyHalfLife, setRecencyHalfLife] = useState(String(profile?.recency_half_life_days ?? 14));
-  const [guidance, setGuidance] = useState({ instructions: draft.instructions, houseRules: profile?.house_rules ?? '' });
+  const [guidance, setGuidance] = useState(() => initialGuidance(profile, draft.instructions));
   const { fields: guidanceFields, message: savedMessage } = guidanceSave(guidance, profile);
   const [starter, setStarter] = useState(profile?.starter ?? '');
   const [routineTemplate, setRoutineTemplate] = useState(profile?.routine_template);
-  const [allTools, setAllTools] = useState(profile ? profile.tools === null : true);
-  const [selected, setSelected] = useState<Set<string>>(new Set(profile?.tools ?? []));
-  const [denied, setDenied] = useState<Set<string>>(new Set(profile?.tools_deny ?? []));
-  const [tools, setTools] = useState<AgentToolSpec[]>([]);
+  const { allTools, selected, denied, groups, allowed, setAllowed, changeAllTools, summary } = useProfileTools(profile, proposal);
   const [saving, setSaving] = useState(false);
   const [browsingTemplates, setBrowsingTemplates] = useState(false);
+  const [advanced, setAdvanced] = useState(draft.advanced);
   const [pickingLook, setPickingLook] = useState(false);
   const [tab, setTab] = useState<Tab>('general');
+  const options = useProfileOptions(profile, proposal, Boolean(proposal) || tab === 'permissions');
   const savingRef = useRef(false);
   const dialogRef = useRef<HTMLFormElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -99,35 +104,6 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
   const mascotIndex = BOT_MASCOT_IDS.indexOf(shownMascot);
   const nearMascot = (step: number) => BOT_MASCOT_IDS[(mascotIndex + step + BOT_MASCOT_IDS.length) % BOT_MASCOT_IDS.length];
   const stepMascot = (step: number) => setMascot(nearMascot(step));
-
-  useEffect(() => {
-    let cancelled = false;
-    agentApi.agentToolsList().then((res) => { if (!cancelled) setTools(res.tools); }).catch(() => {
-      if (!cancelled) addToast({ message: 'No se pudieron cargar las herramientas del agente.', type: 'error' });
-    });
-    return () => { cancelled = true; };
-  }, []);
-
-  const groups = useMemo(() => [
-    { label: 'Lectura directa', items: tools.filter((t) => !t.gated && t.kind !== 'mcp') },
-    { label: 'Con aprobación', items: tools.filter((t) => t.gated && t.kind !== 'mcp') },
-    { label: 'MCP', items: tools.filter((t) => t.kind === 'mcp') },
-  ].filter((group) => group.items.length > 0), [tools]);
-
-  const allowed = (tool: string) => (allTools ? !denied.has(tool) : selected.has(tool));
-  const setAllowed = (tool: string, on: boolean) => (allTools ? setDenied : setSelected)((prev) => {
-    const next = new Set(prev);
-    if (on === allTools) next.delete(tool); else next.add(tool);
-    return next;
-  });
-  const changeAllTools = (on: boolean) => {
-    if (tools.length > 0) {
-      const names = tools.map((t) => t.name);
-      if (on) setDenied(new Set(names.filter((tool) => !selected.has(tool))));
-      else setSelected(new Set(names.filter((tool) => !denied.has(tool))));
-    }
-    setAllTools(on);
-  };
 
   const save = async () => {
     if (savingRef.current || !name.trim()) return;
@@ -145,7 +121,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
     try {
       const res = await agentApi.agentProfileSave({
         ...draft.identity,
-        name, color, ...draft.appearance, description, role, memory_scope: memoryScope, ...guidanceFields, starter,
+        name, color, ...draft.appearance, description, role, memory_scope: memoryScope, ...guidanceFields, ...options.fields, starter,
         ...(routineTemplate ? { routine_template: routineTemplate } : {}),
         daily_tokens: dailyTokens.trim() ? Number(dailyTokens) : null,
         ...(dailyUsd || profile?.daily_usd !== undefined ? { daily_usd: dailyUsd ? Number(dailyUsd) : null } : {}),
@@ -222,7 +198,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         <div className="min-w-0 flex-1 space-y-2">
           <Input ref={nameRef} required value={name} onChange={(e) => setName(e.target.value)} maxLength={60} aria-label="Nombre del agente"
             placeholder="Nombre" className="w-full" />
-          {profile && (
+          {advanced && (
             <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200}
               aria-label="Descripción del agente" placeholder="Descripción (opcional)" className="w-full text-sm" />
           )}
@@ -263,12 +239,19 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
     </>
   );
 
-  const editTabs = profile && (
+  const editTabs = advanced && (
     <>
       {panel('general', (
         <>
           <div className="space-y-4">{identity}</div>
           <AgentInstructionsFields value={guidance} onChange={setGuidance} showHouseRules />
+          {proposal && <div className={CARD}>
+            <ProfileSkills options={options} enabled={allowed('skills_read')} preview />
+            <Row label="Permisos propuestos" hint={summary}>
+              <Button size="sm" variant="secondary" onClick={() => setTab('permissions')}>Revisar permisos</Button>
+            </Row>
+          </div>}
+          <ProfileSteps options={options} />
           <label className="block space-y-1.5">
             <span className="block text-sm text-[var(--text-secondary)]">Mensaje inicial</span>
             <Input value={starter} onChange={(e) => setStarter(e.target.value)} maxLength={500}
@@ -280,7 +263,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         <>
           <Section title="Modelos">
             <div className={CARD}>
-              <Row label="Modelo propio" hint="Para encargos delegados; si no, hereda el de la conversación.">
+              <Row label="Modelo propio" hint="Se usa en chats nuevos y encargos delegados. Puedes cambiarlo en cada chat.">
                 <Toggle
                   checked={Boolean(model)}
                   disabled={!model && providers.length === 0}
@@ -345,9 +328,10 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
             </Row>
           )}
         </div>
+        {tab === 'memory' && <SemanticSearchSettings />}
         <div className={CARD}>
           <Row label="Bot principal" hint="Tu contacto por defecto: reparte el trabajo entre tus otros Bots.">
-            <Toggle checked={primary} aria-label="Bot principal" onChange={setPrimary} />
+            <Toggle checked={primary} disabled={draft.primary} aria-label="Bot principal" onChange={setPrimary} />
           </Row>
           <Row label="Compartir sus chats con otros Bots" hint="Otros Bots pueden leer su conversación más reciente, salvo la de incógnito.">
             <Toggle checked={shareChats} aria-label="Compartir sus chats con otros Bots" onChange={setShareChats} />
@@ -374,6 +358,8 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
               </p>
             </div>
           </Section>
+          <ProfileFolders options={options} />
+          <ProfileSkills options={options} enabled={allowed('skills_read')} />
           <Section title="Herramientas">
             <div className={CARD}>
               <Row label="Permitir las nuevas" hint="Las que se instalen después.">
@@ -400,7 +386,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
       {panel('routines', (
         <>
           <AgentProactiveFields settings={proactive} onChange={setProactive} />
-          <AgentRoutines profileId={profile.id} maxRoutines={profile.max_routines} />
+          {profile && <AgentRoutines profileId={profile.id} maxRoutines={profile.max_routines} />}
           <AgentRoutineLimits maxRoutines={maxRoutines} setMaxRoutines={setMaxRoutines}
             routineMinMinutes={routineMinMinutes} setRoutineMinMinutes={setRoutineMinMinutes} />
         </>
@@ -435,7 +421,7 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
       }}
       className={`flex w-full animate-scale-in flex-col overflow-hidden border border-[var(--border-subtle)] ${
         browsingTemplates ? 'h-[700px] max-h-full max-w-[1150px] rounded-2xl bg-[var(--bg-base)]' :
-        `max-h-full rounded-xl bg-[var(--bg-surface)] ${profile ? 'h-[640px] max-w-[600px]' : 'max-w-[520px]'}`}`}
+        `max-h-full rounded-xl bg-[var(--bg-surface)] ${advanced ? 'h-[640px] max-w-[600px]' : 'max-w-[520px]'}`}`}
     >
       <header className="relative shrink-0 px-4 pb-3 pt-5 sm:px-6">
         <h2 className="pr-8 text-lg font-semibold leading-snug text-[var(--text-primary)]">{profile ? 'Configurar bot' : browsingTemplates ? 'Plantillas de agentes' : 'Nuevo agente'}</h2>
@@ -462,19 +448,20 @@ export default function AgentEditor({ profile, proposal, canStartChat = true, pr
         }} />
       ) : (
       <>
-      {profile && <TabBar value={tab} onChange={setTab} />}
+      {advanced && <TabBar value={tab} onChange={setTab} />}
       <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-5 sm:px-6">
       <fieldset disabled={saving} className="min-w-0 space-y-4">
         {editTabs || (
           <>
             {identity}
             <AgentInstructionsFields value={guidance} onChange={setGuidance} showHouseRules={false} />
+            <Button variant="secondary" size="sm" onClick={() => setAdvanced(true)}>Configurar agente</Button>
           </>
         )}
       </fieldset>
       </div>
       <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-4 py-3 sm:flex-nowrap sm:px-6 sm:py-4">
-        {profile && <Button variant="ghost" size="sm" className="text-[var(--accent-red)]" disabled={saving} onClick={() => void remove()}>Borrar</Button>}
+        {canDeleteProfile(profile) && <Button variant="ghost" size="sm" className="text-[var(--accent-red)]" disabled={saving} onClick={() => void remove()}>Borrar</Button>}
         {!profile && (
           <Button variant="ghost" size="sm" disabled={saving} onClick={() => setBrowsingTemplates(true)}>
             <LayoutTemplate size={14} aria-hidden="true" /> Plantillas

@@ -13,7 +13,7 @@ import { FULL_BLEED_TABS, TAB_DEFINITIONS, type TabId, type ConfigSectionId } fr
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import EspaciosAuthSkeleton from './components/espacios/components/EspaciosAuthSkeleton';
 import { subscribeHistoryReexecute } from './components/history/historyEvents';
-import { agentApi } from './api/agentApi';
+import { agentApi, type AgentSkill } from './api/agentApi';
 import { useTranscriptCacheOwner } from './components/agent/transcriptCache';
 import { api, onNotify } from './api';
 import { acknowledgeCanvasFlush, hasCanvasFlushOwner } from './utils/ackCanvasFlush';
@@ -21,6 +21,7 @@ import { reportFrontendError } from './utils/observability';
 import { errorMessage } from '@/utils/errors';
 import { bootThemeFromBackend } from './utils/themeApplier';
 import { usePluginEnabled } from './plugins';
+import ElectronOnlyNotice from './components/ElectronOnlyNotice';
 import { KEEP_ALIVE_VIEWS, useKeepAliveViews } from './hooks/useKeepAliveViews';
 import { useAppNavigation } from './hooks/useAppNavigation';
 
@@ -70,6 +71,7 @@ const FichasTecnicasView = React.lazy(loadFichasTecnicasView);
 const EspaciosView = React.lazy(loadEspaciosView);
 const CanvasView = React.lazy(loadCanvasView);
 const AgentView = React.lazy(loadAgentView);
+const WeeklyMemoryReview = React.lazy(() => import('./components/agent/WeeklyMemoryReview'));
 const ComplementosView = React.lazy(loadComplementosView);
 const DesignView = React.lazy(loadDesignView);
 
@@ -137,7 +139,7 @@ const VIEWS: Record<TabId, ViewComponent | React.LazyExoticComponent<ViewCompone
   previewPanel: PreviewPanelView,
   canvas: CanvasView,
   agent: AgentView,
-  complementos: ComplementosView,
+  complementos: () => <ComplementosView />,
   panelAvisoCorte: PanelAvisoCorteView,
   ubicaciones: UbicacionesView,
   evidenciaVolanteo: EvidenciaVolanteoView,
@@ -145,50 +147,6 @@ const VIEWS: Record<TabId, ViewComponent | React.LazyExoticComponent<ViewCompone
   fichasTecnicas: FichasTecnicasView,
   design: DesignView,
 };
-
-function isElectronRenderer(): boolean {
-  if (typeof window === 'undefined') return false;
-  const w: unknown = window;
-  if (typeof w !== 'object' || w === null || !('process' in w)) return false;
-  const proc = w.process;
-  if (!proc || typeof proc !== 'object' || !('type' in proc)) return false;
-  return proc.type === 'renderer';
-}
-
-function ElectronOnlyNotice() {
-  const isElectron = isElectronRenderer();
-  const hasAPI = typeof window !== 'undefined' && !!window.electronAPI;
-
-  return (
-    <main className="flex h-dvh w-full items-center justify-center bg-[var(--bg-base)] px-6 text-[var(--text-primary)]">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold">Abre Antares desde la aplicacion de escritorio</h1>
-        <p className="mt-3 text-base text-[var(--text-secondary)]">
-          Esta interfaz necesita el puente de Electron para comunicarse con el backend.
-        </p>
-        <div className="mt-6 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-4 text-left text-sm font-mono">
-          <div className="mb-2 font-sans font-semibold text-[var(--text-primary)]">Diagnóstico:</div>
-          <div>
-            Es Electron:{' '}
-            <span className={isElectron ? 'text-[var(--accent-green)]' : 'text-[var(--accent-red)]'}>
-              {isElectron ? 'Sí' : 'No'}
-            </span>
-          </div>
-          <div>
-            electronAPI:{' '}
-            <span className={hasAPI ? 'text-[var(--accent-green)]' : 'text-[var(--accent-red)]'}>
-              {hasAPI ? 'Disponible' : 'No disponible'}
-            </span>
-          </div>
-          <div className="mt-2 text-[var(--text-muted)]">
-            {isElectron && !hasAPI && 'El preload script no se ejecutó correctamente.'}
-            {!isElectron && 'Abriendo desde navegador, no desde Electron.'}
-          </div>
-        </div>
-      </div>
-    </main>
-  );
-}
 
 function AuthGate() {
   if (!window.electronAPI) {
@@ -401,10 +359,21 @@ function AppContent() {
     );
   }
 
+  const [trialSkill, setTrialSkill] = useState<AgentSkill>();
+  useEffect(() => {
+    if (activeTab !== 'agent') setTrialSkill(undefined);
+  }, [activeTab]);
+
   function renderActiveView() {
+    if (activeTab === 'complementos') {
+      return <ComplementosView onTrySkill={(skill) => {
+        setTrialSkill(skill);
+        handleTabChange('agent');
+      }} />;
+    }
     const agentNavigation = { onConfigureProvider: openProvidersSection, onOpenModule: openAgentModule };
     if (activeTab === 'agent') {
-      return <AgentView getInitialSessions={getInitialAgentSessions} takeReviewSource={takeAgentReviewSource} {...agentNavigation} />;
+      return <AgentView trialSkill={trialSkill} getInitialSessions={getInitialAgentSessions} takeReviewSource={takeAgentReviewSource} {...agentNavigation} />;
     }
     if (activeTab === 'design') return <DesignView {...agentNavigation} />;
     const ActiveView = VIEWS[activeTab];
@@ -412,7 +381,8 @@ function AppContent() {
   }
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-base)] text-[var(--text-primary)]">
+    <div data-app-shell className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-base)] text-[var(--text-primary)]">
+      <Suspense fallback={null}><WeeklyMemoryReview /></Suspense>
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar

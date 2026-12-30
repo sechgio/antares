@@ -29,11 +29,12 @@ const {
   closeTurnLog,
 } = require('./agent-turn-state');
 const { beforeTool } = require('./agent-tool-gating');
-const { computerCheck, restoreComputerChecks } = require('./agent-computer-evidence');
+const { restoreComputerChecks } = require('./agent-computer-evidence');
 const { executeTool } = require('./agent-tool-execution');
-const { completeObservation, needsWriteObservation, pendingOutput, startFileCheck } = require('./agent-output-evidence');
+const { completeObservation, needsWriteObservation, startFileCheck } = require('./agent-output-evidence');
 const { hasQueuedSteer, supersedeResponse } = require('./agent-generation-steering');
 const { toolHandler, compactionHook, yieldHook } = require('./agent-pi-hooks');
+const { finishOutcome, recordRound, outputCheck } = require('./agent-turn-outcome');
 
 const BUDGET_WARNING_STEPS = 32;
 const FINAL_ROUND_NOTE =
@@ -133,7 +134,7 @@ async function refreshTools() {
       tools: registrations,
       hooks: [
         pi.hook(pi.ToolTask, {
-          beforeTool: (call, api, context) => require('./agent-attention').beforeTool(call, api, context, checkToolBeforeExecution),
+          beforeTool: (call, api, context) => require('./agent-attention').beforeTool(call, api, context, prepareTool),
           afterTool: (call, result, api) => {
             const turn = turnState(api.conversationId);
             if (!turn.toolCallIds.has(call.id)) {
@@ -154,14 +155,18 @@ async function refreshTools() {
             const session = (await sessions())[sessionId];
             await waitForTurnAdmission(session, api.conversationId, context);
             await require('./agent-handoff').authorizeGeneration(session);
+            await require('./agent-productivity').enforce(session, api, context);
             const profile = await sessionProfile(session);
             const budget = await profileBudget(profile);
             if (budget?.exhausted)
               await pauseForBudget(api, context, budget.usdExhausted ? 'usd_budget' : 'token_budget');
             const history = messages || [];
-            await noteTurnStart(api, history, sessionId, session);
+            await noteTurnStart(api, history, sessionId, session, profile);
+            await require('./agent-response').prepareReply(turnState(api.conversationId), history, session);
+            recordRound(turnState(api.conversationId), history, rounds);
             restoreComputerChecks(turnState(api.conversationId), history);
             const activeProfile = profile || portableProfile;
+            await require('./agent-session-steps').prepareSteps(api, context, activeProfile, turnState(api.conversationId));
             const markdown = refreshAutonomy(session, activeProfile);
             const cleaned = withoutMemorySnapshots(messages.filter((message) => !message.antaresSuperseded));
             const instructed = session?.delegation ? cleaned : withCurrentInstructions(cleaned, activeProfile);
@@ -213,7 +218,10 @@ async function refreshTools() {
               await recordProfileUsage(session, message);
               if (message.antaresSuperseded) return;
               const turn = turnState(api.conversationId);
+              turn.fileRound = (message.content || []).filter(part => part.type === 'toolCall');
+              turn.fileDecisions = new Map();
               if (turn.memoryConsulted?.length) message.antaresMemory = turn.memoryConsulted;
+              require('./agent-guidance').annotate(message, turn);
               trackSilentTurn(message, turn, !!messageText(message.content).trim());
               if (emptyAnswer(message) && turn.emptyAnswerRetried) {
                 message.stopReason = 'error';
@@ -225,6 +233,7 @@ async function refreshTools() {
               require('./agent-skill-usage').answer(turn, message);
               require('./agent-checkpoint').answered(api.conversationId, message);
               if (message.errorMessage) message.errorMessage = sanitizeProviderError(message.errorMessage);
+              if (message.stopReason === 'error') finishOutcome(turn, message);
               await recordSessionError(session, message);
             } finally {
               if (['error', 'aborted'].includes(message.stopReason)) await closeTurnLog(message, api);
@@ -375,13 +384,20 @@ async function finishGeneration(answer, api, context) {
     await closeTurnLog({ ...answer, stopReason: 'aborted' }, api);
     return undefined;
   }
+  const updates = await require('./agent-attention').takeClarifications(api, context, () => true);
+  if (updates.length) {
+    answer.content = [];
+    return { continue: shared.CHECK_MARKER + ' Integra la aclaración del usuario antes de responder. Conserva el trabajo ya realizado.' };
+  }
   return finishAnswer(answer, api, context);
 }
 
 async function finishAnswer(answer, api, context) {
   const turn = turnState(api.conversationId);
+  const closing = await require('./agent-session-steps').closingStep(answer, turn, api, context);
+  if (closing) return closing;
   const pending = outputCheck(answer, turn, api);
-  const plan = pending.check || pending.message ? undefined : planCheck(answer, api);
+  const plan = require('./agent-response').closingCheck(pending, turn, answer, api, planCheck);
   const check = pending.check || (plan?.continue ? plan : undefined);
   if (check) {
     answer.content = [];
@@ -401,9 +417,12 @@ async function finishAnswer(answer, api, context) {
       });
     }
   }
+  finishOutcome(turn, answer);
   await closeTurnLog(answer, api);
   return undefined;
 }
+
+const prepareTool = require('./agent-response').toolHook(checkToolBeforeExecution);
 
 async function checkToolBeforeExecution(call, api, context) {
   if (call.name === 'fs_read' && typeof call.arguments?.path === 'string' && call.arguments.path.startsWith('adj:')) {
@@ -421,25 +440,6 @@ async function checkToolBeforeExecution(call, api, context) {
   const decision = await beforeTool(call, api, context);
   startFileCheck(turn, call.arguments, !!decision?.block, call.name);
   return decision;
-}
-
-function outputCheck(answer, turn, api) {
-  if (!['stop', 'length'].includes(answer.stopReason) || answer.errorMessage) return {};
-  const { unchecked, blocked, sheets } = pendingOutput(turn);
-  const targets = [...unchecked, ...blocked, ...sheets].slice(0, 4).map(shared.neutralizePlanText);
-  if (!targets.length) {
-    const exhausted = (shared.rounds.get(api.conversationId) || 0) >= MAX_TOOL_STEPS;
-    return computerCheck(turn, exhausted, shared.CHECK_MARKER, messageText(answer.content));
-  }
-  const pending = `Queda pendiente comprobar el resultado de ${targets.join(', ')}.`;
-  if (!(unchecked.length || sheets.length) || turn.outputCheckSent ||
-      (shared.rounds.get(api.conversationId) || 0) >= MAX_TOOL_STEPS) return { message: pending };
-  turn.outputCheckSent = true;
-  const advice = [
-    unchecked.length ? 'Comprueba el contenido del archivo exacto con fs_read y verify_content=true. Observa el resultado antes de reintentar la escritura.' : '',
-    sheets.length ? 'Comprueba las hojas y columnas exactas indicadas. Si una fuente sigue incompleta, indica cuál y su error.' : '',
-  ].filter(Boolean).join(' ');
-  return { check: { continue: `${shared.CHECK_MARKER} ${pending} ${advice}` } };
 }
 
 function needsVerification(turn) {

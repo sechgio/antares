@@ -50,6 +50,10 @@ function LevelPicker({
 
 function effective(tool: Tool, own?: AgentToolRule, group?: AgentToolRule) {
   const { base, rule, channel, manual } = tool.permission;
+  const global = tool.permission.globalRule;
+  if (global && (global === 'deny' || (own ?? group)?.level !== 'blocked'))
+    return (rule === 'deny' ? levels.blocked : levels.needs_approval) +
+      (rule === global ? ' · Regla global · ' : ' · Canal del chat · ') + catalog.channels[channel].label;
   const source = own ? 'Herramienta' : group ? 'Módulo' : rule ? 'Canal ' + catalog.channels[channel].label : 'Modo';
   const requested = own?.level ?? group?.level ?? base;
   const level = manual && requested !== 'blocked' ? 'needs_approval' : requested;
@@ -102,8 +106,8 @@ export default function ToolPermissions({
         Permisos por herramienta
       </h2>
       <p className="mt-1 mb-4 text-sm text-[var(--text-secondary)]">
-        En este chat, la auto-revisión solo permite lecturas y acciones de bajo riesgo con acceso autorizado. Si hay
-        dudas, pide aprobación.
+        La auto-revisión solo permite lecturas y acciones de bajo riesgo con acceso autorizado.
+        En «Acceso completo», las acciones que necesitan aprobación se bloquean sin preguntar.
       </p>
       {!tools ? (
         <p role="status">Cargando herramientas…</p>

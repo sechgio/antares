@@ -26,6 +26,7 @@ export function useConversationDrafts(
   sessionId: string,
   sessions: AgentSession[],
   addToast: ReturnType<typeof useToast>['addToast'],
+  trialSkill?: AgentSkill,
 ) {
   const failedWrites = useRef(new Set<string>());
   function reportWriteFailure(id: string, text: string) {
@@ -45,10 +46,17 @@ export function useConversationDrafts(
       reportWriteFailure(id, text);
     }
   }
-  const drafts = useRef(new Map<string, Draft>());
+  const [snapshot, setSnapshot] = useState(() => {
+    const initial = new Map<string, Draft>();
+    if (trialSkill) initial.set('', {
+      ...EMPTY, skill: trialSkill,
+      text: trialSkill.example ?? `Enséñame cómo usar «${trialSkill.name}» con un ejemplo breve, sin modificar ni enviar nada.`,
+    });
+    return initial;
+  });
+  const drafts = useRef(snapshot);
   const privateSessions = useRef(new Set<string>());
   const removed = useRef(new Set<string>());
-  const [snapshot, setSnapshot] = useState(drafts.current);
 
   const canPersist = (id: string) =>
     !!id && !privateSessions.current.has(id) && !sessions.some((session) => session.id === id && session.incognito);

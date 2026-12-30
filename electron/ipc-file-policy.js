@@ -293,19 +293,12 @@ function _outputExtension(resolvedPath) {
   return path.extname(name).toLowerCase();
 }
 
-function _confirmReadOnlyOverwrite(resolvedPath, remember = true) {
+async function _confirmReadOnlyOverwrite(resolvedPath, remember = true) {
   const key = resolvedPath.toLowerCase();
   const now = Date.now();
   const confirmedUntil = _confirmedReadOnlyOverwrites.get(key);
   if (remember && confirmedUntil && confirmedUntil > now) return;
-  const { dialog } = require('electron');
-  let owner = null;
-  try {
-    const { getMainWindow } = require('./window-manager');
-    owner = typeof getMainWindow === 'function' ? getMainWindow() : null;
-  } catch {
-    owner = null;
-  }
+  const owner = require('./window-manager').getMainWindow();
   const options = {
     type: 'question',
     buttons: ['Sobrescribir', 'Cancelar'],
@@ -316,8 +309,7 @@ function _confirmReadOnlyOverwrite(resolvedPath, remember = true) {
     detail:
       'Antares solo escribe sobre un archivo existente de esa carpeta con tu confirmación. Para escribir sin preguntas, elige el destino con el diálogo de guardado.',
   };
-  const response =
-    owner && !owner.isDestroyed() ? dialog.showMessageBoxSync(owner, options) : dialog.showMessageBoxSync(options);
+  const { response } = await require('./confirmation-bar').confirmInApp(owner, options);
   if (response !== 0) {
     throw new Error('Sobrescritura cancelada por el usuario');
   }
@@ -329,7 +321,14 @@ function _confirmReadOnlyOverwrite(resolvedPath, remember = true) {
   }
 }
 
-function _assertAllowedRawOutputPath(outRaw, { pdf = false, overwrite = true, token = false } = {}) {
+function assertOverwriteTarget(resolved) {
+  const { hasSymlinkAncestor } = require('./path-allowlist');
+  if (hasSymlinkAncestor(resolved) || fs.lstatSync(resolved).isSymbolicLink()) {
+    throw new Error('symlink no permitido en ruta de salida');
+  }
+}
+
+async function _assertAllowedRawOutputPath(outRaw, { pdf = false, overwrite = true, token = false } = {}) {
   const { isAllowedReadPath } = require('./path-allowlist');
   try {
     const resolved = path.resolve(outRaw);
@@ -360,7 +359,10 @@ function _assertAllowedRawOutputPath(outRaw, { pdf = false, overwrite = true, to
     }
     const authorization = pdf ? require('./python-pdf-output').authorizePdfDestination(resolved, finalStat) : null;
     if (pdf && finalStat && !overwrite) throw new Error('El archivo PDF ya existe y no se permite sobrescribirlo');
-    if (finalStat && !finalStat.isDirectory() && !token) _confirmReadOnlyOverwrite(resolved, !pdf);
+    if (finalStat && !finalStat.isDirectory() && !token) {
+      await _confirmReadOnlyOverwrite(resolved, !pdf);
+      assertOverwriteTarget(resolved);
+    }
     return authorization;
   } catch (e) {
     if (
@@ -375,7 +377,7 @@ function _assertAllowedRawOutputPath(outRaw, { pdf = false, overwrite = true, to
   }
 }
 
-function validateAndResolveWriteParams(params, win, method) {
+async function validateAndResolveWriteParams(params, win, method) {
   if (!params || typeof params !== 'object') return params;
   if (method === 'preview' && typeof params.destino === 'string' && params.destino) {
     const { _isUnderRegisteredWriteRoot } = require('./write-roots');
@@ -427,12 +429,12 @@ function validateAndResolveWriteParams(params, win, method) {
         if (FORBIDDEN_FALLBACK_EXTENSIONS.has(_outputExtension(value.trim()))) {
           throw new Error('tipo de archivo no permitido en la ruta de salida');
         }
-        pdfAuthorization = _assertAllowedRawOutputPath(pdfDestination(value.trim(), false), { pdf: true, overwrite: mayOverwritePdf });
+        pdfAuthorization = await _assertAllowedRawOutputPath(pdfDestination(value.trim(), false), { pdf: true, overwrite: mayOverwritePdf });
       } else if (method === 'html_to_pdf' && key === 'outputPath') {
         const { _sanitizeFilename } = require('./write-roots');
-        _assertAllowedRawOutputPath(path.join(path.dirname(value), _sanitizeFilename(path.basename(value))));
+        await _assertAllowedRawOutputPath(path.join(path.dirname(value), _sanitizeFilename(path.basename(value))));
       } else {
-        _assertAllowedRawOutputPath(method === 'db_template' && key === 'path' && !value.toLowerCase().endsWith('.xlsx')
+        await _assertAllowedRawOutputPath(method === 'db_template' && key === 'path' && !value.toLowerCase().endsWith('.xlsx')
           ? `${value}.xlsx` : value);
       }
       continue;
@@ -446,7 +448,7 @@ function validateAndResolveWriteParams(params, win, method) {
     }
     if (key === pdfPathKey) {
       const { pdfDestination } = require('./python-pdf-output');
-      pdfAuthorization = _assertAllowedRawOutputPath(pdfDestination(cap.path, true), { pdf: true, overwrite: mayOverwritePdf, token: true });
+      pdfAuthorization = await _assertAllowedRawOutputPath(pdfDestination(cap.path, true), { pdf: true, overwrite: mayOverwritePdf, token: true });
     }
     if (resolvedOutputPath === undefined) {
       resolvedOutputPath = cap.path;

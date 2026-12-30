@@ -21,7 +21,7 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _target(method: str, resources: list[JsonObject]) -> JsonObject | None:
+def undo_target(method: str, resources: list[JsonObject]) -> JsonObject | None:
     if method not in UNDO_METHODS or not resources:
         return None
     return resources[-1] if method == "drafts_save" else resources[0]
@@ -54,7 +54,7 @@ class UndoJournal:
         self._root = base_dir / "undo"
 
     def prepare(self, op_id: str, method: str, resources: list[JsonObject]) -> JsonObject | None:
-        target = _target(method, resources)
+        target = undo_target(method, resources)
         if target is None:
             return None
         raw = target.get("path")
@@ -118,7 +118,8 @@ class UndoJournal:
             undo["reason"] = f"No se pudo verificar el resultado: {err}"
         return undo
 
-    def matches_after(self, undo: JsonObject) -> bool:
+    @staticmethod
+    def matches_after(undo: JsonObject) -> bool:
         expected = undo.get("after_sha256")
         if not isinstance(expected, str) or not expected:
             return False
@@ -128,6 +129,21 @@ class UndoJournal:
             return path.is_file() and _sha256(path) == expected
         except (ValueError, OSError):
             return False
+
+    @staticmethod
+    def unavailable_reason(undo: JsonObject) -> str | None:
+        if not UndoJournal.matches_after(undo):
+            return "El archivo cambió o ya no está disponible"
+        if undo.get("kind") == "delete":
+            return None
+        snapshot = Path(str(undo.get("snapshot") or ""))
+        try:
+            _safe_path(snapshot)
+            if snapshot.is_file() and _sha256(snapshot) == undo.get("before_sha256"):
+                return None
+        except (ValueError, OSError):
+            return "No se pudo comprobar la copia previa"
+        return "La copia previa ya no está disponible"
 
     def restore(self, undo: JsonObject) -> None:
         path = Path(str(undo.get("path") or ""))

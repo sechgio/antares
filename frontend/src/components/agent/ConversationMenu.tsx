@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { GitBranch, MessagesSquare } from 'lucide-react';
+import { ConversationActions } from './conversationActions';
 import { createPortal } from 'react-dom';
-import { Check, Copy, EyeOff, KeyRound, ListTodo, MoreHorizontal, Pencil, Search, Trash2, type LucideIcon } from 'lucide-react';
+import { Check, Copy, Minimize2, EyeOff, KeyRound, ListTodo, MoreHorizontal, Pencil, Search, Trash2, type LucideIcon } from 'lucide-react';
 import type { AgentMessage, AgentSession } from '../../api/agentApi';
 import type { TranscriptView } from './AgentTimeline';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
@@ -8,6 +10,7 @@ import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
 import MenuNameForm from './MenuNameForm';
 import { writeClipboard } from './CopyButton';
+import { QUESTION_SECONDS, setQuestionTimeout, useQuestionTimeout } from './questionPreference';
 
 const VIEWS: { value: TranscriptView; label: string; hint: string }[] = [
   { value: 'normal', label: 'Normal', hint: 'Mensajes y archivos' },
@@ -40,7 +43,37 @@ export function conversationText(title: string, messages: AgentMessage[]): strin
   return lines.join('\n');
 }
 
-export default function ConversationMenu({ session, messages, view, onView, onRename, onDelete, onCopied, onIncognito, hideReasoning = false, onSearchMessages, onSaveSecret, onOpenAttentionInbox }: {
+function QuestionTimeoutAction({ close }: { close: () => void }) {
+  const automatic = useQuestionTimeout();
+  return (
+    <button type="button" role="menuitemcheckbox" aria-checked={automatic} className={ITEM}
+      onClick={() => { setQuestionTimeout(!automatic); close(); }}>
+      <Check size={14} className={automatic ? 'shrink-0' : 'invisible shrink-0'} aria-hidden="true" />
+      <span>Continuar con supuestos
+        <span className="block text-xs text-[var(--text-secondary)]">Formato, orden o presentación tras {QUESTION_SECONDS} s en todos los chats</span>
+      </span>
+    </button>
+  );
+}
+
+function menuPosition(position: ReturnType<typeof useAnchoredPopover>['position']): React.CSSProperties {
+  return position
+    ? { top: position.top, left: position.left, visibility: 'visible' }
+    : { top: -9999, left: -9999, visibility: 'hidden' };
+}
+
+function ForkAction({ messages, close }: { messages: AgentMessage[]; close: () => void }) {
+  const actions = useContext(ConversationActions);
+  const last = [...messages].reverse().find(message => message.id && !message.partial && !message.notice && message.role !== 'tool_result');
+  const id = last?.id;
+  if (!actions || !id) return null;
+  return <>
+    <MenuAction icon={GitBranch} label="Ramificar conversación" onSelect={() => actions.fork(id)} close={close} />
+    <MenuAction icon={MessagesSquare} label="Chat lateral" onSelect={actions.sideChat} close={close} />
+  </>;
+}
+
+export default function ConversationMenu({ session, messages, view, onView, onRename, onDelete, onCopied, onIncognito, hideReasoning = false, onSearchMessages, onSaveSecret, onOpenAttentionInbox, onCompact, compacting }: {
   session: AgentSession;
   messages: AgentMessage[];
   view: TranscriptView;
@@ -53,10 +86,12 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
   onSearchMessages?: () => void;
   onSaveSecret?: () => void;
   onOpenAttentionInbox?: () => void;
+  onCompact?: () => void;
+  compacting?: boolean;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
-    align: 'end', estimatedWidth: 280, estimatedHeight: 300, stopEscapePropagation: true,
+    align: 'end', estimatedWidth: 280, estimatedHeight: 420, stopEscapePropagation: true,
   });
 
   const close = () => {
@@ -85,8 +120,8 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
           ref={menu.popupRef}
           role="menu"
           aria-label="Opciones de la conversación"
-          className="fixed z-menu-raised w-[280px] rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-1.5 shadow-lg"
-          style={{ top: menu.position?.top ?? -9999, left: menu.position?.left ?? -9999, visibility: menu.position ? 'visible' : 'hidden' }}
+          className="fixed z-menu-raised max-h-[calc(100vh-16px)] w-[280px] overflow-y-auto rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-surface)] p-1.5 shadow-lg"
+          style={menuPosition(menu.position)}
         >
           {renaming !== null ? (
             <MenuNameForm label="Nuevo nombre de la conversación" initial={renaming}
@@ -110,6 +145,13 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
               >
                 <Copy size={14} className="text-[var(--text-secondary)]" /> Copiar conversación
               </button>
+              <ForkAction messages={messages} close={close} />
+              {onCompact && (
+                <button type="button" role="menuitem" className={ITEM} disabled={compacting} onClick={() => { close(); onCompact(); }}>
+                  <Minimize2 size={14} className="text-[var(--text-secondary)]" aria-hidden="true" />
+                  {compacting ? 'Compactando el contexto…' : 'Compactar contexto'}
+                </button>
+              )}
               <MenuAction icon={Search} label="Buscar mensajes" onSelect={onSearchMessages} close={close} />
               <MenuAction icon={KeyRound} label="Guardar secreto" onSelect={onSaveSecret} close={close} />
               {onOpenAttentionInbox && (
@@ -126,6 +168,7 @@ export default function ConversationMenu({ session, messages, view, onView, onRe
                   <span className="text-xs text-[var(--text-muted)]">{session.incognito === true ? 'activo' : 'inactivo'}</span>
                 </button>
               )}
+              <QuestionTimeoutAction close={close} />
               <div role="group" aria-label="Vista del chat" className="my-1 border-y border-[var(--border-subtle)] py-1">
                 <p className="px-2.5 py-1 text-xs text-[var(--text-muted)]">Vista del chat</p>
                 {VIEWS.filter((option) => !hideReasoning || option.value !== 'thinking').map((option) => (

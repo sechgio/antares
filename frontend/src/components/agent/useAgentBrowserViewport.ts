@@ -152,7 +152,7 @@ export default function useAgentBrowserViewport({
       frame = requestAnimationFrame(() => {
         if (capturingRef.current) return;
         const panel = panelRef.current;
-        const conversation = panel?.previousElementSibling;
+        const conversation = panel?.parentElement?.querySelector(':scope > .agent-conversation');
         if (panel && conversation) {
           const width = panel.getBoundingClientRect().width;
           const available = width + conversation.getBoundingClientRect().width;

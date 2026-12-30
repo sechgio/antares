@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const PostalMime = require('postal-mime');
 const { stubModule, waitFor } = require('./helpers/harness');
+const { until } = require('./helpers/agent-test-timing');
 
 const approvals = new Map();
 async function bridge(method, params) {
@@ -26,6 +27,10 @@ async function bridge(method, params) {
       const approval = approvals.get(params.approval_id);
       approval.status = params.approve ? 'approved' : 'denied';
       approval.source = params.source;
+      if (params.revision) {
+        approval.original_params = approval.params;
+        Object.assign(approval, params.revision);
+      }
       return { approval };
     }
     case 'agent_internal_approvals_pending':
@@ -64,12 +69,11 @@ async function main() {
     stubModule('electron/ipc-router.js', { _callBackend: bridge }),
     stubModule('electron/window-manager.js', { getMainWindow: () => null }),
     stubModule('electron/agent-cua.js', { TOOLS: new Map(), close: () => {} }),
-    stubModule('electron', {
-      dialog: {
-        showMessageBox: async (_win, options) => {
-          dialogDetails.push(options.detail);
-          return { response: 0 };
-        },
+    stubModule('electron', {}),
+    stubModule('electron/confirmation-bar', {
+      confirmInApp: async (_win, options) => {
+        dialogDetails.push(options.detail);
+        return { response: 0 };
       },
     }),
   ];
@@ -156,7 +160,7 @@ async function main() {
       model: 'faux-1',
       permission_mode: 'full',
     });
-    await runtime.handlers.agent_session_permissions_set({ id: bot.id, permission_mode: 'full' });
+    await runtime.handlers.agent_session_permissions_set({ id: bot.id, permission_mode: 'auto' });
     await runtime.handlers.agent_tools_set({ session_id: bot.id, names: ['mail_draft', 'mail_send'] });
     const { conversation, ctx } = require('../electron/agent-shared');
     const conv = await conversation(bot.id);
@@ -176,6 +180,7 @@ async function main() {
     assert.equal(draft.status, 'pending');
     assert.equal(sent.length, 0);
     await handleAgentCall('agent_approve', { approval_id: draft.id });
+    assert.equal(dialogDetails.length, 1);
     await scheduled.wait(ctx());
     assert.deepEqual([...approvals.values()].map((a) => a.method), ['mail_draft']);
     assert.equal(sent.length, 0);
@@ -185,30 +190,50 @@ async function main() {
       messages.some((message) => message.role === 'tool_result' && /Una rutina no puede enviar/.test(message.content)),
     );
 
+    await runtime.handlers.agent_session_permissions_set({ id: bot.id, permission_mode: 'full' });
+    faux.setResponses([tool('mail_send', send), fauxAssistantMessage('Hecho')]);
+    await runtime.handlers.agent_message_send({ session_id: bot.id, content: 'Envía el borrador' });
+    await conv.waitForIdle(ctx());
+    assert.equal(approvals.get('approval-1')?.status, 'denied');
+    assert.equal(sent.length, 0);
+    assert.equal(dialogDetails.length, 1);
+    const blocked = (await runtime.handlers.agent_messages_list({ session_id: bot.id })).messages.at(-1);
+    assert.match(blocked.content, /bloqueó el envío del correo porque requiere confirmación individual/);
+    assert.doesNotMatch(blocked.content, /Hecho|No se confirmó el envío/);
+    await runtime.handlers.agent_session_permissions_set({ id: bot.id, permission_mode: 'auto' });
     faux.setResponses([tool('mail_send', send), fauxAssistantMessage('Enviado')]);
     await runtime.handlers.agent_message_send({ session_id: bot.id, content: 'Envía el borrador' });
-    assert.ok(await waitFor(() => approvals.size === 2));
-    const first = approvals.get('approval-1');
+    await until(() => approvals.size === 3, 5000, 25, 'No se pidió revisar el envío del borrador');
+    const first = approvals.get('approval-2');
     assert.equal(first.status, 'pending');
     assert.equal(first.context.mail_draft.body, params.body);
+    const preview = first.context.mail_draft;
+    const finalEdit = { ...preview, subject: 'Última revisión' };
+    assert.deepEqual(mail.editDraft(mail.editDraft(preview, { ...preview, body: 'A' }), finalEdit),
+      mail.editDraft(preview, finalEdit));
     assert.equal(sent.length, 0);
     await assert.rejects(handleAgentCall('agent_approve', { approval_id: first.id, remember: true }), /individual/);
+    assert.equal(dialogDetails.length, 1);
     raw = Buffer.from('To: ana@example.com\r\nSubject: Revisado\r\n\r\nNueva versión').toString('base64url');
     await handleAgentCall('agent_approve', { approval_id: first.id });
-    assert.ok(await waitFor(() => approvals.size === 3));
-    const next = approvals.get('approval-2');
+    assert.ok(await waitFor(() => approvals.size === 4));
+    assert.equal(dialogDetails.length, 2);
+    const next = approvals.get('approval-3');
     assert.equal(first.status, 'expired');
     assert.equal(next.status, 'pending');
     assert.notEqual(next.context.mail_draft.sha256, first.context.mail_draft.sha256);
     assert.equal(sent.length, 0);
-    await handleAgentCall('agent_approve', { approval_id: next.id });
+    await handleAgentCall('agent_approve', { approval_id: next.id,
+      message: { to: ['luz@example.com'], cc: [], bcc: [], subject: 'Confirmado', body: 'Versión final' } });
+    await assert.rejects(handleAgentCall('agent_approve', { approval_id: next.id }), /pendiente/);
     assert.ok(await waitFor(() => sent.length === 1));
-    assert.equal(sent[0].subject, 'Revisado');
-    assert.match(sent[0].text, /Nueva versión/);
+    assert.equal(sent[0].subject, 'Confirmado');
+    assert.equal(sent[0].to[0].address, 'luz@example.com');
+    assert.match(sent[0].text, /Versión final/);
     assert.equal(dialogDetails.length, 3);
     assert.ok(dialogDetails[1].includes(first.context.mail_draft.sha256));
     assert.ok(dialogDetails[2].includes(next.context.mail_draft.sha256));
-    assert.ok(dialogDetails[2].includes('Nueva versión'));
+    assert.ok(dialogDetails[2].includes('Versión final'));
     console.log('Gmail y Outlook: revisión exacta, envío individual y bloqueo de rutinas verificados.');
   } finally {
     await runtime.shutdown();

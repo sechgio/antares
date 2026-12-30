@@ -29,7 +29,7 @@ export type AgentChannelRule = 'ask' | 'allow' | 'deny';
 export type AgentDecisionRule = Extract<AgentChannelRule, 'allow' | 'deny'>;
 export type AgentFileRule = Extract<AgentChannelRule, 'allow' | 'ask'>;
 export type AgentApprovalRules = Partial<Record<AgentChannel, AgentChannelRule>>;
-export type AgentApprovalSource = 'manual' | 'rule' | 'full' | 'web' | 'cancel' | 'scoped' | 'smart' | 'reviewer';
+export type AgentApprovalSource = 'temporary' | 'manual' | 'rule' | 'full' | 'web' | 'cancel' | 'scoped' | 'smart' | 'reviewer';
 export type AgentScopedRuleScope = 'path' | 'command' | 'domain' | 'app' | 'mcp';
 
 export interface AgentScopedRule {
@@ -55,6 +55,18 @@ export interface AgentInboxItem {
   session_id?: string;
   target?: AgentDecisionTarget;
   summary?: string;
+}
+
+export interface AgentPendingItem {
+  id: string;
+  session_id: string;
+  label: string;
+  detail: string;
+  task_id?: string;
+  question?: string;
+  can_resume?: boolean;
+  method?: string;
+  target?: AgentDecisionTarget;
 }
 
 export interface AgentInboxSuggestion {
@@ -105,6 +117,19 @@ export interface AgentRuleAudit {
 
 export type AgentReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
+export type AgentDeliverable = {
+  id: string;
+  session_id: string;
+  modified_at: number;
+  name: string;
+} & ({ path: string; size: number; mail?: never } | { mail: { provider: string; body: string } });
+
+export type AgentSessionMetrics = Pick<AgentSession, 'id' | 'title' | 'profile'> & {
+  cost_usd: number | null;
+  tasks_completed: number;
+  spend_limit_usd?: number;
+};
+
 export interface AgentSession {
   id: string;
   title: string;
@@ -120,11 +145,13 @@ export interface AgentSession {
   reasoning_effort?: AgentReasoningEffort;
   reasoning_levels?: AgentReasoningEffort[];
   incognito?: boolean;
+  memory_mode?: Exclude<ChatMemoryMode, 'default'>;
   incognito_periods?: Array<[number, number?]>;
   profile?: { id: string; name: string };
   last_reply?: { text: string; at: number };
 }
 
+export type ChatMemoryMode = 'default' | 'own' | 'read-only' | 'none';
 export type AgentMemoryScope = 'shared-read' | 'own' | 'none';
 export type AgentBrowserMode = 'auto' | 'ephemeral' | 'persistent';
 export type AgentModelRef = { provider: string; model: string };
@@ -155,6 +182,11 @@ export interface AgentWorkflowTemplate {
 }
 
 export interface AgentProfile {
+  flow_routines?: { content: string; condition?: string; every_minutes?: number; cron?: string; event?: string }[];
+  start_step?: string;
+  close_step?: string;
+  skill_ids?: string[] | null;
+  folders?: { id: string; path: string }[];
   workflow_template?: AgentWorkflowTemplate;
   routine_template?: 'field_report';
   id: string;
@@ -192,13 +224,14 @@ export interface AgentProfile {
 
 type ProfileLimit = 'daily_tokens' | 'daily_usd' | 'max_routines' | 'routine_min_minutes';
 type AgentProfileInput = Pick<AgentProfile,
-  | 'routine_template' | 'name' | 'color' | 'mascot' | 'description' | 'role' | 'instructions'
+  | 'flow_routines' | 'start_step' | 'close_step' | 'skill_ids' | 'routine_template' | 'name' | 'color' | 'mascot' | 'description' | 'role' | 'instructions'
   | 'soul' | 'identity' | 'user' | 'house_rules' | 'starter' | 'tools' | 'tools_deny' | 'memory_scope'
   | 'browser_mode' | 'proactive' | 'dreaming' | 'recency_half_life_days' | 'model' | 'fallback_models'
   | 'internal_model' | 'share_chats' | 'primary'
 > & { [K in ProfileLimit]?: AgentProfile[K] | null } & {
   id?: AgentProfile['id'];
   proposal_id?: string;
+  folder_ids?: string[];
 };
 
 export interface AgentToolCall {
@@ -218,6 +251,11 @@ export interface AgentToolCall {
 }
 
 export interface AgentMessage {
+  duration_ms?: number;
+  missing_file?: boolean;
+  response_language?: string;
+  outcome?: 'exito' | 'fallo' | 'requiere_accion';
+  summary?: string;
   received?: true;
   submission_id?: number;
   id?: number;
@@ -232,11 +270,19 @@ export interface AgentMessage {
   ts: number;
   partial?: boolean;
   notice?: boolean;
+  compaction?: { tokens_before: number; tokens_after: number; duration_ms: number };
   handoff?: { task_id: string; peer_session_id: string; status?: AgentTaskStatus };
 }
 
 export type AgentMessagePage = { messages: AgentMessage[]; before: number | null };
-export type CompactionThresholds = { warn: number; compact: number };
+export type CompactionThresholds = {
+  warn: number;
+  compact: number;
+  source?: 'session' | 'workspace' | 'recommended';
+  min?: number;
+  max?: number;
+  enabled?: boolean;
+};
 export type TokenBudget = { limit: number; used: number };
 interface AgentPolicy {
   rules: AgentApprovalRules;
@@ -254,6 +300,7 @@ export type AgentMessageStatus = {
 
 interface AgentTranscript extends Pick<AgentMessagePage, 'messages'> {
   running: boolean;
+  stopping?: boolean;
   delegations?: AgentDelegation[];
   handoffs?: AgentHandoff[];
   plan?: AgentPlan | null;
@@ -301,13 +348,17 @@ export interface AgentAttachment {
 }
 
 export type AgentFilePreviewTarget = { kind: 'attachment'; id: string; name: string } | { kind: 'resource'; resource: string };
-export type AgentFileInfo = { resource: string } & ({ exists: true; name: string; size: number; mtime_ms: number } | { exists: false });
+export type AgentFileInfo = { resource: string } & ({
+  exists: true; name: string; size: number; mtime_ms: number;
+  file_id?: string; artifact_id?: string; history_id?: string; sha256?: string; revision?: number;
+} | { exists: false });
 export type AgentDocumentBlock = { kind: 'paragraph'; text: string; style: string } | { kind: 'table'; rows: string[][] };
 export type AgentCellStyle = {
   b?: 1; i?: 1; u?: 1; s?: 1; num?: 1; wrap?: 1; size?: number; color?: string; bg?: string;
   align?: 'left' | 'center' | 'right'; valign?: 'top' | 'middle'; bt?: string; br?: string; bb?: string; bl?: string;
 };
 export type AgentSheetPage = {
+  uncalculated?: [number, number][];
   sheets: string[]; sheet: number; page: number; pages: number; total_rows: number; total_columns: number;
   rows: string[][]; row_start: number; truncated: boolean; columns?: number[]; heights?: (number | null)[];
   styles?: number[][]; palette?: AgentCellStyle[];
@@ -330,6 +381,7 @@ interface AgentMessageMentions {
 export interface AgentToolSpec {
   permission?: {
     level?: ToolPermissionLevel;
+    globalRule?: 'ask' | 'deny';
     source?: 'tool' | 'module' | 'channel' | 'mode';
     group: string;
     channel: AgentChannel;
@@ -362,7 +414,14 @@ export interface MailDraftPreview {
   sha256: string;
 }
 
+export type MessageEdit = Pick<MailDraftPreview, 'to' | 'cc' | 'bcc' | 'subject' | 'body'> | { channel: string; text: string };
+export type TemporaryGrant = { method: string; scope: string; key: string; expires_at: number };
+
 export interface AgentApproval {
+  batch?: Pick<AgentApproval, 'call_id' | 'params' | 'fingerprint' | 'resources' | 'risk' | 'risk_reason' | 'undo_possible'>[];
+  rule_label?: string;
+  undo_possible?: boolean;
+  temporary_scope?: string;
   id: string;
   session_id: string;
   call_id: string;
@@ -417,6 +476,7 @@ export interface AgentTaskRun {
   status: 'delivered' | 'failed' | 'uncertain' | 'needs_input' | 'blocked';
   silent?: boolean;
   noop?: boolean;
+  requires_action?: boolean;
   output?: string;
   verified_at?: number;
   late?: boolean;
@@ -444,6 +504,7 @@ type AgentTaskTrigger =
 export type AgentCalendarSchedule = { at_local_time: string; days_of_week?: number[] } | { cron: string };
 
 export interface AgentTask {
+  condition?: string;
   proactive_summary?: string;
   id: string;
   session_id: string;
@@ -479,6 +540,7 @@ export interface AgentTask {
 }
 
 export interface AgentDocumentArtifact {
+  created_at?: number;
   kind?: 'document';
   id: string;
   family: string;
@@ -513,10 +575,15 @@ export type AgentQuestionOption = string | { label: string; description?: string
 export interface AgentQuestion {
   id: string;
   session_id: string;
-  questions: { id: string; prompt: string; header?: string; multiSelect?: boolean; options?: AgentQuestionOption[] }[];
+  questions: {
+    id: string; prompt: string; header?: string; multiSelect?: boolean; options?: AgentQuestionOption[];
+    reason?: string; recommended?: string; assumption?: string;
+    kind?: 'required' | 'format' | 'order' | 'presentation';
+  }[];
 }
 
 export interface AgentPanel {
+  revision?: number;
   id: string;
   session_id: string;
   call_id: string;
@@ -582,6 +649,8 @@ export interface AgentBrowserBounds {
 
 export interface AgentPlan {
   goal: string;
+  done_when?: string;
+  constraints?: string[];
   steps: {
     id?: string;
     title: string;
@@ -593,6 +662,7 @@ export interface AgentPlan {
 }
 
 export interface AgentContext {
+  temporary_grants?: TemporaryGrant[];
   credential_passes?: AgentCredentialPass[];
   modules: { id: string; label: string }[];
   files: { path: string; folder: boolean }[];
@@ -600,15 +670,53 @@ export interface AgentContext {
   workspace?: string | null;
 }
 
+type MemoryLayer = 'episodic' | 'semantic' | 'procedural';
+
+export type MemoryDecision = 'save' | 'once' | 'reject' | 'undo';
+export type MemoryCard = {
+  id: string;
+  message_id: number;
+  title: string;
+  content: string;
+  previous?: string | null;
+  status: 'proposal' | 'saved' | 'inferred' | 'review';
+};
+
+export type ConsolidationAction = {
+  memory_id?: string;
+  decided_at?: number;
+  id?: string;
+  action: string;
+  state: 'pending' | 'applied' | 'accepted' | 'dismissed' | 'undone' | 'readonly' | 'stale';
+  title: string;
+  content?: string;
+  previous?: string;
+  reason?: string;
+  evidence: { snippet: string; date?: string }[];
+};
+
+export type Consolidation = {
+  by_user?: boolean;
+  id: string;
+  at: number;
+  profile_id: string;
+  counts: Record<string, number>;
+  actions: ConsolidationAction[];
+};
+
 interface AgentMemoryBase {
+  layer?: MemoryLayer;
+  memory_type?: 'user_profile' | 'organization';
+  origin_sessions?: string[];
   id: string;
   title: string;
-  status: 'active' | 'disabled' | 'suspended' | 'superseded';
+  status: 'active' | 'disabled' | 'suspended' | 'superseded' | 'archived' | 'forgotten';
   reason: string | null;
   confidence?: 'inferred' | 'confirmed';
   expires_at?: number | null;
   profile_id?: string;
   shared_with_profiles?: string[];
+  pending_conflict?: boolean;
   superseded_by?: string | null;
   supersedes?: string | null;
   essential?: boolean;
@@ -621,22 +729,52 @@ interface AgentMemoryBase {
   last_used_at?: number | null;
   last_used_session_id?: string;
   last_used_version?: number;
-  source: { kind: 'user' | 'agent'; session_id?: string; message_id?: string; op_ids?: string[]; artifact_ids?: string[]; reverted_to?: number; via?: string; journal_ids?: string[] };
-  versions: { version: number; created_at: number; source: AgentMemoryBase['source'] }[];
+  source: { kind: 'user' | 'agent'; session_id?: string; message_id?: string; op_ids?: string[]; artifact_ids?: string[]; reverted_to?: number; edited_in?: string; via?: string; journal_ids?: string[]; source_layer?: MemoryLayer; evidence_ids?: string[] };
+  versions: {
+    version: number; created_at: number; source: AgentMemoryBase['source']; title?: string; content?: string;
+    when?: string; date?: string; steps?: AgentMemoryBase['steps']; origin_sessions?: string[];
+    workstream_status?: string; next_step?: string; needs?: string; aliases?: string[];
+  }[];
 }
 
 export type AgentMemoryItem = AgentMemoryBase & (
   | { kind: 'preference' | 'fact' | 'journal' | 'procedure' | 'rule' }
   | { kind: 'workstream'; workstream_status: 'activo' | 'necesita_usuario' | 'pausado' | 'hecho'; next_step: string; needs?: string }
-  | { kind: 'entity'; entity_type: 'persona' | 'obra' | 'ot' | 'nis'; aliases: string[] }
+  | { kind: 'entity'; entity_type: 'persona' | 'obra' | 'ot' | 'nis' | 'organizacion' | 'proyecto' | 'cliente' | 'lugar' | 'herramienta' | 'otro'; aliases: string[] }
 );
+
+export interface ConsultedMemory {
+  id: string;
+  version: number;
+  confidence: 'confirmed' | 'inferred';
+  via: 'context' | 'search';
+  scope?: 'bot' | 'general' | 'shared';
+  title?: string;
+  text?: string;
+  current?: AgentMemoryItem;
+  session_origin?: string;
+  message_origin?: { session_id: string; message_id: string };
+}
+
+export type ConsultedEdit = {
+  id: string; version: number; action: 'edit' | 'disable'; content?: string; when?: string; next_step?: string; needs?: string;
+};
 
 type WorkstreamMemory = Extract<AgentMemoryItem, { kind: 'workstream' }>;
 type EntityMemory = Extract<AgentMemoryItem, { kind: 'entity' }>;
 type AgentMemoryEditFields = Partial<Pick<WorkstreamMemory, 'workstream_status' | 'next_step' | 'needs'>
   & Pick<EntityMemory, 'entity_type' | 'aliases'>>;
 
-export interface AgentSkill {
+interface SkillEvidence {
+  source_layer?: MemoryLayer;
+  evidence_ids?: string[];
+}
+
+export interface AgentSkill extends SkillEvidence {
+  author?: string;
+  layer?: 'procedural';
+  enabled?: boolean;
+  example?: string;
   id: string;
   name: string;
   description: string;
@@ -660,7 +798,7 @@ export interface AgentSkillReviewFile extends Omit<WriteDiffPreview, 'unchanged'
   unreadable?: boolean;
 }
 
-export interface SkillSuggestion {
+export interface SkillSuggestion extends SkillEvidence {
   name: string;
   description: string;
   key: string;
@@ -673,7 +811,23 @@ export interface SkillSuggestion {
   last: number;
 }
 
+export interface SkillVersion extends SkillEvidence {
+  number: number;
+  hash: string;
+  approved_at: number | null;
+  origin: 'user' | 'repetition' | 'corrections';
+  restored_from?: number;
+  description?: string;
+  body?: string;
+  metrics?: { uses: number; successes: number; corrections: number; tokens: number; measured: number };
+}
+
 export interface AgentSkillReview {
+  versions?: SkillVersion[];
+  body?: string;
+  editable?: boolean;
+  warnings?: string[];
+  portable_body?: string;
   skill: AgentSkill;
   hash: string;
   pending: boolean;
@@ -681,6 +835,7 @@ export interface AgentSkillReview {
 }
 
 export interface AgentSkillCreateParams {
+  expected_revision_id?: string;
   name: string;
   description: string;
   body?: string;
@@ -695,7 +850,7 @@ export interface AgentDailyUsage {
   cost_usd: number | null;
 }
 
-type AgentArtifactActionResult = { code?: { html: string; script: string }; saved_id?: string; png_base64?: string; html?: string; pages?: number; sha256?: string; reviewed?: boolean; approval?: AgentApproval; cancelled?: boolean; opened?: boolean; url?: string; design_current?: boolean;
+type AgentArtifactActionResult = { size?: number; summary?: string; markdown?: string; detail?: string; code?: { html: string; script: string }; saved_id?: string; png_base64?: string; html?: string; pages?: number; sha256?: string; reviewed?: boolean; approval?: AgentApproval; cancelled?: boolean; opened?: boolean; url?: string; design_current?: boolean;
   revisions?: { revision: number; parent_revision: number | null; at?: number; provenance?: Record<string, unknown>; files?: { index?: number; name?: string; sha256?: string; bytes?: number; available?: boolean }[] }[];
   tombstoned?: boolean; restored?: number };
 
@@ -705,13 +860,50 @@ function runArtifactAction(action: string, call: () => Promise<AgentArtifactActi
   return action === 'preview' || action === 'embed' ? runArtifactPreviewLimited(call) : call();
 }
 
+export type EmbeddingSettings = {
+  enabled: boolean;
+  provider: 'local' | 'remote';
+  url: string;
+  model: string;
+};
+export type EmbeddingStatus = EmbeddingSettings & { has_key: boolean; environment?: boolean };
+export type EmbeddingKeyAction = 'keep' | 'replace' | 'clear';
+
 type AgentSettings = { keep_awake: boolean; proactive_daily_turns?: number };
+
+type ApprovalOptions = boolean | { temporary?: boolean; reason?: string; message?: MessageEdit; selected?: string[]; remember?: boolean; grantApp?: boolean; channel?: AgentChannel; rule?: AgentDecisionRule };
+
+function approvalOptions(options?: ApprovalOptions) {
+  if (!options || typeof options !== 'object') return options ? { remember: true } : {};
+  return {
+    ...(options.temporary ? { temporary: true } : {}),
+    ...(options.message ? { message: options.message } : {}),
+    ...(options.selected ? { selected: options.selected } : {}),
+    ...(options.remember ? { remember: true } : {}),
+    ...(options.grantApp ? { grant_app: true } : {}),
+    ...(options.channel && options.rule ? { channel: options.channel, rule: options.rule } : {}),
+  };
+}
+
+function denialOptions(rule?: { channel: AgentChannel; rule: AgentDecisionRule }, reason?: string) {
+  return {
+    ...(reason && { reason }),
+    ...(rule ? { channel: rule.channel, rule: rule.rule } : {}),
+  };
+}
+
+function sessionPrivacyOptions(id: string, incognito: boolean, memory_mode?: ChatMemoryMode) {
+  return { id, incognito, ...(memory_mode && { memory_mode }) };
+}
 
 export const agentApi = {
   agentCredentialSave: (session_id: string, secret_name: string, hosts: string[]) =>
     _invoke<{ saved: boolean }>('agent_credentials', { action: 'save', session_id, secret_name, hosts }),
   agentCredentialRevoke: (session_id: string, id: string) =>
     _invoke<Record<string, never>>('agent_credentials', { action: 'revoke', session_id, id }),
+  agentEmbeddingsGet: () => _invoke<EmbeddingStatus>('agent_embeddings_get'),
+  agentEmbeddingsSet: (params: EmbeddingSettings & { key_action: EmbeddingKeyAction }) =>
+    _invoke<EmbeddingStatus>('agent_embeddings_set', params),
   agentSettingsGet: () => _invoke<AgentSettings>('agent_settings_get'),
   agentSettingsSet: (keepAwake: boolean) =>
     _invoke<AgentSettings>('agent_settings_set', { keep_awake: keepAwake }),
@@ -720,8 +912,23 @@ export const agentApi = {
   agentSessionsList: (includeProfileActivity = false) =>
     _invoke<{ sessions: AgentSession[] }>('agent_sessions_list', includeProfileActivity ? { include_profile_activity: true } : undefined),
 
-  agentSessionCreate: (p: { provider: string; model?: string; title?: string; profile_id?: string }) =>
+  agentSessionCreate: (p: {
+    provider: string; model?: string; title?: string; profile_id?: string; memory_mode?: ChatMemoryMode; incognito?: boolean;
+  }) =>
     _invoke<{ session: AgentSession }>('agent_session_create', p),
+
+  agentSessionFork: (session_id: string, message_id: number, edit_revision?: string) =>
+    _invoke<{ session: AgentSession }>('agent_session_fork', { session_id, message_id, edit_revision }),
+
+  agentSideChat: (session_id: string, question: string) =>
+    _invoke<{ answer: string; truncated: boolean }>('agent_side_chat', { session_id, question }),
+
+  agentEditPreview: (session_id: string, message_id: number) =>
+    _invoke<{
+      effects: { name: string; path?: string; status: 'done' | 'submitted' | 'interrupted'; undo?: AgentUndo }[];
+      revision: string;
+      attachments: boolean;
+    }>('agent_edit_preview', { session_id, message_id }),
 
   agentSessionRename: (id: string, title: string) =>
     _invoke<{ session: AgentSession }>('agent_session_rename', { id, title }),
@@ -729,8 +936,8 @@ export const agentApi = {
   agentSessionModelSet: (id: string, provider: string, model: string) =>
     _invoke<{ session: AgentSession }>('agent_session_model_set', { id, provider, model }),
 
-  agentSessionIncognitoSet: (id: string, incognito: boolean) =>
-    _invoke<{ session: AgentSession }>('agent_session_incognito_set', { id, incognito }),
+  agentSessionIncognitoSet: (id: string, incognito: boolean, memory_mode?: ChatMemoryMode) =>
+    _invoke<{ session: AgentSession }>('agent_session_incognito_set', sessionPrivacyOptions(id, incognito, memory_mode)),
 
   agentSessionPermissionsSet: (id: string, permission_mode: AgentPermissionMode) =>
     _invoke<{ session: AgentSession }>('agent_session_permissions_set', { id, permission_mode }),
@@ -783,7 +990,13 @@ export const agentApi = {
 
   agentHandoff: (params: AgentHandoffAction) => _invoke<{ accepted: boolean }>('agent_handoff', params),
 
-  agentInboxList: () => _invoke<{ needs_you: AgentInboxItem[]; suggestions: AgentInboxSuggestion[] }>('agent_inbox_list'),
+  agentInboxList: (includePending = false) => _invoke<{
+    needs_you: AgentInboxItem[];
+    suggestions: AgentInboxSuggestion[];
+    pending?: AgentPendingItem[];
+    incomplete?: boolean;
+    briefs?: AgentProactiveNotice[];
+  }>('agent_inbox_list', includePending ? { include_pending: true } : undefined),
 
   agentSuggestionDismiss: (id: string) =>
     _invoke<{ dismissed: boolean; id: string }>('agent_suggestion_dismiss', { id }),
@@ -796,6 +1009,12 @@ export const agentApi = {
 
   agentWorkspaceSelect: (session_id: string) =>
     _invoke<{ workspace: string | null }>('agent_workspace_set', { session_id, select: true }),
+
+  agentSessionThresholdSet: (id: string, threshold_tokens: number | null) =>
+    _invoke<CompactionThresholds>('agent_session_threshold_set', { id, threshold_tokens }),
+
+  agentCompact: (session_id: string) =>
+    _invoke<{ status: 'applied' | 'queued' | 'not_needed' }>('agent_compact', { session_id }),
 
   agentSummaryResume: (session_id: string) =>
     _invoke<{ resumed: boolean } & Pick<AgentTranscript, 'summary_hold'>>(
@@ -815,6 +1034,9 @@ export const agentApi = {
 
   agentAttach: (kind: 'files' | 'folder', dropped?: { paths?: string[]; data?: { name: string; data: string }[]; session_id?: string; resources?: string[] }) =>
     _invoke<{ attachments: AgentAttachment[] }>('agent_attach', { kind, ...dropped }),
+
+  agentLinkPreview: (url: string) =>
+    _invoke<{ title: string; description: string; image?: string | null }>('agent_link_preview', { url }),
 
   agentFilePreview: (session_id: string, target: AgentFilePreviewTarget, page = 0, sheet = 0) =>
     _invoke<AgentFilePreview>('agent_file_preview', { session_id, page, sheet,
@@ -836,8 +1058,10 @@ export const agentApi = {
     _invoke<{ engine: string | null; available: AgentBrowserEngine[] }>('agent_browser', { action: 'engines' }),
   agentBrowserSetEngine: (engine: string) =>
     _invoke<AgentBrowserState>('agent_browser', { action: 'engine', engine }),
-  agentTurnCancel: (session_id: string) =>
-    _invoke<{ cancelled: boolean }>('agent_turn_cancel', { session_id }),
+  agentTurnCancel: (session_id: string, mode?: 'graceful' | 'hard') =>
+    _invoke<{ cancelled: boolean; stopping?: boolean; mode?: 'graceful' | 'hard'; summary?: string }>(
+      'agent_turn_cancel', { session_id, mode },
+    ),
 
   agentDispatchCancel: (session_id: string, call_id: string) =>
     _invoke<{ cancelled: boolean }>('agent_dispatch_cancel', { session_id, call_id }),
@@ -848,20 +1072,14 @@ export const agentApi = {
   agentFileApprovalCard: (action: 'open' | 'close' | 'focus', view_id: string, approval_id: string, session_id: string) =>
     _invoke<{ opened?: boolean; focused?: boolean }>('agent_file_approval_card', { action, view_id, approval_id, session_id }),
 
-  agentApprove: (approval_id: string, options?: boolean | { remember?: boolean; grantApp?: boolean; channel?: AgentChannel; rule?: AgentDecisionRule }) =>
-    _invoke<{ approval: AgentApproval }>('agent_approve', {
-      approval_id,
-      ...(typeof options === 'object' && options
-        ? {
-          ...(options.remember ? { remember: true } : {}),
-          ...(options.grantApp ? { grant_app: true } : {}),
-          ...(options.channel && options.rule ? { channel: options.channel, rule: options.rule } : {}),
-        }
-        : (options ? { remember: true } : {})),
-    }),
+  agentTemporaryGrants: (session_id: string, revoke?: string) =>
+    _invoke<{ grants: TemporaryGrant[] }>('agent_temporary_grants', { session_id, ...(revoke ? { revoke } : {}) }),
 
-  agentDeny: (approval_id: string, rule?: { channel: AgentChannel; rule: AgentDecisionRule }) =>
-    _invoke<{ approval: AgentApproval }>('agent_deny', { approval_id, ...(rule ? { channel: rule.channel, rule: rule.rule } : {}) }),
+  agentApprove: (approval_id: string, options?: ApprovalOptions) =>
+    _invoke<{ approval: AgentApproval }>('agent_approve', { approval_id, ...approvalOptions(options) }),
+
+  agentDeny: (approval_id: string, rule?: { channel: AgentChannel; rule: AgentDecisionRule }, reason?: string) =>
+    _invoke<{ approval: AgentApproval }>('agent_deny', { approval_id, ...denialOptions(rule, reason) }),
 
   agentEffectUndo: (session_id: string, call_id: string) =>
     _invoke<{ undone: boolean; path: string; call_id: string }>('agent_effect_undo', { session_id, call_id }),
@@ -871,10 +1089,11 @@ export const agentApi = {
       'agent_tasks_list', session_id ? { session_id } : {},
     ),
 
-  agentTasksSave: (p: Pick<AgentTask, 'session_id' | 'kind' | 'content' | 'silent' | 'timezone' | 'trial_id' | 'trigger'> & {
+  agentTasksSave: (p: Pick<AgentTask, 'session_id' | 'kind' | 'content' | 'condition' | 'silent' | 'timezone' | 'trial_id' | 'trigger'> & {
     id?: AgentTask['id'];
     due_at?: string;
     every_minutes?: number | null;
+    cron?: string;
     agent?: string;
     procedure_id?: string;
     procedure_version?: number;
@@ -917,12 +1136,19 @@ export const agentApi = {
   agentCanvasApplyLayers: (params: Record<string, unknown>) =>
     _invoke<CanvasLayersResult>('agent_canvas_apply_layers', params),
 
-  agentArtifactAction: (params: { session_id: string; artifact_id: string; file_index: number; action: 'preview' | 'embed' | 'review' | 'open' | 'open_in_browser' | 'save' | 'print' | 'versions' | 'restore' | 'save_design_adjustments' | 'save_living_ui';
-    panel_id?: string; state_json?: string;
+  agentArtifactAction: (params: { session_id: string; artifact_id: string; file_index: number; action: 'preview' | 'embed' | 'review' | 'open' | 'open_in_browser' | 'save' | 'print' | 'versions' | 'restore' | 'revision_detail' | 'save_markdown' | 'save_design_adjustments' | 'save_living_ui';
+    panel_id?: string; state_json?: string; markdown?: string;
     color_scheme?: 'light' | 'dark';
     adjustments?: Record<string, Record<string, string | number>>;
     request_id?: string; sha256?: string; page?: number; full_size?: boolean; printer_name?: string; copies?: number; pages?: string; duplex?: string; quality?: string; revision?: number }) =>
     runArtifactAction(params.action, () => _invoke<AgentArtifactActionResult>('agent_artifact_action', params)),
+
+  agentDeliverablesList: () => _invoke<{ files: AgentDeliverable[] }>('agent_deliverables_list'),
+  agentDeliverableReveal: (session_id: string, id: string) =>
+    _invoke<{ opened: true }>('agent_deliverable_reveal', { session_id, id }),
+  agentProductivityList: () => _invoke<{ sessions: AgentSessionMetrics[] }>('agent_productivity_list'),
+  agentSessionBudgetSet: (id: string, spend_limit_usd: number | null) =>
+    _invoke<{ ok: true }>('agent_session_budget_set', { id, spend_limit_usd }),
 
   agentFileInfo: (session_id: string, resources: string[]) =>
     _invoke<{ files: AgentFileInfo[] }>('agent_file_info', { session_id, resources }),
@@ -971,12 +1197,19 @@ export const agentApi = {
 
   agentProfileDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_profile_delete', { id }),
 
+  agentMemoryConsolidations: () => _invoke<{ events: Consolidation[] }>('agent_memory_consolidations'),
+  agentMemoryDecide: (id: string, decision: 'accept' | 'dismiss' | 'undo') =>
+    _invoke<{ ok: boolean }>('agent_memory_decide', { id, decision }),
+  agentMemoryConsulted: (session_id: string, message_id: number, edit?: ConsultedEdit) =>
+    _invoke<{ items: ConsultedMemory[] }>('agent_memory_consulted', { session_id, message_id, ...(edit && { edit }) }),
   agentMemoryList: () => _invoke<{ items: AgentMemoryItem[] }>('agent_memory_list'),
+  agentMemoryFeedback: (session_id: string, id?: string, action?: MemoryDecision) =>
+    _invoke<{ cards: MemoryCard[] }>('agent_memory_feedback', { session_id, ...(action && { id, action }) }),
   agentMemoryShare: (id: string, version: number, profile_ids: string[]) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_share', { id, version, profile_ids }),
   agentSkillsList: (includeReviewable = false) =>
     _invoke<{ skills: AgentSkill[]; suggestions?: SkillSuggestion[]; library: string; warnings: string[]; truncated: boolean }>(
-      'agent_skills_list', includeReviewable ? { include_reviewable: true } : undefined),
+      'agent_skills_list', { include_starters: true, include_reviewable: includeReviewable }),
 
   agentSkillDecide: (decision: { key: string; hash: string; action: 'approve' | 'edit' | 'dismiss'; content?: string }) =>
     _invoke<{ approved: boolean }>('agent_skill_decide', decision),
@@ -987,10 +1220,13 @@ export const agentApi = {
   agentSkillReview: (skill_id: string) =>
     _invoke<{ review: AgentSkillReview }>('agent_skill_review', { skill_id }),
 
-  agentSkillApprove: (skill_id: string, hash: string) =>
-    _invoke<{ skill: AgentSkill; approved: boolean }>('agent_skill_approve', { skill_id, hash }),
+  agentPortableSkill: (skill_id: string) =>
+    _invoke<{ review: AgentSkillReview }>('agent_skill_review', { skill_id, portable: true }),
 
-  agentMemoryUpdate: (params: AgentMemoryEditFields & { id: string; action: 'edit' | 'disable' | 'enable' | 'revert' | 'confirm' | 'discard' | 'pin' | 'unpin'; content?: string; date?: string; when?: string; version?: number }) =>
+  agentSkillApprove: (skill_id: string, hash: string, enabled?: boolean) =>
+    _invoke<{ skill: AgentSkill; approved: boolean }>('agent_skill_approve', { skill_id, hash, enabled }),
+
+  agentMemoryUpdate: (params: AgentMemoryEditFields & { session_id?: string; topic?: AgentMemoryBase['memory_type']; id: string; action: 'edit' | 'disable' | 'enable' | 'revert' | 'confirm' | 'discard' | 'pin' | 'unpin'; content?: string; date?: string; when?: string; version?: number }) =>
     _invoke<{ item: AgentMemoryItem }>('agent_memory_update', params),
 
   agentMemoryDelete: (id: string) => _invoke<{ deleted: boolean }>('agent_memory_delete', { id }),

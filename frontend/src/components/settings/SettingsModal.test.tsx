@@ -49,22 +49,21 @@ it('permite cancelar y confirmar el borrado desde Configuración', async () => {
   const trigger = await within(settings).findByRole('button', { name: 'Eliminar Modelo de prueba' });
   trigger.focus();
   fireEvent.click(trigger);
-  const cancel = within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancelar' });
+  const cancel = within(within(settings).getByRole('region', { name: 'Eliminar modelo personalizado' })).getByRole('button', { name: 'Cancelar' });
   expect(cancel).toHaveFocus();
   fireEvent.keyDown(cancel, { key: 'ArrowDown' });
   expect(changeSection).not.toHaveBeenCalled();
   fireEvent.keyDown(cancel, { key: 'Escape' });
-  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Eliminar modelo personalizado' })).not.toBeInTheDocument();
   expect(closeSettings).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
   expect(trigger).toHaveFocus();
   await waitFor(() => expect(screen.queryByTestId('app-dialog-overlay')).not.toBeInTheDocument());
 
   fireEvent.click(trigger);
-  const overlay = screen.getByTestId('app-dialog-overlay');
-  expect(overlay.parentElement).toBe(document.body);
-  expect(overlay).toHaveClass('z-confirmation');
-  fireEvent.click(within(overlay).getByRole('button', { name: 'Eliminar' }));
+  const review = within(settings).getByRole('region', { name: 'Eliminar modelo personalizado' });
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  fireEvent.click(within(review).getByRole('button', { name: 'Eliminar' }));
   await waitFor(() => expect(trigger).not.toBeInTheDocument());
   expect(remove).toHaveBeenCalledExactlyOnceWith(model.id);
 

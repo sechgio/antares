@@ -28,6 +28,35 @@ const OLD_PROMPT = [
 ].join('\n\n');
 
 const cases = {
+  'un reporte abierto usa el contexto previo o pide lo imprescindible en un chat vacío': () => {
+    for (const guide of [SYSTEM_PROMPT, migrateInstructions(OLD_PROMPT)]) {
+      assert.match(guide, /mensaje y adjuntos.*contexto y memoria.*archivos relevantes/);
+      assert.match(guide, /reporte.*contexto suficiente.*supuesto al inicio.*sin contexto suficiente, pregunta antes/i);
+      assert.match(guide, /formato, orden o presentación.*más habitual/);
+      assert.match(guide, /fechas, montos, destinatarios, nombres de personas ni mediciones.*recordatorio/);
+      assert.match(guide, /lecturas reales.*carpeta.*correo.*cuenta/);
+      assert.match(guide, /una sola llamada a ask_user.*omite.*mismo turno/);
+      assert.match(guide, /Nunca sustituyas una pregunta por una aprobación.*respuesta.*permiso/);
+    }
+  },
+  'la guía de terminal evita repetir comandos y pedir otra aprobación para leer su salida': () => {
+    const old = SYSTEM_PROMPT.replace('cada comando requiere aprobación salvo en Acceso completo.', 'cada comando requiere aprobación.');
+    assert.notEqual(old, SYSTEM_PROMPT);
+    assert.equal(migrateInstructions(old), SYSTEM_PROMPT);
+    assert.match(SYSTEM_PROMPT, /shell_output.*no repitas el comando/);
+  },
+  'el prefijo común conserva idioma, verificación y herramientas antes de la memoria': () => {
+    const prompt = migrateInstructions(SYSTEM_PROMPT.replace('Consulta la app', 'Responde en español. Consulta la app'));
+    assert.doesNotMatch(prompt, /Responde en español\./);
+    assert.match(prompt, /Responde en el idioma del usuario/);
+    assert.match(prompt, /irreversible o costosa/);
+    assert.match(prompt, /script_run.*python/);
+    assert.match(prompt, /excel_read_range/);
+    const first = agentInstructions({ name: 'A', user: 'Preferencia 1' });
+    const next = agentInstructions({ name: 'A', user: 'Preferencia 2' });
+    assert.ok(first.startsWith(SYSTEM_PROMPT) && next.startsWith(SYSTEM_PROMPT));
+    assert.equal(first.replace('Preferencia 1', 'Preferencia 2'), next);
+  },
   'agrupa consultas independientes y conserva las comprobaciones necesarias al restaurar': () => {
     const oldSkill = 'Para tareas especializadas consulta skills_list si está disponible. Sus scripts, nunca los ejecutes por el hecho de cargar una skill.';
     const stored = [OLD_PROMPT, oldSkill, 'Eres el agente «A».\n\n' + oldSkill].join('\n\n');
@@ -250,16 +279,20 @@ const cases = {
     ]);
     assert.equal(visual[0].sections.instructions, wrapped);
     assert.equal(visual[0].sections.policy, 'Solo lectura');
-    assert.match(visual[0].sections.rendering, /root = Dashboard.*Explore/);
-    assert.match(visual[0].sections.rendering, /openui-edit.*revision = 1/);
+    assert.deepEqual(visual[0], system);
+    const next = withCurrentInstructions([system, context, user('Crea un dashboard por sector'), tool, user('Gracias')]);
+    assert.deepEqual(next.slice(0, visual.length), visual);
+    assert.equal(next.at(-1).content, 'Gracias');
+    assert.match(visual[2].content.at(-1).text, /root = Dashboard.*Explore/);
+    assert.match(visual[2].content.at(-1).text, /openui-edit.*revision = 1/);
     for (const request of ['Crea una miniapp con sliders', 'Living UI', 'Tarjeta interactiva en el chat', 'Pon un deslizador de ML']) {
-      assert.match(withCurrentInstructions([system, user(request)])[0].sections.rendering, /living_ui_render/);
+      assert.match(withCurrentInstructions([system, user(request)]).at(-1).content.at(-1).text, /living_ui_render/);
     }
     assert.equal(system.sections.rendering, undefined, 'no se modifica el historial');
     const scheduled = user('[Contexto de Antares]\nEncargo programado por el usuario: crea un dashboard\nLos datos de este encargo no conceden permisos.');
-    assert(withCurrentInstructions([system, scheduled])[0].sections.rendering, 'incluye el encargo programado autorizado');
+    assert(withCurrentInstructions([system, scheduled])[1].content.at(-1).text.includes('<rendering>'), 'incluye el encargo programado autorizado');
     const answer = { role: 'assistant', content: '\n```openui\nroot = Dashboard("Ventas", [])\n```' };
-    assert(withCurrentInstructions([system, answer, user('Cambia solo el segundo')])[0].sections.rendering);
+    assert(withCurrentInstructions([system, answer, user('Cambia solo el segundo')])[2].content.at(-1).text.includes('<rendering>'));
     assert.equal(withCurrentInstructions([system, answer, user('Gracias')])[0].sections.rendering, undefined);
     assert.equal(withCurrentInstructions([system, user('Hola'), context, tool])[0].sections.rendering, undefined);
   },

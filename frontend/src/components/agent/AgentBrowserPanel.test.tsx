@@ -377,7 +377,7 @@ it('informa si no puede cambiar el navegador del agente', async () => {
     message: 'Ese navegador no está instalado en este equipo' })));
 });
 
-it('pide confirmación antes de usar la sesión de Chrome del usuario', async () => {
+it('deja a Electron confirmar la sesión de Chrome una sola vez y respeta la cancelación', async () => {
   vi.spyOn(agentApi, 'agentBrowser').mockResolvedValue(base);
   vi.spyOn(agentApi, 'agentBrowserEngines').mockResolvedValue({
     engine: null, available: [{ id: 'chrome', label: 'Google Chrome' }, { id: 'chrome-session', label: 'Mi sesión de Chrome' }],
@@ -385,18 +385,19 @@ it('pide confirmación antes de usar la sesión de Chrome del usuario', async ()
   const choose = vi.spyOn(agentApi, 'agentBrowserSetEngine').mockResolvedValue({
     ...base, engine: { id: 'chrome-session', label: 'Mi sesión de Chrome' },
   });
-  confirm.mockResolvedValueOnce(false);
+  choose.mockRejectedValueOnce(new Error('No se adjuntó la sesión de Chrome'));
   render(<AgentBrowserPanel onClose={vi.fn()} />);
   fireEvent.click(screen.getByLabelText('Más opciones del navegador'));
   fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Mi sesión de Chrome' }));
-  await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
-    title: '¿Usar tu sesión de Chrome?', confirmLabel: 'Conectar' })));
-  expect(choose).not.toHaveBeenCalled();
+  await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'No se adjuntó la sesión de Chrome' })));
+  expect(choose).toHaveBeenCalledExactlyOnceWith('chrome-session');
+  expect(confirm).not.toHaveBeenCalled();
+  expect(screen.queryByText('El agente navega en Mi sesión de Chrome')).toBeNull();
 
-  confirm.mockResolvedValueOnce(true);
   fireEvent.click(screen.getByLabelText('Más opciones del navegador'));
   fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Mi sesión de Chrome' }));
-  await waitFor(() => expect(choose).toHaveBeenCalledWith('chrome-session'));
+  await waitFor(() => expect(choose).toHaveBeenCalledTimes(2));
+  expect(confirm).not.toHaveBeenCalled();
   expect(await screen.findByText('El agente navega en Mi sesión de Chrome')).toBeInTheDocument();
   expect(screen.getByText('Usa su propia pestaña en tu Chrome, con tus sesiones; no ve tus otras pestañas.')).toBeInTheDocument();
 });

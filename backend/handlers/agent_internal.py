@@ -18,17 +18,23 @@ from backend.core.agent import (
     computer_jobs,
     design_project,
     documents,
+    draft_revisions,
     drafts,
     file_preview,
     leases,
+    memory_embeddings,
+    memory_index,
     resource_grants,
+    skill_edits,
     skill_suggestions,
     skills,
+    starter_skills,
 )
 from backend.core.agent import memory as _memory_store
 from backend.core.agent import modules as _agent_modules
 from backend.core.agent import subagent as _subagent
 from backend.core.agent.cancel import RunCancelled, _CancelEvent
+from backend.core.agent.undo import UndoJournal
 from backend.core.computer_use import driver as _computer_driver
 from backend.core.exceptions import NotFoundError, ValidationError
 from backend.core.integrations import ai_providers as _ai_providers
@@ -214,6 +220,16 @@ def _usage_list(_params: JsonObject) -> JsonObject:
     return {"rows": _store().usage.recent(date.today())}
 
 
+def _skill_resources(library: Path, params: JsonObject, resources: list[JsonObject], artifact_context: JsonObject) -> None:
+    if "expected_revision_id" in params:
+        target, _, _, diff = skill_edits.prepare(library, params)
+        resources.append(resource_grants.revision(str(target)))
+        artifact_context["write_diff"] = diff
+    else:
+        target = skills.create_target(params.get("name"), library)
+        resources.append({"path": str(target), "exists": False})
+
+
 def _intent(session_id: str, method: str, params: JsonObject, context: JsonObject | None = None) -> JsonObject:
     try:
         artifact_context: JsonObject = {}
@@ -221,8 +237,7 @@ def _intent(session_id: str, method: str, params: JsonObject, context: JsonObjec
         resources = _agent.read_resources(method, params, store.grants_for(session_id), store.drafts_dir(session_id))
         resources = [{**record, **resource_grants.revision(str(record["path"]))} for record in resources]
         if method == "skill_create":
-            target = skills.create_target(params.get("name"), store.base_dir / "skills")
-            resources.append({"path": str(target), "exists": False})
+            _skill_resources(store.base_dir / "skills", params, resources, artifact_context)
         if method == "drafts_save":
             root = store.drafts_dir(session_id)
             source = drafts.inside(root, str(root / str(params.get("name") or "")))
@@ -364,6 +379,8 @@ def _file_info(params: JsonObject) -> JsonObject:
     resources = params["resources"]
     if not isinstance(resources, list) or len(resources) > _FILE_INFO_LIMIT or not all(isinstance(v, str) and v for v in resources):
         raise ValidationError(f"Indica hasta {_FILE_INFO_LIMIT} rutas de archivo")
+    registered = {Path(file["path"]): (item["id"], file.get("sha256", "")) for item in store.artifacts_for(session_id)
+                  for file in item.get("files", []) if file.get("path")}
     files: list[JsonObject] = []
     for value in resources:
         try:
@@ -371,10 +388,12 @@ def _file_info(params: JsonObject) -> JsonObject:
             stat = target.stat()
             if not target.is_file():
                 raise ValueError(value)
-            files.append({"resource": value, "exists": True, "name": target.name, "size": stat.st_size,
-                          "mtime_ms": stat.st_mtime_ns // 1_000_000})
         except (ValueError, OSError):
             files.append({"resource": value, "exists": False})
+            continue
+        files.append({"resource": value, "exists": True, "name": target.name, "size": stat.st_size,
+                      "mtime_ms": stat.st_mtime_ns // 1_000_000,
+                      **draft_revisions.metadata(store, session_id, target, registered)})
     return {"files": files}
 
 
@@ -447,10 +466,15 @@ def _mentions(params: JsonObject) -> JsonObject:
 @with_locale
 @validate_params("session_id")
 def _grants_revoke(params: JsonObject) -> JsonObject:
-    path = params.get("path")
+    if "temporary_key" in params:
+        return {"revoked": _store().revoke_temporary(str(params["session_id"]), str(params["temporary_key"]))}
+    return _revoke_resource_grants(str(params["session_id"]), params.get("path"))
+
+
+def _revoke_resource_grants(session_id: str, path: object) -> JsonObject:
     if isinstance(path, str) and path:
-        return {"revoked": _store().revoke_grant(str(params["session_id"]), path)}
-    return {"revoked": _store().revoke_grants(str(params["session_id"]))}
+        return {"revoked": _store().revoke_grant(session_id, path)}
+    return {"revoked": _store().revoke_grants(session_id)}
 
 
 @with_locale
@@ -514,11 +538,24 @@ def _approval_ensure(params: JsonObject) -> JsonObject:
     store = _store()
     snapshot = _intent(session_id, method, call_params, params.get("context"))
     intent = _agent.fingerprint(method, snapshot)
+    batch = []
+    if method in {"fs_write", "fs_edit"} and not params.get("manual_only"):
+        parent = Path(snapshot["resources"][0]["path"]).parent
+        for item in (params.get("batch") or [])[:49]:
+            try:
+                other = _intent(session_id, method, item["arguments"])
+            except ValidationError:
+                break
+            if Path(other["resources"][0]["path"]).parent != parent:
+                break
+            batch.append({"call_id": item["id"], "params": other["params"], "resources": other["resources"],
+                          "fingerprint": _agent.fingerprint(method, other)})
     try:
         approval = store.ensure_approval(
             session_id, {"id": call_id, "name": method, "params": snapshot["params"], "fingerprint": intent,
                          "channel": str(params.get("channel") or "")[:24] or None,
-                         "manual_only": params.get("manual_only") is True,
+                         "manual_only": params.get("manual_only") is True, "batch": batch,
+                         "rule_label": params.get("rule_label"), "temporary_eligible": params.get("temporary_eligible"),
                          "context": snapshot["context"], "resources": snapshot["resources"]},
             replaces=str(params["replaces"]) if method == "mail_send" and params.get("replaces") else None,
         )
@@ -530,7 +567,9 @@ def _approval_ensure(params: JsonObject) -> JsonObject:
         approval = _apply_app_grant(store, session_id, params, approval)
     if approval.get("status") == "pending":
         approval = _guard_decision(store, approval, method, snapshot["params"]) or approval
-    return {"approval": approval, **leases.approval_metadata(method, snapshot)}
+    active = any(g["scope"] == _agent.temporary_scope(approval) and g["method"] == method
+                 for g in store.temporary_grants(session_id))
+    return {"approval": approval, "temporary_active": active, **leases.approval_metadata(method, snapshot)}
 
 
 def _apply_app_grant(
@@ -585,14 +624,7 @@ def _approval_status(params: JsonObject) -> JsonObject:
     return {"approval": _store().get_approval(str(params["approval_id"]))}
 
 
-@with_locale
-@validate_params("approval_id", "approve")
-def _approval_decide(params: JsonObject) -> JsonObject:
-    approval_id = str(params["approval_id"])
-    source = str(params.get("source") or "manual")[:16]
-    approval = _store().decide_approval(approval_id, bool(params["approve"]), source)
-    if approval is None:
-        raise _approval_error(_store().get_approval(approval_id))
+def _grant_approved_app(params: JsonObject, approval: JsonObject) -> None:
     if (params.get("grant_app") is True or params.get("remember") is True) and approval.get("status") == "approved" \
             and str(approval.get("method") or "").startswith(_APP_SCOPED_PREFIXES):
         app = str(((approval.get("context") or {}).get("computer") or {}).get("app") or "")
@@ -600,6 +632,27 @@ def _approval_decide(params: JsonObject) -> JsonObject:
             _store().add_grants(str(approval["session_id"]), [
                 {"kind": "computer_app", "app": app, "key": f"app:{os.path.normcase(app)}"},
             ])
+
+
+@with_locale
+@validate_params("approval_id", "approve")
+def _approval_decide(params: JsonObject) -> JsonObject:
+    approval_id = str(params["approval_id"])
+    source = str(params.get("source") or "manual")[:16]
+    revision = None
+    if params.get("revision"):
+        current = _store().get_approval(approval_id)
+        if not current or current["method"] not in {"mail_send", "slack_post"}:
+            raise ValidationError("Solo puedes editar un mensaje pendiente")
+        changed = params["revision"]
+        revision = _intent(current["session_id"], current["method"], changed["params"], changed["context"])
+    approval = _store().decide_approval(approval_id, bool(params["approve"]), source,
+                                        reason=str(params.get("reason") or "").strip()[:1000],
+                                        temporary=params.get("temporary") is True, selected=params.get("selected"),
+                                        revision=revision)
+    if approval is None:
+        raise _approval_error(_store().get_approval(approval_id))
+    _grant_approved_app(params, approval)
     return {"approval": approval}
 
 
@@ -613,13 +666,20 @@ def _approvals_pending(params: JsonObject) -> JsonObject:
             verdict = _guard_verdict(str(approval.get("method")), command_params)
             if verdict is not None and verdict["decision"] != "approve":
                 approval.update(risk=verdict["risk"], risk_reason=verdict["reason"])
-    return {"approvals": approvals}
+    return {"approvals": approvals, "temporary_grants": _store().temporary_grants(str(params["session_id"]))}
 
 
 @with_locale
 @validate_params("session_id")
 def _approvals_deny_session(params: JsonObject) -> JsonObject:
     return {"denied": _store().deny_pending_approvals(str(params["session_id"]))}
+
+
+def _dispatch_profile(context: object) -> JsonObject | None:
+    candidate = context.get("subagent") if isinstance(context, dict) else None
+    if not isinstance(candidate, dict) or not str(candidate.get("name") or "").strip():
+        return None
+    return candidate
 
 
 def _dispatch_error(message: str) -> JsonObject:
@@ -629,7 +689,7 @@ def _dispatch_error(message: str) -> JsonObject:
 def _execution_status(name: str, result: str) -> str:
     if not _agent.result_failed(result):
         return "submitted" if name == "artifact_print" else "succeeded"
-    if name.startswith("desktop_") and json.loads(result).get("uncertain") is True:
+    if json.loads(result).get("uncertain") is True:
         return "uncertain"
     return "failed"
 
@@ -663,11 +723,9 @@ def _dispatch(params: JsonObject) -> JsonObject:
             return _dispatch_error(f"Herramienta no disponible para el agente: {name}")
     subagent_profile: JsonObject | None = None
     if name == _subagent.TOOL_NAME:
-        context = params.get("context")
-        candidate = context.get("subagent") if isinstance(context, dict) else None
-        if not isinstance(candidate, dict) or not str(candidate.get("name") or "").strip():
+        subagent_profile = _dispatch_profile(params.get("context"))
+        if subagent_profile is None:
             return _dispatch_error("El agente indicado no está disponible para delegar")
-        subagent_profile = candidate
     approval_id = params.get("approval_id")
     if gated and not isinstance(approval_id, str):
         return _dispatch_error("La herramienta requiere una aprobación aprobada para esta llamada")
@@ -697,7 +755,10 @@ def _dispatch(params: JsonObject) -> JsonObject:
     else:
         _release(leased)
     if outcome == "rejected":
-        return _dispatch_error(str(record["error"]))
+        response = _dispatch_error(str(record["error"]))
+        if record.get("changed") and name in {"fs_write", "fs_edit"}:
+            response["approval_changed"] = True
+        return response
     if outcome == "conflict":
         return {**_dispatch_error("El identificador de la llamada ya se usó con otra intención en esta conversación"),
                 "dispatch": record}
@@ -733,6 +794,7 @@ def _dispatch(params: JsonObject) -> JsonObject:
                 result = _agent.get_agent_runner()._execute(
                     {"id": call_id, "name": name, "params": call_params, "session_id": session_id, "op_id": op_id,
                      "approved_context": intent["context"], "profile_id": intent["context"].get("profile_id"),
+                     "skill_ids": intent["context"].get("skill_ids"),
                      "profile_skills": intent["context"].get("profile_skills"),
                      **({"subagent": subagent_profile} if subagent_profile else {})},
                     token,
@@ -762,6 +824,7 @@ def _dispatch(params: JsonObject) -> JsonObject:
             for lock in reversed(acquired):
                 lock.release()
         store.dispatch_finish(session_id, call_id, op_id, status, leases.redact(str(result)))
+        token.finish_step()
         _record_outcome(session_id, name, status)
         with _inflight_lock:
             _inflight.pop(op_id, None)
@@ -787,10 +850,18 @@ def _dispatch_result(params: JsonObject) -> JsonObject:
     return response
 
 
-def _undo_summary(record: JsonObject) -> JsonObject | None:
+def _undo_summary(record: JsonObject, check: bool = False) -> JsonObject | None:
     raw = record.get("undo")
     if not isinstance(raw, dict):
         return None
+    return _undo_availability(raw, check)
+
+
+def _undo_availability(raw: JsonObject, check: bool) -> JsonObject:
+    if check and raw.get("available") and not raw.get("undone_at"):
+        reason = UndoJournal.unavailable_reason(raw)
+        if reason:
+            return {"available": False, "reason": reason}
     return {key: raw[key] for key in ("available", "kind", "reason", "undone_at") if key in raw}
 
 
@@ -805,21 +876,25 @@ def _recovered(record: JsonObject) -> bool:
     return isinstance(data, dict) and data.get("recovered") is True
 
 
+def _effect_receipt(record: JsonObject, check: bool) -> JsonObject:
+    source = record.get("approval_source")
+    return {
+        "call_id": record.get("call_id"),
+        "method": record.get("method"),
+        "channel": record.get("channel"),
+        "approval_source": None if source == "none" else source,
+        "status": record.get("status"),
+        "recovered": _recovered(record),
+        "undo": _undo_summary(record, check),
+    }
+
+
 @with_locale
 @validate_params("session_id")
 def _effects(params: JsonObject) -> JsonObject:
-    receipts = []
-    for record in _store().dispatches_for(str(params["session_id"])):
-        receipts.append({
-            "call_id": record.get("call_id"),
-            "method": record.get("method"),
-            "channel": record.get("channel"),
-            "approval_source": None if record.get("approval_source") == "none" else record.get("approval_source"),
-            "status": record.get("status"),
-            "recovered": _recovered(record),
-            "undo": _undo_summary(record),
-        })
-    return {"dispatches": receipts}
+    check = set(params.get("check_undo") or [])
+    records = _store().dispatches_for(str(params["session_id"]))
+    return {"dispatches": [_effect_receipt(record, record.get("call_id") in check) for record in records]}
 
 
 @with_locale
@@ -920,12 +995,21 @@ def _workspace_path(session_id: str) -> str | None:
 @validate_params("session_id")
 def _artifacts(params: JsonObject) -> JsonObject:
     session_id = str(params["session_id"])
+    if params.get("include_outputs") is True:
+        from backend.core.agent.deliverables import inventory
+
+        return {"deliverables": inventory(_store(), session_id)}
+    return _session_artifacts(session_id)
+
+
+def _session_artifacts(session_id: str) -> JsonObject:
     files = [{"path": str(record["path"]), "folder": record.get("mode") == "folder"}
              for record in _store().grants_for(session_id).values() if record.get("kind") != "computer_app"]
     return {"artifacts": _store().artifacts_for(session_id),
             "questions": _store().questions_for(session_id),
             "panels": _store().panels_for(session_id),
             "context": {"files": sorted(files, key=lambda f: f["path"]), "accounts": _store().accounts_for(session_id),
+                        **({"temporary_grants": grants} if (grants := _store().temporary_grants(session_id)) else {}),
                         "workspace": _workspace_path(session_id),
                         "design_project": design_project.project_title(session_id)}}
 
@@ -949,6 +1033,29 @@ def _memory_templates(memory: _memory_store.MemoryStore, params: JsonObject) -> 
     return None
 
 
+def _memory_access(params: JsonObject) -> tuple[str | None, str | None]:
+    profile_id = params.get("profile_id")
+    if profile_id is not None and (not isinstance(profile_id, str) or not profile_id or len(profile_id) > 120):
+        raise ValidationError("El perfil de memoria no es válido")
+    memory_scope = params.get("memory_scope")
+    if memory_scope is not None and memory_scope not in ("shared-read", "own", "none"):
+        raise ValidationError("El alcance de memoria no es válido")
+    return profile_id, memory_scope
+
+
+def _session_memory_options(params: JsonObject) -> tuple[bool | None, bool, str | None]:
+    incognito = params.get("incognito")
+    if incognito is not None and not isinstance(incognito, bool):
+        raise ValidationError("El modo incógnito debe ser verdadero o falso")
+    private_memory = params.get("private_memory", True)
+    if not isinstance(private_memory, bool):
+        raise ValidationError("private_memory debe ser verdadero o falso")
+    session_mode = params.get("session_mode")
+    if session_mode not in (None, "own", "read-only", "none"):
+        raise ValidationError("El alcance de memoria de la conversación no es válido")
+    return incognito, private_memory, session_mode
+
+
 @with_locale
 @validate_params("session_id", "text")
 def _memory_context(params: JsonObject) -> JsonObject:
@@ -958,22 +1065,19 @@ def _memory_context(params: JsonObject) -> JsonObject:
     memory = _memory()
     raw_accounts = params.get("accounts")
     accounts = {str(k): str(v) for k, v in raw_accounts.items() if v} if isinstance(raw_accounts, dict) else {}
-    profile_id = params.get("profile_id")
-    if profile_id is not None and (not isinstance(profile_id, str) or not profile_id or len(profile_id) > 120):
-        raise ValidationError("El perfil de memoria no es válido")
-    memory_scope = params.get("memory_scope")
-    if memory_scope is not None and memory_scope not in ("shared-read", "own", "none"):
-        raise ValidationError("El alcance de memoria no es válido")
-    incognito = params.get("incognito")
-    if incognito is not None and not isinstance(incognito, bool):
-        raise ValidationError("El modo incógnito debe ser verdadero o falso")
-    private_memory = params.get("private_memory", True)
-    if not isinstance(private_memory, bool):
-        raise ValidationError("private_memory debe ser verdadero o falso")
+    profile_id, memory_scope = _memory_access(params)
+    incognito, private_memory, session_mode = _session_memory_options(params)
     links = _active_skills(profile_id, memory_scope, incognito, private_memory, tools)
+    feedback = params.get("feedback")
+    if feedback and feedback.get("scope") == "format" and not incognito and memory_scope != "none" and private_memory:
+        from backend.core.agent.memory_feedback import delivery_change
+        feedback = {**feedback, **delivery_change(_store().artifacts_for(params["session_id"]), feedback)}
     result = memory.context(str(params["session_id"]), str(params["text"]), versions, _memory_templates(memory, params),
                             accounts, profile_id, memory_scope, incognito, private_memory, params.get("work_session_ids"),
-                            linked={(s["procedure"], s["version"]) for s in links if s["procedure"]})
+                            linked={(s["procedure"], s["version"]) for s in links if s["procedure"]}, feedback=feedback,
+                            session_mode=session_mode)
+    if not incognito and private_memory and memory_scope != "none" and memory_embeddings.configuration()["enabled"]:
+        result["semantic_search"] = True
     if links:
         result["skill_links"] = links
     return result
@@ -987,6 +1091,16 @@ def _active_skills(profile_id: str | None, scope: str | None, incognito: bool | 
                for t in tools):
         return []
     return skill_suggestions.links(_store().base_dir / "skills", profile_id)
+
+
+@with_locale
+@validate_params("session_id")
+def _memory_feedback(params: JsonObject) -> JsonObject:
+    try:
+        return _memory().feedback(params["session_id"], params.get("id", ""), params.get("action", ""),
+                                  profile_id=params.get("profile_id"))
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
 
 
 @with_locale
@@ -1011,6 +1125,15 @@ def _memory_promote(params: JsonObject) -> JsonObject:
         return _memory().promote(str(params["session_id"]), list(params["items"]))
     except ValueError as err:
         raise ValidationError(str(err)) from err
+
+
+@with_locale
+@validate_params("session_id", "query", "session_ids", "limit")
+def _memory_episodes(params: JsonObject) -> JsonObject:
+    profile, scope = _memory_access(params)
+    return {"episodes": _memory().episodes(str(params["session_id"]), str(params["query"]),
+                                          set(params["session_ids"]), profile, scope, int(params["limit"]),
+                                          params.get("matched_sessions"))}
 
 
 @with_locale
@@ -1042,13 +1165,31 @@ def _memory_capture_input(params: JsonObject) -> JsonObject:
     return _memory().capture_input(str(params["session_id"]), params.get("memory_scope"))
 
 
+def _capture_facts(params: JsonObject) -> JsonObject:
+    return _memory().capture(str(params["session_id"]), params.get("memory_scope"),
+                             list(params.get("facts") or []), list(params.get("preferences") or []),
+                             int(params["up_to_ts"]))
+
+
+def _capture_reflection(params: JsonObject) -> JsonObject:
+    from backend.core.agent.memory_reflections import record
+
+    profile, scope = _memory_access(params)
+    if not isinstance(params["reflection"], dict):
+        raise ValueError("Reflexión inválida")
+    turn = {**params["reflection"], "profile_id": profile, "private": scope == "none"}
+    result = record(_store(), str(params["session_id"]), turn)
+    return {"saved": int(result == "saved"), "rejected": int(result == "rejected"),
+            "deduplicated": int(result == "deduplicated")}
+
+
 @with_locale
 @validate_params("session_id", "up_to_ts")
 def _memory_capture(params: JsonObject) -> JsonObject:
     try:
-        return _memory().capture(str(params["session_id"]), params.get("memory_scope"),
-                                 list(params.get("facts") or []), list(params.get("preferences") or []),
-                                 int(params["up_to_ts"]))
+        if "reflection" in params:
+            return _capture_reflection(params)
+        return _capture_facts(params)
     except ValueError as err:
         raise ValidationError(str(err)) from err
 
@@ -1072,16 +1213,42 @@ def _memory_consolidate(params: JsonObject) -> JsonObject:
 
 @with_locale
 def _memory_list(params: JsonObject) -> JsonObject:
-    return {"items": _memory().items()}
+    return {"items": _memory().history_items()}
+
+
+@with_locale
+def _memory_consolidations(params: JsonObject) -> JsonObject:
+    try:
+        return {"events": _memory_store.memory_review.history(_memory())}
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
+
+
+@with_locale
+@validate_params("id", "decision")
+def _memory_decide(params: JsonObject) -> JsonObject:
+    try:
+        _memory_store.memory_review.decide(_memory(), str(params["id"]), str(params["decision"]))
+        return {"ok": True}
+    except ValueError as err:
+        raise ValidationError(str(err)) from err
+
+
+def _skill_catalog(store: _agent.AgentStore, library: Path, manage: bool) -> JsonObject:
+    if manage:
+        return {**skills.management_catalog(library, store.all_grants()), "suggestions": skill_suggestions.pending(library)}
+    return skills.library_catalog(library)
 
 
 @with_locale
 def _skills_list(params: JsonObject) -> JsonObject:
     store = _store()
     library = store.base_dir / "skills"
-    if params.get("include_reviewable") is True:
-        return {**skills.management_catalog(library, store.all_grants()), "suggestions": skill_suggestions.pending(library)}
-    return skills.library_catalog(library)
+    manage = params.get("include_reviewable") is True
+    result = _skill_catalog(store, library, manage)
+    if params.get("include_starters") is True:
+        result["skills"].extend(starter_skills.catalog(library, manage=manage))
+    return result
 
 
 @with_locale
@@ -1089,7 +1256,8 @@ def _skills_list(params: JsonObject) -> JsonObject:
 def _skill_review(params: JsonObject) -> JsonObject:
     store = _store()
     try:
-        return {"review": skills.review_detail(params["skill_id"], store.all_grants(), store.base_dir / "skills")}
+        return {"review": skills.review_detail(params["skill_id"], store.all_grants(), store.base_dir / "skills",
+                                               portable=params.get("portable") is True)}
     except ValueError as err:
         raise ValidationError(str(err)) from err
 
@@ -1113,14 +1281,26 @@ def _skill_decide(params: JsonObject) -> JsonObject:
         raise ValidationError(str(err)) from err
 
 
+def _approve_skill_source(store: _agent.AgentStore, params: JsonObject) -> JsonObject:
+    if "enabled" in params:
+        return starter_skills.toggle(store.base_dir / "skills", params["skill_id"], params["hash"], params["enabled"])
+    return skills.approve(params["skill_id"], params["hash"], store.all_grants(), store.base_dir / "skills")
+
+
 @with_locale
 @validate_params("skill_id", "hash")
 def _skill_approve(params: JsonObject) -> JsonObject:
     store = _store()
     try:
-        return skills.approve(params["skill_id"], params["hash"], store.all_grants(), store.base_dir / "skills")
+        return _approve_skill_source(store, params)
     except ValueError as err:
         raise ValidationError(str(err)) from err
+
+
+def _save_skill(library: Path, params: JsonObject) -> JsonObject:
+    if "expected_revision_id" in params:
+        return skill_edits.save(library, {**params, "content": params.get("body", "")})
+    return skills.create(library, params["name"], params["description"], params.get("body") or "")
 
 
 @with_locale
@@ -1128,7 +1308,9 @@ def _skill_approve(params: JsonObject) -> JsonObject:
 def _skill_create(params: JsonObject) -> JsonObject:
     library = _store().base_dir / "skills"
     try:
-        return {"skill": skills.create(library, params["name"], params["description"], params.get("body") or "")}
+        return {"skill": _save_skill(library, params)}
+    except skill_edits.RevisionConflict as err:
+        raise ValidationError(str(err), details={"status": 409, "reason": "revision_conflict"}) from err
     except ValueError as err:
         raise ValidationError(str(err)) from err
 
@@ -1152,7 +1334,8 @@ def _skill_resolve(params: JsonObject) -> JsonObject:
 @validate_params("id", "action")
 def _memory_update(params: JsonObject) -> JsonObject:
     try:
-        return {"item": _memory().update(str(params["id"]), params)}
+        mem = _memory()
+        return {"item": mem.history_view(mem.update(str(params["id"]), params))}
     except ValueError as err:
         raise ValidationError(str(err)) from err
 
@@ -1161,7 +1344,8 @@ def _memory_update(params: JsonObject) -> JsonObject:
 @validate_params("id", "version", "profile_ids")
 def _memory_share(params: JsonObject) -> JsonObject:
     try:
-        return {"item": _memory().share(str(params["id"]), params["version"], params["profile_ids"])}
+        mem = _memory()
+        return {"item": mem.history_view(mem.share(str(params["id"]), params["version"], params["profile_ids"]))}
     except ValueError as err:
         raise ValidationError(str(err)) from err
 
@@ -1259,8 +1443,30 @@ def _dispatch_cancel(params: JsonObject) -> JsonObject:
         token = _inflight.get(str(record.get("op_id"))) if record else None
     if token is None:
         return {"cancelled": False}
-    token.cancel()
-    return {"cancelled": True}
+    mode = params.get("mode", "hard")
+    token.cancel(mode)
+    return {"cancelled": True, "stopping": True, "mode": mode}
+
+
+@validate_params("query", "texts")
+def _memory_similarity(params: JsonObject) -> JsonObject:
+    try:
+        return {"scores": memory_index.session_similarity(params["query"], params["texts"])}
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as err:
+        logger.warning("No se pudo calcular la similitud de chats (%s)", type(err).__name__)
+        raise ValidationError("Proveedor de búsqueda semántica no disponible") from None
+
+
+def _embeddings_get(params: JsonObject) -> JsonObject:
+    return memory_embeddings.public_settings()
+
+
+@validate_params("enabled", "provider", "url", "model")
+def _embeddings_set(params: JsonObject) -> JsonObject:
+    try:
+        return memory_embeddings.save(params)
+    except (OSError, ValueError) as err:
+        raise ValidationError(str(err)) from err
 
 
 @validate_params("secret_name", "hosts", "parent")
@@ -1304,6 +1510,9 @@ def _lease(params: JsonObject) -> JsonObject:
 
 
 HANDLERS = {
+    "agent_internal_memory_similarity": _memory_similarity,
+    "agent_embeddings_get": _embeddings_get,
+    "agent_internal_embeddings_set": _embeddings_set,
     "agent_internal_credential_save": _credential_save,
     "agent_internal_lease": _lease,
     "agent_internal_tools": _tools,
@@ -1348,10 +1557,12 @@ HANDLERS = {
     "agent_internal_panel_prepare_delivery": _panel_prepare_delivery,
     "agent_internal_panel_complete_delivery": _panel_complete_delivery,
     "agent_internal_memory_context": _memory_context,
+    "agent_internal_memory_feedback": _memory_feedback,
     "agent_internal_memory_consulted": _memory_consulted,
     "agent_internal_memory_revision": _memory_revision,
     "agent_internal_memory_promote": _memory_promote,
     "agent_internal_memory_flush": _memory_flush,
+    "agent_internal_memory_episodes": _memory_episodes,
     "agent_internal_memory_capture_input": _memory_capture_input,
     "agent_internal_memory_capture": _memory_capture,
     "agent_internal_memory_dream_input": _memory_dream_input,
@@ -1359,6 +1570,8 @@ HANDLERS = {
     "agent_internal_grant_remove": _grant_remove,
     "agent_internal_workspace_set": _workspace_set,
     "agent_memory_list": _memory_list,
+    "agent_memory_consolidations": _memory_consolidations,
+    "agent_memory_decide": _memory_decide,
     "agent_skills_list": _skills_list,
     "agent_skill_create": _skill_create,
     "agent_skill_review": _skill_review,

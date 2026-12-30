@@ -9,6 +9,19 @@ import { FilePreviewContext } from './filePreviewContext';
 import { MentionablesContext } from './agentMentions';
 import { LivingHost } from './LivingUiCard';
 
+it('advierte del secreto en el chat y oculta su valor', () => {
+  const { container, rerender } = render(<MessageRow msg={{ role: 'user', ts: 1, content: 'Guarda mi contraseña 1234' }} />);
+  expect(screen.getByRole('alert')).toHaveTextContent('Quedó en el historial del chat');
+  expect(container.textContent).not.toContain('1234');
+  rerender(<MessageRow msg={{ role: 'user', ts: 2, content: '¿Cómo cambio mi contraseña?' }} />);
+  expect(screen.queryByRole('alert')).toBeNull();
+  rerender(<MessageRow msg={{ role: 'user', ts: 3, content: 'Referencia 1234567890123' }} />);
+  expect(screen.queryByRole('alert')).toBeNull();
+  rerender(<MessageRow msg={{ role: 'user', ts: 4, content: 'Mi tarjeta 1234567890123' }} />);
+  expect(screen.getByRole('alert')).toBeVisible();
+  expect(container.textContent).not.toContain('1234567890123');
+});
+
 it('conserva los archivos junto al mensaje y abre su vista previa sin mostrar rutas internas', () => {
   const preview = vi.fn();
   const { container, rerender } = render(<FilePreviewContext.Provider value={preview}><MessageRow msg={{
@@ -71,6 +84,7 @@ it('muestra el borrador guardado en la vista Normal', () => {
     id: 'draft', name: 'mail_draft', channel: 'mensajes', params: {}, gated: false, status: 'done',
     result: JSON.stringify({ mail_draft: reviewedMail }),
   }] }]} />);
+  expect(screen.getByText(/No se envió el correo/)).toBeVisible();
   const preview = screen.getByRole('region', { name: 'Borrador de correo' });
   expect(within(preview).getByText(reviewedMail.to[0])).toBeVisible();
   expect(within(preview).getByText(reviewedMail.body)).toBeVisible();
@@ -84,15 +98,20 @@ it('muestra los datos exactos del envío y permite aprobar solo esa revisión', 
     params: { draft_id: reviewedMail.draft_id }, status: 'pending', created_at: 1, decided_at: null,
     channel: 'mensajes', context: { mail_draft: reviewedMail },
   }} />);
-  expect(screen.getByText(reviewedMail.cc[0])).toBeVisible();
-  expect(screen.getByText(reviewedMail.bcc[0])).toBeVisible();
-  expect(screen.getByText(reviewedMail.subject)).toBeVisible();
-  expect(screen.getByText(reviewedMail.body)).toBeVisible();
+  expect(screen.getByLabelText('Cc')).toHaveValue(reviewedMail.cc[0]);
+  expect(screen.getByLabelText('Cco')).toHaveValue(reviewedMail.bcc[0]);
+  expect(screen.getByLabelText('Asunto')).toHaveValue(reviewedMail.subject);
+  expect(screen.getByLabelText('Cuerpo')).toHaveValue(reviewedMail.body);
+  fireEvent.click(screen.getByLabelText('Ver detalles de la acción'));
   expect(screen.getByText(reviewedMail.sha256)).toBeVisible();
   expect(screen.getByText(reviewedMail.attachments[0].sha256)).toBeVisible();
   expect(screen.queryByRole('button', { name: /Permitir siempre/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Permitir envío' }));
-  expect(onDecide).toHaveBeenCalledExactlyOnceWith('review', true);
+  expect(onDecide).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Cuerpo'), { target: { value: 'Editado' } });
+  const send = screen.getByRole('button', { name: 'Enviar' });
+  fireEvent.click(send);
+  fireEvent.click(send);
+  expect(onDecide).toHaveBeenCalledExactlyOnceWith('review', true, { message: expect.objectContaining({ body: 'Editado' }) });
 });
 
 it('muestra el descubrimiento y la lectura de skills en la traza', () => {
@@ -182,6 +201,16 @@ it('identifica la búsqueda de conversaciones en español y muestra su resultado
   expect(screen.getByText(/Carta número 42/)).toBeInTheDocument();
 });
 
+it('identifica la ruta firmada y el encargo antes de crear un webhook', () => {
+  render(<ApprovalCard busy={false} onDecide={vi.fn()} approval={{
+    id: 'w', session_id: 'session', call_id: 'call', method: 'task_schedule', manual_only: true,
+    params: { action: 'create', content: 'Revisar pedidos', trigger: { type: 'webhook', path: '/pedidos' } },
+    status: 'pending', created_at: 1, decided_at: null,
+  }} />);
+  expect(screen.getByText('Webhook local firmado con HMAC · /pedidos')).toBeVisible();
+  expect(screen.getByText('Encargo · Revisar pedidos')).toBeVisible();
+});
+
 it('muestra cuenta y recursos revisados antes de una decisión explícita', () => {
   const decide = vi.fn();
   render(<ApprovalCard busy={false} onDecide={decide} approval={{
@@ -197,7 +226,7 @@ it('muestra cuenta y recursos revisados antes de una decisión explícita', () =
   expect(screen.getByText('Rango: CONFIG!A1')).toBeInTheDocument();
   expect(screen.getByText('Archivo: C:\\trabajos\\informe.pdf')).toBeInTheDocument();
   expect(decide).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Permitir esta acción' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Revisar y confirmar' }));
   expect(decide).toHaveBeenCalledWith('approval', true);
 });
 
@@ -461,6 +490,21 @@ it('pinta los avisos del sistema aparte sin quitar la respuesta ni mezclarse con
   if (work.role !== 'assistant') throw new Error('turno inesperado');
   render(<AssistantTurn messages={work.messages} />);
   expect(screen.getByText('Todo correcto.')).toBeVisible();
+});
+
+it('omite el aviso de detención y conserva el texto del chat y los demás avisos', () => {
+  const stop = '⏹ Turno detenido por el usuario. Una herramienta ya iniciada puede seguir ejecutándose; comprueba su resultado antes de repetirla.';
+  const pending = 'El paso manual del navegador quedó pendiente de verificación.';
+  const turns = groupTurns([
+    { role: 'user', content: stop, ts: 1 },
+    { role: 'assistant', content: stop, ts: 2 },
+    { role: 'assistant', content: stop, notice: true, ts: 3 },
+    { role: 'user', content: 'Sigue', ts: 4 },
+    { role: 'assistant', content: 'Error al leer el archivo', notice: true, ts: 5 },
+    { role: 'assistant', content: `${stop} ${pending}`, notice: true, ts: 6 },
+  ]);
+  expect(turns.map((turn) => turn.role === 'user' ? turn.message.content : turn.messages.map((m) => m.content)))
+    .toEqual([stop, [stop], 'Sigue', ['Error al leer el archivo'], [pending]]);
 });
 
 it('coloca cada resultado en el turno que lo produjo y no repite el mismo archivo', () => {
@@ -803,7 +847,7 @@ it('explica el archivo, destino y alcance de permitir o rechazar una acción', (
   expect(screen.getByText('Guardar resumen.pdf')).toBeInTheDocument();
   expect(screen.getByText('Destino: C:\\Informes')).toBeInTheDocument();
   expect(screen.getByText('Nombre de salida: resumen.pdf')).toBeInTheDocument();
-  expect(screen.getByText(/Permitir autoriza solo esta acción/)).toBeInTheDocument();
+  expect(screen.getByText(/Confirma la acción en la parte inferior de Antares/)).toBeInTheDocument();
   expect(screen.getByText(/Rechazar la omite e informa al agente/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Rechazar esta acción' }));
   expect(decide).toHaveBeenCalledExactlyOnceWith('a1', false);
@@ -823,7 +867,7 @@ it.each([
   expect(screen.queryByText('Solo esta acción')).not.toBeInTheDocument();
   const toggle = screen.getByRole('switch', { name: 'Permitir siempre en tienda.miejemplo.pe' });
   if (remember) fireEvent.click(toggle);
-  fireEvent.click(screen.getByRole('button', { name: 'Permitir esta acción' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Revisar y confirmar' }));
   expect(decide).toHaveBeenCalledExactlyOnceWith('a2', true, { remember });
 });
 
@@ -844,6 +888,14 @@ it('no ofrece permitir siempre en un dominio bloqueado ni fuera del navegador', 
   expect(decide).not.toHaveBeenCalled();
 });
 
+it('identifica el script de solo lectura cuando el modo exige confirmación', () => {
+  render(<ApprovalCard busy={false} onDecide={vi.fn()} approval={{
+    id: 'a1', session_id: 's', call_id: 'c', method: 'script_run',
+    params: { language: 'python', script: '1 + 1' }, status: 'pending', created_at: 1, decided_at: null,
+  }} />);
+  expect(screen.getByText('Ejecutar un script de solo lectura')).toBeVisible();
+});
+
 it.each(['metodo_desconocido', 'constructor'])('no inventa un efecto para %s ni decide al mostrarlo', (method) => {
   const decide = vi.fn();
   const approval = { id: 'a1', session_id: 's', call_id: 'c', method,
@@ -854,7 +906,7 @@ it.each(['metodo_desconocido', 'constructor'])('no inventa un efecto para %s ni 
   fireEvent.click(screen.getByLabelText('Ver detalles de la acción'));
   expect(screen.getByText(method, { selector: 'code' })).toBeVisible();
   rerender(<ApprovalCard busy onDecide={decide} approval={approval} />);
-  expect(screen.getByRole('button', { name: 'Permitir esta acción' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Revisar y confirmar' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Rechazar esta acción' })).toBeDisabled();
   expect(decide).not.toHaveBeenCalled();
 });
@@ -953,7 +1005,7 @@ it('muestra el análisis de riesgo del comando sin cambiar la aprobación humana
     risk_reason: 'Lectura pura en todas las partes: git status, git diff',
   }} />);
   expect(screen.getByText('Riesgo bajo · Lectura pura en todas las partes: git status, git diff')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Permitir esta acción' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Revisar comando de PowerShell' })).toBeEnabled();
   rerender(<ApprovalCard busy={false} onDecide={vi.fn()} approval={{
     ...base, params: { command: 'git status && rm -rf build' }, risk: 'high',
     risk_reason: 'El comando escribe, instala o modifica el sistema',
@@ -964,7 +1016,7 @@ it('muestra el análisis de riesgo del comando sin cambiar la aprobación humana
     security_review: { verdict: 'caution', reason: 'puede modificar archivos fuera del proyecto' },
   }} />);
   expect(screen.getByText('Revisor de seguridad · puede modificar archivos fuera del proyecto')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Permitir esta acción' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Revisar comando de PowerShell' })).toBeEnabled();
 });
 
 it('muestra las instrucciones completas al aprobar la creación de una skill', () => {
@@ -1079,7 +1131,7 @@ it('pregunta por la acción concreta y permite rechazarla o aprobarla', () => {
   expect(decide).toHaveBeenCalledWith('a1', false);
   rerender(<ApprovalCard busy onDecide={decide} approval={{ ...approval, method: 'metodo_desconocido' }} />);
   expect(screen.getByRole('group', { name: 'Confirmación de acción' })).toHaveTextContent('Acción sin descripción disponible');
-  expect(screen.getByRole('button', { name: 'Permitir esta acción' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Revisar y confirmar' })).toBeDisabled();
 });
 
 it('mantiene las acciones del turno fuera del contenido y no las ofrece durante streaming', async () => {
@@ -1256,6 +1308,7 @@ it('limita el estado y solo envía la instantánea que el usuario confirmó', as
     fireEvent.click(screen.getByText('Enviar al agente'));
     update('otra');
     expect(send).not.toHaveBeenCalled();
+    expect(screen.getByRole('region', { name: 'Enviar estado al agente' })).toBeVisible();
     fireEvent.click(screen.getByText('Confirmar envío'));
     expect(send).toHaveBeenCalledExactlyOnceWith('s1', expect.stringContaining('\\u0040bot:1\\u003c/tool_output>'));
     await screen.findByText('Estado enviado.');

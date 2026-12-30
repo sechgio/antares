@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import html
 import json
 import uuid
 from typing import TYPE_CHECKING
@@ -22,6 +23,7 @@ TOOL_SPECS: list[JsonObject] = [{
     "name": "page_create", "module": "documents", "gated": False,
     "description": (
         "Crea una página interactiva como borrador de esta conversación, con tarjeta para abrirla. "
+        "Para documentos editables usa markdown en lugar de html y script. "
         "html contiene marcado/estilos y script JavaScript con addEventListener; no hay red, imports, Node ni bridge. "
         "AntaresPage.data contiene data; AntaresPage.rows/columns contienen TODAS las filas/columnas de spreadsheet_path "
         "(Excel/CSV autorizado), no la muestra de file_read. Calcula indicadores, gráficos y tabla desde las mismas filas filtradas. "
@@ -37,13 +39,15 @@ TOOL_SPECS: list[JsonObject] = [{
     ),
     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
         "title": {"type": "string", "minLength": 1, "maxLength": 160},
+        "markdown": {"type": "string", "maxLength": 80000},
+        "summary": {"type": "string", "maxLength": 220, "description": "Una línea con el resultado de la página"},
         "html": {"type": "string", "minLength": 1, "maxLength": 500000},
         "script": {"type": "string", "maxLength": 500000},
         "data": {"type": "object"},
         "spreadsheet_path": {"type": "string"},
         "artifact_id": {"type": "string"},
         "expected_revision": {"type": "string"},
-    }, "required": ["title", "html", "script"]},
+    }, "required": ["title"]},
 }, {
     "name": "living_ui_render", "module": "documents", "gated": False,
     "description": (
@@ -109,7 +113,12 @@ def save_design_adjustments(store: AgentStore, session_id: str, params: JsonObje
     return {"sha256": result["artifact"]["template_revision"]}
 
 
-def create(params: JsonObject, store: AgentStore, session_id: str, *, living: bool = False) -> JsonObject:
+def _page_input(params: JsonObject, living: bool) -> JsonObject:
+    if "markdown" in params:
+        body = params["markdown"]
+        if living or not isinstance(body, str) or not body.strip() or len(body) > 80000:
+            raise ValueError("El documento necesita Markdown de hasta 80 000 caracteres")
+        params = dict(params, html=f'<pre style="white-space:pre-wrap">{html.escape(body)}</pre>', script="")
     for key, limit in (("title", 160), ("html", 500000), ("script", 500000)):
         value = params.get(key)
         if not isinstance(value, str) or len(value) > limit or (key != "script" and not value.strip()):
@@ -118,6 +127,11 @@ def create(params: JsonObject, store: AgentStore, session_id: str, *, living: bo
         raise ValueError("Los datos de la página deben ser un objeto JSON")
     if living:
         _validate_card(params)
+    return params
+
+
+def create(params: JsonObject, store: AgentStore, session_id: str, *, living: bool = False) -> JsonObject:
+    params = _page_input(params, living)
     existing = None
     if params.get("artifact_id") is not None:
         existing = next((item for item in store.artifacts_for(session_id)
@@ -155,6 +169,10 @@ def create(params: JsonObject, store: AgentStore, session_id: str, *, living: bo
     payload = {"version": 1, "title": params["title"].strip(), "html": params["html"],
                "script": params["script"], "data": params.get("data", previous.get("data", {})),
                "rows": rows, "columns": columns}
+    if "markdown" in params:
+        payload["markdown"] = params["markdown"]
+    if isinstance(params.get("summary"), str):
+        payload["summary"] = " ".join(params["summary"].split())[:220]
     if living:
         payload["living_ui"] = _card_options(params, payload)
     return _write(payload, store, session_id, existing)
@@ -187,7 +205,7 @@ def open_card_or_page(store: AgentStore, session_id: str, params: JsonObject, pa
         page = living_state(store, session_id, params, page, file["sha256"])
         if params["action"] == "save_living_ui":
             return save_snapshot(store, session_id, page)
-    return artifact_response(page, file["name"], file["sha256"], current=True)
+    return {**artifact_response(page, file["name"], file["sha256"], current=True), "size": file.get("size")}
 
 
 def living_state(store: AgentStore, session_id: str, params: JsonObject, page: JsonObject, digest: str) -> JsonObject:

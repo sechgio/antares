@@ -20,6 +20,19 @@ def test_system_prompt_exige_comprobar_el_efecto_real_y_aplica_el_estilo():
         assert rule in prompt
 
 
+def test_subagent_uses_parent_language_for_an_assignment_written_in_spanish(tmp_path, monkeypatch):
+    store, session = _session(tmp_path)
+
+    def respond(provider, model, messages, system=None, **kwargs):
+        assert "resultado y los avances: inglés" in system
+        return {"text": "Three templates are available.", "calls": []}
+
+    monkeypatch.setattr(agent_chat, "chat", respond)
+    runner = agent.AgentRunner(store, lambda name: None)
+    result = runner._execute(_call(session, subagent=_profile(response_language="en")), None)
+    assert json.loads(result)["text"] == "Three templates are available."
+
+
 def test_system_prompt_comparte_identity_pero_no_user():
     prompt = subagent.system_prompt(
         "Investigador", "Consulta el catálogo y resume.", identity="# Identidad\n- Nombre: Antares"
@@ -149,6 +162,39 @@ def test_resolver_rol_exige_worker_opt_in():
         subagent.resolve_role("explorer", "worker")
     with pytest.raises(ValueError, match="Rol de subagente no válido"):
         subagent.normalize_role("admin")
+
+
+def test_encargo_estructurado_exige_objetivo_y_criterio_y_conserva_restricciones():
+    assignment = {"objective": "Contrastar ventas", "inputs": ["enero.csv"],
+                  "constraints": ["No escribir"], "done_when": "Suma verificada"}
+    task = subagent.normalize_tasks(_profile(), {"assignment": assignment})[0]["task"]
+    assert "Contrastar ventas" in task and "enero.csv" in task
+    assert "No escribir" in task and "Suma verificada" in task
+    assert subagent.normalize_tasks(_profile(), {"tasks": [{"assignment": assignment}]})[0]["task"] == task
+    with pytest.raises(ValueError, match="done_when"):
+        subagent.normalize_tasks(_profile(), {"assignment": {**assignment, "done_when": ""}})
+    with pytest.raises(ValueError, match="constraints"):
+        subagent.normalize_tasks(_profile(), {"assignment": {**assignment, "constraints": "texto"}})
+
+
+def test_recibo_parcial_distingue_lecturas_errores_y_efectos_inciertos_sin_modificar_schema(monkeypatch):
+    replies = [
+        {"calls": [{"name": name} for name in ("read", "missing", "write")]},
+        {"text": '{"total": 3}'},
+    ]
+    monkeypatch.setattr(agent_chat, "chat", lambda *args, **kwargs: replies.pop(0))
+    results = {"read": '{"total": 3}', "missing": '{"error": "Sin conexión"}',
+               "write": '{"error": "Tiempo agotado", "mutation_state": "unknown"}'}
+    receipt = subagent.run(
+        provider="test", model="test", agent=_profile(), task="Analizar",
+        tools=[{"name": name} for name in results], execute=lambda name, args: results[name],
+        output_schema={"type": "object", "required": ["total"], "properties": {"total": {"type": "number"}},
+                       "additionalProperties": False},
+    )
+    assert receipt["output"] == {"total": 3} and receipt["schema_valid"]
+    assert receipt["completed"] == ["read"]
+    assert receipt["failed"] == ["missing"]
+    assert receipt["unverified"] == ["write"]
 
 
 def test_agrupa_encargos_y_aplica_el_rol_del_perfil():

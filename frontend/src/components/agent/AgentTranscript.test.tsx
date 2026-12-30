@@ -1,13 +1,9 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { AgentArtifact, AgentMessage } from '../../api/agentApi';
-import { ToastProvider } from '../../hooks/useToast';
-import { AgentTranscript } from './AgentTranscript';
-import { groupTurns, placeArtifacts, placePanels } from './AgentTimeline';
-import { useConversationAttention } from './useConversationAttention';
+import { Transcript } from './AgentTranscript.fixture';
 
 const { artifactListRenders } = vi.hoisted(() => ({ artifactListRenders: vi.fn() }));
 vi.mock('./ArtifactCard', () => ({
@@ -19,96 +15,41 @@ vi.mock('./ArtifactCard', () => ({
 vi.mock('./AgentProactive', () => ({ AgentChatIdeas: () => null }));
 vi.mock('./AgentFileCards', () => ({ default: () => null }));
 
-type TranscriptState = ComponentProps<typeof AgentTranscript>['transcript'];
+it.each([
+  ['exito', 'Éxito'], ['fallo', 'Fallo'], ['requiere_accion', 'Requiere acción'],
+] as const)('muestra el resultado %s y su resumen en el turno', (outcome, label) => {
+  render(<Transcript messages={[
+    { id: 1, role: 'user', content: 'Edita la hoja', ts: 1 },
+    { id: 2, role: 'assistant', content: 'Respuesta', ts: 2, outcome, summary: 'Revisión de B2' },
+  ]} />);
+  expect(screen.getByText(label)).toBeVisible();
+  expect(screen.getByText('Revisión de B2')).toBeVisible();
+  expect(screen.getByText('Archivos')).toBeVisible();
+  expect(screen.getByText('Verificación')).toBeVisible();
+  expect(screen.getByText('Siguiente paso')).toBeVisible();
+});
 
-const noop = () => {};
-const asyncNoop = async () => {};
-const identity = { seed: 'antares-agent', name: 'Agente' };
-const profiles: ComponentProps<typeof AgentTranscript>['profiles'] = [];
-const accepted = {};
-const listRef = { current: null };
-const artifacts: AgentArtifact[] = [
-  {
-    id: 'informe',
-    family: 'informe',
-    template_id: 'tpl',
-    template_revision: '1',
-    files: [{ name: 'informe.pdf', sha256: '0'.repeat(64), pages: 1, mime: 'application/pdf', size: 10 }],
-  },
-];
+it('muestra la respuesta sin la tarjeta genérica de verificación pendiente', () => {
+  render(<Transcript messages={[
+    { id: 1, role: 'user', content: 'Compara estas opciones', ts: 1 },
+    { id: 2, role: 'assistant', content: 'Estas son las alternativas.', ts: 2, outcome: 'requiere_accion',
+      summary: 'Falta comprobar el resultado en el destino solicitado.' },
+  ]} />);
+  expect(screen.getByText('Estas son las alternativas.')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Resultado de la tarea' })).toBeNull();
+  expect(screen.queryByText('Guardar fallo para pruebas')).toBeNull();
+});
 
-function transcriptFor(messages: AgentMessage[]): TranscriptState {
-  const turns = groupTurns(messages);
-  return {
-    earlier: null,
-    before: null,
-    historySearchOpen: false,
-    artifactShelfOpen: false,
-    credentialsOpen: false,
-    historyBusy: false,
-    loadingMessages: false,
-    changingSession: false,
-    messages,
-    turns,
-    artifacts,
-    turnArtifacts: placeArtifacts(turns, artifacts),
-    turnPanels: placePanels(turns, []),
-    unplacedPanelReplies: [],
-    messagesSessionId: 's1',
-    transcriptView: 'normal',
-    compactTranscript: true,
-    questionTurn: null,
-    questions: [],
-    reloadVisibleMessages: noop,
-    attention: null,
-    handoffs: [],
-    historyTarget: null,
-    running: true,
-    messagesStale: false,
-    pending: [],
-    context: null,
-    showJump: false,
-    announcement: null,
-    listRef,
-    onListScroll: noop,
-    jumpToEnd: noop,
-  } as unknown as TranscriptState;
-}
-
-function Transcript({ messages, sessionId = 's1', working = false }: { messages: AgentMessage[]; sessionId?: string; working?: boolean }) {
-  const { attention, announcement } = useConversationAttention({
-    sessionId, messages, running: working, changingSession: false, messagesStale: false,
-    pending: [], questions: [], compactTranscript: true, openPanel: undefined,
-  });
-  return (
-    <ToastProvider>
-      <AgentTranscript
-        transcript={{ ...transcriptFor(messages), messagesSessionId: sessionId, attention, announcement }}
-        admitting={false}
-        session={null}
-        sessionId={sessionId}
-        showHero={false}
-        agentIdentity={identity}
-        readyProviders={[]}
-        onConfigureProvider={undefined}
-        sessions={[]}
-        selectSession={noop}
-        undoEffect={asyncNoop}
-        respondPanelStable={asyncNoop}
-        deciding={null}
-        decide={asyncNoop}
-        decideWithRule={asyncNoop}
-        activeProfile={null}
-        onOpenModule={noop}
-        profiles={profiles}
-        acceptedProposals={accepted}
-        onReviewProfile={noop}
-        onOpenProfile={asyncNoop}
-        decisions={null}
-      />
-    </ToastProvider>
-  );
-}
+it('conserva el resultado al ocultar el aviso de detención', () => {
+  const stop = '⏹ Turno detenido por el usuario. Una herramienta ya iniciada puede seguir ejecutándose; comprueba su resultado antes de repetirla.';
+  render(<Transcript messages={[
+    { id: 1, role: 'user', content: 'Edita la hoja', ts: 1 },
+    { id: 2, role: 'assistant', content: stop, ts: 2, notice: true, outcome: 'requiere_accion', summary: 'Revisa B2' },
+  ]} />);
+  expect(screen.getByText('Requiere acción')).toBeVisible();
+  expect(screen.getByText('Revisa B2')).toBeVisible();
+  expect(screen.queryByText(stop)).not.toBeInTheDocument();
+});
 
 it('la respuesta terminada ofrece copia desde el chat', () => {
   render(<Transcript messages={[
@@ -294,6 +235,16 @@ it('actualiza una sola línea de progreso durante varias llamadas y la retira al
   expect(screen.getByText('Ya revisé los datos. Ahora preparo el informe.')).toBeVisible();
 });
 
+it('muestra el ahorro de contexto en el historial sin controles de respuesta', () => {
+  const content = 'Contexto compactado · ≈ 24000 → 3500 tokens';
+  render(<Transcript messages={[{
+    id: 5, role: 'assistant', notice: true, content, ts: 6,
+    compaction: { tokens_before: 24000, tokens_after: 3500, duration_ms: 2700 },
+  }]} />);
+  expect(screen.getByText(content)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Opciones de la respuesta' })).not.toBeInTheDocument();
+});
+
 it('muestra la compactación de emergencia como aviso desplegable sin controles de respuesta', () => {
   const content = '⚠ Contexto compactado con un resumen de emergencia — al alcanzar el umbral del contexto. Puede faltar detalle.';
   render(<Transcript messages={[{ id: 4, role: 'assistant', notice: true, content, ts: 5 }]} />);
@@ -434,6 +385,47 @@ it('marca con un separador lo que llegó desde la última visita y no lo mueve c
     { id: 5, role: 'user', content: 'Gracias', ts: 5 }, { id: 6, role: 'assistant', content: 'De nada', ts: 6 }]} />);
   expect(screen.getAllByRole('separator', { name: 'Nuevos mensajes' })).toHaveLength(1);
   expect(JSON.parse(localStorage.getItem('antares.agent.seen') ?? '{}').s9).toBe(6);
+});
+
+it('conserva el avance al recargar y muestra las herramientas y la duración solo en Detallado', () => {
+  const request: AgentMessage = { id: 1, role: 'user', content: 'Verifica el Excel', ts: 1000 };
+  const read = (id: string, status: 'failed' | 'done') => ({
+    id, name: 'fs_read', status, params: { path: 'entradas.csv' }, gated: false,
+  });
+  const first: AgentMessage = { id: 2, role: 'assistant', ts: 2000, content: '',
+    tool_calls: [read('a', 'failed'), read('b', 'done')] };
+  const milestone: AgentMessage = { id: 3, role: 'assistant', ts: 4000, content: 'Parcial · 5 filas verificadas.',
+    tool_calls: [read('c', 'done')] };
+  const correction: AgentMessage = { id: 4, role: 'user', content: 'Mejor en CSV', ts: 13000 };
+  const plan: AgentMessage = { id: 5, role: 'assistant', ts: 14000, content: 'Parcial · CSV generado.', tool_calls: [
+    { id: 'plan', name: 'task_plan', status: 'done', gated: false, params: {}, result: JSON.stringify({ plan: {
+      steps: [{ title: 'Revisar los datos', status: 'done' }, { title: 'Crear el CSV', status: 'in_progress' }],
+    } }) }, read('d', 'done'),
+  ] };
+  const messages = [request, first, milestone, correction, plan];
+  const view = render(<Transcript working messages={messages} />);
+  expect(view.container.querySelector('.agent-working-row')).toHaveTextContent('Paso 2 de 2 · Crear el CSV');
+  expect(screen.getByText(milestone.content)).toBeVisible();
+  expect(screen.queryByText(/Trabajó durante/)).toBeNull();
+  view.unmount();
+  const reloaded = render(<Transcript working messages={messages} />);
+  expect(reloaded.container.querySelector('.agent-working-row')).toHaveTextContent('Paso 2 de 2 · Crear el CSV');
+  const final: AgentMessage = { id: 6, role: 'assistant', content: 'Archivo verificado.', ts: 52000, outcome: 'exito' };
+  const history = [...messages, final];
+  reloaded.rerender(<Transcript messages={history} />);
+  expect(screen.getByText('Archivo verificado.')).toBeVisible();
+  expect(screen.queryByText(plan.content)).toBeNull();
+  expect(screen.queryByText(/Trabajó durante/)).toBeNull();
+  expect(screen.queryByText('Reintentado')).toBeNull();
+  reloaded.rerender(<Transcript messages={history} view="verbose" />);
+  expect(screen.getByText(/· 12 s$/)).toBeVisible();
+  expect(screen.getByText(/· 39 s$/)).toBeVisible();
+  expect(screen.getByText('Reintentado')).toBeVisible();
+  expect(screen.getAllByText('entradas.csv')).toHaveLength(4);
+  expect(screen.getByText(plan.content)).toBeVisible();
+  reloaded.rerender(<Transcript messages={history} />);
+  expect(screen.queryByText(/Trabajó durante|entradas.csv|Reintentado/)).toBeNull();
+  expect(screen.getByText('Archivo verificado.')).toBeVisible();
 });
 
 it('la primera visita a una conversación no muestra separador', () => {

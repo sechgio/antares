@@ -28,6 +28,61 @@ def test_valid_draft():
     assert drafts.validate(TEXT)["name"] == "cierre-mensual"
 
 
+def test_restore_first_approval_keeps_evidence_and_creates_a_new_version(tmp_path):
+    from backend.core.agent import skill_edits
+
+    library = tmp_path / "skills"
+    trace = {**evidence(), "runs": ["chat:s1:2", "chat:s1:4"]}
+    first = drafts.propose(library, trace, TEXT)
+    skill = drafts.decide(library, first["key"], first["hash"], "approve")["skill"]
+    skill_id = skill["id"]
+    signals = {**trace, "corrections": ["c1", "c2"]}
+    with pytest.raises(ValueError, match="Errores conocidos"):
+        drafts.propose(library, signals, TEXT.replace("los importes", "las filas"))
+    second = drafts.propose(library, signals, TEXT.replace("pedir el detalle", "indicar la fecha"))
+    drafts.decide(library, second["key"], second["hash"], "approve")
+
+    def versions():
+        return skills.review_detail(skill_id, {}, library)["versions"]
+
+    old, new = versions()
+    assert old["origin"] == "repetition" and old["approved_at"] > 0
+    assert new["origin"] == "corrections" and new["evidence_ids"][-2:] == ["c1", "c2"]
+    restore = {"name": skill["name"], "description": old["description"], "content": old["body"],
+               "expected_revision_id": new["hash"]}
+    skill_edits.save(library, restore)
+    assert (library / skill["name"] / "SKILL.md").read_bytes() == TEXT.encode()
+    rows = versions()
+    assert [row["number"] for row in rows] == [1, 2, 3]
+    assert rows[2]["hash"] == old["hash"] and rows[2]["restored_from"] == 1
+    assert rows[2]["evidence_ids"] == old["evidence_ids"] == drafts.links(library, "p")[0]["evidence_ids"]
+    assert rows[2]["origin"] == "user" and "indicar la fecha" in rows[1]["body"]
+    page = skills.run("skills_read", {"skill_id": skill_id}, {}, tmp_path, library)
+    assert page["approval_number"] == 3 and page["revision_id"] == old["hash"]
+    assert "versions" not in skills.review_detail(skill_id, {}, library, portable=True)
+    with pytest.raises(skill_edits.RevisionConflict):
+        skill_edits.save(library, restore)
+
+
+def test_revision_of_a_manual_skill_is_bound_to_the_approved_version(tmp_path):
+    import hashlib
+
+    library = tmp_path / "skills"
+    skill = skills.create(library, "cierre-mensual", "Revisa", "Comprueba los importes.")
+    page = skills.run("skills_read", {"skill_id": skill["id"]}, {}, tmp_path, library)
+    key = hashlib.sha256(f"p:{skill['id']}:1:{page['revision_id']}".encode()).hexdigest()
+    trace = {**evidence(), "corrections": ["c1", "c2"], "runs": ["usage:s1:4"]}
+    with pytest.raises(ValueError, match="cambió"):
+        drafts.propose(library, trace, TEXT)
+    draft = drafts.propose(library, {**trace, "key": key}, TEXT)
+    assert draft["verified"] == 0 and "Comprueba los importes." in draft["diff"]
+    assert skills.review_detail(skill["id"], {}, library)["body"] == "Comprueba los importes.\n"
+    drafts.decide(library, key, draft["hash"], "approve")
+    versions = skills.review_detail(skill["id"], {}, library)["versions"]
+    assert [v["origin"] for v in versions] == ["user", "corrections"]
+    assert versions[1]["evidence_ids"][-2:] == ["c1", "c2"]
+
+
 def test_draft_and_edits_reject_credentials_before_publication(tmp_path):
     library = tmp_path / "skills"
     row = drafts.propose(library, evidence(), TEXT)
@@ -63,6 +118,18 @@ def evidence():
     return {"key": "a" * 64, "version": 1, "profile": "p", "procedure": "abc",
             "sessions": ["s1", "s2", "s3"], "runs": ["r1", "r2", "r3"], "frequency": 3,
             "last": 1000, "baseline": 500}
+
+
+def test_chat_suggestion_repeats_do_not_bypass_review_or_reopen_dismissed(tmp_path):
+    library = tmp_path / "skills"
+    trace = {**evidence(), "runs": ["chat:s1:2", "chat:s1:4"], "sessions": ["s1"], "frequency": 2}
+    row = drafts.propose(library, trace, TEXT)
+    assert drafts.propose(library, trace, TEXT) == {"skipped": True}
+    assert not library.exists()
+    drafts.decide(library, row["key"], row["hash"], "dismiss")
+    assert drafts.propose(library, trace, TEXT) == {"skipped": True}
+    assert not drafts.pending(library)
+    assert not library.exists()
 
 
 def test_review_without_publishing_and_update(tmp_path):
@@ -156,6 +223,7 @@ def test_verified_process_becomes_skill_in_fourth_session(tmp_path, monkeypatch,
     for sid in ("s1", "s2", "s3"):
         before = context(sid)
         assert proc["id"] in before["items"]
+        memory.run("memory_search", {"kind": "procedure", "query": "mensual"}, store, sid, profile_id="p")
     dream = HANDLERS["agent_internal_memory_dream_input"]({"profile_id": "p", "days": 7})
     assert dream["procedures"][0]["applied"] == ["s1", "s2", "s3"]
     payload = {"evidence": {**evidence(), "procedure": proc["id"], "version": proc["version"]}, "content": TEXT}
@@ -170,6 +238,10 @@ def test_verified_process_becomes_skill_in_fourth_session(tmp_path, monkeypatch,
     assert result["withdrawn"] == before["withdrawn"]
     assert proc["id"] not in result["items"]
     assert result["skill_links"][0]["id"] == approved["skill"]["id"]
+    reviewed = HANDLERS["agent_skill_review"]({"skill_id": approved["skill"]["id"]})["review"]
+    for skill in (approved["skill"], result["skill_links"][0], reviewed["skill"]):
+        assert skill["layer"] == skill["source_layer"] == "procedural"
+        assert skill["evidence_ids"] == [proc["id"], *evidence()["runs"]]
     restricted = context("s5", can_read=False)
     assert proc["id"] in restricted["items"]
     assert not restricted.get("skill_links")
@@ -200,3 +272,15 @@ def test_future_format_never_replaced(tmp_path):
     with pytest.raises(ValueError, match="incompatible"):
         drafts.propose(library, evidence(), TEXT)
     assert json.loads(file.read_text())["items"] == {"new": 1}
+
+
+def test_recommended_result_preserves_legacy_and_learning_link(tmp_path):
+    library = tmp_path / "skills"
+    row = drafts.propose(library, evidence(), TEXT + "## Resultado\nSecciones: Total | Fuentes\n")
+    skill = drafts.decide(library, row["key"], row["hash"], "approve")["skill"]
+    page = skills.run("skills_read", {"skill_id": skill["id"]}, {}, tmp_path, library)
+    body = page["content"].split("---\n", 2)[2].replace("Total |", "Saldo |")
+    skills.run("skill_create", {"name": skill["name"], "description": skill["description"],
+                               "expected_revision_id": page["revision_id"], "content": body}, {}, tmp_path, library)
+    assert "Saldo |" in drafts.links(library, "p", include_content=True)[0]["content"]
+    assert drafts.validate(TEXT)["name"] == skill["name"]

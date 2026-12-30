@@ -1,0 +1,9 @@
+{
+  "excel": ["excel_read_range", "excel_update_range"],
+  "pdf": ["file_read"],
+  "correo": ["mail_draft"],
+  "carpeta": ["shell_run", "fs_list"],
+  "web": ["web_read"],
+  "plantilla": ["fs_write", "fs_read"],
+  "escritorio": ["cua_set_value", "cua_window_state"]
+}

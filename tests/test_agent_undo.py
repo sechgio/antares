@@ -116,7 +116,17 @@ def test_undo_refuses_to_overwrite_later_changes(store):
     _run(session_id, "call-4", "fs_write",
          {"path": "cambios.txt", "content": "del agente", "overwrite": True})
     assert path.read_text(encoding="utf-8") == "del agente"
+
+    def review():
+        return agent_internal.HANDLERS["agent_internal_effects"]({
+            "session_id": session_id, "check_undo": ["call-4"],
+        })["dispatches"][0]["undo"]
+
+    assert review()["available"] is True
     path.write_text("cambio externo", encoding="utf-8")
+    assert review()["available"] is False
+    assert "archivo" in review()["reason"]
+    assert _effects(session_id)[0]["undo"]["available"] is True
 
     with pytest.raises(ValidationError):
         _undo(session_id, "call-4")

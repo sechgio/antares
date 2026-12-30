@@ -146,3 +146,7 @@ export function transcriptDetails(res: TranscriptSnapshot) {
     tokenBudget: res.token_budget ?? null,
   };
 }
+
+export function shouldLoadMessages(optimisticCount: number, changing: boolean, missing: boolean, stale: boolean) {
+  return !optimisticCount && (changing || (missing && !stale));
+}

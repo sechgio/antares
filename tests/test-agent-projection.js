@@ -67,14 +67,19 @@ async function testApprovalProjection(channel) {
     }
     return { approvals };
   };
-  const run = (mode, securityReviewWithModel, waitForDecision) => resolveToolApproval(
-    { NEVER_AUTO_APPROVE: new Set(), callKey: (sid, id) => `${sid}:${id}`, webAlwaysAllowed: () => false,
-      securityReviewWithModel, waitForDecision },
-    { call, spec: { kind: 'backend' }, session, sessionId: session.id, enabledName: call.name },
-    { mode, channel, scopedRules: [] },
-    { conversationId: session.conversationId, taskId: 'run' },
-    {},
-  );
+  const spec = { kind: 'backend', name: call.name, gated: true, channel,
+    module: channel === 'terminal' ? 'computer' : 'agent' };
+  const run = (mode, securityReviewWithModel, waitForDecision) => {
+    session.permission_mode = mode;
+    return resolveToolApproval(
+      { NEVER_AUTO_APPROVE: new Set(), callKey: (sid, id) => `${sid}:${id}`, webAlwaysAllowed: () => false,
+        securityReviewWithModel, waitForDecision },
+      { call, spec, session, sessionId: session.id, enabledName: call.name },
+      { mode, channel, scopedRules: [] },
+      { conversationId: session.conversationId, taskId: 'run' },
+      {},
+    );
+  };
   const reach = (checkpoint, operation) => Promise.race([
     checkpoint.promise,
     operation.then(() => { throw new Error('La operación terminó antes del punto de control'); }),
@@ -119,7 +124,7 @@ async function testApprovalProjection(channel) {
       'la solicitud manual aparece con el resultado de la revisión');
     request.status = 'denied';
     manualDecision.resolve();
-    assert((await manual).block === 'El usuario rechazó esta acción', 'rechazar sigue bloqueando la acción');
+    assert((await manual).block === 'El usuario rechazó esta acción. No la repitas ni la ejecutes por otra vía.', 'rechazar sigue bloqueando la acción');
     assert((await projectApproval()).pending.map((item) => item.id).join() === recovered.id,
       'la tarjeta manual se retira al resolver la solicitud');
   } finally {
@@ -174,12 +179,62 @@ async function testEffectReads() {
     assert((await call()).dispatch_id === 'call@task:1' && reads === 1, 'recupera el recibo de la acción terminada');
     receipts.push({ ...receipts[0], call_id: 'call@task:2' });
     assert((await call()).dispatch_id === null, 'descarta recibos ambiguos');
+    receipts.pop();
+    receipts[0].status = 'failed';
+    receipts.push({ call_id: 'call#read-retry@task:2', method: 'test', status: 'succeeded' });
+    assert(!(await call()).recovered, 'no confunde intentos de otra tarea');
+    receipts[1].call_id = 'call#read-retry@task:1';
+    const retried = await call();
+    assert(retried.recovered && retried.result === 'ok', 'señala el reintento de lectura y conserva el resultado');
   } finally {
     shared.deps.bridge = original;
   }
 }
 
+async function testProgressReconnection() {
+  const { applyEvent, partialText, liveFor } = require('../electron/agent-projection');
+  const session = { id: 'progress', conversationId: 'progress' };
+  const emit = event => applyEvent('progress', event);
+  const start = { type: 'tool_execution_start', seq: 1, toolName: 'fs_read', toolCallId: 'r' };
+  try {
+    emit(start);
+    const startedAt = liveFor('progress').tools[0].startedAt;
+    emit({ ...start, toolCallId: 's' });
+    emit({ ...start, seq: 3, type: 'tool_execution_update', output: { set: 'datos' } });
+    emit({ type: 'snapshot', tools: [
+      { callId: 's', seq: 2, status: 'running' },
+      { callId: 'r', seq: 2, status: 'running', output: 'anterior' },
+    ] });
+    const slots = liveFor('progress').tools;
+    assert(slots.length === 2 && slots[0].callId === 'r' && slots[0].output === 'datos' && slots[0].startedAt === startedAt,
+      'la reconexión conserva la primera posición, el inicio y la última actualización de cada llamada');
+    emit({ type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: '' }] }, seq: 1 });
+    const delta = { type: 'message_update', changes: [{ type: 'text_delta', contentIndex: 0, delta: 'Avance' }], seq: 2 };
+    emit(delta);
+    emit(delta);
+    assert(partialText('progress') === 'Avance', 'un delta repetido no duplica el mensaje');
+    const user = (id, timestamp) => ({ kind: 'pi.user', id, model: [{ content: 'Sigue', timestamp }] });
+    const call = { type: 'toolCall', id: 'r', name: 'fs_read' };
+    const assistant = { kind: 'pi.assistant', id: 2, model: [{ timestamp: 3000, content: [call, call] }] };
+    const entries = [user(1, 1000), assistant, user(3, 13000),
+      { kind: 'pi.assistant', id: 4, model: [{ timestamp: 14000, content: [{ ...call, id: 's' }] }] },
+      { kind: 'pi.assistant', id: 5, model: [{ timestamp: 52000, content: [{ type: 'text', text: 'Listo' }] }] }];
+    const read = async () => (await projectMessages({}, session, entries)).messages;
+    const messages = await read();
+    assert(messages[1].tool_calls.length === 1 && messages[1].duration_ms === 12000,
+      'cada corrección cierra el tramo anterior');
+    entries.push({ ...entries[4], seq: 2, model: [{ timestamp: 52000, content: [{ type: 'text', text: 'Listo y comprobado' }] }] });
+    const updated = await read();
+    assert(updated.length === 5 && updated[1].duration_ms === 12000 && updated[4].duration_ms === 39000
+      && updated[4].content === 'Listo y comprobado',
+      'la recarga conserva los tiempos de los tramos cerrados');
+  } finally {
+    shared.live.delete('progress');
+  }
+}
+
 async function main() {
+  await testProgressReconnection();
   await testProfileReads();
   await testEffectReads();
   const manifest = 'Archivos adjuntos por el usuario:\n- C:\\datos\\Informe (archivo).xlsx (archivo)\n- C:\\fotos (carpeta)';

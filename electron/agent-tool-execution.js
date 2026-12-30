@@ -1,10 +1,12 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const outputs = require('./agent-tool-outputs');
 const { resolvePermission } = require('./agent-tool-permissions');
 const { channelFor } = require('./agent-channels');
 const { clampRetryAfterMs, redactToolResult } = require('./agent-http');
 const { connectionErrorResult } = require('./cloud-connector-common');
+const { recoverRead, recoveryBlock, retryDispatch } = require('./agent-method-recovery');
 const script = require('./agent-script');
 const { validatePlanEvidence } = require('./agent-plan-evidence');
 const { failedRead } = require('./agent-turn-policy');
@@ -49,8 +51,6 @@ const META_READS = new Map([
 const REPLAY_SAFE_EFFECTS = new Set([...CHILD_CONTROL_TOOLS, 'agent_delegate', 'agent_message', 'agent_stop']);
 
 
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-
 async function resolveProfile(name) {
   const wanted = String(name || '').trim();
   if (!wanted) return null;
@@ -65,8 +65,6 @@ async function resolveProfile(name) {
   return exact || (matches.length === 1 ? matches[0] : null);
 }
 
-const NO_ATTACH_IMAGE = /^(cua_|desktop_)/;
-
 async function executeTool(spec, args, api, context) {
   const sessionId = await sessionForConversation(api.conversationId, api, context);
   const session = await requireSession(sessionId);
@@ -78,7 +76,8 @@ async function executeTool(spec, args, api, context) {
   const image = await rememberToolOutcome(spec, args, api, context, settled);
   const recorded = recordToolHooks(session, spec, api, settled.isError);
   const warning = [settled.planWarning, design.missingImageNote(spec, settled.isError, image)].filter(Boolean).join('\n\n');
-  return assembleToolContent(recorded.pre, settled.text, warning, image, recorded.post, settled.isError, dispatched.control);
+  const text = outputs.previewForTool(spec.name, shared.state, sessionId, settled);
+  return assembleToolContent(recorded.pre, text, warning, image, recorded.post, settled.isError, dispatched.control);
 }
 async function rejectBlockedExecution(spec, args, api, context, sessionId, session) {
   const childControl = !!session.delegation && CHILD_CONTROL_TOOLS.has(spec.name);
@@ -133,6 +132,17 @@ function executionFailed(spec, result) {
   return script.toolFailure(result) || (spec.name.startsWith('cua_') && result?.effect === 'refused');
 }
 
+async function checkPlan(plan, turn, sessionId) {
+  return require('./agent-guidance').revisionError(turn, plan) || validatePlanEvidence(plan, turn, sessionId);
+}
+
+async function publishPlan(api, sessionId, plan) {
+  const turn = turnState(api.conversationId);
+  turn.currentPlan = plan;
+  turn.revisePlan = false;
+  return savePlan(sessionId, plan);
+}
+
 async function settleTaskPlanResult(spec, args, api, sessionId, text) {
   let parsed = null;
   try {
@@ -141,15 +151,16 @@ async function settleTaskPlanResult(spec, args, api, sessionId, text) {
   const rect = parsed && (Array.isArray(parsed.window_rect) ? parsed.window_rect : parsed.window && Array.isArray(parsed.window.rect) ? parsed.window.rect : null);
   if (rect) turnState(api.conversationId).uiRect = rect;
   if (spec.name === 'task_plan' && parsed && !script.toolFailure(parsed)) {
-    const refError = await validatePlanEvidence(parsed.plan || args, turnState(api.conversationId), sessionId);
+    const refError = await checkPlan(parsed.plan || args, turnState(api.conversationId), sessionId);
     if (refError) {
       parsed = { error: refError };
       text = JSON.stringify(parsed);
     }
   }
   const isError = executionFailed(spec, parsed);
+  text = require('./agent-artifact-criteria').includeAudit(spec, isError, parsed, text);
   if (spec.name === 'skills_read' && !isError) {
-    require('./agent-skill-usage').read(turnState(api.conversationId), args?.skill_id);
+    require('./agent-skill-usage').read(turnState(api.conversationId), args?.skill_id, parsed);
     if (requiredSkills.get(api.conversationId) === args?.skill_id) requiredSkills.delete(api.conversationId);
   }
   if (spec.name === 'task_plan' && !isError && parsed && Array.isArray(parsed.remaining)) {
@@ -162,19 +173,21 @@ async function settleTaskPlanResult(spec, args, api, sessionId, text) {
   let planWarning = '';
   if (spec.name === 'task_plan' && !isError) {
     const plan = planFromParams(parsed && parsed.plan) || planFromParams(args);
-    if (plan && !(await savePlan(sessionId, plan))) {
+    if (plan && !(await publishPlan(api, sessionId, plan))) {
       planWarning = 'El plan se publicó en la conversación, pero no se pudo guardar su respaldo persistente; ' + 'la próxima lectura lo reconstruirá desde el historial.';
     }
   }
   return { text, parsed, isError, planWarning };
 }
 async function trackToolProgress(spec, args, api, context, parsed, isError) {
-  const image = await attachToolImage(spec, api, context, parsed, isError);
+  const image = await outputs.attachToolImage(spec, api, context, parsed, isError, shared.state.models);
   const turn = turnState(api.conversationId);
   if (turn.discoverySteps === undefined) await restoreDiscovery(turn, api, context);
   turn.toolSeq = (turn.toolSeq || 0) + 1;
   noteDiscoveryStep(turn, countsAsObservation(spec), spec.kind === 'meta');
   recordComputerResult(turn, spec.name, args, parsed);
+  require('./agent-turn-outcome').observeTool(turn, spec, args, parsed, isError);
+  turn.reflection?.calls.push({ name: spec.name, failed: isError, id: dispatchCallId(api.callId, api.taskId) });
   invalidateEditedReceipts(turn, spec, args, parsed);
   if (!isError) {
     if (tracksGenericEffect(spec, turn, args)) {
@@ -202,7 +215,7 @@ function accountCallSignature(spec, args, turn, parsed, text, isError, image) {
   const hash = crypto.createHash('sha256').update(progress).digest('hex');
   const changed = !trackOutcome || repeated.outcome !== hash;
   noteWorkProgress(turn, spec, !isError && !unconfirmedResult(parsed) && changed);
-  repeated.uncertain = !!(parsed && parsed.uncertain === true && (spec.gated || spec.replay_safe !== true));
+  repeated.recoveryStop = recoveryBlock(parsed, spec);
   const exempt = !!(!spec.gated && spec.replay_safe === true && isError && parsed && typeof parsed === 'object' && (parsed.retryable === true || parsed.recoverable === true) && parsed.uncertain !== true );
   if (exempt) {
     repeated.exempt = true;
@@ -252,6 +265,7 @@ async function rememberToolOutcome(spec, args, api, context, settled) {
   recordOutputEvidence(turn, spec.name, args, parsed, isError, api.callId);
   const { repeated, exempt } = accountCallSignature(spec, args, turn, parsed, text, isError, image);
   rememberToolFailure(spec, api, parsed, text, isError, exempt, repeated);
+  await require('./agent-method-recovery').reflectFailure(spec, turn, settled, api, context);
   return image;
 }
 function recordToolHooks(session, spec, api, isError) {
@@ -284,7 +298,61 @@ function assembleToolContent(pre, text, planWarning, image, post, isError, contr
   };
 }
 
+async function addSkillContext(request, sessionId, spec, args, portableProfile) {
+  const session = await requireSession(sessionId);
+  const profile = await require('./agent-tool-registry').sessionProfile(session);
+  if (spec.name === 'skills_read') require('./agent-profile-options').assertSkill(profile, args?.skill_id);
+  request.context = { profile_id: session.profile?.id || null };
+  if (profile?.skill_ids) request.context.skill_ids = profile.skill_ids;
+  if (portableProfile) {
+    request.context.profile_skills = [...portableProfile.skills.values()].map(({ content, ...skill }) => ({
+      ...skill,
+      ...(skill.id === args?.skill_id && (!args.file_path || args.file_path === 'SKILL.md') ? { content } : {}),
+    }));
+  }
+}
+
+async function dispatchAgentMeta(spec, args, sessionId, api, context) {
+  if (spec.name === 'task_report') {
+    return { text: JSON.stringify(require('./agent-task-utils').normalizeTaskReport(args)) };
+  }
+  if (spec.name === 'agent_delegate') {
+    const profile = await resolveProfile(args?.agent);
+    if (!profile) throw validation('No se encontró un agente único; usa su identificador');
+    return { text: JSON.stringify(await require('./agent-tasks').delegate(profile, args, sessionId, api, context)) };
+  }
+  const read = META_READS.get(spec.name);
+  if (read) return { text: JSON.stringify(await read(args || {}, sessionId, context)) };
+  if (spec.name === 'agent_message') {
+    return { text: JSON.stringify(await require('./agent-tasks').sendMessage(args || {}, sessionId, api)) };
+  }
+  if (spec.name === 'agent_stop') {
+    return { text: JSON.stringify(await require('./agent-tasks').stopDelegation(args || {}, sessionId)) };
+  }
+  if (spec.name === 'agent_wake_parent') {
+    return { text: JSON.stringify(await require('./agent-tasks').wakeParent(args || {}, sessionId)) };
+  }
+  if (spec.name === 'agent_progress_note') {
+    return { text: JSON.stringify(await require('./agent-tasks').progressNote(args || {}, sessionId)) };
+  }
+  if (require('./agent-work').handles(spec.name)) {
+    return require('./agent-work').dispatch(spec.name, args || {}, sessionId, api, context);
+  }
+  if (spec.name === 'task_schedule') {
+    if (spec.gated && (args || {}).action !== 'list') {
+      return { text: await dispatchMeta(spec, args, sessionId, api, context) };
+    }
+    return { text: JSON.stringify(await require('./agent-tasks').schedule(args || {}, sessionId, api)) };
+  }
+  if (spec.name === 'wait_event')
+    return { text: JSON.stringify(await require('./agent-events').wait(args || {}, sessionId, api, context)) };
+  return dispatchCatalogTool(spec.name, args || {}, sessionId, api, context);
+}
+
 async function dispatchTool(spec, args, sessionId, api, context) {
+  if (spec.name === 'shell_output' && args?.output_id?.startsWith('local:')) {
+    return { text: JSON.stringify(outputs.read(shared.state.toolOutputs, sessionId, args)) };
+  }
   if (spec.name === script.SCRIPT_TOOL) {
     await blockModelFallback(api, context);
     return dispatchScript(args, sessionId, api, context);
@@ -301,42 +369,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
   }
   if (spec.gated || spec.replay_safe !== true || REPLAY_SAFE_EFFECTS.has(spec.name))
     await blockModelFallback(api, context);
-  if (spec.kind === 'meta') {
-    if (spec.name === 'task_report') {
-      return { text: JSON.stringify(require('./agent-task-utils').normalizeTaskReport(args)) };
-    }
-    if (spec.name === 'agent_delegate') {
-      const profile = await resolveProfile(args?.agent);
-      if (!profile) throw validation('No se encontró un agente único; usa su identificador');
-      return { text: JSON.stringify(await require('./agent-tasks').delegate(profile, args, sessionId, api, context)) };
-    }
-    const read = META_READS.get(spec.name);
-    if (read) return { text: JSON.stringify(await read(args || {}, sessionId, context)) };
-    if (spec.name === 'agent_message') {
-      return { text: JSON.stringify(await require('./agent-tasks').sendMessage(args || {}, sessionId, api)) };
-    }
-    if (spec.name === 'agent_stop') {
-      return { text: JSON.stringify(await require('./agent-tasks').stopDelegation(args || {}, sessionId)) };
-    }
-    if (spec.name === 'agent_wake_parent') {
-      return { text: JSON.stringify(await require('./agent-tasks').wakeParent(args || {}, sessionId)) };
-    }
-    if (spec.name === 'agent_progress_note') {
-      return { text: JSON.stringify(await require('./agent-tasks').progressNote(args || {}, sessionId)) };
-    }
-    if (require('./agent-work').handles(spec.name)) {
-      return require('./agent-work').dispatch(spec.name, args || {}, sessionId, api, context);
-    }
-    if (spec.name === 'task_schedule') {
-      if (spec.gated && (args || {}).action !== 'list') {
-        return { text: await dispatchMeta(spec, args, sessionId, api, context) };
-      }
-      return { text: JSON.stringify(await require('./agent-tasks').schedule(args || {}, sessionId, api)) };
-    }
-    if (spec.name === 'wait_event')
-      return { text: JSON.stringify(await require('./agent-events').wait(args || {}, sessionId, api, context)) };
-    return dispatchCatalogTool(spec.name, args || {}, sessionId, api, context);
-  }
+  if (spec.kind === 'meta') return dispatchAgentMeta(spec, args, sessionId, api, context);
   const callId = dispatchCallId(api.callId, api.taskId);
   const approvalId = shared.approvalsByCall.get(callKey(sessionId, callId));
   const request = {
@@ -349,13 +382,17 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     ...(await toolDispatchContext(spec, sessionId, args || {})),
   };
   if (spec.name === 'skills_list' || spec.name === 'skills_read') {
-    request.context = { profile_id: (await requireSession(sessionId)).profile?.id || null };
-    if (portableProfile) {
-      request.context.profile_skills = [...portableProfile.skills.values()].map(({ content, ...skill }) => ({
-        ...skill,
-        ...(skill.id === args?.skill_id && (!args.file_path || args.file_path === 'SKILL.md') ? { content } : {}),
-      }));
-    }
+    await addSkillContext(request, sessionId, spec, args, portableProfile);
+  }
+  if (spec.name === 'task_reflect') {
+    const turn = turnState(api.conversationId);
+    const session = await requireSession(sessionId);
+    const profile = await require('./agent-tool-registry').sessionProfile(session);
+    request.context = { ...request.context, reflection: {
+      turn_id: turn.log?.turn_id, profile_id: session.profile?.id ?? null,
+      private: !turn.reflection || !require('./agent-memory-trace').allowsMemory(session, profile),
+      tools: turn.reflection?.calls.map(call => call.name) ?? [],
+    } };
   }
   const work = await require('./agent-work-context').workerWork(spec, sessionId);
   if (spec.kind === 'subagent') {
@@ -391,6 +428,7 @@ async function dispatchTool(spec, args, sessionId, api, context) {
     }
     request.context = {
       subagent: {
+        response_language: turnState(api.conversationId).language ?? 'es',
         id: profile.id,
         name: profile.name,
         role: profile.role || 'explorer',
@@ -411,8 +449,10 @@ async function dispatchTool(spec, args, sessionId, api, context) {
   }
   const waitsForUser = spec.name === 'ask_user' || spec.name === 'web_handover';
   if (waitsForUser) shared.waitingInput.add(sessionId);
+  if (spec.name === 'ask_user') shared.state.decisions?.question(sessionId, callId);
   try {
-    const text = await dispatchRegularTool(spec, request, context, api);
+    const first = await dispatchRegularTool(spec, request, context, api);
+    const text = await recoverRead(spec, first, delay => retryDispatch(spec, request, context, api, dispatchRegularTool, delay));
     return { text: await require('./agent-work-context').workerResult(sessionId, work, text) };
   } finally {
     if (waitsForUser) shared.waitingInput.delete(sessionId);
@@ -427,28 +467,6 @@ async function dispatchRegularTool(spec, request, context, api) {
       return require('./agent-handoff').readPdf(session, request.params, request, context, dispatchAndWait);
   }
   return dispatchAndWait(request, context, api);
-}
-
-async function attachToolImage(spec, api, context, parsed, isError) {
-  const ref = parsed?.image || parsed?.observation?.image;
-  if (isError || NO_ATTACH_IMAGE.test(spec.name) || ref?.mime !== 'image/jpeg' || typeof ref.path !== 'string') return null;
-  const model = (await api.agent(context)).model;
-  return model && shared.state.models.getModel(model.provider, model.modelId)?.input.includes('image') ? resultImage(ref) : null;
-}
-async function resultImage(ref) {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const root = path.resolve(require('./canvas-assets').antaresUserData('ai-agent', 'drafts'));
-  const target = path.resolve(ref.path);
-  if (!target.toLowerCase().startsWith(`${root.toLowerCase()}${path.sep}`)) return null;
-  try {
-    const stat = await fs.promises.stat(target);
-    if (!stat.isFile() || stat.size > MAX_IMAGE_BYTES) return null;
-    return { type: 'image', data: (await fs.promises.readFile(target)).toString('base64'), mimeType: 'image/jpeg' };
-  } catch {
-    console.warn('No se pudo leer la captura de pantalla de la herramienta.');
-    return null;
-  }
 }
 
 async function dispatchScript(args, sessionId, api, context) {

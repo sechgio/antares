@@ -2,36 +2,8 @@
 
 const { Worker } = require('node:worker_threads');
 const path = require('node:path');
+const { words, terms, matchExpr } = require('./session-search-terms');
 
-const STOP = new Set([
-  'los',
-  'las',
-  'del',
-  'una',
-  'uno',
-  'unos',
-  'unas',
-  'para',
-  'por',
-  'con',
-  'que',
-  'como',
-  'este',
-  'esta',
-  'estos',
-  'estas',
-  'ese',
-  'esa',
-  'sus',
-  'mas',
-  'muy',
-  'sin',
-  'sobre',
-  'entre',
-  'the',
-  'and',
-  'for',
-]);
 const SCHEMA = "CREATE VIRTUAL TABLE m USING fts5(body, tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3')";
 const MATCH_SQL =
   "SELECT rowid AS id, bm25(m) AS bm, snippet(m, 0, '**', '**', '…', 24) AS snip FROM m WHERE m MATCH ?";
@@ -50,29 +22,35 @@ let mainBlockMs = 0;
 let syncMutations = 0;
 let searchEngine = 'memory';
 
-function words(text) {
-  return (
-    String(text || '')
-      .normalize('NFKD')
-      .replace(/[̀-ͯ]/g, '')
-      .toLowerCase()
-      .match(/[a-z0-9]+/g) || []
-  );
-}
-
-function terms(query) {
-  const found = new Set();
-  for (let word of words(query)) {
-    if (word.length < 3 || STOP.has(word)) continue;
-    if (word.length > 5 && word.endsWith('es')) word = word.slice(0, -2);
-    else if (word.length > 4 && word.endsWith('s')) word = word.slice(0, -1);
-    found.add(word);
+async function hybridOrder(docs, lexical, similarity) {
+  const best = new Map();
+  let chunks = [];
+  async function flush() {
+    const scores = await similarity(chunks);
+    if (!Array.isArray(scores) || scores.length !== chunks.length) throw new Error('Respuesta de similitud incompleta');
+    chunks.forEach(({ index, text }, i) => {
+      const score = scores[i];
+      if (score > (best.get(index)?.score ?? 0)) best.set(index, { index, score, snippet: text.slice(0, 300) });
+    });
+    chunks = [];
   }
-  return [...found].sort();
-}
-
-function matchExpr(list) {
-  return list.map((term) => (term.length >= 4 ? `"${term}"*` : `"${term}"`)).join(' OR ');
+  for (const [index, doc] of docs.entries()) {
+    for (let start = 0; start < doc.text.length; start += 2048) {
+      chunks.push({ index, text: doc.text.slice(start, start + 2048), session: doc.session });
+      if (chunks.length === 47) await flush();
+    }
+  }
+  if (chunks.length) await flush();
+  if (!best.size) return lexical;
+  const semantic = [...best.values()].sort((a, b) => b.score - a.score || docs[b.index].ts - docs[a.index].ts);
+  const fused = new Map();
+  for (const order of [lexical, semantic]) {
+    order.forEach(({ index, snippet }, position) => {
+      const old = fused.get(index);
+      fused.set(index, { index, snippet: old?.snippet || snippet, score: (old?.score ?? 0) + 1 / (61 + position) });
+    });
+  }
+  return [...fused.values()].sort((a, b) => b.score - a.score);
 }
 
 function textHashParts(text) {
@@ -479,6 +457,7 @@ function rank(query, docs, now = Date.now()) {
 }
 
 module.exports = {
+  hybridOrder,
   available,
   rank,
   terms,

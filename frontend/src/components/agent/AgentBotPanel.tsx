@@ -1,3 +1,4 @@
+import { TurnTabs } from './TurnTabs';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   ChevronDown,
@@ -111,7 +112,28 @@ function TaskRow({ task, now, onOpen }: { task: AgentTask; now: number; onOpen: 
   );
 }
 
+export function ConversationTurnPanel({ turn, memory, modal, onClose }: {
+  memory: ReactNode;
+  turn: Parameters<typeof TurnTabs>[0]; modal: boolean; onClose: () => void;
+}) {
+  const panel = useRef<HTMLElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  useFocusTrap(panel, modal, close);
+  return <aside ref={panel} role={modal ? 'dialog' : undefined} aria-modal={modal || undefined}
+    aria-label="Detalles de la conversación"
+    className="agent-bot-panel w-[300px] shrink-0 overflow-y-auto border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 max-lg:absolute max-lg:inset-0 max-lg:z-30 max-lg:w-full"
+    onKeyDown={event => { if (event.key === 'Escape') onClose(); }}>
+    <button type="button" ref={close} onClick={onClose} aria-label="Cerrar panel del agente" className={ICON_BUTTON}>
+      <X size={14} />
+    </button>
+    <div className="my-3">{memory}</div>
+    <TurnTabs key={turn.sessionId} {...turn} />
+  </aside>;
+}
+
 export default function AgentBotPanel({
+  turn,
+  memory,
   profile,
   chats,
   sessionId,
@@ -125,6 +147,8 @@ export default function AgentBotPanel({
   onOpenComplementos,
   onProfileSaved,
 }: {
+  turn?: Parameters<typeof TurnTabs>[0];
+  memory?: ReactNode;
   profile: AgentProfile;
   chats: AgentSession[];
   sessionId: string;
@@ -238,6 +262,8 @@ export default function AgentBotPanel({
               </button>
             </WithHoverTooltip>
           </div>
+          {memory}
+          {turn && <TurnTabs key={turn.sessionId} {...turn} />}
           {loadFailed && (
             <p role="alert" className={NOTE}>
               No se pudieron actualizar los encargos.{' '}

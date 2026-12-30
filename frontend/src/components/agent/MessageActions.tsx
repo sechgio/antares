@@ -1,34 +1,50 @@
-import { useCallback, useContext, useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useContext, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Copy, MoreHorizontal, Reply } from 'lucide-react';
+import { MemoryNavigation } from './MemoryOrigin';
+import ConsultedDialog from './ConsultedDialog';
+import { Brain, Copy, GitBranch, MoreHorizontal, Pencil, Reply, MessageSquareText } from 'lucide-react';
+import { ConversationActions } from './conversationActions';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
 import { copyToast, writeClipboard } from './CopyButton';
+import { ResponseContext, ResponseFeedback } from './ResponseFeedback';
 import { MessageReplyContext } from './messageReply';
 
 export default function MessageActions({
   text,
   side,
   enabled = true,
+  messageId,
+  entryId,
   children,
 }: {
   text: string;
   side: 'user' | 'assistant';
   enabled?: boolean;
+  messageId?: number;
+  entryId?: number;
   children: ReactNode;
 }) {
   const { addToast } = useToast();
   const reply = useContext(MessageReplyContext);
+  const actions = useContext(ConversationActions);
+  const canFork = !!actions && entryId !== undefined && entryId > 0;
   const id = useId();
   const rowRef = useRef<HTMLDivElement>(null);
   const point = useRef<{ x: number; y: number } | null>(null);
   const menuItem = useRef<HTMLButtonElement>(null);
   const user = side === 'user';
+  const scope = useContext(ResponseContext);
+  const [feedback, setFeedback] = useState(false);
+  const navigation = useContext(MemoryNavigation);
+  const [memory, setMemory] = useState(false);
+  const canInspect = !user && navigation?.session && entryId !== undefined && entryId > 0;
+  const canRate = !user && scope && messageId !== undefined;
   const label = user ? 'Opciones de tu mensaje' : 'Opciones de la respuesta';
   const positioner = useCallback(
     (anchor: DOMRect, popup: HTMLElement | null) => {
-      const width = Math.min(144, window.innerWidth - 16);
+      const width = Math.min(canFork ? 238 : canRate ? 198 : 144, window.innerWidth - 16);
       const height = popup?.offsetHeight || 36;
       const dock = rowRef.current?.closest('.agent-conversation')?.querySelector('.agent-composer-dock');
       const bottom = Math.min(window.innerHeight - 8, (dock?.getBoundingClientRect().top ?? window.innerHeight) - 4);
@@ -43,7 +59,7 @@ export default function MessageActions({
         top: Math.max(8, below + height > bottom ? Math.min(above, bottom - height) : below),
       };
     },
-    [user],
+    [user, canRate, canFork],
   );
   const menu = useAnchoredPopover({ positioner });
   const open = enabled && menu.isOpen;
@@ -95,6 +111,9 @@ export default function MessageActions({
       onContextMenu={enabled ? openMenu : undefined}
     >
       {children}
+      {canInspect && memory && <ConsultedDialog key={navigation.session} session={navigation.session}
+        message={entryId} close={() => setMemory(false)} />}
+      {canRate && feedback && <ResponseFeedback messageId={messageId} close={() => setFeedback(false)} />}
       <div className="agent-message-actions">
         {enabled && reply && (
           <Button
@@ -157,6 +176,22 @@ export default function MessageActions({
               <Copy aria-hidden="true" />
               Copiar
             </button>
+            {user && canFork && <button type="button" role="menuitem" className="agent-bot-menu-item"
+              onClick={() => { closeMenu(); actions.edit(entryId, text); }}>
+              <Pencil aria-hidden="true" />Editar y reenviar
+            </button>}
+            {canFork && <button type="button" role="menuitem" className="agent-bot-menu-item"
+              onClick={() => { closeMenu(); actions.fork(entryId); }}>
+              <GitBranch aria-hidden="true" />Ramificar conversación
+            </button>}
+            {canInspect && <button type="button" role="menuitem" className="agent-bot-menu-item"
+              onClick={() => { closeMenu(); setMemory(true); }}>
+              <Brain aria-hidden="true" />Memoria usada
+            </button>}
+            {canRate && <button type="button" role="menuitem" className="agent-bot-menu-item"
+              onClick={() => { closeMenu(); setFeedback(true); }}>
+              <MessageSquareText aria-hidden="true" />Valorar respuesta
+            </button>}
           </div>,
           document.body,
         )}

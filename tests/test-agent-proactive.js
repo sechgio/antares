@@ -297,6 +297,7 @@ test('sin señales nuevas no se llama al modelo; un plazo que vence sí cuenta c
     assert.equal(notices[0].kind, 'brief');
     assert.match(notices[0].text, /pendiente de revisión/);
     assert.match(notices[0].text, /Por verificar/);
+    assert.match(notices[0].text, /Espera tu decisión/);
     await settings({ level: 'active' });
     await pass(31, 30);
     assert.equal(usage.length, 2);

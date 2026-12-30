@@ -10,22 +10,24 @@ const FOLLOW_UP =
 const INLINE_VISUAL = /^\s*```(?:openui(?:-edit)?|chart|mermaid|svg|html)\s*$/im;
 const LIVING_UI = /\b(?:living[ _-]ui(?:_render)?|mini[ -]?apps?|tarjetas? interactivas?|sliders?|deslizador(?:es)?)\b/i;
 
-function visualRequest(messages) {
-  const active = messages.findLastIndex(turnInput);
-  if (active < 0) return false;
-  const text = turnInput(messages[active]);
-  if (VISUAL.test(text) || LIVING_UI.test(text)) return true;
-  if (!FOLLOW_UP.test(text)) return false;
-
-  for (let i = active - 1; i >= 0; i--) {
-    const message = messages[i];
+function withVisualGuide(messages, guide) {
+  let previousVisual = false;
+  for (const [index, message] of messages.entries()) {
     if (message.role === 'assistant') {
       const answer = messageText(message.content);
-      if (answer.trim()) return INLINE_VISUAL.test(answer);
+      if (answer.trim()) previousVisual = INLINE_VISUAL.test(answer);
     }
-    if (turnInput(message)) return false;
+    const text = turnInput(message);
+    if (!text) continue;
+    if (VISUAL.test(text) || LIVING_UI.test(text) || (previousVisual && FOLLOW_UP.test(text))) {
+      const blocks = typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : message.content;
+      const note = require('./agent-shared').shared.CONTEXT_MARKER + '\n' + guide;
+      if (blocks.some((block) => block.text === note)) return messages;
+      return messages.with(index, { ...message, content: [...blocks, { type: 'text', text: note }] });
+    }
+    previousVisual = false;
   }
-  return false;
+  return messages;
 }
 
-module.exports = { visualRequest };
+module.exports = { withVisualGuide };

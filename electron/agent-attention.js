@@ -15,11 +15,8 @@ function classify(text, params = {}) {
   const line = String(text).trim().normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('’', "'");
   if (urgent.test(line)) return 'L2';
   if (clarify.test(line)) return 'L1';
-  if (
-    params.correction ||
-    (params.delivery === 'steer' && /^(?:limita|cambia|olvida|reemplaza|replace|change|forget)/i.test(line))
-  )
-    return 'L2';
+  if (params.correction) return 'L2';
+  if (params.delivery === 'steer') return 'L1';
   if (!/^(?:no pares|no te detengas|do not stop)\b/.test(line) && require('./agent-ledger').isCondition(text))
     return 'L1';
   return 'L0';
@@ -170,15 +167,19 @@ async function beforePrepare(runtime, context) {
   }
 }
 
+function pendingChange(item) {
+  if (item.mode !== 'steer') return;
+  const text = require('./agent-turn-state').messageText(item.content, true);
+  if (!marked(item.content) && classify(text) === 'L2') return 'El usuario interrumpió la operación.';
+  const mode = {};
+  require('./agent-response').planMode(mode, text);
+  if (mode.previewOnly) return 'Modo solo planificar. Integra la corrección antes de seguir.';
+}
+
 async function beforeTool(call, api, context, execute) {
   const inbox = await api.snapshot(shared.deps.pi.InboxDoc, api.conversationId, context);
-  const { messageText } = require('./agent-turn-state');
-  if (
-    inbox?.items.some(
-      (item) => item.mode === 'steer' && !marked(item.content) && classify(messageText(item.content, true)) === 'L2',
-    )
-  )
-    return { block: 'El usuario interrumpió la operación.' };
+  const block = inbox?.items.map(pendingChange).find(Boolean);
+  if (block) return { block };
   return execute(call, api, context);
 }
 

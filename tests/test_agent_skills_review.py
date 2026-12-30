@@ -164,6 +164,9 @@ def test_binary_support_change_and_shadowed_skill_are_reviewable(store, tmp_path
     catalog = skills.management_catalog(library, {})
     locations = {entry["location"] for entry in catalog["skills"] if entry["name"] == "review"}
     assert locations == {str(shared), str(own)}
+    assert {entry["location"]: entry["provenance"] for entry in catalog["skills"] if entry["name"] == "review"} == {
+        str(shared): "shared", str(own): "profile",
+    }
 
 
 def test_skill_review_handlers_list_diff_and_approve(store, monkeypatch):
@@ -181,3 +184,90 @@ def test_skill_review_handlers_list_diff_and_approve(store, monkeypatch):
     assert "Externo" in review["files"][0]["preview"]
     result = agent_internal.HANDLERS["agent_skill_approve"]({"skill_id": listed[0]["review_id"], "hash": review["hash"]})
     assert result["approved"] is True and result["skill"]["review_status"] == "approved"
+
+
+def test_import_preview_and_versioned_edit(store, monkeypatch):
+    from backend.core.exceptions import ValidationError
+    from backend.handlers import agent_internal
+
+    monkeypatch.setattr(agent_internal, "_store", lambda: store)
+    call = agent_internal.HANDLERS
+    library = store.base_dir / "skills"
+    install(library, body="Abre Cursor y solicita permisos de administrador.")
+    skill = call["agent_skills_list"]({"include_reviewable": True})["skills"][0]
+    assert skill["provenance"] == "library"
+    request = {"skill_id": skill["id"]}
+    preview = call["agent_skill_review"](request)["review"]
+    assert "Cursor" in preview["body"]
+    assert "body" not in call["agent_skill_review"]({**request, "portable": True})["review"]
+    assert len(preview["warnings"]) == 2
+    call["agent_skill_approve"]({**request, "hash": preview["hash"]})
+    edit = {"name": skill["name"], "description": skill["description"], "body": "Lee el archivo.",
+            "expected_revision_id": preview["hash"]}
+    current = call["agent_skill_create"](edit)["skill"]
+    assert current["id"] == skill["id"]
+    with pytest.raises(ValidationError, match="cambió") as conflict:
+        call["agent_skill_create"]({**edit, "body": "Otra edición"})
+    assert conflict.value.details == {"status": 409, "reason": "revision_conflict"}
+    assert not call["agent_skill_review"](request)["review"]["warnings"]
+
+
+def test_legacy_versions_and_corrupt_archive(store):
+    import json
+
+    from backend.core.agent import skill_edits, skill_versions
+
+    library = store.base_dir / "skills"
+    skill = skills.create(library, "resumen", "Resume", "Revisa.")
+    skill_id = skill["id"]
+    record = skills._read_review(library, skill_id)
+    del record["approvals"]
+    skills._write_review(library, skill_id, record)
+    params = {"name": "resumen", "description": "Resume", "content": "Lee.", "expected_revision_id": record["hash"]}
+    skill_edits.save(library, params)
+    current = skills._read_review(library, skill_id)
+    old, new = skill_versions.history(library, skill_id, current, True)
+    assert new["number"] == 2 and old["body"] == "Revisa.\n"
+    path = skill_versions._copy_path(library, skill_id, old["hash"])
+    record["files"]["SKILL.md"] = "Alterado"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(ValueError, match="archivadas"):
+        skill_versions.history(library, skill_id, current, True)
+    record["version"] = 2
+    path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(ValueError, match="inválido"):
+        skill_versions.history(library, skill_id, current, True)
+
+
+def test_starters_select_by_intent_and_respect_disable_across_restart(store, monkeypatch):
+    from backend.handlers import agent_internal
+
+    monkeypatch.setattr(agent_internal, "_store", lambda: store)
+    call = agent_internal.HANDLERS
+    library = store.base_dir / "skills"
+
+    def search(query):
+        return skills.run("skills_list", {"query": query}, {}, store.base_dir, library)["skills"]
+
+    assert not search("buenas tardes")
+    assert not search("a")
+    assert not search("   ")
+    assert not skills.run("skills_list", {"query": "revisa este texto"}, {}, store.base_dir, library, skill_ids=[])["skills"]
+    assert [s["name"] for s in search("revisa este texto")] == ["revisar-textos"]
+    assert [s["name"] for s in search("redacta un texto")] == ["redactar-textos"]
+    choices = call["agent_skills_list"]({"include_starters": True, "include_reviewable": True})["skills"]
+    assert len(choices) == 6 and all("content" not in s for s in choices)
+    request = {"skill_id": search("revisa este texto")[0]["id"]}
+    preview = call["agent_skill_review"](request)["review"]
+    assert "## Resultado" in preview["body"]
+    assert "## Resultado" in skills.run("skills_read", request, {}, store.base_dir, library)["content"]
+    call["agent_skill_approve"]({**request, "hash": preview["hash"], "enabled": False})
+    monkeypatch.setattr(agent_internal, "_store", lambda: agent.AgentStore(store.base_dir))
+    assert not search("revisa este texto")
+    assert len(call["agent_skills_list"]({"include_starters": True})["skills"]) == 5
+    with pytest.raises(ValueError, match="desactivada"):
+        skills.run("skills_read", request, {}, store.base_dir, library)
+    with pytest.raises(ValueError, match="desactivada"):
+        skills.resolve(request["skill_id"], {}, store.base_dir, library)
+    call["agent_skill_approve"]({**request, "hash": preview["hash"], "enabled": True})
+    assert search("revisa este texto")

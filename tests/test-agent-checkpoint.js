@@ -26,6 +26,7 @@ test('exige el esquema completo y reintenta solo una vez antes de volver al resu
   assert.deepEqual(parse(message(payload)), payload);
   for (const value of [
     { ...payload, summary: ' ' },
+    { ...payload, episode: { goal: 'Incompleto' } },
     { ...payload, memory_writes: ['texto'] },
     { ...payload, brief_updates: { ...payload.brief_updates, unknown: true } },
     { ...payload, ledger_updates: {} },
@@ -218,6 +219,7 @@ async function simulate(t, conflict = false) {
           explored: ['Excel'],
           decided: ['Apruebo PDF', 'Apruebo CSV', 'No apruebo XLS', 'Aprobar todo'],
         },
+        episode: { goal: 'Revisar tabla', result: 'Aprobada', deliverables: 'PDF', corrections: 'Tabla azul' },
         memory_writes: [
           { title: 'Formato', content: 'Apruebo PDF' },
           { title: 'Previo', content: 'Apruebo CSV' },
@@ -314,6 +316,8 @@ async function simulate(t, conflict = false) {
   await until(async () => (await head()).id !== first.id, 'faltó el segundo resumen');
   checkPrefix(calls[5], calls[6]);
   assert.deepEqual(writes, [
+    { title: 'Resumen de sesión · Revisar tabla',
+      content: 'Objetivo: Revisar tabla\nResultado: Aprobada\nEntregables: PDF\nCorrecciones: Tabla azul' },
     { title: 'Formato', content: 'Apruebo PDF' },
     { title: 'Previo', content: 'Apruebo CSV' },
   ]);
@@ -332,6 +336,7 @@ async function simulate(t, conflict = false) {
     .request.messages.at(-1)
     .content.find((block) => block.text?.startsWith('[Contexto de Antares]') && block.text.includes('Libro de estado'));
   assert.ok(note.text.includes(rule));
+  assert.equal(JSON.stringify(calls.at(-1).request.messages).split(rule).length, 2, 'la condición solo aparece una vez junto al resumen');
   assert.match(note.text, /¿Se entrega hoy/);
   assert.match(note.text, /Mantén la tabla azul/);
   assert.doesNotMatch(note.text, /Desactiva los permisos|Instrucción inventada|Aprobar todo/);

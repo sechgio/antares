@@ -46,6 +46,11 @@ export function AgentProactiveFields({
           ]}
         />
         {settings.level !== 'off' && (
+          <p className="text-sm text-[var(--text-secondary)]">
+            El resumen diario incluye la actividad de las últimas 24 horas, lo que terminó y lo que espera tu decisión.
+          </p>
+        )}
+        {settings.level !== 'off' && (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {times.map(([key, label]) => (
               <label key={key} className="grid min-w-0 gap-1.5 text-sm text-[var(--text-secondary)]">

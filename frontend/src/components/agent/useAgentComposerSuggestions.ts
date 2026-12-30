@@ -6,14 +6,40 @@ import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import { useConversationDrafts } from './useConversationDrafts';
 import { type AgentComposerInputHandle } from './AgentComposerInput';
+import type { AgentContext, AgentMemoryItem } from '../../api/agentApi';
+import { actions, references, type QuickAction, type ComposerEntry } from './composerActions';
 import type { ConnectorMention } from './agentMentions';
 import { useComposerAutocomplete, type ComposerSuggestion } from './useComposerAutocomplete';
 
 
-type ComposerOption =
+export type ComposerOption =
+  | ComposerEntry
   | { kind: 'bot'; profile: AgentProfile }
   | { kind: 'skill'; skill: AgentSkill }
   | ({ kind: 'connector' } & ConnectorMention);
+
+function composerOptionId(option: ComposerOption) {
+  switch (option.kind) {
+    case 'entry': return 'agent-entry-' + encodeURIComponent(option.group + option.detail + option.label);
+    case 'bot': return 'agent-mention-' + option.profile.id;
+    case 'connector': return 'agent-connector-' + option.mention;
+    case 'skill': return 'agent-skill-' + option.skill.id;
+  }
+}
+
+function insertText(option: ComposerOption) {
+  if (option.kind === 'entry') return option.token ?? '';
+  if (option.kind === 'bot') return `@bot:${option.profile.id} `;
+  return option.kind === 'connector' ? `@${option.mention} ` : '';
+}
+
+function runCommand(option: ComposerOption, runAction: (name: QuickAction) => void) {
+  if (option.kind === 'entry' && option.action) runAction(option.action);
+}
+
+function canMentionPeople(open: boolean, privateChat?: boolean, profile?: AgentProfile | null) {
+  return open && !privateChat && profile?.memory_scope !== 'none';
+}
 
 const CONNECTOR_MENTIONS = [
   ['drive', 'Google Drive', 'google', 'Buscar, descargar y subir archivos'],
@@ -53,15 +79,23 @@ export function useAgentComposerSuggestions({
   drafts,
   sessionId,
   profiles,
-  addToast,
+  profile,
+  addToast, context, runAction, privateChat,
 }: {
+  context?: AgentContext;
+  runAction: (name: QuickAction) => void;
+  privateChat?: boolean;
   draft: string;
   drafts: ReturnType<typeof useConversationDrafts>;
   sessionId: string;
   profiles: AgentProfile[];
+  profile?: AgentProfile | null;
   addToast: ReturnType<typeof useToast>['addToast'];
 }) {
-  const [skills, setSkills] = useState<AgentSkill[] | null>(null);
+  const skillIds = profile?.skill_ids;
+  const [people, setPeople] = useState<AgentMemoryItem[]>([]);
+  const [catalog, setSkills] = useState<AgentSkill[] | null>(null);
+  const skills = useMemo(() => skillIds && catalog ? catalog.filter(skill => skillIds.includes(skill.id)) : catalog, [skillIds, catalog]);
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
 
   const draftRef = useRef<AgentComposerInputHandle>(null);
@@ -83,12 +117,14 @@ export function useAgentComposerSuggestions({
     ],
     [mcpServers],
   );
+  const referenceOptions = (text: string) => references(context, drafts.current.attachments, people, profile, text);
   const composer = useComposerAutocomplete<ComposerOption>(draft, [
     {
       id: 'bot',
       pattern: /(?:^|\s)@(?:"([^"\n]*)|([\p{L}\p{N}_-]*))$/u,
       options: (match) => {
-        const query = normalizeBotName(match[1] ?? match[2] ?? '');
+        const term = match[1] ?? match[2] ?? '';
+        const query = normalizeBotName(term);
         const bots = profiles
           .filter((profile) => normalizeBotName(profile.name).includes(query))
           .slice(0, 6)
@@ -96,8 +132,13 @@ export function useAgentComposerSuggestions({
         const matches = connectors
           .filter((item) => item.mention.includes(query) || normalizeBotName(item.label).includes(query))
           .slice(0, 10);
-        return [...bots, ...matches.map((item) => ({ kind: 'connector' as const, ...item }))];
+        return [...bots, ...referenceOptions(term), ...matches.map((item) => ({ kind: 'connector' as const, ...item }))];
       },
+    },
+    {
+      id: 'add',
+      pattern: /(?:^|\s)\+([\p{L}\p{N}_-]*)$/u,
+      options: (match) => actions('+', match[1]),
     },
     {
       id: 'skill',
@@ -109,20 +150,16 @@ export function useAgentComposerSuggestions({
           const gaps = fuzzyGaps(query, skill.name.toLocaleLowerCase('es'));
           if (gaps !== null) ranked.push({ skill, gaps });
         }
-        return ranked
+        const commands = actions('/', query);
+        return [...ranked
           .sort((a, b) => a.gaps - b.gaps)
           .slice(0, 6)
-          .map(({ skill }) => ({ kind: 'skill' as const, skill }));
+          .map(({ skill }) => ({ kind: 'skill' as const, skill })), ...commands];
       },
     },
   ]);
   const autocomplete = composer.suggestion;
-  const optionId = (option: ComposerOption) =>
-    option.kind === 'bot'
-      ? `agent-mention-${option.profile.id}`
-      : option.kind === 'connector'
-        ? `agent-connector-${option.mention}`
-        : `agent-skill-${option.skill.id}`;
+  const optionId = composerOptionId;
   const selectedOptionId = autocomplete?.selected ? optionId(autocomplete.selected) : undefined;
   const listboxId = autocomplete?.id === 'bot' ? 'agent-bot-mentions' : 'agent-skill-options';
   // @external(DOM) scrollIntoView también puede desplazar el chat detrás de la lista de sugerencias.
@@ -153,6 +190,17 @@ export function useAgentComposerSuggestions({
       alive = false;
     };
   }, [mentionsOpen, addToast]);
+  const readPeople = canMentionPeople(mentionsOpen, privateChat, profile);
+  useEffect(() => {
+    if (!readPeople) return;
+    let alive = true;
+    agentApi.agentMemoryList().then(({ items }) => {
+      if (alive) setPeople(items.filter((item) => item.kind === 'entity' && item.entity_type === 'persona'));
+    }).catch(() => {
+      if (alive) addToast({ type: 'error', message: 'No se pudieron consultar las personas guardadas.' });
+    });
+    return () => { alive = false; setPeople([]); };
+  }, [readPeople, sessionId, addToast]);
   const skillsRequested = useRef(false);
   useEffect(() => {
     if (!skillsOpen && skillsRequested.current) return;
@@ -175,8 +223,7 @@ export function useAgentComposerSuggestions({
     };
   }, [skillsOpen]);
   const pickSuggestion = (option: ComposerOption, active: ComposerSuggestion<ComposerOption>) => {
-    const token =
-      option.kind === 'bot' ? `@bot:${option.profile.id} ` : option.kind === 'connector' ? `@${option.mention} ` : '';
+    const token = insertText(option);
     const caret = active.start + token.length;
     draftRef.current?.replace(active.start, active.end, token);
     drafts.update(
@@ -188,9 +235,18 @@ export function useAgentComposerSuggestions({
       true,
     );
     composer.close(caret);
+    runCommand(option, runAction);
+  };
+  const openMenu = (prefix: '/' | '@') => {
+    const text = /\S$/.test(draft) ? ' ' + prefix : prefix;
+    draftRef.current?.replace(draft.length, draft.length, text);
+    drafts.update(sessionId, () => ({ text: draft + text }), true);
+    composer.edited(draft.length + text.length);
   };
   return {
     composer,
+    openMenu,
+    connect: () => runAction('connections'),
     autocomplete,
     optionId,
     selectedOptionId,

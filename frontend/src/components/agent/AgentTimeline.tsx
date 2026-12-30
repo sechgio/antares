@@ -1,3 +1,5 @@
+import approvalCopy from '../../../../shared/agent-approval-copy.json';
+import { editedMessage, FileSelection, MessageFields } from './ApprovalFields';
 import { Fragment, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AppWindow,
@@ -47,6 +49,7 @@ import { FileCard } from './ContextChips';
 import { FilePreviewContext } from './filePreviewContext';
 import { MentionablesContext, MentionText, profileName } from './agentMentions';
 import AgentFileCards from './AgentFileCards';
+import { redactSecrets } from '../../../../shared/memory-secrets.js';
 import AssistantAnswer from './AssistantAnswer';
 import MessageActions from './MessageActions';
 import { splitMessageReply } from './messageReply';
@@ -56,7 +59,7 @@ import Reasoning, { ThinkingStatus } from './Reasoning';
 import SubagentTrace from './SubagentTrace';
 import { channelLabel } from './channels';
 import { METHOD_LABELS, mcpServer, methodLabel } from './methodLabels';
-import { activityText, joinActivityLabels, liveStatus, thinkingPhrase, turnStatus, workingPhrase } from './statusPhrase';
+import { ConversationLanguage, progressText, activityText, joinActivityLabels, liveStatus, thinkingPhrase, turnStatus, workingPhrase } from './statusPhrase';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 
 export type TranscriptView = 'normal' | 'thinking' | 'verbose';
@@ -319,6 +322,17 @@ function Elapsed({ since }: { since?: number }) {
   return <span className="shrink-0 text-sm tabular-nums text-[var(--text-muted)]" aria-label={`En curso desde hace ${seconds} s`}>{seconds} s</span>;
 }
 
+function unrecovered(call: AgentToolCall, failed: boolean) { return !call.recovered && failed; }
+
+function stepStatus(call: AgentToolCall) {
+  return call.recovered ? null : CALL_STATUS_LABEL[call.status] ?? call.status;
+}
+
+function exitColor(call: AgentToolCall, failed: boolean) {
+  if (call.recovered) return 'text-[var(--text-muted)]';
+  return failed ? 'text-[var(--accent-red)]' : 'text-[var(--accent-green)]';
+}
+
 function TerminalStep({ call, verbose }: { call: AgentToolCall; verbose?: boolean }) {
   const command = typeof call.params.command === 'string' ? call.params.command : '';
   const output = shellOutput(call.result);
@@ -332,7 +346,7 @@ function TerminalStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
     if (call.status === 'running') setOpen(true);
   }
   const exitFailed = output?.exit != null && output.exit !== 0;
-  const failed = call.status === 'failed' || call.status === 'denied' || exitFailed;
+  const failed = unrecovered(call, Boolean(call.status === 'failed' || call.status === 'denied' || exitFailed));
   const text = output ? output.text : (call.output ?? '').replace(/\n+$/, '');
   const lines = text ? text.split('\n') : [];
   const logRef = useRef<HTMLDivElement>(null);
@@ -371,7 +385,7 @@ function TerminalStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
               {typeof call.params.cwd === 'string' && <span className="min-w-0 truncate font-mono" title={call.params.cwd}>{call.params.cwd}</span>}
               <span className="ml-auto flex shrink-0 items-center gap-1.5">
                 {live ? <span className="agent-shimmer">en curso</span>
-                  : output?.exit != null && <span className={`agent-terminal-exit ${exitFailed ? 'text-[var(--accent-red)]' : 'text-[var(--accent-green)]'}`}>salida {output.exit}</span>}
+                  : output?.exit != null && <span className={`agent-terminal-exit ${exitColor(call, exitFailed)}`}>salida {output.exit}</span>}
                 {!live && output?.text && <CopyButton text={output.text} label="Copiar salida" className="group-hover/term:opacity-100" />}
               </span>
             </div>
@@ -380,7 +394,7 @@ function TerminalStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
               className="max-h-72 overflow-auto px-3 py-2.5 font-mono text-xs leading-relaxed text-[var(--text-secondary)]">
               <div className="whitespace-pre-wrap break-all text-[var(--text-primary)]"><span className="select-none text-[var(--accent-green)]">$ </span>{command}</div>
               {lines.map((line, i) => (
-                <div key={i} className={`agent-terminal-line whitespace-pre-wrap break-all ${output && i >= output.errorFrom ? 'text-[var(--accent-red)]' : ''}`}>{line || ' '}</div>
+                <div key={i} className={`agent-terminal-line whitespace-pre-wrap break-all ${unrecovered(call, !!output && i >= output.errorFrom) ? 'text-[var(--accent-red)]' : ''}`}>{line || ' '}</div>
               ))}
               {live && <span className="agent-terminal-cursor" aria-hidden="true" />}
             </div>
@@ -495,7 +509,7 @@ function ToolCallStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
   const detail = call.result || null;
   const route = toolRoute(call);
   const params = Object.keys(call.params).length > 0 ? JSON.stringify(call.params, null, 2) : null;
-  const failed = call.status === 'failed';
+  const failed = unrecovered(call, call.status === 'failed');
   const denied = call.status === 'denied';
   const expandable = !denied && (route || params || detail);
   const live = call.status === 'running';
@@ -509,8 +523,8 @@ function ToolCallStep({ call, verbose }: { call: AgentToolCall; verbose?: boolea
         {arg && <span className="ml-1.5 font-mono text-sm text-[var(--text-muted)]">{arg}</span>}
       </span>
       {call.gated && <ShieldCheck size={12} className="shrink-0 text-[var(--text-muted)]" aria-label="Acción sensible" />}
-      <span className={call.status === 'done' || failed ? 'sr-only' : 'shrink-0 text-sm text-[var(--text-muted)]'}>
-        {CALL_STATUS_LABEL[call.status] ?? call.status}
+      <span className={call.status === 'done' || call.status === 'failed' ? 'sr-only' : 'shrink-0 text-sm text-[var(--text-muted)]'}>
+        {stepStatus(call)}
       </span>
       {live && <Elapsed since={call.started_at} />}
       {expandable && <ChevronRight size={14} className="shrink-0 text-[var(--text-muted)] transition-transform duration-200 group-open:rotate-90" aria-hidden="true" />}
@@ -548,11 +562,12 @@ function UserAttachments({ attachments }: { attachments: AgentMessage['attachmen
 }
 
 function UserBubble({ msg }: { msg: AgentMessage }) {
-  const { text, reply } = splitMessageReply(msg.content);
+  const safe = redactSecrets(msg.content);
+  const { text, reply } = splitMessageReply(safe);
   return (
     <div className="agent-trace-in group flex min-w-0 flex-col items-end gap-1.5" role="group" aria-label="Tú">
       <UserAttachments attachments={msg.attachments} />
-      {msg.content && <MessageActions text={msg.content} side="user">
+      {msg.content && <MessageActions text={safe} side="user" entryId={msg.id}>
         <div className="agent-message-user min-w-0 max-w-[min(36rem,88%)] rounded-2xl px-3.5 py-2.5 text-base leading-relaxed">
           {reply && <blockquote aria-label={`En respuesta a ${reply.author}`} className="agent-message-quote mb-1.5 min-w-0 rounded-lg border-s-2 border-[var(--border-control)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-sm leading-normal">
             <p className="truncate font-medium">{reply.author}</p>
@@ -561,6 +576,10 @@ function UserBubble({ msg }: { msg: AgentMessage }) {
           {text && <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"><MentionText text={text} /></p>}
         </div>
       </MessageActions>}
+      {safe !== msg.content && <p role="alert" className="max-w-[36rem] text-sm text-[var(--accent-yellow)]">
+        Detecté un posible secreto. Quedó en el historial del chat, aunque aquí esté oculto.
+        La memoria rechaza las credenciales. Si es real, cámbialo.
+      </p>}
     </div>
   );
 }
@@ -568,7 +587,7 @@ function UserBubble({ msg }: { msg: AgentMessage }) {
 type ActivityEntry =
   | { kind: 'reasoning'; key: string; text: string; ms?: number; streaming: boolean; label?: string }
   | { kind: 'note'; key: string; text: string }
-  | { kind: 'call'; key: string; call: AgentToolCall }
+  | { kind: 'call'; key: string; call: AgentToolCall; round: number }
   | { kind: 'panel'; key: string; panel: AgentPanel };
 type StepEntry = Exclude<ActivityEntry, { kind: 'panel' }>;
 
@@ -684,10 +703,11 @@ function ActivityItem({ entry, onUndo, view, hideReasoning = false }: {
   hideReasoning?: boolean;
 }) {
   if (entry.kind === 'reasoning') return activityReasoning(entry, view, hideReasoning);
-  if (entry.kind === 'note') return <AssistantAnswer text={entry.text} />;
+  if (entry.kind === 'note') return <ProgressNote text={entry.text} />;
   if (entry.call.name === 'task_plan') return <p className="text-sm text-[var(--accent-red)]">No se pudo actualizar el progreso interno.</p>;
   return (
     <div>
+      {entry.call.recovered && <span className="text-xs text-[var(--text-muted)]">Reintentado</span>}
       <ToolCallStep call={entry.call} verbose={view === 'verbose'} />
       {entry.call.gated && <BrokerReceipt call={entry.call} onUndo={onUndo} />}
     </div>
@@ -720,18 +740,19 @@ function Activity({ entries, agent, working, answering, duration, startedAt, sta
   const [showEarlier, setShowEarlier] = useState(false);
   const { profiles } = useContext(MentionablesContext);
   const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.call] : []));
-  const review = calls.filter((call) => call.status === 'failed' || call.status === 'interrupted').length;
+  const review = calls.filter((call) => !call.recovered && ['failed', 'interrupted'].includes(call.status)).length;
   const notes = entries.filter((entry) => entry.kind === 'note');
   const latestNote = notes[notes.length - 1];
   const leadNote = view === 'normal' && calls.length > 0 && !calls.some((call) => call.name === 'subagent_run')
     ? latestNote : undefined;
   const detailEntries = leadNote ? entries.filter((entry) => entry !== leadNote) : entries;
   const live = working && !answering;
-  const needsAttention = calls.some((call) => NEEDS_REVIEW.includes(call.status) || (live && call.gated));
+  const needsAttention = calls.some((call) => (!call.recovered && NEEDS_REVIEW.includes(call.status)) || (live && call.gated));
   const foldTerminal = shouldFoldTerminal(view, calls);
   const open = expanded ?? (!foldTerminal && (view === 'verbose' || (live && !leadNote) || needsAttention));
   const earlier = earlierStepCount(detailEntries, live, view);
-  if (entries.length <= 2 && !leadNote && !foldTerminal) {
+  const showDuration = view === 'verbose' && duration && calls.length > 0;
+  if (entries.length <= 2 && !leadNote && !foldTerminal && !showDuration) {
     return (
       <div className="w-full space-y-0.5">
         {entries.map((entry) => <ActivityItem key={entry.key} entry={entry} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />)}
@@ -745,7 +766,7 @@ function Activity({ entries, agent, working, answering, duration, startedAt, sta
     : finishedActivityLabel(steps, duration);
   return (
     <div className="w-full space-y-1.5">
-      {leadNote && <AssistantAnswer text={leadNote.text} />}
+      {leadNote && <ProgressNote text={leadNote.text} />}
       <button
         type="button"
         aria-expanded={open}
@@ -769,7 +790,7 @@ function Activity({ entries, agent, working, answering, duration, startedAt, sta
         {review > 0 && <span className="shrink-0 text-[var(--accent-red)]">· {review} por revisar</span>}
         <ChevronRight size={14} className={`shrink-0 text-[var(--text-muted)] transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
       </button>
-      {!open && !leadNote && latestNote && <AssistantAnswer text={latestNote.text} />}
+      {!open && !leadNote && latestNote && <ProgressNote text={latestNote.text} />}
       {open && (
         <div className={`${TASK_BODY} agent-activity-body mt-0.5 space-y-0.5`}>
           {earlier > 0 && (
@@ -788,7 +809,29 @@ function Activity({ entries, agent, working, answering, duration, startedAt, sta
 
 export type TimelineTurn =
   | { key: number; role: 'user'; message: AgentMessage }
-  | { key: number; role: 'assistant'; messages: AgentMessage[]; startedAt?: number };
+  | { key: number; role: 'assistant'; messages: AgentMessage[]; startedAt?: number; closedAt?: number };
+
+const STOP_NOTICE = '⏹ Turno detenido por el usuario. Una herramienta ya iniciada puede seguir ejecutándose; comprueba su resultado antes de repetirla.';
+
+function closeBeforeCorrection(previous: TimelineTurn | undefined, timestamp: number) {
+  if (previous?.role !== 'assistant') return;
+  const last = previous.messages[previous.messages.length - 1];
+  if (last.tool_calls?.length && !last.outcome && !last.tool_calls.some(call => call.name === 'ask_user')) {
+    previous.closedAt = timestamp;
+  }
+}
+
+function turnWorking(messages: AgentMessage[], entries: ActivityEntry[], active?: boolean, closedAt?: number) {
+  if (closedAt !== undefined) return false;
+  return !!active || messages.some(message => message.partial)
+    || entries.some(entry => entry.kind === 'call' && ['running', 'queued'].includes(entry.call.status));
+}
+
+function segmentDuration(last: AgentMessage, startedAt?: number, closedAt?: number) {
+  if (last.duration_ms !== undefined) return last.duration_ms;
+  const end = closedAt ?? last.ts;
+  return startedAt !== undefined && end > startedAt ? end - startedAt : undefined;
+}
 
 export function groupTurns(messages: AgentMessage[]): TimelineTurn[] {
   const turns: TimelineTurn[] = [];
@@ -796,9 +839,15 @@ export function groupTurns(messages: AgentMessage[]): TimelineTurn[] {
   messages.forEach((message, index) => {
     if (message.role === 'tool_result') return;
     if (message.role === 'user') {
+      closeBeforeCorrection(turns[turns.length - 1], message.ts);
       startedAt = message.ts;
       turns.push({ key: index, role: 'user', message });
       return;
+    }
+    if (message.notice && message.content.startsWith(STOP_NOTICE)) {
+      const content = message.content.slice(STOP_NOTICE.length).trimStart();
+      if (!content && !message.outcome) return;
+      message = { ...message, content };
     }
     const last = turns[turns.length - 1];
     if (last?.role === 'assistant' && !message.notice && !last.messages[0].notice
@@ -925,6 +974,9 @@ function TurnChanges({ calls }: { calls: AgentToolCall[] }) {
 }
 
 type AssistantTurnProps = {
+  active?: boolean;
+  artifactIds?: string[];
+  closedAt?: number;
   messages: AgentMessage[];
   panels?: AgentPanel[];
   pendingQuestions?: { items: AgentQuestion[]; onAnswered: () => void };
@@ -963,6 +1015,18 @@ function connectionIssue(call: AgentToolCall) {
   }
 }
 
+function markRetries(entries: ActivityEntry[]) {
+  const succeeded = new Map<string, number>();
+  for (const entry of [...entries].reverse()) {
+    if (entry.kind !== 'call') continue;
+    const key = JSON.stringify([entry.call.name, Object.entries(entry.call.params).sort(([a], [b]) => a.localeCompare(b))]);
+    if (entry.call.status === 'done' && !succeeded.has(key)) succeeded.set(key, entry.round);
+    if (entry.call.status === 'failed' && (succeeded.get(key) ?? -1) > entry.round) {
+      entry.call = { ...entry.call, recovered: true };
+    }
+  }
+}
+
 function collectAssistantActivity({
   messages, answer, panels, compact, showConnectionIssues,
 }: {
@@ -975,6 +1039,7 @@ function collectAssistantActivity({
   const entries: ActivityEntry[] = [];
   const answered = new Map<string, NonNullable<ReturnType<typeof answeredQuestion>>>();
   const drafts = new Map<string, MailDraftPreview>();
+  const discarded = new Set<string>();
   const connectionIssues = new Map<string, NonNullable<ReturnType<typeof connectionIssue>>>();
   messages.forEach((message, index) => {
     if (!compact && message.reasoning) {
@@ -991,32 +1056,54 @@ function collectAssistantActivity({
       }
       if (call.name === 'mail_draft' && call.status === 'done') {
         const draft = mailDraft(call.result);
-        if (draft) { drafts.set(call.id, draft); continue; }
+        if (draft) { drafts.set(draft.draft_id, draft); continue; }
       }
-      const issue = showConnectionIssues && connectionIssue(call);
-      if (issue) connectionIssues.set(issue.provider, issue);
+      if (call.name === 'mail_send' && typeof call.params.draft_id === 'string') {
+        drafts.delete(call.params.draft_id);
+        if (call.status === 'denied' && /rechazó esta acción/.test(call.result ?? '')) discarded.add('Envío descartado · El borrador sigue en tu cuenta.');
+      }
+      if (call.name === 'slack_post' && call.status === 'denied' && /rechazó esta acción/.test(call.result ?? '')) {
+        discarded.add('Publicación en Slack descartada.');
+      }
       const items = answeredQuestion(call);
       if (items) answered.set(call.id, items);
-      entries.push({ kind: 'call', key: call.id, call });
-      for (const panel of panels.filter((item) => item.call_id === call.id)) entries.push({ kind: 'panel', key: `panel-${panel.id}`, panel });
+      entries.push({ kind: 'call', key: call.id, call, round: index });
+      for (const panel of panels.filter((item) => item.call_id === call.id)) {
+        entries.push({ kind: 'panel', key: `panel-${panel.id}`, panel });
+      }
     }
   });
   for (const panel of panels.filter((item) => !entries.some((entry) => entry.kind === 'panel' && entry.panel.id === item.id))) {
     entries.push({ kind: 'panel', key: `panel-${panel.id}`, panel });
   }
-  return { entries, answered, drafts, connectionIssues };
+  markRetries(entries);
+  if (showConnectionIssues) collectConnectionIssues(entries, connectionIssues);
+  return { entries, answered, drafts, discarded, connectionIssues };
 }
 
-function TurnActivity({ messages, compact, entries, view, hideReasoning, ...activity }: Omit<Parameters<typeof Activity>[0], 'status'> & {
+function collectConnectionIssues(entries: ActivityEntry[], issues: Map<string, NonNullable<ReturnType<typeof connectionIssue>>>) {
+  for (const entry of entries) {
+    if (entry.kind !== 'call' || entry.call.recovered) continue;
+    const issue = connectionIssue(entry.call);
+    if (issue) issues.set(issue.provider, issue);
+  }
+}
+
+function foldedProgress(messages: AgentMessage[], entries: StepEntry[], working: boolean) {
+  const final = messages[messages.length - 1];
+  if (working || !final?.outcome || !final.content || !entries.some(entry => entry.kind === 'call')) return [];
+  return messages.slice(0, -1).filter(message => message.content?.trim() && !message.notice);
+}
+
+function TurnActivity({ messages, entries, view, hideReasoning, ...activity }: Omit<Parameters<typeof Activity>[0], 'status'> & {
   messages: AgentMessage[];
-  compact: boolean;
 }) {
   const thought = entries.length === 1 && entries[0].kind === 'reasoning' ? entries[0] : null;
   if (thought) {
     if (hideReasoning || view === 'normal') return thought.streaming ? <ThinkingStatus seed={thought.key} /> : null;
     return <Reasoning text={thought.text} streaming={thought.streaming} ms={thought.ms} label={thought.label} defaultOpen />;
   }
-  if (compact || entries.length === 0) return null;
+  if (entries.length === 0) return null;
   const turnCalls = messages.flatMap((message) => message.tool_calls ?? []);
   return <Activity {...activity} entries={entries} view={view} hideReasoning={hideReasoning}
     status={turnStatus(messages, turnCalls)} />;
@@ -1037,6 +1124,17 @@ function ContextFallbackNotice({ text }: { text: string }) {
   );
 }
 
+function CompactAnswer({ message, progress }: { message: AgentMessage; progress: boolean }) {
+  const language = useContext(ConversationLanguage);
+  const text = progress ? progressText(message.content, language) : message.content;
+  return <AssistantAnswer text={text} messageId={message.id} feedbackId={message.ts} streaming={!!message.partial} />;
+}
+
+function ProgressNote({ text }: { text: string }) {
+  const language = useContext(ConversationLanguage);
+  return <AssistantAnswer text={progressText(text, language)} />;
+}
+
 function AssistantTurnView(props: AssistantTurnProps) {
   const [message] = props.messages;
   if (props.messages.length === 1 && message.notice && message.content.startsWith(CONTEXT_FALLBACK_PREFIX)) {
@@ -1045,10 +1143,10 @@ function AssistantTurnView(props: AssistantTurnProps) {
   return <AssistantTurnBody {...props} />;
 }
 
-function AssistantTurnBody({ messages, agent, onUndo, startedAt, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
+function AssistantTurnBody({ messages, agent, onUndo, startedAt, closedAt, active, artifactIds, results, view = 'normal', panels = [], pendingQuestions, sessionId, onPanelRespond, onOpenModule, hideReasoning = false, compact = hideReasoning && view !== 'verbose' }: AssistantTurnProps) {
   const last = messages[messages.length - 1];
   const answer = last?.content && (!last.tool_calls?.length || last.tool_calls.some((call) => call.name === 'ask_user')) ? last : null;
-  const { entries, answered, drafts, connectionIssues } = collectAssistantActivity({
+  const { entries, answered, drafts, discarded, connectionIssues } = collectAssistantActivity({
     messages, answer, panels, compact, showConnectionIssues: !!onOpenModule,
   });
   const steps = entries.filter((entry): entry is StepEntry => {
@@ -1059,9 +1157,8 @@ function AssistantTurnBody({ messages, agent, onUndo, startedAt, results, view =
   const isCard = (panel: AgentPanel) => panel.type === 'page' && panel.props.living_ui !== undefined;
   const panelEntries = entries.flatMap((entry) => (entry.kind === 'panel' && !isCard(entry.panel) ? [entry.panel] : []));
   const cards = panels.filter(isCard);
-  const working = messages.some((message) => message.partial)
-    || entries.some((entry) => entry.kind === 'call' && ['running', 'queued'].includes(entry.call.status));
-  const duration = !working && startedAt && last && last.ts > startedAt ? last.ts - startedAt : undefined;
+  const working = turnWorking(messages, entries, active, closedAt);
+  const duration = working ? undefined : segmentDuration(last, startedAt, closedAt);
   const inlineCards = sessionId && onPanelRespond && cards.length > 0
     ? cards.map(panel => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)
     : null;
@@ -1072,28 +1169,31 @@ function AssistantTurnBody({ messages, agent, onUndo, startedAt, results, view =
     if (entry.call.status === 'running' || entry.call.status === 'queued') return false;
     return entry.call.status !== 'done' || !inlineCards || !cards.some(panel => panel.call_id === entry.call.id);
   });
+  const folded = foldedProgress(messages, activitySteps, working);
   return (
     <div className={`agent-trace-in agent-turn group min-w-0 ${compact ? 'agent-turn--compact space-y-1' : 'space-y-2'}`} role="group" aria-label={agent?.name ?? 'Agente'}>
+      {!compact && <TurnActivity entries={activitySteps} messages={messages} agent={agent} working={working} answering={!!answer}
+        duration={duration} startedAt={startedAt} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />}
       {compact && messages.map((message, index) => (
         <Fragment key={index}>
-          {message !== finalAnswer && message.content?.trim() && <AssistantAnswer text={message.content} messageId={message.id} streaming={!!message.partial} />}
+          {message !== finalAnswer && !folded.includes(message) && message.content?.trim() && <CompactAnswer message={message} progress={message !== answer && !message.notice} />}
           {sessionId && onPanelRespond && panelEntries.filter((panel) => message.tool_calls?.some((call) => call.id === panel.call_id))
             .map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
         </Fragment>
       ))}
-      <TurnActivity entries={activitySteps} messages={messages} compact={compact} agent={agent} working={working} answering={!!answer}
-        duration={duration} startedAt={startedAt} onUndo={onUndo} view={view} hideReasoning={hideReasoning} />
       {sessionId && onPanelRespond && panelEntries
         .filter((panel) => !compact || !messages.some((message) => message.tool_calls?.some((call) => call.id === panel.call_id)))
         .map((panel) => <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={onPanelRespond} />)}
+      {[...discarded].map(text => <p role="status" key={text}>{text}</p>)}
       {[...drafts].map(([id, draft]) => (
         <section key={id} aria-label="Borrador de correo" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           <p className="text-base font-medium text-[var(--text-primary)]">Borrador guardado en {draft.provider === 'gmail' ? 'Gmail' : 'Outlook'} · Envío con aprobación</p>
+          <p>No se envió el correo al guardar este borrador. Revisa el contenido antes de autorizar el envío.</p>
           <MailDraftContent draft={draft} />
         </section>
       ))}
       {(finalAnswer || inlineCards) && (
-        <AssistantAnswer text={finalAnswer?.content ?? ''} messageId={finalAnswer?.id} streaming={!!finalAnswer?.partial}>
+        <AssistantAnswer text={finalAnswer?.content ?? ''} messageId={finalAnswer?.id} feedbackId={finalAnswer?.ts} streaming={!!finalAnswer?.partial}>
           {inlineCards}
         </AssistantAnswer>
       )}
@@ -1112,7 +1212,7 @@ function AssistantTurnBody({ messages, agent, onUndo, startedAt, results, view =
         </div>
       ))}
       {sessionId && !working && (startedAt ?? messages[0]?.ts) !== undefined && (
-        <AgentFileCards sessionId={sessionId} since={startedAt ?? messages[0].ts}
+        <AgentFileCards sessionId={sessionId} artifactIds={artifactIds} since={startedAt ?? messages[0].ts}
           text={messages.map((message) => message.content ?? '').join('\n')} />
       )}
       {[...answered].map(([id, items]) => <AnsweredQuestion key={id} items={items} />)}
@@ -1140,6 +1240,11 @@ function sameAssistantActions(prev: AssistantTurnProps, next: AssistantTurnProps
     && prev.onOpenModule === next.onOpenModule;
 }
 
+function sameSegment(prev: AssistantTurnProps, next: AssistantTurnProps): boolean {
+  return prev.startedAt === next.startedAt && prev.closedAt === next.closedAt &&
+    prev.active === next.active && sameItems(prev.artifactIds, next.artifactIds);
+}
+
 function sameAssistantTurn(prev: AssistantTurnProps, next: AssistantTurnProps): boolean {
   return sameItems(prev.messages, next.messages)
     && sameItems(prev.panels, next.panels)
@@ -1149,7 +1254,7 @@ function sameAssistantTurn(prev: AssistantTurnProps, next: AssistantTurnProps): 
     && sameAssistantActions(prev, next)
     && prev.view === next.view
     && sameAgent(prev.agent, next.agent)
-    && prev.startedAt === next.startedAt
+    && sameSegment(prev, next)
     && prev.results === next.results
     && prev.compact === next.compact
     && prev.hideReasoning === next.hideReasoning;
@@ -1168,6 +1273,24 @@ function MessageRowView({ msg, agent, onUndo }: {
 
 export const MessageRow = memo(MessageRowView, (prev, next) =>
   prev.msg === next.msg && sameAgent(prev.agent, next.agent) && prev.onUndo === next.onUndo);
+
+function routineApprovalFacts({ method, params }: AgentApproval) {
+  if (method !== 'task_schedule' || params.action !== 'create') return [];
+  const trigger = params.trigger as { type?: unknown; path?: unknown; pattern?: unknown } | undefined;
+  const zone = typeof params.timezone === 'string' ? params.timezone : 'America/Lima';
+  return [
+    typeof params.content === 'string' && `Encargo · ${params.content}`,
+    typeof params.condition === 'string' && `Solo si · ${params.condition}`,
+    typeof params.agent === 'string' && `Agente · ${params.agent}`,
+    typeof params.due_at === 'string' && `Inicio · ${params.due_at}`,
+    typeof params.every_minutes === 'number' && `Intervalo · ${params.every_minutes} min`,
+    typeof params.cron === 'string' && `Cron · ${params.cron} · ${zone}`,
+    typeof params.at_local_time === 'string' && `Hora · ${params.at_local_time} · ${zone}`,
+    trigger?.type === 'webhook' && typeof trigger.path === 'string' && `Webhook local firmado con HMAC · ${trigger.path}`,
+    trigger?.type === 'file_changed' && typeof trigger.path === 'string' && `Carpeta · ${trigger.path}`,
+    typeof trigger?.pattern === 'string' && `Archivos · ${trigger.pattern}`,
+  ];
+}
 
 function credentialApprovalFacts({ method, params }: AgentApproval) {
   if (method === 'http_request') return [typeof params.method === 'string' && `Método: ${params.method}`];
@@ -1190,6 +1313,7 @@ function approvalHint(approval: AgentApproval, appGrant: string | null) {
 }
 
 function approvalActionLabel(approval: AgentApproval) {
+  if (approval.method === 'fs_write' || approval.method === 'fs_edit') return approvalCopy[approval.method];
   const { params, context } = approval;
   const label = Object.prototype.hasOwnProperty.call(METHOD_LABELS, approval.method) ? METHOD_LABELS[approval.method] : undefined;
   const filename = typeof params.filename === 'string' && params.filename ? params.filename : params.name;
@@ -1200,32 +1324,11 @@ function approvalActionLabel(approval: AgentApproval) {
       : methodLabel(approval.method) !== approval.method ? methodLabel(approval.method) : undefined);
 }
 
-export function ApprovalCard({
-  approval,
-  busy,
-  decision,
-  onDecide,
-  onRule,
-}: {
-  approval: AgentApproval;
-  busy: boolean;
-  decision?: 'approve' | 'deny';
-  onDecide: (id: string, ok: boolean, opts?: Parameters<typeof agentApi.agentApprove>[1]) => void;
-  onRule?: (channel: AgentChannel, rule: AgentDecisionRule) => void;
-}) {
+function approvalFacts(approval: AgentApproval, fileWrite: boolean, hasDraft: boolean) {
   const { params, context } = approval;
-  const sendingMail = approval.method === 'mail_send';
-  const draft = sendingMail ? context?.mail_draft : undefined;
-  const [remember, setRemember] = useState(false);
-  const alwaysDomain = !approval.manual_only && approval.method.startsWith('web_') && context?.policy_blocked === false
-    && typeof context?.domain === 'string' && context.domain ? context.domain : null;
-  const appGrant = !approval.manual_only && typeof context?.computer?.app === 'string' ? context.computer.app : null;
-  const action = approvalActionLabel(approval);
-  const ruleChannel = approvalChannelForRules(approval);
-  const channel = channelLabel(approval.channel);
-  const fileWrite = ruleChannel === 'files' && (approval.method === 'fs_write' || approval.method === 'fs_edit');
-  const facts = [
+  return [
     ...credentialApprovalFacts(approval),
+    ...routineApprovalFacts(approval),
     typeof params.id === 'string' && `Elemento: ${params.id}`,
     typeof params.name === 'string' && `Nombre: ${params.name}`,
     typeof context?.filename === 'string' && `PDF: ${context.filename}`,
@@ -1252,7 +1355,7 @@ export function ApprovalCard({
     typeof params.x === 'number' && typeof params.y === 'number' && `Punto: (${params.x}, ${params.y})`,
     typeof params.ref === 'string' && `Elemento de la página: ${params.ref}`,
     typeof context?.page_url === 'string' && context.page_url !== params.url && `Página actual: ${context.page_url}`,
-    !draft && context?.account && `Cuenta: ${context.account}`,
+    !hasDraft && context?.account && `Cuenta: ${context.account}`,
     context?.sheet_id && `Hoja: ${context.sheet_id}`,
     context?.computer?.app && `Aplicación: ${context.computer.app}`,
     context?.computer?.window && `Ventana: ${context.computer.window}`,
@@ -1260,11 +1363,56 @@ export function ApprovalCard({
     context?.subagent && `Solicitada por el subagente: ${context.subagent}${context.subagent_role === 'worker' ? ' (worker)' : ''}`,
     ...(approval.resources ?? []).map((resource) => `Archivo: ${resource.path}`),
   ].filter((fact): fact is string => !!fact);
-  const Icon = approval.method === 'shell_run' ? Terminal
+}
+
+export function ApprovalCard({
+  approval,
+  busy,
+  decision,
+  onDecide,
+  onRule,
+}: {
+  approval: AgentApproval;
+  busy: boolean;
+  decision?: 'approve' | 'deny';
+  onDecide: (id: string, ok: boolean, opts?: Parameters<typeof agentApi.agentApprove>[1]) => void;
+  onRule?: (channel: AgentChannel, rule: AgentDecisionRule, reason?: string) => void;
+}) {
+  const { params, context } = approval;
+  const sendingMail = approval.method === 'mail_send';
+  const sending = sendingMail || approval.method === 'slack_post';
+  const grouped = !!approval.batch?.length;
+  const [selected, setSelected] = useState(() => [approval.call_id, ...(approval.batch ?? []).map(item => item.call_id)]);
+  const [reason, setReason] = useState('');
+  const form = useRef<HTMLFormElement>(null);
+  const lock = useRef(false);
+  useEffect(() => { if (!busy) lock.current = false; }, [busy, approval.id]);
+  function submit(ok: boolean, options?: Parameters<typeof agentApi.agentApprove>[1]) {
+    if (lock.current || busy) return;
+    lock.current = true;
+    const message = ok && sending && form.current ? editedMessage(form.current, sendingMail) : undefined;
+    if (!ok && reason.trim()) onDecide(approval.id, false, { reason: reason.trim() });
+    else if (message) onDecide(approval.id, true, { message });
+    else if (ok && grouped) onDecide(approval.id, true, { selected });
+    else if (options) onDecide(approval.id, ok, options);
+    else onDecide(approval.id, ok);
+  }
+  const shell = approval.method === 'shell_run' || approval.method === 'shell_job_start';
+  const draft = sendingMail ? context?.mail_draft : undefined;
+  const [remember, setRemember] = useState(false);
+  const alwaysDomain = !approval.manual_only && approval.method.startsWith('web_') && context?.policy_blocked === false
+    && typeof context?.domain === 'string' && context.domain ? context.domain : null;
+  const appGrant = !approval.manual_only && typeof context?.computer?.app === 'string' ? context.computer.app : null;
+  const action = approvalActionLabel(approval);
+  const ruleChannel = approvalChannelForRules(approval);
+  const channel = channelLabel(approval.channel);
+  const fileWrite = ruleChannel === 'files' && (approval.method === 'fs_write' || approval.method === 'fs_edit');
+  const facts = approvalFacts(approval, fileWrite, !!draft);
+  const Icon = shell ? Terminal
     : Object.prototype.hasOwnProperty.call(TOOL_ICONS, approval.method) ? TOOL_ICONS[approval.method] : ShieldCheck;
-  const ruleButtons = !!(onRule && ruleChannel && channel);
+  const ruleButtons = !sending && !grouped && !!(onRule && ruleChannel && channel);
   const writeDiff = context?.write_diff;
-  const change = approval.method === 'fs_write' && writeDiff && !writeDiff.unchanged
+  const change = ['fs_write', 'skill_create'].includes(approval.method) && writeDiff && !writeDiff.unchanged
     ? parseUnifiedDiff(writeDiff)
     : fileChange(approval.method, params);
   return (
@@ -1277,13 +1425,13 @@ export function ApprovalCard({
               <p className="truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">{action ?? 'Acción sin descripción disponible'}</p>
               <p className="flex min-w-0 items-center gap-1.5 text-xs leading-normal text-[var(--text-muted)]">
                 <span role={decision ? 'status' : undefined} aria-label={decision ? 'Estado de la aprobación' : undefined} className="shrink-0">
-                  {decision === 'approve' ? 'Aprobando…' : decision === 'deny' ? 'Rechazando…' : 'Aprobación necesaria'}
+                  {decision === 'approve' ? 'Esperando confirmación…' : decision === 'deny' ? 'Rechazando…' : 'Aprobación necesaria'}
                 </span>
                 {channel && <><span aria-hidden="true">·</span><span className="truncate">{channel}</span></>}
               </p>
             </div>
           </div>
-          {approval.method === 'shell_run' && <p className="flex gap-2 text-sm leading-normal text-[var(--text-secondary)]">
+          {shell && <p className="flex gap-2 text-sm leading-normal text-[var(--text-secondary)]">
             <TriangleAlert size={14} aria-hidden="true" className="mt-[3px] shrink-0 text-[var(--accent-yellow)]" />
             <span>
               Este comando puede acceder al equipo completo con tus permisos, fuera de las carpetas adjuntas.
@@ -1293,9 +1441,17 @@ export function ApprovalCard({
             <TriangleAlert size={14} aria-hidden="true" className="mt-[3px] shrink-0" />
             <span>Este comando elimina o descarta archivos y Antares no puede deshacerlo. Comprueba las rutas antes de permitirlo.</span>
           </p>}
-          {approval.risk && approval.risk_reason && (
+          <p className="break-words text-sm text-[var(--text-secondary)]">
+            {approval.rule_label && <>{approval.rule_label} · </>}
+            {grouped ? 'Revisa cada archivo antes de confirmar.' : approval.undo_possible ? approvalCopy.undo : approvalCopy.noUndo}
+            {!grouped && !approval.risk && ' ' + approvalCopy.unknownRisk}
+          </p>
+          {Array.isArray(params.values) && <ToolCode label="Valores que se escribirán">{JSON.stringify(params.values, null, 2)}</ToolCode>}
+          {typeof params.json_body === 'string' && <ToolCode label="Contenido de la solicitud">{params.json_body}</ToolCode>}
+          {approval.method === 'skill_create' && <p>Se guardará en la biblioteca local de habilidades de Antares.</p>}
+          {!grouped && approval.risk && (
             <p className={`text-sm leading-normal ${approval.risk === 'low' ? 'text-[var(--text-secondary)]' : approval.risk === 'high' ? 'text-[var(--accent-red)]' : 'text-[var(--accent-yellow)]'}`}>
-              Riesgo {approval.risk === 'low' ? 'bajo' : approval.risk === 'high' ? 'alto' : 'medio'} · {approval.risk_reason}
+              Riesgo {approvalCopy.risk[approval.risk]}{approval.risk_reason && ' · ' + approval.risk_reason}
             </p>
           )}
           {approval.security_review?.reason && approval.security_review.verdict !== 'ok' && (
@@ -1305,22 +1461,27 @@ export function ApprovalCard({
               Revisor de seguridad · {approval.security_review.reason}
             </p>
           )}
-          {(typeof params.command === 'string' || facts.length > 0) && (
+          {!grouped && !sending && (typeof params.command === 'string' || facts.length > 0) && (
             <ul className="space-y-0.5 rounded-lg bg-[var(--bg-base)] px-3 py-2 font-mono text-xs leading-relaxed text-[var(--text-secondary)]">
               {typeof params.command === 'string' && (
-                <li className="break-all text-[var(--text-primary)]"><span aria-hidden="true" className="select-none text-[var(--text-muted)]">$ </span><span>{params.command}</span></li>
+                <li className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-[var(--text-primary)]"><span aria-hidden="true" className="select-none text-[var(--text-muted)]">$ </span><span>{params.command}</span></li>
               )}
               {facts.map((fact) => <li key={fact} className="break-all">{fact}</li>)}
             </ul>
           )}
-          {draft && <MailDraftContent draft={draft} />}
+          {sending && (!sendingMail || draft) && (
+            <form ref={form} onSubmit={event => event.preventDefault()}>
+              <MessageFields approval={approval} />
+            </form>
+          )}
+          {grouped && <FileSelection approval={approval} selected={selected} setSelected={setSelected} />}
           {approval.method === 'skill_create' && typeof params.content === 'string' && (
             <div className="space-y-1">
               <p className="text-xs leading-normal text-[var(--text-muted)]">Instrucciones que se guardarán (visibles completas antes de aprobar)</p>
               <ToolCode label="Instrucciones de la skill">{params.content}</ToolCode>
             </div>
           )}
-          {change && (
+          {!grouped && change && (
             <div className="space-y-1">
               <p className="flex items-center gap-2 text-xs leading-normal text-[var(--text-muted)]">
                 {change.whole ? 'Contenido que se escribirá' : 'Cambios que se aplicarán'}
@@ -1335,16 +1496,28 @@ export function ApprovalCard({
               Detalles
             </summary>
             <p className="mt-1.5 leading-snug text-[var(--text-secondary)]">
-              {action ? 'Permitir autoriza solo esta acción.' : 'Revisa los detalles antes de permitir esta acción.'}
+              {action ? 'Confirma la acción en la parte inferior de Antares.' : 'Revisa los detalles antes de permitir esta acción.'}
               {' '}Rechazar la omite e informa al agente.
             </p>
             <code className="mt-1 block text-xs">{approval.method}</code>
+            {draft && <MailDraftContent draft={draft} />}
             {Object.keys(params).length > 0 && (
               <pre className="agent-terminal mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-lg p-2 text-xs text-[var(--text-secondary)]">
                 {JSON.stringify(params, null, 2)}
               </pre>
             )}
           </details>
+          <input className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 py-2 text-sm"
+            aria-label="Qué hacer en su lugar" placeholder={approvalCopy.alternative}
+            value={reason} disabled={busy} maxLength={1000} onChange={event => setReason(event.target.value)} />
+          {approval.temporary_scope && !approval.manual_only && !approval.security_review && !grouped && !sending && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => submit(true, { temporary: true })}>
+                {approvalCopy.temporary}
+              </Button>
+              <span className="break-all">{action} · {approval.temporary_scope} · Solo en este chat</span>
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2 px-3 pb-3">
           <div className="mr-auto flex min-w-0 flex-wrap items-center gap-1 text-[var(--text-muted)]">
@@ -1359,7 +1532,7 @@ export function ApprovalCard({
                 )}
                 <Button size="sm" variant="ghost" className="!text-xs !text-[var(--text-muted)] hover:!text-[var(--text-primary)]"
                   aria-label="Bloquear este canal en esta conversación"
-                  disabled={busy || !!decision} onClick={() => onRule?.(ruleChannel, 'deny')}>
+                  disabled={busy || !!decision} onClick={() => reason.trim() ? onRule?.(ruleChannel, 'deny', reason.trim()) : onRule?.(ruleChannel, 'deny')}>
                   Bloquear en este chat
                 </Button>
               </>
@@ -1375,21 +1548,21 @@ export function ApprovalCard({
             )}
           </div>
           <div className="ml-auto flex items-center gap-1.5">
-            <Button size="sm" variant="ghost" aria-label="Rechazar esta acción" disabled={busy} onClick={() => onDecide(approval.id, false)}>
+            <Button size="sm" variant="ghost" aria-label={sending ? undefined : "Rechazar esta acción"} disabled={busy} onClick={() => submit(false)}>
               {decision === 'deny' && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-              Rechazar
+              {sending ? 'Descartar' : 'Rechazar'}
             </Button>
             {appGrant && (
               <Button size="sm" variant="secondary" aria-label={`Permitir esta acción y las siguientes sobre ${appGrant} durante la sesión`} disabled={busy}
-                onClick={() => onDecide(approval.id, true, { grantApp: true })}>
+                onClick={() => submit(true, { grantApp: true })}>
                 {decision === 'approve' && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
                 Siempre esta app
               </Button>
             )}
-            <Button size="sm" aria-label={sendingMail ? 'Permitir envío' : fileWrite ? undefined : 'Permitir esta acción'} disabled={busy || (sendingMail && !draft)}
-              onClick={() => alwaysDomain ? onDecide(approval.id, true, { remember }) : onDecide(approval.id, true)}>
+            <Button size="sm" aria-label={shell ? 'Revisar comando de PowerShell' : undefined} disabled={busy || (sendingMail && !draft) || (grouped && !selected.length)}
+              onClick={() => submit(true, alwaysDomain ? { remember } : undefined)}>
               {decision === 'approve' && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-              {sendingMail ? 'Permitir envío' : fileWrite ? 'Permitir una vez' : 'Permitir'}
+              {shell ? 'Revisar comando' : sending ? 'Enviar' : grouped ? 'Revisar selección' : fileWrite ? 'Revisar cambios' : 'Revisar y confirmar'}
             </Button>
           </div>
         </div>

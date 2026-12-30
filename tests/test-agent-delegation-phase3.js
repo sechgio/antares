@@ -45,7 +45,7 @@ async function main() {
     if (input.includes('Resultado del agente Hablador')) return fauxAssistantMessage('Informe con aviso recibido');
     if (input.includes('Delega al hablador')) {
       return callCount(context, 'agent_delegate') < 1
-        ? fauxAssistantMessage([fauxToolCall('agent_delegate', { agent: hablador.id, task: 'SOLO_LLAMA_AVISO: revisa el expediente' })],
+        ? fauxAssistantMessage([fauxToolCall('agent_delegate', { agent: hablador.id, task: 'SOLO_LLAMA_AVISO: revisa el expediente', done_when: 'Informe con evidencia' })],
           { stopReason: 'toolUse' })
         : fauxAssistantMessage('Delegado');
     }
@@ -67,7 +67,7 @@ async function main() {
     }));
     const { session: parent } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const { session: other } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
-    const delegated = await tasks.delegate(avisador, { agent: avisador.id, task: 'Revisa el expediente y avisa' },
+    const delegated = await tasks.delegate(avisador, { agent: avisador.id, task: 'Revisa el expediente y avisa', done_when: 'Informe con evidencia' },
       parent.id, api, {});
     await assert.rejects(tasks.wakeParent({ message: 'No soy una delegación' }, other.id),
       /no es una delegación/, 'solo una delegación avisa a su padre');

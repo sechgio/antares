@@ -131,6 +131,40 @@ function scriptBootstrap(hostCall, hostPrint, hostDone, catalogJson, maxResultCh
 
 const BOOTSTRAP_SOURCE = `(${scriptBootstrap.toString()})`;
 
+function pythonValue(value) {
+  if (value instanceof Map) {
+    return Object.fromEntries([...value].map(([key, item]) => {
+      if (typeof key !== 'string') throw new Error('Las claves del diccionario deben ser texto');
+      return [key, pythonValue(item)];
+    }));
+  }
+  return Array.isArray(value) ? value.map(pythonValue) : value;
+}
+
+async function runPython(code, bridge) {
+  const { Monty } = await import('@pydantic/monty/wasm');
+  const pool = await Monty.create({ maxProcesses: 1 });
+  try {
+    const session = await pool.checkout({ limits: { maxMemory: 32_000_000, maxFeedDurationSecs: 2 } });
+    try {
+      return pythonValue(await session.feedRun(code, {
+        inputs: { tool_catalog: structuredClone(bridge.tools.list()) },
+        externalLookup: {
+          call_tool: async (name, args = new Map()) => {
+            if (typeof name !== 'string' || !(args instanceof Map)) throw new Error('Usa call_tool(nombre, dict)');
+            return structuredClone(await bridge.tools.call(name, pythonValue(args)));
+          },
+        },
+        printCallback: (_stream, text) => bridge.print(text),
+      }));
+    } finally {
+      await session.close();
+    }
+  } finally {
+    await pool.close();
+  }
+}
+
 function startWorker(data) {
   const catalogJson = String(data.catalog_json || '[]');
   const syncTimeout = Number(data.sync_timeout_ms) || SYNC_TIMEOUT_MS;
@@ -168,22 +202,20 @@ function startWorker(data) {
     bridge.settle(Number(message.id), message.ok === true, String(message.text || ''));
   });
 
-  const runner = `(async () => {
-${String(data.code || '')}
-})()`;
-  let result;
-  try {
-    result = new vm.Script(runner, { filename: 'antares-script-user.js' }).runInContext(context, {
-      timeout: syncTimeout,
-    });
-  } catch (error) {
-    bridge.finish(null, error);
-    return;
-  }
-  Promise.resolve(result).then(
+  runProgram(data, bridge, context, syncTimeout).then(
     (value) => bridge.finish(value, null),
     (error) => bridge.finish(null, error),
   );
+}
+
+async function runProgram(data, bridge, context, syncTimeout) {
+  if (data.language === 'python') return runPython(data.code, bridge);
+  const runner = `(async () => {
+${String(data.code || '')}
+})()`;
+  return new vm.Script(runner, { filename: 'antares-script-user.js' }).runInContext(context, {
+    timeout: syncTimeout,
+  });
 }
 
 if (!isMainThread && workerData && workerData[WORKER_FLAG]) {

@@ -150,12 +150,15 @@ function makeBridge() {
         return { attention: {} };
       case 'agent_internal_profile_usage':
         return { tokens: 0 };
+      case 'agent_internal_memory_consulted':
+        return { items: params.refs.map(ref => ({ ...ref, text: 'Usa comas decimales',
+          current: { kind: 'preference', status: 'active', version: ref.version } })) };
       case 'agent_internal_memory_revision':
         return { revision: state.memoryRevision || 0 };
       case 'agent_internal_memory_context': {
         if (params.text) state.memoryCalls = [...(state.memoryCalls || []), params];
         if (state.memoryFailure) throw new Error('memoria temporalmente no disponible');
-        const result = { context: state.memory || '', items: [], revision: state.memoryRevision || 0 };
+        const result = { context: state.memory || '', items: [], revision: state.memoryRevision || 0, consulted: state.consulted };
         if (state.afterSelection) {
           state.afterSelection();
           delete state.afterSelection;
@@ -964,6 +967,63 @@ async function main() {
   }
 
   {
+    const { script, state } = await openCompaction({ window: BIG_WINDOW });
+    state.memory = 'Preferencia: Usa comas decimales';
+    state.consulted = [{ id: 'decimal', version: 1, via: 'context' }];
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const compact = () => runtime.handlers.agent_compact({ session_id: session.id });
+    assert((await compact()).status === 'not_needed', 'un chat vacío no necesita resumen');
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Entrega en PDF. Responde en inglés. No envíes nada.' });
+    await waitIdle(session.id);
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'usa siempre PDF' });
+    await waitIdle(session.id);
+    await seedHistory(session.id, 5);
+    const { harness, PlanDoc, ctx } = runtime._internal.state();
+    await harness.commit(async (tx) => {
+      const doc = await tx.doc(PlanDoc);
+      doc.plans[session.id] = { steps: [
+        { title: 'Verificar el anexo', status: 'pending' }, { title: 'Reunir datos', status: 'done' },
+      ] };
+    }, ctx);
+    const [first, second] = await Promise.all([compact(), compact()]);
+    assert(first.status === 'applied' && second.status === 'queued', 'una sola compactación manual para peticiones simultáneas');
+    assert(script.summaries.length === 1 && script.summaries[0].includes('Pendientes y pasos restantes'), 'el resumen pide pendientes');
+    const entry = (await allEntriesOf(session.id)).find((row) => row.kind === 'pi.compaction');
+    const placed = JSON.stringify(entry?.model);
+    assert(placed.includes('Condiciones y preferencias (datos') && placed.includes('usa siempre PDF') &&
+      placed.includes('Usa comas decimales'), 'la compactación conserva correcciones y preferencias sin depender del modelo');
+    const listing = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(listing.messages.some(m => m.notice && /Contexto compactado.*\d+ → \d+ tokens/.test(m.content)),
+      'se proyecta la marca con tokens antes y después');
+    state.memory = '';
+    script.queue.push(context => fauxAssistantMessage(JSON.stringify(context).includes('usa siempre PDF') ? 'Informe.pdf' : 'Informe.txt'));
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Entrega el siguiente informe' });
+    await waitIdle(session.id);
+    const continued = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(continued.messages.some(m => m.content === 'Informe.pdf'), 'el turno posterior recibe la condición de entrega');
+    assert(placed.includes('Entrega en PDF') && placed.includes('No envíes nada') && placed.includes('inglés'), 'conserva instrucciones literales');
+    assert(placed.includes('Pendientes y pasos restantes') && placed.includes('Verificar el anexo') && !placed.includes('Reunir datos'),
+      'el plan aporta pasos pendientes cuando el modelo los omite');
+    await runtime.shutdown();
+  }
+
+  {
+    const { script } = await openCompaction({ window: BIG_WINDOW });
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await seedHistory(session.id);
+    const turn = Promise.withResolvers();
+    script.queue.push(() => turn.promise);
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Revisa el anexo' });
+    assert(await waitFor(() => script.requests.length), 'empieza el turno antes de pedir la compactación');
+    const reply = await runtime.handlers.agent_compact({ session_id: session.id });
+    assert(reply.status === 'queued' && !script.summaries.length, 'espera el final del turno en curso');
+    turn.resolve(fauxAssistantMessage('Anexo revisado'));
+    assert(await waitFor(async () => (await allEntriesOf(session.id)).some((row) => row.kind === 'pi.compaction')),
+      'la compactación en cola se aplica sin otra petición');
+    await runtime.shutdown();
+  }
+
+  {
     const { script } = await openCompaction({ policy: null });
     const create = async (model) => {
       const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model });
@@ -1011,6 +1071,11 @@ async function main() {
     await runtime.handlers.agent_session_model_set({ id: large, provider: 'faux', model: 'faux-1' });
     await send(large);
     assert(await hasCompaction(large), 'cambiar de 32k a 8k adapta la retención del historial');
+    const custom = await create('faux-large');
+    await runtime.handlers.agent_session_threshold_set({ id: custom, threshold_tokens: 6000 });
+    await seedHistory(custom, 9);
+    await send(custom);
+    assert(await hasCompaction(custom), 'el umbral por conversación adelanta el corte en el modelo de 32k');
     const short = await create('faux-1');
     await send(short);
     const { estimateRequest } = require('../electron/agent-request-budget');
@@ -1069,6 +1134,8 @@ async function main() {
     await runtime.shutdown();
     const { script: resumed } = await openCompaction({ dir, persist: true });
     const restored = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(restored.messages.some(message => message.compaction?.tokens_before > message.compaction?.tokens_after &&
+      message.compaction.duration_ms >= 0), 'al reabrir el historial conserva la medición de la compactación');
     assert(restored.messages.some((message) => message.content === original) && restored.usage.compactions === 1,
       'al reabrir SQLite se conservan el mensaje original y el checkpoint');
     await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Continúa con el informe' });
@@ -1301,24 +1368,19 @@ async function main() {
       content: 'Encargo: prepara el informe trimestral de ventas',
     });
     assert(await waitIdle(session.id), 'el primer turno termina');
-    await fillUntilCompaction(session.id, script);
-    const entry = (await allEntriesOf(session.id)).find((item) => item.kind === 'pi.compaction');
-    const placed = JSON.stringify(entry && entry.model);
-    assert(
-      placed.includes('Resumen de emergencia') && placed.includes('Encargo: prepara el informe trimestral'),
-      'un resumidor caído deja un checkpoint mecánico con el encargo',
-    );
-    assert(placed.includes('HTTP 503') && !placed.includes(providerBody), 'el checkpoint nombra el error sin copiar el cuerpo');
-    const listed = await runtime.handlers.agent_messages_list({ session_id: session.id });
-    assert(!listed.summary_hold && listed.can_resume_summary !== true, 'un resumen fallido no pausa la sesión');
-    const requestsBefore = script.requests.length;
-    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Sigue con el anexo' });
-    assert(await waitIdle(session.id), 'el turno siguiente termina');
-    assert(script.requests.length > requestsBefore, 'el agente responde tras un resumen fallido');
-    assert(
-      (await auditRecords(dir)).some((record) => record.outcome === 'emergency'),
-      'el checkpoint de emergencia queda registrado',
-    );
+    for (let i = 0; i < 12 && !script.summaries.length; i++) {
+      await runtime.handlers.agent_message_send({ session_id: session.id, content: longText(i) });
+      await waitIdle(session.id);
+    }
+    assert(script.summaries.length > 0, 'se intentó compactar automáticamente');
+    assert(await waitFor(async () => (await allEntriesOf(session.id)).some((row) =>
+      row.kind === shared.NOTICE_KIND && row.data.text.includes('HTTP 503'))), 'el aviso identifica el fallo del proveedor');
+    const entries = await allEntriesOf(session.id);
+    assert(!entries.some((entry) => entry.kind === 'pi.compaction'), 'el fallo conserva el historial sin sustituirlo');
+    assert(JSON.stringify(entries).includes('Encargo: prepara el informe trimestral') && !JSON.stringify(entries).includes(providerBody),
+      'sobrevive el encargo sin filtrar el error del proveedor');
+    assert((await auditRecords(dir)).some((record) => record.outcome === 'failed'), 'el fallo queda registrado');
+    script.summaryReply = undefined;
 
     const state = runtime._internal.state();
     const legacyHold = async () =>
@@ -1816,7 +1878,10 @@ async function main() {
           if (String(request.messages[0].content || '').includes('turno interno')) {
             flushCalls += 1;
             flushTokens = estimateContextTokens(request).tokens + estimateTextTokens(JSON.stringify(request.tools)) + options.maxTokens;
-            return { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'flush-1', name: 'memory_journal', arguments: { entries: [{ title: 'Pendiente', content: 'Enviar el informe final' }] } }] };
+            return { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'flush-1', name: 'memory_journal', arguments: {
+              episode: { goal: 'Preparar informe', result: 'Revisado', deliverables: 'Informe.pdf', corrections: 'Sin portada' },
+              entries: [{ title: 'Pendiente', content: 'Enviar el informe final' }],
+            } }] };
           }
           return { stopReason: 'stop', content: [{ type: 'text', text: '## Encargo actual\nSeguir.' }] };
         },
@@ -1829,12 +1894,13 @@ async function main() {
     assert(flushCalls === 1, 'el volcado corre una sola vez por ciclo de compactación');
     assert(flushTokens <= 8192 - 4096, 'el volcado reserva espacio para el esquema, la respuesta y el margen de Pi');
     assert(
-      bridgeState.flushes?.length === 1 && bridgeState.flushes[0].entries.length === 1 &&
-        bridgeState.flushes[0].entries[0].title === 'Pendiente',
+      bridgeState.flushes?.length === 1 && bridgeState.flushes[0].entries.length === 2 &&
+        bridgeState.flushes[0].entries[0].content.includes('Correcciones: Sin portada') &&
+        bridgeState.flushes[0].entries[1].title === 'Pendiente',
       'el volcado escribe solo entradas journal validadas',
     );
     assert(
-      (await auditRecords(dir)).some((record) => record.outcome === 'flush' && record.detail === 'saved=1 rejected=0'),
+      (await auditRecords(dir)).some((record) => record.outcome === 'flush' && record.detail === 'saved=2 rejected=0'),
       'el registro cuenta las entradas volcadas',
     );
     const { profile } = await runtime.handlers.agent_profile_save({

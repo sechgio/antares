@@ -74,7 +74,7 @@ def test_work_filter_covers_explanations_updates_capture_and_forgetting(store):
     assert not mem.capture_input("north", None)["memories"]
     north = mem.remember("north", {"kind": "fact", "title": "Informe", "content": "Norte"})
     assert north["id"] != south["id"]
-    assert mem.capture("north", None, [{"title": "Informe", "content": "Nuevo norte"}], [], 1)["updated"] == 1
+    assert mem.capture("north", None, [{"message_id": "m1", "title": "Informe", "content": "Nuevo norte"}], [], 1)["updated"] == 1
     assert mem.search("Nuevo", session_id="north")[0]["id"] == north["id"]
     result = memory.run("memory_forget", {"query": "Informe"}, store, "north")
     assert [row["id"] for row in result["forgotten"]] == [north["id"]]
@@ -93,7 +93,8 @@ def test_corrected_identifier_stays_in_history_only(store, reopen_memory):
     mem.remember("next", {**fact, "content": "Identificador MA-620902 (actualizado por el usuario; antes MA-917366)."})
     reopened = reopen_memory()
     context = reopened.context("new", "Mirador Azul", {})
-    assert "MA-620902" in context["context"] and "MA-917366" not in context["context"]
+    assert "MA-917366" not in context["context"]
+    assert reopened.search("Mirador Azul", session_id="new")[0]["content"] == "Identificador MA-620902."
     assert memory._fingerprints({"content": "MA-917366"}) <= set(context["withdrawn"])
     assert reopened.items()[0]["version"] == 2
     reopened.update(first["id"], {"action": "revert", "version": 1})
@@ -109,12 +110,12 @@ def test_background_capture_cannot_restore_retired_identifiers(store, reopen_mem
     if renamed:
         fact.update(title="Código vigente de Mirador Azul", supersedes=first["id"])
     current = mem.remember("chat", {**fact, "content": "Identificador MA-274649"})
-    stale = {"title": "Referencia", "content": "El código inicial era MA-565961."}
+    stale = {"message_id": "m1", "title": "Referencia", "content": "El código inicial era MA-565961."}
     assert mem.capture("chat", None, [stale], [], 100)["rejected"] == 1
     memory.run("memory_forget", {"id": current["id"]}, store, "chat")
     mem = reopen_memory()
-    quote = {"title": "Identificador del proyecto", "content": "Mirador Azul ahora es MA-274649 (antes MA-565961)."}
-    latest = {"title": "Dato", "content": "Mirador Azul usa MA-274649."}
+    quote = {"message_id": "m1", "title": "Identificador del proyecto", "content": "Mirador Azul ahora es MA-274649 (antes MA-565961)."}
+    latest = {"message_id": "m1", "title": "Dato", "content": "Mirador Azul usa MA-274649."}
     assert mem.capture("chat", None, [quote, latest], [], 200)["rejected"] == 2
     assert not mem.search("Mirador Azul", session_id="chat")
     mem.context("other", "", {}, profile_id="other")
@@ -136,8 +137,8 @@ def test_identifier_cleanup_requires_a_verified_previous_value(store):
 
 def test_conditional_answer_is_not_a_durable_preference(store):
     mem = memory.memory_for(store)
-    entry = {"title": "Respuesta", "content": "Si desconoces el dato, dilo sin suponerlo."}
-    durable = {"title": "Formato", "content": "Prefiero recibir siempre los informes en formato ODT."}
+    entry = {"message_id": "m1", "title": "Respuesta", "content": "Si desconoces el dato, dilo sin suponerlo."}
+    durable = {"message_id": "m1", "title": "Formato", "content": "Prefiero recibir siempre los informes en formato ODT."}
     assert mem.capture("chat", None, [], [entry, durable], 100)["rejected"] == 1
     assert [item["content"] for item in mem.items()] == [durable["content"]]
     with pytest.raises(ValueError, match="indicación puntual"):
@@ -148,25 +149,25 @@ def test_conditional_answer_is_not_a_durable_preference(store):
 
 def test_late_or_repeated_capture_cannot_undo_a_newer_value(store, reopen_memory):
     mem = memory.memory_for(store)
-    mem.capture("chat", None, [{"title": "Sede", "content": "Lima"}], [], 200)
+    mem.capture("chat", None, [{"message_id": "m1", "title": "Sede", "content": "Lima"}], [], 200)
     saved = reopen_memory()
     revision = saved.current_revision()
     for timestamp in (100, 200):
-        counts = saved.capture("chat", None, [{"title": "Sede", "content": "Piura"}], [], timestamp)
+        counts = saved.capture("chat", None, [{"message_id": "m1", "title": "Sede", "content": "Piura"}], [], timestamp)
         assert counts["updated"] == 0
         assert saved.current_revision() == revision
         assert saved.items()[0]["content"] == "Lima"
-    assert saved.capture("chat", None, [{"title": "Sede", "content": "Cusco"}], [], 300)["updated"] == 1
+    assert saved.capture("chat", None, [{"message_id": "m1", "title": "Sede", "content": "Cusco"}], [], 300)["updated"] == 1
     assert reopen_memory().items()[0]["content"] == "Cusco"
 
 
 def test_capture_does_not_confuse_a_title_with_another_facts_content(store):
     mem = memory.memory_for(store)
     first = mem.remember("chat", {"kind": "fact", "title": "Sede", "content": "Lima"})
-    counts = mem.capture("chat", None, [{"title": "Lima", "content": "La oficina abre los lunes"}], [], 10)
+    counts = mem.capture("chat", None, [{"message_id": "m1", "title": "Lima", "content": "La oficina abre los lunes"}], [], 10)
     assert counts["promoted"] == 1
     assert mem.explain(first["id"])["item"] == first
-    counts = mem.capture("chat", None, [{"title": "Sede", "content": "Cusco"}], [], 20)
+    counts = mem.capture("chat", None, [{"message_id": "m1", "title": "Sede", "content": "Cusco"}], [], 20)
     assert counts["updated"] == 1
     assert mem.explain(first["id"])["item"]["content"] == "Cusco"
 
@@ -196,7 +197,7 @@ def test_dream_cannot_replace_a_fact_with_a_read_only_duplicate(store):
     own = mem.remember("chat", {"kind": "fact", "title": "Base", "content": "Cusco"})
     journal = mem.remember("chat", {"kind": "journal", "title": "Visita", "content": "Confirmo Lima"})
     source = journal["id"]
-    entry = {"title": "Sede", "content": "Lima", "sources": [source], "explicit": True, "supersedes": own["id"]}
+    entry = {"message_id": "m1", "title": "Sede", "content": "Lima", "sources": [source], "explicit": True, "supersedes": own["id"]}
     result = mem.consolidate("bot", None, [source], [entry], [], [])
     assert result["superseded"] == 0
     assert mem.explain(general["id"])["item"] == general
@@ -208,7 +209,7 @@ def test_disabled_journal_is_not_evidence_for_pending_consolidation(store):
     mem.context("chat", "", {}, profile_id="bot")
     journal = mem.remember("chat", {"kind": "journal", "title": "Visita", "content": "Confirmo Lima"})
     source = journal["id"]
-    entry = {"title": "Sede", "content": "Lima", "sources": [source], "explicit": True}
+    entry = {"message_id": "m1", "title": "Sede", "content": "Lima", "sources": [source], "explicit": True}
     old = mem.remember("chat", {"kind": "fact", "title": "Oficina", "content": "Cusco"})
     mem.update(source, {"action": "disable"})
     result = mem.consolidate("bot", None, [source], [entry], [], [old["id"]])

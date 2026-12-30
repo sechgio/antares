@@ -43,12 +43,12 @@ TOOL_SPECS: list[JsonObject] = [
         "gated": True,
         "module": "computer",
         "description": (
-            "Equipo · shell_job_start (efecto: requiere aprobación del usuario): inicia un comando de PowerShell en "
+            "Equipo · shell_job_start (efecto: requiere aprobación salvo en Acceso completo): inicia un comando de PowerShell en "
             "segundo plano para builds o despliegues largos y devuelve job_id. El proceso sigue al terminar el turno, "
             "vive como máximo 30 minutos, no admite entrada interactiva y se detiene al cerrar Antares o al cancelar la "
             "conversación. Usa shell_job_status y shell_output para seguirlo, y wait_event kind=shell_job para esperar. "
-            "Máximo 2 jobs por conversación; el comando requiere aprobación salvo en Acceso completo, donde solo "
-            "la piden los que borran o descartan archivos."
+            "Consulta el estado antes de repetir. Verifica status=exited y exit_code=0. Para detenerlo usa shell_job_cancel. "
+            "Máximo 2 jobs por conversación."
         ),
         "inputSchema": {
             "type": "object",

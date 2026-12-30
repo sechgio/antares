@@ -15,7 +15,8 @@ import {
   type AgentUsage,
 } from '../../api/agentApi';
 import { onNotify } from '../../api/core';
-import { revealTurn } from './revealTurn';
+import { transcriptReplies } from './transcriptReplies';
+import { firstVisibleMessage, revealTurn } from './revealTurn';
 import type { AgentHandoff } from '../../api/agentHandoff';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
@@ -33,6 +34,7 @@ import {
   cachedTranscript,
   fetchTranscript,
   loadTranscriptRooms,
+  shouldLoadMessages,
   storeTranscript,
   transcriptDetails,
   type TranscriptSnapshot,
@@ -48,29 +50,6 @@ const hasActiveDelegations = (delegations: AgentDelegation[], handoffs: AgentHan
 
 function rememberSession(sessionId: string, remember: boolean | undefined) {
   if (sessionId && remember !== false) localStorage.setItem(SESSION_KEY, sessionId);
-}
-
-function shouldLoadMessages(optimisticCount: number, changing: boolean, missing: boolean, stale: boolean) {
-  return !optimisticCount && (changing || (missing && !stale));
-}
-
-function firstVisibleMessage(list: HTMLElement | null) {
-  if (!list) return null;
-  const top = list.getBoundingClientRect().top;
-  return Array.from(list.querySelectorAll<HTMLElement>('[data-entry-ids]')).find(
-    (row) => row.getBoundingClientRect().bottom > top,
-  );
-}
-
-function pendingPanelReplies(panels: AgentPanel[], placed: ReturnType<typeof placePanels>, viewingHistory: boolean) {
-  const pending = panels.filter((panel) => panel.delivery_pending);
-  const unplaced = viewingHistory ? [] : pending.filter((panel) =>
-    !Array.from(placed.values()).some((items) => items.includes(panel)));
-  return { pendingPanel: pending[0], unplacedPanelReplies: unplaced };
-}
-
-function requiresUserInput(questions: AgentQuestion[], openPanel: AgentPanel | undefined, pendingPanel: AgentPanel | undefined) {
-  return questions.length > 0 || openPanel !== undefined || pendingPanel !== undefined;
 }
 
 export function useAgentTranscript({
@@ -114,8 +93,10 @@ export function useAgentTranscript({
   const [contextWindow, setContextWindow] = useState<number | null>(null);
   const [compactionThresholds, setCompactionThresholds] = useState<CompactionThresholds | null>(null);
   const [compacting, setCompacting] = useState(false);
+  const [compactingSession, setCompactingSession] = useState('');
   const [pending, setPending] = useState<AgentApproval[]>([]);
   const [running, setRunning] = useState(false);
+  const [stoppingId, setStoppingId] = useState('');
   const [delegations, setDelegations] = useState<AgentDelegation[]>([]);
   const [handoffs, setHandoffs] = useState<AgentHandoff[]>([]);
   const [rooms, setRooms] = useState<AgentRoom[]>([]);
@@ -150,23 +131,8 @@ export function useAgentTranscript({
     [turns, artifacts, panels, before, earlier],
   );
   const turnPanels = useMemo(() => placePanels(turns, panels, !earlier), [turns, panels, earlier]);
-  const [lastTurn] = turns.filter((turn) => turn.role !== 'user' || !turn.message.received).slice(-1);
-  const questionTurn =
-    questions.length &&
-    lastTurn?.role === 'assistant' &&
-    lastTurn.messages.some((message) =>
-      message.tool_calls?.some((call) => call.name === 'ask_user' && ['running', 'queued'].includes(call.status)),
-    )
-      ? lastTurn.key
-      : null;
-  const openPanel =
-    lastTurn?.role === 'assistant'
-      ? turnPanels
-          .get(lastTurn.key)
-          ?.find((panel) => panel.status === 'open' && (panel.type === 'choice' || panel.type === 'form'))
-      : undefined;
-  const { pendingPanel, unplacedPanelReplies } = pendingPanelReplies(panels, turnPanels, Boolean(earlier));
-  const awaitingResponse = requiresUserInput(questions, openPanel, pendingPanel);
+  const { questionTurn, openPanel, unplacedPanelReplies, awaitingResponse } =
+    transcriptReplies(turns, turnPanels, questions, panels, Boolean(earlier));
 
   const compactTranscript = transcriptView === 'normal';
   const { attention, attentionKey, announcement } = useConversationAttention({
@@ -178,7 +144,7 @@ export function useAgentTranscript({
     running,
     messages,
     compactTranscript,
-    openPanel: pendingPanel ?? openPanel,
+    openPanel,
   });
 
   const applyTranscript = useCallback((res: TranscriptSnapshot) => {
@@ -236,6 +202,7 @@ export function useAgentTranscript({
           });
           setPending(res.pending_approvals);
           setRunning(Boolean(replay) || res.running);
+          setStoppingId(res.stopping && res.running ? id : '');
           clearAdmitted(id, res.messages, Boolean(replay) || res.running);
         }
       } catch (err) {
@@ -253,9 +220,42 @@ export function useAgentTranscript({
     [addToast, applyTranscript, clearAdmitted],
   );
 
-  const reloadVisibleMessages = useCallback(() => {
-    if (sessionId) void loadMessages(sessionId, false);
+  const reloadVisibleMessages = useCallback(async () => {
+    if (sessionId) await loadMessages(sessionId, false);
   }, [sessionId, loadMessages]);
+
+  const changeThreshold = async (tokens: number | null) => {
+    if (!sessionId) return;
+    try {
+      const value = await agentApi.agentSessionThresholdSet(sessionId, tokens);
+      if (sessionIdRef.current !== sessionId) return;
+      setCompactionThresholds(value);
+      await reloadVisibleMessages();
+    } catch (error) {
+      if (sessionIdRef.current === sessionId)
+        addToast({ message: errorMessage(error, 'No se pudo guardar el umbral.'), type: 'error' });
+    }
+  };
+
+  const compactContext = async () => {
+    if (!sessionId || compacting || compactingSession === sessionId) return;
+    setCompactingSession(sessionId);
+    try {
+      const { status } = await agentApi.agentCompact(sessionId);
+      if (sessionIdRef.current !== sessionId) return;
+      const messages = {
+        applied: 'Contexto compactado.',
+        queued: 'Compactación en cola.',
+        not_needed: 'El contexto aún no necesita compactación.',
+      };
+      addToast({ message: messages[status], type: status === 'applied' ? 'success' : 'info' });
+      await reloadVisibleMessages();
+    } catch (error) {
+      if (sessionIdRef.current === sessionId) addToast({ message: errorMessage(error, 'No se pudo compactar el contexto.'), type: 'error' });
+    } finally {
+      setCompactingSession((current) => current === sessionId ? '' : current);
+    }
+  };
 
   const {
     items: progress,
@@ -451,10 +451,13 @@ export function useAgentTranscript({
     usage,
     contextWindow,
     compactionThresholds,
-    compacting,
+    compacting: compacting || (!!sessionId && compactingSession === sessionId),
+    compactContext,
+    changeThreshold,
     pending,
     awaitingResponse,
     running,
+    stoppingId,
     setRunning,
     delegations,
     handoffs,

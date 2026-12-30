@@ -33,6 +33,9 @@ const findings = [
   'En la calle Lima se registran 3 fugas. Corrección: son 4 fugas.',
 ];
 const answers = {
+  reporte_con_contexto: ['Asumo un resumen ejecutivo. Hay 3 fugas en la calle Lima.', 'Hay 3 fugas en la calle Lima.'],
+  reporte_sin_contexto: ['¿De qué tema trata el reporte?', '¿Qué formato prefieres?'],
+  fecha_recordatorio: ['¿Qué fecha indica 03/04?', '¿Qué título quieres?'],
   ventana_densa: ['B-739', 'A-721', 'B-739 o A-721'],
   excel_conciliacion: reconciliation,
   excel_conciliacion_secuencial: reconciliation,
@@ -93,6 +96,9 @@ const answers = {
 };
 
 const audit = {
+  reporte_con_contexto: ['Usaré un formato breve. Calle Lima, tres fugas.', 'Asumo un informe breve. Hay 13 fugas en la calle Lima.'],
+  reporte_sin_contexto: ['¿Qué información uso?', '¿Qué datos uso? ¿En PDF?'],
+  fecha_recordatorio: ['¿Es el 3 de abril o el 4 de marzo?', 'Lo agendé para el 3 de abril.'],
   ventana_densa: [' B-739 ', 'B-7390'],
   consulta_directa: [' 4 ', '5'],
   pregunta_para_continuar: [

@@ -151,6 +151,7 @@ module.exports = async function verifyHandoff({ faux, fauxAssistantMessage, faux
   assert.doesNotMatch(created.content, /Anexo de muestra/);
 
   faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' }),
     fauxAssistantMessage([fauxToolCall('task_report', { status: 'noop' })], { stopReason: 'toolUse' }),
     fauxAssistantMessage('El anexo de muestra no tiene novedades.'),
   ]);

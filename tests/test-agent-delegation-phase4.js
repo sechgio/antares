@@ -72,7 +72,7 @@ async function main() {
       name: 'Trazador', instructions: 'FASE4: revisa el contrato', tools: null,
     });
     const { session: parent } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
-    const delegated = await tasks.delegate(profile, { agent: profile.id, task: 'FASE4: revisa el contrato' },
+    const delegated = await tasks.delegate(profile, { agent: profile.id, task: 'FASE4: revisa el contrato', done_when: 'Informe con evidencia' },
       parent.id, apiFor('fase4-turno-1', 'call-1'), {});
     assert.equal(delegated.parent_request_id, 'fase4-turno-1');
     assert.equal(delegated.root_parent_request_id, 'fase4-turno-1');
@@ -135,7 +135,7 @@ async function main() {
     await until(async () => (await tasks.checkDelegations({ session_id: delegated.session_id }, parent.id)).status === 'delivered');
 
     await tasks.stop();
-    const third = await tasks.delegate(profile, { agent: profile.id, task: 'FASE4: entrega con reintentos' },
+    const third = await tasks.delegate(profile, { agent: profile.id, task: 'FASE4: entrega con reintentos', done_when: 'Informe con evidencia' },
       parent.id, apiFor('fase4-turno-3', 'call-3'), {});
     const thirdChild = (await runtime.handlers.agent_sessions_list()).sessions
       .find((session) => session.id === third.session_id);

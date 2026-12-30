@@ -58,7 +58,7 @@ async function main() {
       ({ profile: saved[name] } = await runtime.handlers.agent_profile_save({ name, instructions: name, tools: null }));
     }
     const { session: parent } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
-    const delegate = (name, task) => tasks.delegate(saved[name], { agent: saved[name].id, task }, parent.id,
+    const delegate = (name, task) => tasks.delegate(saved[name], { agent: saved[name].id, task, done_when: 'Conclusión registrada en sala' }, parent.id,
       { taskId: `restart-${task}`, agent: async () => ({ tools: [{ name: 'canvas_list' }] }) }, {});
     const a = await delegate('Reinicio A', 'REINICIO_A: espera el turno');
     const b = await delegate('Reinicio B', 'REINICIO_B: espera el turno');

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, RotateCcw, Zap } from 'lucide-react';
+import { ChevronRight, RotateCcw, Zap } from 'lucide-react';
 import type { AgentReasoningEffort } from '../../api/agentApi';
 import Button from '../ui/Button';
 import { usePickerPopover } from './composerMenu';
@@ -121,7 +121,7 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
       <Zap size={16} aria-hidden="true" />
       <span className="agent-composer-option-name">Razonamiento</span>
       <span className="agent-composer-option-detail" aria-hidden="true">{LABELS[levels[current]]}</span>
-      <ChevronDown size={12} className="agent-composer-option-chevron" aria-hidden="true" />
+      <ChevronRight size={14} aria-hidden="true" />
     </Button>
     {isOpen && createPortal(
       <div
@@ -132,13 +132,7 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
         tabIndex={-1}
         className={`${menu.panelClassName} agent-effort-panel custom-scrollbar ${compact ? 'flex items-center gap-2' : ''}`}
         style={menu.panelStyle}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape') return;
-          event.preventDefault();
-          event.stopPropagation();
-          close();
-          menu.triggerRef.current?.focus();
-        }}
+        onKeyDown={menu.dismissOnKey}
         onBlur={(event) => {
           if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)
             && !menu.triggerRef.current?.contains(event.relatedTarget)) close();
@@ -146,7 +140,16 @@ export default function ReasoningPicker({ levels, value, model, onChange, disabl
       >
         <EffortSlider id={id} model={model} compact={compact} levels={levels} index={index} setIndex={setIndex} commit={commit} />
         <p id={`${id}-hint`} className="sr-only">Más razonamiento puede tardar y consumir más.</p>
-        <div className={compact ? undefined : 'mt-1 border-t border-[var(--border-subtle)] pt-0.5'}>
+        <div className={compact ? undefined : 'mt-1 flex flex-wrap justify-between border-t border-[var(--border-subtle)] pt-0.5'}>
+          {!compact && (
+            <Button size="none" variant="ghost" className="min-h-7 rounded-md px-1.5 text-sm" title="Usa el menor nivel de razonamiento disponible"
+              disabled={levels.length < 2} aria-pressed={current === 0} onClick={() => {
+                setIndex(0);
+                if (current !== 0) onChange(levels[0]);
+              }}>
+              Modo rápido
+            </Button>
+          )}
           <Button
             variant="none"
             size="none"

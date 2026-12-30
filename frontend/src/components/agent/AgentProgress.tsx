@@ -1,5 +1,8 @@
 import { X } from 'lucide-react';
-import { useLayoutEffect, useRef } from 'react';
+import { ConversationLanguage, conversationLanguage, currentStep, progressText } from './statusPhrase';
+import { ElapsedTime } from './ActivityLabel';
+import type { AgentMessage } from '../../api/agentApi';
+import { useContext, useLayoutEffect, useRef } from 'react';
 import Button from '../ui/Button';
 import { statusLabel } from './agentStatus';
 import CopyButton from './CopyButton';
@@ -16,6 +19,7 @@ export type AgentProgressItem = {
   stdout?: string;
   stderr?: string;
   exitCode?: number;
+  seq?: number;
   cancellable: boolean;
 };
 
@@ -33,6 +37,8 @@ function progressOutput(raw: Record<string, unknown>) {
   };
 }
 
+function sequence(raw: Record<string, unknown>) { return typeof raw.seq === 'number' ? { seq: raw.seq } : {}; }
+
 export function parseAgentProgress(session: string, params: unknown): AgentProgressItem | null {
   if (!params || typeof params !== 'object') return null;
   const raw = params as Record<string, unknown>;
@@ -48,6 +54,7 @@ export function parseAgentProgress(session: string, params: unknown): AgentProgr
     .filter((value): value is string => typeof value === 'string' && value.length > 0).join('\n').trim();
   return {
     key: `${source}:${id}`,
+    ...sequence(raw),
     source,
     id,
     name,
@@ -70,6 +77,7 @@ export function mergeAgentProgress(current: AgentProgressItem[], next: AgentProg
 }
 
 function ignoresProgress(previous: AgentProgressItem, next: AgentProgressItem) {
+  if (previous.seq !== undefined && next.seq !== undefined && previous.seq >= next.seq) return true;
   return isActiveProgress(next) && (!isActiveProgress(previous) || previous.status === 'cancelling');
 }
 
@@ -109,7 +117,7 @@ export function progressLabel(item: AgentProgressItem): string {
 
 function ProgressDetails({ item }: { item: AgentProgressItem }) {
   const name = progressName(item);
-  const label = progressLabel(item);
+  const label = progressText(progressLabel(item), useContext(ConversationLanguage));
   return (
     <>
       <p className="truncate text-sm font-medium text-[var(--text-primary)]" title={name}>{name}</p>
@@ -148,15 +156,29 @@ function ShellOutputStream({ label, text, settled }: { label: string; text: stri
   </div>;
 }
 
-export default function AgentProgress({ items, cancelling, onCancel }: {
+function PlanProgress({ messages = [], running }: { messages?: AgentMessage[]; running?: boolean }) {
+  if (!running) return null;
+  const index = messages.map(message => message.role).lastIndexOf('user');
+  const calls = messages.slice(index + 1).flatMap(message => message.tool_calls ?? []);
+  const step = currentStep(calls, conversationLanguage(messages));
+  return step && <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
+    <span className="truncate" title={step}>{step}</span><ElapsedTime since={messages[index]?.ts} />
+  </div>;
+}
+
+export default function AgentProgress({ items, cancelling, onCancel, messages, running }: {
+  messages?: AgentMessage[];
+  running?: boolean;
   items: AgentProgressItem[];
   cancelling: string;
   onCancel: (item: AgentProgressItem) => void;
 }) {
-  if (items.length === 0) return null;
+  const plan = <PlanProgress messages={messages} running={running} />;
+  if (items.length === 0) return plan;
   const active = items.filter(isActiveProgress).length;
   return (
     <section aria-label="Progreso en vivo" className="agent-progress mb-2 overflow-hidden rounded-xl border border-[var(--border-subtle)]">
+      {plan}
       <div className="flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-secondary)]">
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)]" />
         <span className="font-medium">Progreso</span>

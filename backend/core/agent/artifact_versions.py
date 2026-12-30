@@ -196,16 +196,27 @@ def versions(base: Path, session_id: str, artifact_id: str) -> dict:
         return {"revisions": revisions, "tombstoned": bool(entry.get("tombstoned")), "tombstoned_at": entry.get("tombstoned_at")}
 
 
-def read_file(base: Path, session_id: str, artifact_id: str, digest: str, limit: int) -> tuple[bytes, str] | None:
+def draft_path(base: Path, session_id: str, artifact_id: str, drafts_dir: Path) -> Path | None:
+    with _lock:
+        entry = _read_index(base).get(session_id, {}).get(artifact_id)
+        if not entry or entry.get("tombstoned") or not entry["revisions"]:
+            return None
+        files = entry["revisions"][-1]["files"]
+        if len(files) != 1:
+            return None
+        return _confined(drafts_dir, str(files[0].get("path") or ""))
+
+
+def read_file(base: Path, session_id: str, artifact_id: str, digest: str, limit: int, *, index: int = 0) -> tuple[bytes, str] | None:
     with _lock:
         safe_id = _safe(artifact_id)
         entry = (_read_index(base).get(session_id) or {}).get(safe_id) or {}
         for revision in reversed(entry.get("revisions", [])):
             for file in revision.get("files", []):
-                if file.get("index") != 0 or not file.get("available") or file.get("sha256") != digest:
+                if file.get("index") != index or not file.get("available") or file.get("sha256") != digest:
                     continue
                 root = _content_root(base)
-                blob = drafts.inside(root, str(root / safe_id / str(revision["revision"]) / "0"))
+                blob = drafts.inside(root, str(root / safe_id / str(revision["revision"]) / str(index)))
                 if blob is None:
                     continue
                 try:

@@ -2,9 +2,13 @@ import type { FilePreviewRequest } from './filePreviewContext';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowUp,
+  AtSign,
+  Command,
+  Plug,
   CornerDownRight,
   FolderOpen,
   ListOrdered,
+  Pause,
   Paperclip,
   Plus,
   Square,
@@ -25,12 +29,13 @@ import {
 import { type AiProviderSpec } from '../../api/aiProvidersApi';
 import { useConversationDrafts } from './useConversationDrafts';
 import Button from '../ui/Button';
+import { ResumeControl } from './ResumeControl';
 import { AgentDraftExtras } from './AgentDraftExtras';
 import AgentComposerInput from './AgentComposerInput';
 import ModelPicker from './ModelPicker';
 import PermissionPicker from './PermissionPicker';
 import ReasoningPicker from './ReasoningPicker';
-import ContextUsage from './ContextUsage';
+import { ContextPicker } from './ContextUsage';
 import ContextChips from './ContextChips';
 import type { useAgentTranscript } from './useAgentTranscript';
 import type { useAgentMessageQueue } from './useAgentMessageQueue';
@@ -45,20 +50,8 @@ function resumeControlVisible(canResume: boolean, canResumeSummary: boolean, run
   return (canResume || canResumeSummary) && !running && pending === 0;
 }
 
-function resumeControlTitle(canResumeSummary: boolean) {
-  return canResumeSummary ? 'Reintentar el resumen del contexto' : 'Reanudar el encargo desde el último punto';
-}
-
-function resumeSummaryOrTurn(
-  canResumeSummary: boolean,
-  sessionId: string,
-  send: (correction?: boolean, suggestion?: string) => void,
-) {
-  if (canResumeSummary && sessionId) {
-    void agentApi.agentSummaryResume(sessionId);
-    return;
-  }
-  void send(false, 'Continúa el encargo pendiente');
+function workspaceLabel(workspace: string | undefined | null, selectingWorkspace: boolean) {
+  return selectingWorkspace ? 'Seleccionando…' : workspace?.split(/[\\/]/).filter(Boolean).pop() || workspace || 'Sin seleccionar';
 }
 
 export function AgentComposer({
@@ -140,6 +133,7 @@ export function AgentComposer({
     deferSend,
     sending,
     stopping,
+    hardStopping,
     canSendDraft,
     sendingCorrection,
     cancelTurn,
@@ -171,27 +165,32 @@ export function AgentComposer({
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [composerOptionsOpen]);
   const working = running || pending.length > 0;
+  const controlsBusy = working || modelBusy || stopping;
+  const modelControlsBusy = controlsBusy || sending || reasoningBusy;
   const sendDisabled =
     (!sessionId && !provider) || !canSendDraft || modelBusy || stopping || (!working && sending) || selectingWorkspace;
+  const showStop = working && (!canSendDraft || stopping);
+  const stopFromMenu = (mode: 'hard' | 'graceful') => {
+    setComposerOptionsOpen(false);
+    draftRef.current?.focus();
+    void cancelTurn(mode);
+  };
   return (
     <>
+      {compacting && !composerOptionsOpen && (
+        <p role="status" className="mb-2 text-sm text-[var(--text-secondary)]">Compactando el contexto…</p>
+      )}
       {session && (
         <ContextChips context={context} showFiles={false} onRemoveFile={removeFile} onSetWorkspace={setWorkspace} />
       )}
+      {!working && !attachments.length && transcript.messagesSessionId === sessionId && transcript.messages[transcript.messages.length - 1]?.missing_file && (
+        <Button variant="secondary" size="sm" className="mb-2" disabled={!canAttach}
+          onClick={() => void attachToDraft(async () => (await agentApi.agentAttach('files')).attachments)}>
+          Adjuntar el archivo
+        </Button>
+      )}
       {resumeControlVisible(canResume, canResumeSummary, running, pending.length) && (
-        <div className="mb-2 flex justify-end">
-          <Button
-            variant="none"
-            size="none"
-            className="flex h-8 items-center rounded-full border border-[var(--border-subtle)] px-3 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] disabled:opacity-50"
-            onClick={() => resumeSummaryOrTurn(canResumeSummary, sessionId, send)}
-            disabled={sending || modelBusy || !sessionId}
-            aria-label="Reanudar"
-            title={resumeControlTitle(canResumeSummary)}
-          >
-            Reanudar
-          </Button>
-        </div>
+        <ResumeControl canResumeSummary={canResumeSummary} sessionId={sessionId} send={send} disabled={sending || modelBusy} />
       )}
       <div
         role="group"
@@ -260,7 +259,7 @@ export function AgentComposer({
                 void send();
               }
             }}
-            placeholder={running || pending.length > 0 ? 'Añade una indicación…' : 'Escribe un mensaje…'}
+            placeholder={working ? 'Corrige la tarea en curso…' : 'Escribe un mensaje…'}
           />
           <Button
             ref={composerOptionsRef}
@@ -295,28 +294,26 @@ export function AgentComposer({
             )}
           </Button>
           <div className="agent-composer-actions flex items-center gap-1">
-            {working && (
-              <button
-                type="button"
-                className="agent-stop flex size-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50"
-                onClick={() => void cancelTurn()}
-                aria-label="Detener"
-                disabled={stopping}
-                title="Detener el turno"
-              >
-                <Square size={12} fill="currentColor" aria-hidden="true" />
-              </button>
-            )}
+            {stopping && <span role="status" className="text-xs text-[var(--text-secondary)]">Deteniendo…</span>}
             <Button
               variant="none"
               size="none"
               className="agent-send flex size-8 shrink-0 items-center justify-center rounded-full"
-              onClick={() => void send()}
-              disabled={sendDisabled}
-              aria-label="Enviar"
-              title="Enviar (Intro)"
+              onClick={(event) => {
+                if (event.detail > 1) return;
+                if (showStop) void cancelTurn();
+                else void send();
+              }}
+              onKeyDown={(event) => {
+                if (event.repeat && event.key === 'Enter') event.preventDefault();
+              }}
+              disabled={showStop ? hardStopping : sendDisabled}
+              aria-label={showStop ? 'Detener' : 'Enviar'}
+              title={showStop ? 'Detener ahora' : 'Enviar (Intro)'}
             >
-              <ArrowUp size={16} aria-hidden="true" />
+              {showStop
+                ? <Square size={12} fill="currentColor" aria-hidden="true" />
+                : <ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" />}
             </Button>
           </div>
         </div>
@@ -328,6 +325,13 @@ export function AgentComposer({
           aria-label="Opciones del mensaje"
           className="agent-composer-options custom-scrollbar"
           onKeyDown={(event) => {
+            const target = event.target;
+            if (event.key === 'ArrowRight' && target instanceof HTMLButtonElement && event.currentTarget.contains(target)
+              && target.matches('[aria-haspopup][aria-expanded="false"]')) {
+              event.preventDefault();
+              target.click();
+              return;
+            }
             if (!isPanelEscape(event)) return;
             event.stopPropagation();
             setComposerOptionsOpen(false);
@@ -363,7 +367,7 @@ export function AgentComposer({
                 <FolderOpen size={16} aria-hidden="true" />
                 <span className="agent-composer-option-name">Carpeta de trabajo</span>
                 <span id={`${composerOptionsId}-workspace-note`} className={workspace || selectingWorkspace ? 'agent-composer-option-detail' : 'sr-only'}>
-                  {selectingWorkspace ? 'Seleccionando…' : workspace?.split(/[\\/]/).filter(Boolean).pop() || workspace || 'Sin seleccionar'}
+                  {workspaceLabel(workspace, selectingWorkspace)}
                 </span>
               </Button>
               {workspace && (
@@ -379,6 +383,24 @@ export function AgentComposer({
                 </button>
               )}
             </div>
+            <Button variant="none" size="none" className="agent-composer-option"
+              onClick={() => { setComposerOptionsOpen(false); suggestions.connect(); }}>
+              <Plug size={16} aria-hidden="true" />
+              <span className="agent-composer-option-name">Conectar un servicio</span>
+              <span className="agent-composer-option-detail">Cuentas y MCP</span>
+            </Button>
+            <Button variant="none" size="none" className="agent-composer-option"
+              onClick={() => { setComposerOptionsOpen(false); suggestions.openMenu('/'); }}>
+              <Command size={16} aria-hidden="true" />
+              <span className="agent-composer-option-name">Comandos y skills</span>
+              <kbd className="agent-composer-option-detail">/</kbd>
+            </Button>
+            <Button variant="none" size="none" className="agent-composer-option"
+              onClick={() => { setComposerOptionsOpen(false); suggestions.openMenu('@'); }}>
+              <AtSign size={16} aria-hidden="true" />
+              <span className="agent-composer-option-name">Mencionar</span>
+              <kbd className="agent-composer-option-detail" title="Archivos y personas">@</kbd>
+            </Button>
             {working && (
               <div className="agent-composer-option-group">
                 <Button
@@ -401,6 +423,20 @@ export function AgentComposer({
                   <CornerDownRight size={16} aria-hidden="true" />
                   {pending.length > 0 ? 'Indicar y rechazar aprobaciones' : 'Indicar ahora'}
                 </Button>
+                {!stopping && (
+                  <Button variant="none" size="none" className="agent-composer-option"
+                    onClick={() => stopFromMenu('graceful')}>
+                    <Pause size={16} aria-hidden="true" />
+                    Detener al terminar el paso actual
+                  </Button>
+                )}
+                {!showStop && (
+                  <Button variant="none" size="none" className="agent-composer-option"
+                    onClick={() => stopFromMenu('hard')}>
+                    <Square size={16} aria-hidden="true" />
+                    Detener ahora
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -412,7 +448,7 @@ export function AgentComposer({
               value={{ provider: session?.provider ?? provider, model: session?.model ?? model }}
               placeholder={readyProviders.length ? undefined : providerLabel || 'Sin proveedor IA'}
               onChange={(next) => void changeModel(next)}
-              disabled={sending || modelBusy || reasoningBusy || running || stopping || pending.length > 0}
+              disabled={modelControlsBusy}
             />
             {session && (
               <PermissionPicker
@@ -421,7 +457,7 @@ export function AgentComposer({
                 onChange={(mode) => void changePermissions(mode)}
                 toolPermissions={{ sessionId: session.id, rules: session.tool_rules ?? [], onSave: changeToolPermissions }}
                 onFileRuleChange={(rule) => void changeFilePermission(rule)}
-                disabled={permissionsBusy || modelBusy || running || stopping || pending.length > 0}
+                disabled={permissionsBusy || controlsBusy}
                 pending={pending.length}
                 rules={session.approval_rules ?? {}}
                 globalRules={globalRules}
@@ -434,14 +470,17 @@ export function AgentComposer({
                 value={session.reasoning_effort ?? 'low'}
                 model={session.model}
                 onChange={(effort) => void changeReasoning(effort)}
-                disabled={sending || reasoningBusy || modelBusy || running || stopping || pending.length > 0}
+                disabled={modelControlsBusy}
               />
             )}
-            <ContextUsage
+            <ContextPicker
+              key={sessionId}
+              onThreshold={sessionId ? transcript.changeThreshold : undefined}
               usage={usage}
               contextWindow={contextWindow}
               thresholds={compactionThresholds}
               compacting={compacting}
+              onCompact={sessionId ? transcript.compactContext : undefined}
             />
           </div>
         </div>

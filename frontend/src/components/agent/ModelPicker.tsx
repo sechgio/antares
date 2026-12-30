@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Cpu, Loader2, RefreshCw, Search, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Cpu, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import { aiProvidersApi, type AiProviderSpec } from '../../api/aiProvidersApi';
 import type { AgentModelRef } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
@@ -110,7 +110,7 @@ function ModelTriggerContent({ compact, label }: { compact: boolean; label: stri
     {compact && <Cpu size={16} aria-hidden="true" />}
     {compact && <span className="agent-composer-option-name">Modelo</span>}
     <span className={compact ? 'agent-composer-option-detail' : 'truncate'}>{label}</span>
-    <ChevronDown size={12} className={compact ? 'agent-composer-option-chevron' : 'shrink-0 opacity-60'} aria-hidden="true" />
+    {compact ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={12} className="shrink-0 opacity-60" aria-hidden="true" />}
   </>;
 }
 
@@ -123,7 +123,7 @@ function ModelOptionContent({ item, compact, selected }: { item: MenuItem; compa
 }
 
 export default function ModelPicker({ providers, value, onChange, disabled = false, compact = false, className, label, placeholder }: ModelPickerProps) {
-  const { isOpen, position, triggerRef, popupRef, open, close, updatePosition, panelClassName, panelStyle } = usePickerPopover({
+  const { isOpen, position, triggerRef, popupRef, open, close, dismissOnKey, updatePosition, panelClassName, panelStyle } = usePickerPopover({
     ...(compact ? COMPOSER_PICKER : { estimatedWidth: MENU_WIDTH }),
     estimatedHeight: MENU_HEIGHT,
     align: 'start',
@@ -286,13 +286,7 @@ export default function ModelPicker({ providers, value, onChange, disabled = fal
           className={`agent-model-menu flex flex-col overflow-hidden ${compact ? panelClassName : 'agent-popover-in fixed z-menu-raised rounded-xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-1 shadow-md'}`}
           style={compact ? { ...panelStyle, height: filtering ? searchHeight : undefined } : modelMenuStyle(position, triggerRef.current)}
           onMouseDown={(event) => event.stopPropagation()}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.stopPropagation();
-              close();
-              triggerRef.current?.focus();
-            }
-          }}
+          onKeyDown={dismissOnKey}
           onBlur={(event) => {
             if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)
               && !triggerRef.current?.contains(event.relatedTarget)) close();

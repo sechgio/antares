@@ -101,7 +101,7 @@ const TOOLS = {
       properties: {
         spreadsheet_id: { type: 'string' },
         range: { type: 'string' },
-        values: { type: 'array', maxItems: 5000, items: { type: 'array', items: {} } },
+        values: { type: 'array', maxItems: 5000, items: { type: 'array', items: { type: ['string', 'number', 'boolean', 'null'] } } },
       },
       required: ['spreadsheet_id', 'range', 'values'],
     },
@@ -115,7 +115,7 @@ const TOOLS = {
       properties: {
         spreadsheet_id: { type: 'string' },
         range: { type: 'string' },
-        values: { type: 'array', maxItems: 5000, items: { type: 'array', items: {} } },
+        values: { type: 'array', maxItems: 5000, items: { type: 'array', items: { type: ['string', 'number', 'boolean', 'null'] } } },
       },
       required: ['spreadsheet_id', 'range', 'values'],
     },

@@ -1,6 +1,6 @@
 import sqlite3
 from contextlib import closing
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
@@ -241,12 +241,36 @@ def test_context_uses_the_ranking_within_limits(store):
     pref = mem.remember("s1", {"kind": "preference", "title": "Tono", "content": "Formal"})
     unrelated = mem.remember("s1", {"kind": "fact", "title": "Sucursal", "content": "Arequipa"})
     context = mem.context("s1", "prepara los reportes", VERSIONS)
-    assert context["items"] == [report["id"], pref["id"]] and unrelated["id"] not in context["items"]
+    assert context["items"] == [report["id"]] and unrelated["id"] not in context["items"]
+    assert pref["content"] not in context["context"] and "Preferencias (1)" in context["context"]
     for n in range(20):
         mem.remember("s1", {"kind": "fact", "title": f"Reporte {n}", "content": "x" * 900})
     crowded = mem.context("s1", "reportes", VERSIONS)
     assert len(crowded["items"]) <= memory.CONTEXT_ITEMS
     assert len(crowded["context"]) <= memory.CONTEXT_CHARS + 400
+
+
+def test_temporal_context_excludes_later_decisions(store, monkeypatch):
+    mem = memory.memory_for(store)
+    monday = date.today() - timedelta(days=date.today().weekday())
+    with monkeypatch.context() as patch:
+        previous = datetime.combine(monday - timedelta(days=2), time(12))
+        patch.setattr(memory, "_now", lambda: int(previous.timestamp() * 1000))
+        fact = mem.remember("s1", {"kind": "fact", "title": "Acuerdo de exportación", "content": "Acordamos PDF"})
+    mem.remember("s1", {"kind": "fact", "title": "Acuerdo de entrega", "content": "Acordamos CSV"})
+    assert mem.context("s1", "¿Qué acordamos la semana pasada?", {})["items"] == [fact["id"]]
+
+
+def test_lexical_synonyms_and_local_dates_apply_before_limit(store):
+    mem = memory.memory_for(store)
+    monday = date.today() - timedelta(days=date.today().weekday())
+    previous = mem.remember("s1", {"kind": "journal", "title": "Reporte de entrega",
+                                  "content": "Decidimos usar PDF", "date": (monday - timedelta(days=1)).isoformat()})
+    current = mem.remember("s1", {"kind": "journal", "title": "Informe semanal",
+                                 "content": "Acordamos usar CSV", "date": monday.isoformat()})
+    assert set(_ids(mem.search("informe"))) == {previous["id"], current["id"]}
+    assert _ids(mem.search("¿Qué acordamos la semana pasada?", limit=1)) == [previous["id"]]
+    assert _ids(mem.search("el informe de la última vez")) == [current["id"]]
 
 
 def test_optional_embeddings_fuse_semantic_matches(store, monkeypatch):
@@ -284,7 +308,7 @@ def test_share_confirmed_memory_to_selected_profiles_and_revoke_after_restart(st
     assert mem.revision == revision
 
     reopened = reopen_memory()
-    assert "Presentar en metros" in reopened.context("dest", "Unidades", VERSIONS, profile_id="recipient")["context"]
+    assert "Unidades" in reopened.context("dest", "Unidades", VERSIONS, profile_id="recipient")["context"]
     assert reopened.context("other", "Unidades", VERSIONS, profile_id="other")["context"] == ""
     assert reopened.context("own", "Unidades", VERSIONS, profile_id="recipient", memory_scope="own")["context"] == ""
     found = reopened.search("Unidades", session_id="dest")[0]
@@ -322,12 +346,14 @@ def test_turn_selection_withdraws_expired_and_revoked_versions(store, monkeypatc
     mem.update(item["id"], {"action": "confirm"})
     mem.share(item["id"], item["version"], ["recipient"])
     shared = mem.context("destination", "San Martín", VERSIONS, profile_id="recipient")
-    assert "SM-17" in shared["context"]
+    assert "SM-17" not in shared["context"] and "San Martín" in shared["context"]
+    assert "SM-17" in mem.search("San Martín", session_id="destination")[0]["content"]
     mem.context("destination", "San Martín", VERSIONS, profile_id="recipient", incognito=True)
     assert mem.search("San Martín", session_id="destination", profile_id="recipient") == []
     with pytest.raises(ValueError, match="ya no existe"):
         mem.explain(item["id"], session_id="destination", profile_id="recipient")
-    assert "SM-17" in mem.context("destination", "San Martín", VERSIONS, profile_id="recipient", incognito=False)["context"]
+    assert "San Martín" in mem.context("destination", "San Martín", VERSIONS, profile_id="recipient", incognito=False)["context"]
+    assert "SM-17" in mem.search("San Martín", session_id="destination")[0]["content"]
     mem.share(item["id"], item["version"], [])
     revoked = mem.context("destination", "San Martín", VERSIONS, profile_id="recipient")
     assert revoked["revision"] > shared["revision"]
@@ -336,3 +362,21 @@ def test_turn_selection_withdraws_expired_and_revoked_versions(store, monkeypatc
     mem.delete(item["id"])
     deleted = reopen_memory().context("source", "San Martín", VERSIONS, profile_id="owner")
     assert deleted["withdrawn"] == expired["withdrawn"]
+
+
+def test_permanent_delete_purges_old_terms_and_vectors(store, tmp_path, reopen_memory):
+    mem = memory.memory_for(store)
+    item = mem.remember("s1", {"kind": "fact", "title": "Obra", "content": "xilofonoverde"})
+    mem.update(item["id"], {"action": "edit", "content": "zafiroazul"})
+    assert mem.search("zafiroazul")
+    index = tmp_path / "memory_index.sqlite"
+    with closing(sqlite3.connect(index)) as conn, conn:
+        conn.execute("INSERT INTO memory_vec VALUES (?, 'signature', 'vectorprivado')", (item["id"],))
+    mem.update(item["id"], {"action": "discard"})
+    assert mem.delete(item["id"])
+    mem.close()
+    reopened = reopen_memory()
+    assert not reopened.search("zafiroazul") and not reopened.search("xilofonoverde")
+    assert not reopened.history_items()
+    for path in (index, tmp_path / "memory.json", *(tmp_path / "memory").rglob("*.md")):
+        assert all(term not in path.read_bytes() for term in (b"xilofonoverde", b"zafiroazul", b"vectorprivado"))

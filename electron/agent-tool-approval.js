@@ -1,14 +1,14 @@
 'use strict';
 
 const { connectionErrorResult } = require('./cloud-connector-common');
-const { shared, bridge, aborted, dispatchCallId } = require('./agent-shared');
+const { shared, bridge, aborted, dispatchCallId, requireSession } = require('./agent-shared');
 const policyEngine = require('./agent-policy-engine');
 const { nativeContext, toolEnabled } = require('./agent-tool-registry');
-const { noteSecurityReview } = require('./agent-turn-state');
+const { noteSecurityReview, callSignature } = require('./agent-turn-state');
 const { redactText: redactTurnSecrets } = require('./turn-log');
 
 const { MANUAL_ONLY } = policyEngine;
-const { reviewRisk } = require('./agent-tool-permissions');
+const { reviewRisk, permissionLabel, temporaryAllowed, resolvePermission } = require('./agent-tool-permissions');
 const approvalChecks = new Set();
 let approvalRevision = 0;
 
@@ -50,6 +50,29 @@ function needsManual(policy, scoped) {
     (policy.level === 'needs_approval' && policy.source !== 'mode');
 }
 
+function fullAccessBlock(name, policy, scoped, ensured) {
+  const action = {
+    __proto__: null,
+    mail_send: 'el envío del correo', slack_post: 'la publicación en Slack',
+    lease_issue: 'el uso del secreto', task_schedule: 'la programación del encargo',
+    skill_create: 'la creación de la habilidad', script_run: 'la ejecución del script',
+    shell_run: 'el comando de PowerShell', shell_job_start: 'el comando en segundo plano',
+    fs_write: 'la escritura del archivo', fs_edit: 'la edición del archivo', fs_read: 'la lectura del archivo',
+    mail_draft: 'el borrador de correo', drafts_save: 'el guardado del borrador',
+  }[name] || (name.startsWith('cua_') || name.startsWith('desktop_') ? 'la acción en el escritorio' : name);
+  let reason = 'requiere confirmación individual';
+  if (scoped?.decision === 'ask' || policy.rule === 'ask' || (!policy.manual && policy.level === 'needs_approval'))
+    reason = 'una regla exige confirmación';
+  else if (name === 'lease_issue' && !ensured.lease_consent) reason = 'falta autorización para ese secreto y destino';
+  else if (policy.level === 'auto_review') reason = 'la revisión automática no pudo autorizar la acción';
+  return `Acceso completo bloqueó ${action} porque ${reason}.`;
+}
+
+function reportFullBlock(turn, call, reason) {
+  if (turn) (turn.permissionBlocks ??= new Map()).set(callSignature(call.name, call.arguments), reason);
+  return { block: reason + ' Continúa con las acciones permitidas. No repitas la acción ni uses otra vía.' };
+}
+
 async function checkSecurity(deps, admitted, policy, api, context, approval, approvedContext) {
   const { call, session } = admitted;
   const input = policyEngine.securityReviewInput(
@@ -62,8 +85,11 @@ async function checkSecurity(deps, admitted, policy, api, context, approval, app
   );
   if (review) {
     review.reason = redactTurnSecrets(review.reason);
+    if (review.verdict === 'caution') {
+      review.reason ||= 'El revisor recomienda comprobar esta acción individualmente.';
+      shared.approvalReviews.set(approval.id, review);
+    }
     noteSecurityReview(api, call.name, review);
-    if (review.verdict === 'caution' && review.reason) shared.approvalReviews.set(approval.id, review);
   }
   return review;
 }
@@ -86,21 +112,89 @@ async function decidePermission(deps, admitted, policy, api, context, ensured, s
     const channelSource = automaticApprovalSource(call.name, { ...policy, rule }, scoped, deps.NEVER_AUTO_APPROVE,
       () => deps.webAlwaysAllowed(call.name, approvedContext));
     const source = approvalSourceForLease(call.name, ensured, channelSource, { scoped, rule, mode: policy.mode });
-    if (source) return { decision: 'allow', reason: 'Autorización vigente', source };
+    if (source) {
+      result = { decision: 'allow', reason: 'Autorización vigente', source };
+      if (policy.channel !== 'terminal') return result;
+    }
   }
   if (result?.decision === 'deny') return result;
   const review = await checkSecurity(deps, admitted, policy, api, context, approval, approvedContext);
   if (review?.verdict === 'block') return { decision: 'deny', reason: 'Bloqueo del revisor', detail: review.reason };
+  if (result?.source) return result;
   if (result?.decision === 'allow' && review?.verdict === 'ok') return { ...result, source: 'smart' };
   if (result?.decision === 'escalate') return result;
   return { decision: 'escalate', reason: manual ? 'Aprobación individual obligatoria' : 'Se requiere confirmación' };
 }
 
+function followingFiles(turn, call) {
+  const round = turn?.fileRound || [];
+  const index = round.findIndex(item => item.id === call.id);
+  const batch = [];
+  if (index < 0 || !['fs_write', 'fs_edit'].includes(call.name)) return batch;
+  for (const item of round.slice(index + 1, index + 50)) {
+    if (item.name !== call.name || !item.arguments || typeof item.arguments.path !== 'string') break;
+    batch.push({ id: item.id, arguments: item.arguments });
+  }
+  return batch;
+}
+
+function rejected(approval) {
+  return 'El usuario rechazó esta acción. No la repitas ni la ejecutes por otra vía.' +
+    (approval.reason ? ' Continúa con esta indicación del usuario: ' + approval.reason : '');
+}
+
+function applyFilePermissions(result, prior, approval, manual, ensured, policy, scoped) {
+  if (result.decision !== 'deny' && prior) {
+    if (!prior.approved) result = { decision: 'deny', source: 'manual', reason: 'Excluido por el usuario' };
+    else if (prior.fingerprint === approval.fingerprint && !manual && !approval.manual_only &&
+        !shared.approvalReviews.has(approval.id)) {
+      result = { decision: 'allow', source: 'manual', reason: 'Archivo seleccionado por el usuario' };
+    } else result = { decision: 'escalate', reason: 'Revisa el cambio antes de continuar' };
+  } else if (result.decision === 'escalate' && ensured.temporary_active && temporaryAllowed(policy, scoped) &&
+      !shared.approvalReviews.has(approval.id)) {
+    result = { decision: 'allow', source: 'temporary', reason: 'Permiso de 15 minutos vigente' };
+  }
+  if (approval.manual_only && result.decision === 'allow') result = { decision: 'escalate', reason: 'Revisión individual' };
+  return result;
+}
+
+async function applyToolDecision(admitted, policy, context, turn, current) {
+  const { call, spec, sessionId, enabledName } = admitted;
+  if (turn && current.batch && current.source === 'manual') {
+    for (const item of current.batch) {
+      turn.fileDecisions?.set(item.call_id, { fingerprint: item.fingerprint, approved: current.selected?.includes(item.call_id) });
+    }
+  }
+  if (current.status === 'approved') {
+    const latest = resolvePermission(spec, await requireSession(sessionId), shared.globalRules, call.arguments);
+    if (latest.level === 'blocked') return { block: 'La regla vigente bloquea esta acción. No la repitas.' };
+    if ((policy.manual || needsManual(latest)) && current.source !== 'manual') return { block: 'La acción requiere aprobación individual.' };
+    return (await toolEnabled(sessionId, enabledName, context))
+      ? undefined
+      : { block: `Herramienta deshabilitada en esta conversación: ${enabledName}` };
+  }
+  if (current.status === 'denied') {
+    if (current.source === 'full' && current.reason) return reportFullBlock(turn, call, current.reason);
+    if (turn) {
+      (turn.rejected ??= new Set()).add(callSignature(call.name, call.arguments));
+      if (['mail_send', 'slack_post'].includes(call.name)) {
+        turn.unsent?.delete(call.arguments.draft_id);
+        turn.discarded = call.name;
+      }
+    }
+    return { block: rejected(current) };
+  }
+  return { block: 'La aprobación expiró; vuelve a pedírselo al agente' };
+}
+
 async function resolveToolApproval(deps, admitted, policy, api, context) {
   const { callKey, waitForDecision, scopedDenyBlock } = deps;
-  const { call, spec, sessionId, enabledName } = admitted;
+  const { call, spec, sessionId } = admitted;
   const { channel, scopedRules, mcpIdentity, unattendedApps } = policy;
   const callId = dispatchCallId(call.id, api.taskId);
+  const turn = shared.turns.get(api.conversationId);
+  const prior = turn?.fileDecisions?.get(call.id);
+  turn?.fileDecisions?.delete(call.id);
   const finishCheck = beginApprovalCheck(sessionId, callId);
   let approval;
   try {
@@ -121,12 +215,16 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
       const status = await bridge('agent_internal_path_status', { session_id: sessionId, path: call.arguments.path });
       if (status.exists && status.type === 'file') policy.granted = true;
     }
+    const batch = !manual && !prior ? followingFiles(turn, call) : [];
     const ensured = await bridge('agent_internal_approval_ensure', {
       session_id: sessionId,
       call_id: callId,
       method: call.name,
       params: call.arguments || {},
       channel,
+      rule_label: permissionLabel(policy, scoped),
+      temporary_eligible: temporaryAllowed(policy, scoped),
+      ...(batch.length ? { batch } : {}),
       ...(manual ? { manual_only: true } : {}),
       ...(approvedContext ? { context: approvedContext } : {}),
       ...(unattendedApps ? { unattended_apps: unattendedApps } : {}),
@@ -137,14 +235,26 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
       return { block: 'La herramienta requiere una aprobación individual.' };
     }
     if (approval.status === 'pending') {
-      const result = await decidePermission(deps, admitted, policy, api, context, ensured, scoped, approvedContext);
+      let result = manual && policy.mode === 'full' ? { decision: 'escalate' }
+        : await decidePermission(deps, admitted, policy, api, context, ensured, scoped, approvedContext);
+      result = applyFilePermissions(result, prior, approval, manual, ensured, policy, scoped);
+      if (result.decision === 'escalate' && policy.mode === 'full') {
+        shared.approvalReviews.delete(approval.id);
+        result = { decision: 'deny', source: 'full', reason: fullAccessBlock(call.name, policy, scoped, ensured) };
+      }
       policy.record?.(result.decision, result.reason);
       if (result.decision !== 'escalate') {
         ({ approval } = await bridge('agent_internal_approval_decide', {
           approval_id: approval.id,
           approve: result.decision === 'allow',
           source: result.source || 'reviewer',
+          ...(result.decision === 'deny' && result.source === 'full' && { reason: result.reason }),
         }));
+        if (result.decision === 'deny' && result.source === 'full') return reportFullBlock(turn, call, result.reason);
+        if (result.decision === 'deny' && result.source === 'manual') {
+          (turn.rejected ??= new Set()).add(callSignature(call.name, call.arguments));
+          return { block: rejected(approval) };
+        }
         if (result.decision === 'deny') {
           return { block: 'El revisor de seguridad bloqueó esta acción: ' + (result.detail || result.reason) };
         }
@@ -158,6 +268,7 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
   }
   shared.approvalsByCall.set(callKey(sessionId, callId), approval.id);
   shared.liveApprovals.add(approval.id);
+  if (approval.status === 'pending') shared.state.decisions?.approval(approval.id);
   require('./agent-projection').notifyChanged(api.conversationId);
   try {
     let current = approval;
@@ -167,13 +278,7 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
       const next = (await bridge('agent_internal_approval_status', { approval_id: current.id })).approval;
       current = next || { status: 'expired' };
     }
-    if (current.status === 'approved') {
-      return (await toolEnabled(sessionId, enabledName, context))
-        ? undefined
-        : { block: `Herramienta deshabilitada en esta conversación: ${enabledName}` };
-    }
-    if (current.status === 'denied') return { block: 'El usuario rechazó esta acción' };
-    return { block: 'La aprobación expiró; vuelve a pedírselo al agente' };
+    return await applyToolDecision(admitted, policy, context, turn, current);
   } finally {
     shared.liveApprovals.delete(approval.id);
     shared.approvalReviews.delete(approval.id);
@@ -185,4 +290,39 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
   }
 }
 
-module.exports = { automaticApprovalSource, pendingUserApprovals, resolveToolApproval };
+function waitForDecision(approvalId, context) {
+  const signal = context && context.abortSignal;
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) return reject(aborted());
+    let waiters = shared.decisionWaiters.get(approvalId);
+    if (!waiters) {
+      waiters = new Set();
+      shared.decisionWaiters.set(approvalId, waiters);
+    }
+    const timer = setTimeout(() => done(), 1500);
+    const done = () => {
+      clearTimeout(timer);
+      waiters.delete(done);
+      if (!waiters.size) shared.decisionWaiters.delete(approvalId);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    const onAbort = () => {
+      clearTimeout(timer);
+      waiters.delete(done);
+      if (!waiters.size) shared.decisionWaiters.delete(approvalId);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      reject(aborted());
+    };
+    waiters.add(done);
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function notifyDecision(approvalId) {
+  const waiters = shared.decisionWaiters.get(approvalId);
+  if (!waiters) return;
+  for (const resolve of [...waiters]) resolve();
+}
+
+module.exports = { waitForDecision, notifyDecision, rejected, automaticApprovalSource, pendingUserApprovals, resolveToolApproval };

@@ -7,9 +7,9 @@ const { usageCounts } = require('./agent-cache-telemetry');
 const { shared, bridge, conversation, profiles, sessions, requireSession, ctx } = require('./agent-shared');
 const mcpProxy = require('./agent-mcp-proxy');
 const { normal } = mcpProxy;
+const { describe, validateToolSchema, providerToolDefinition } = require('./agent-tool-schema');
 
 const SUBAGENT_TOOL = 'subagent_run';
-
 const SUBAGENT_DESCRIPTION_MAX = 80;
 const SUBAGENT_MAX_DEPTH = 1;
 const SUBAGENT_MAX_TASKS = 4;
@@ -42,7 +42,8 @@ async function allToolSpecs() {
       ...(tool.inheritSchema && current ? { inputSchema: current.inputSchema } : {}),
     });
   }
-  const saved = Object.values(await profiles()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  const saved = Object.values(await profiles()).filter((profile) => profile.id !== 'antares-personal')
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'));
   if (saved.length > 0) {
     const tasks = require('./agent-tasks');
     for (const tool of [
@@ -70,12 +71,13 @@ async function allToolSpecs() {
     ]) {
       merged.set(tool.name, tool);
     }
+    const { ASSIGNMENT } = require('./agent-delegation-tools');
     merged.set(SUBAGENT_TOOL, {
       name: SUBAGENT_TOOL,
       description:
         `Delega trabajo acotado en uno de los agentes guardados del usuario y devuelve el resultado con sus pasos y su rol. ` +
         `Por defecto solo lee; role=reviewer pide una revisión y role=worker solo funciona si la ficha del agente tiene ese rol, ` +
-        `con cada efecto aprobado en esta conversación. Admiten task o hasta ${SUBAGENT_MAX_TASKS} tasks agrupadas. ` +
+        `con cada efecto aprobado en esta conversación. Admiten task, assignment estructurado o hasta ${SUBAGENT_MAX_TASKS} tasks agrupadas. ` +
         `output_schema valida la respuesta como JSON Schema. No hay delegación recursiva (profundidad máxima ${SUBAGENT_MAX_DEPTH}). ` +
         `${shared.DELEGATION_GUIDE} ` +
         `Agentes disponibles: ${saved.map((profile) => `«${profile.name}» (${String(profile.description || 'agente personalizado').slice(0, SUBAGENT_DESCRIPTION_MAX)})`).join('; ')}.`,
@@ -88,7 +90,8 @@ async function allToolSpecs() {
             type: 'string',
             description: 'Identificador del agente mencionado o nombre exacto y único del agente guardado',
           },
-          task: { type: 'string', description: 'Encargo concreto y autocontenido para el subagente' },
+          task: { type: 'string', minLength: 1, maxLength: 4000, description: 'Encargo concreto y autocontenido para el subagente' },
+          assignment: ASSIGNMENT,
           tasks: {
             type: 'array',
             minItems: 1,
@@ -97,7 +100,8 @@ async function allToolSpecs() {
             items: {
               type: 'object',
               properties: {
-                task: { type: 'string', description: 'Encargo concreto y autocontenido' },
+                task: { type: 'string', minLength: 1, maxLength: 4000, description: 'Encargo concreto y autocontenido' },
+                assignment: ASSIGNMENT,
                 role: { type: 'string', enum: ['explorer', 'reviewer', 'worker'] },
                 exclude_tools: {
                   type: 'array',
@@ -106,7 +110,7 @@ async function allToolSpecs() {
                 },
                 output_schema: { type: 'object', description: 'JSON Schema que debe cumplir la respuesta' },
               },
-              required: ['task'],
+              anyOf: [{ required: ['task'] }, { required: ['assignment'] }],
             },
           },
           role: {
@@ -138,7 +142,8 @@ async function allToolSpecs() {
     name: TOOLS_LOAD,
     description:
       'Catálogo · tools_load (sin efectos): busca herramientas de Antares por nombre, texto o módulo ' +
-      'y las habilita desde la siguiente ronda. Sin argumentos lista los módulos. Para crear un agente, carga profile_propose.',
+      'y habilita hasta ' + MAX_LOADED_TOOLS + ' desde la siguiente ronda. Devuelve nombres, acceso y descripción. ' +
+      'Sin argumentos lista los módulos. Para crear un agente, carga profile_propose.',
     gated: false,
     kind: 'meta',
     module: 'agent',
@@ -150,6 +155,7 @@ async function allToolSpecs() {
         names: {
           type: 'array',
           items: { type: 'string' },
+          maxItems: MAX_LOADED_TOOLS,
           description: 'Nombres exactos de herramientas para cargar, por ejemplo los que devuelve mcp_search',
         },
       },
@@ -158,8 +164,9 @@ async function allToolSpecs() {
   merged.set('sessions_search', {
     name: 'sessions_search',
     description:
-      'Busca en chats anteriores y en la parte compactada del actual. Usa session_read_turns para ampliar una cita. ' +
-      'No busca razonamiento ni resultados de herramientas. Usa session_id para limitar la búsqueda a una conversación.',
+      'Busca mensajes y episodios en chats anteriores y en la parte compactada del actual. Usa session_read_turns para ampliar una cita. ' +
+      'Conserva en query fechas como ayer, la semana pasada, en noviembre o la última vez. ' +
+      'Usa session_id para limitar la búsqueda. Los episodios resumen cada chat. Si faltan pruebas, di que no puedes comprobarlo.',
     gated: false,
     kind: 'meta',
     module: 'agent',
@@ -199,15 +206,29 @@ async function allToolSpecs() {
     }
     for (const spec of mcpProxy.SPECS) merged.set(spec.name, spec);
   }
-  return [...merged.values()].map((spec) => ({ ...spec, channel: channelFor(spec.name, spec.module) }));
+  return [...merged.values()].sort((a, b) => a.name.localeCompare(b.name, 'en')).map((spec) => {
+    const tool = { ...spec, channel: channelFor(spec.name, spec.module) };
+    if (spec.kind !== 'mcp' && !spec.mcp_server) {
+      tool.inputSchema = describe({ properties: {}, ...spec.inputSchema });
+      validateToolSchema(tool);
+    }
+    return tool;
+  });
 }
 
-function interfaceTool(spec) {
-  return spec.module === 'computer' && /^(?:desktop_|computer_use_|cua_|web_)/.test(spec.name);
+const DEFERRED = new Set([
+  'document_prepare', 'template_describe', 'templates_catalog', 'artifacts_list', 'images_show',
+  'living_ui_render', 'panel_show', 'page_create', 'skill_create', 'script_run', 'profile_onboarding_save',
+  'shell_job_start', 'shell_job_status', 'shell_job_cancel', 'memory_explain', 'procedure_learn',
+  'agent_read', 'agent_transcript', 'agent_room',
+]);
+
+function deferredTool(spec) {
+  return DEFERRED.has(spec.name) || spec.module === 'computer' && /^(?:desktop_|computer_use_|cua_|web_)/.test(spec.name);
 }
 
 function canLoadTools(specs, allows) {
-  return specs.some(interfaceTool) && allows?.(TOOLS_LOAD) !== false;
+  return specs.some(deferredTool) && allows?.(TOOLS_LOAD) !== false;
 }
 
 function defaultToolNames(specs, allows = null) {
@@ -216,41 +237,18 @@ function defaultToolNames(specs, allows = null) {
   if (!canLoadTools(specs, allows)) return names;
   const initial = names ?? specs.map((spec) => spec.name).filter(work.isInitialTool);
   if (!initial.includes(TOOLS_LOAD)) return names;
-  const deferred = new Set(specs.filter(interfaceTool).map((spec) => spec.name));
+  const deferred = new Set(specs.filter(deferredTool).map((spec) => spec.name));
   return initial.filter((name) => !deferred.has(name));
-}
-
-const ACCESS_LABELS = new Map([
-  ['efecto: requiere aprobación del usuario', 'Requiere aprobación.'],
-  ['efecto: requiere aprobación', 'Requiere aprobación.'],
-  ['solo lectura en el navegador aislado del agente', 'Solo lectura en navegador aislado.'],
-  ['solo lectura', 'Solo lectura.'],
-  ['sin efectos', 'Sin efectos.'],
-]);
-
-function providerToolDescription(spec) {
-  const text = String(spec.description || spec.name);
-  if (spec.kind === 'mcp' || spec.mcp_server) return text;
-  if (spec.name === SUBAGENT_TOOL || spec.name === 'agent_delegate') return text.replace(shared.DELEGATION_GUIDE, '').trim();
-  const prefix = /^[\p{L} ]+ · (\w+) \(([^)]+)\): /u.exec(text);
-  if (!prefix || prefix[1] !== spec.name) return text;
-  const label = ACCESS_LABELS.get(prefix[2]);
-  if (!label || prefix[2].startsWith('efecto:') !== !!spec.gated) return text;
-  return `${label} ${text.slice(prefix[0].length)}`;
-}
-
-function providerToolDefinition(spec) {
-  return {
-    name: spec.name,
-    description: providerToolDescription(spec),
-    parameters:
-      spec.inputSchema && typeof spec.inputSchema === 'object' ? spec.inputSchema : { type: 'object', properties: {} },
-  };
 }
 
 function moduleToolNames(modules) {
   const wanted = new Set(modules);
   return [...shared.toolSpecs.values()].filter((spec) => wanted.has(spec.module)).map((spec) => spec.name);
+}
+
+function firstSentence(description) {
+  const body = String(description || '').replace(/^[^·\n]+ · \w+ \([^)]+\):\s*/u, '').trim();
+  return body.split(/(?<=[.!?])\s+/u, 1)[0];
 }
 
 async function loadTools(args, sessionId, context) {
@@ -265,7 +263,7 @@ async function loadTools(args, sessionId, context) {
           'agent_delegate',
           'agent_message',
           'agent_check',
-          'agent_read',
+          'agent_read', 'agent_transcript',
           'session_read_turns',
           'agent_stop',
           'agent_room', 'work_item', 'agent_mail', 'look_around', 'skills_guide', 'agent_report',
@@ -304,7 +302,7 @@ async function loadTools(args, sessionId, context) {
       name: spec.name,
       module: spec.module || null,
       gated: !!spec.gated,
-      description: String(spec.description || '').slice(0, 160),
+      description: firstSentence(spec.description),
     })),
     ...require('./agent-connections').catalogAvailability({ names, specs, found, allows, limit: MAX_LOADED_TOOLS }),
   });
@@ -326,8 +324,10 @@ async function nativeContext(name, sessionId, params) {
 }
 
 async function sessionProfile(session) {
-  const id = session && session.profile && !session.profile.portable ? session.profile.id : null;
-  return id ? (await profiles())[id] || null : null;
+  if (!session?.profile?.id || session.profile.portable) return null;
+  const profile = (await profiles())[session.profile.id] || null;
+  if (!profile) return null;
+  return require('./agent-session-memory').applyMemoryMode(session, profile);
 }
 
 function profileDenied(profile) {
@@ -474,10 +474,12 @@ module.exports = {
   profileToolFilter,
   toolEnabled,
   allToolSpecs,
+  validateToolSchema,
   providerToolDefinition,
   normal,
   sessionProfile,
   loadTools,
+  firstSentence,
   profileFilter,
   profileBudget,
   usageRoutine,
@@ -485,6 +487,7 @@ module.exports = {
   recordProfileUsage,
   TOOLS_LOAD,
   defaultToolNames,
+  deferredTool,
   moduleToolNames,
   rankTools,
   localDay,

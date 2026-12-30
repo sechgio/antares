@@ -173,11 +173,13 @@ function observeRequests(runtime, simulated) {
 
 function mockResponses(task, mock, workspace) {
   if (typeof task.mock === 'function') return task.mock(mock, workspace);
-  return task.mock.map((turn, index) =>
-    typeof turn === 'string'
+  return task.mock.map((turn, index) => {
+    const response = () => typeof turn === 'string'
       ? mock.fauxAssistantMessage(turn)
-      : mock.fauxAssistantMessage([mock.fauxToolCall(...turn, { id: `eval-${index}` })], { stopReason: 'toolUse' }),
-  );
+      : mock.fauxAssistantMessage([mock.fauxToolCall(...turn, { id: `eval-${index}` })], { stopReason: 'toolUse' });
+    // @external(Pi) Pi asigna la hora al crear el mensaje. Los turnos posteriores descartan respuestas anteriores al envío.
+    return task.steps ? response : response();
+  });
 }
 
 function median(values) {

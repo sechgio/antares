@@ -8,7 +8,8 @@ const WAIT_STEP_MS = 250;
 const REF = { type: 'string', description: 'Referencia «ref» de un elemento devuelto por web_read' };
 const TOOLS = {
   web_open: [
-    'Abrir una página web en el navegador del agente',
+    'Abre una página solicitada en el navegador del agente y devuelve su estado. Prefiere el conector autorizado si ofrece la operación. ' +
+      'Para pasos sensibles usa web_handover por separado y verifica la página al volver.',
     {
       type: 'object',
       properties: {

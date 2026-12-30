@@ -47,8 +47,9 @@ export default function DesignHome(props: DesignHomeProps) {
   const options = useMemo(() => providers.map((p) => ({ value: p.id, label: p.label })), [providers]);
   const current = providers.find((p) => p.id === model?.provider);
   const canSubmit = Boolean(prompt.trim() && model?.provider);
+  const brief = projectBrief(kind, sketch).trimEnd();
   const submit = () => {
-    if (canSubmit && !busy) onStart(prompt, projectBrief(kind, sketch));
+    if (canSubmit && !busy) onStart(prompt, brief);
   };
 
   return (
@@ -76,6 +77,7 @@ export default function DesignHome(props: DesignHomeProps) {
               }
             }}
           />
+          {brief && <p className="whitespace-pre-wrap text-sm text-[var(--text-secondary)]">{brief.trim()}</p>}
           <div className="ds-composer-row">
             <div className="ds-model">
               <ThemedSelect

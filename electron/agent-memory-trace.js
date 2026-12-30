@@ -1,9 +1,11 @@
 'use strict';
 
-const { bridge, conversation, ctx, requireSession, sessions } = require('./agent-shared');
+const { bridge, conversation, ctx, requireSession, sessions, validation } = require('./agent-shared');
 const { localDay, sessionProfile } = require('./agent-tool-registry');
 
-const memoryReads = new Set(['memory_search', 'memory_explain']);
+const { effectiveScope, blocksLearning } = require('./agent-session-memory');
+const memoryWrites = new Set(['memory_remember', 'memory_forget', 'memory_tidy', 'procedure_learn', 'task_reflect']);
+const memoryReads = new Set(['memory_search', 'memory_explain', 'sessions_search']);
 const dateFields = new Set(['created_at', 'updated_at', 'last_used_at', 'expires_at']);
 const MAX_REFS = 512;
 
@@ -25,8 +27,10 @@ function localMemoryTime(key, value) {
 }
 
 function filterMemoryTools(session, filter, names) {
-  if (!session?.incognito && !session?.delegation) return filter;
-  return (name) => !names.includes(name) && filter?.(name) !== false;
+  const disabled = session?.incognito || session?.delegation || session?.memory_mode === 'none';
+  if (!disabled && !blocksLearning(session)) return filter;
+  return (name) => !memoryWrites.has(name) && !(disabled && (names.includes(name) || memoryReads.has(name))) &&
+    filter?.(name) !== false;
 }
 
 function allowsMemory(session, profile) {
@@ -36,8 +40,12 @@ function allowsMemory(session, profile) {
     !session.incognito &&
     !session.delegation &&
     (!session.profile || session.profile.portable || !!profile) &&
-    profile?.memory_scope !== 'none'
+    effectiveScope(session, profile) !== 'none'
   );
+}
+
+function canLearn(session, profile) {
+  return allowsMemory(session, profile) && !blocksLearning(session);
 }
 
 function presentMemoryRead(message, add) {
@@ -81,7 +89,7 @@ function traceRequest(messages, original, current, allowed, refs, turn, privateC
     if (!allowed || changed || current < 0 || index <= current) {
       return { ...message, content: [{ type: 'text', text: 'Consulta de memoria anterior. Usa la memoria vigente.' }] };
     }
-    return presentMemoryRead(message, add);
+    return message.toolName === 'sessions_search' ? message : presentMemoryRead(message, add);
   });
   if (allowed) add(refs);
   turn.memoryConsulted = [...collected.values()].slice(-MAX_REFS);
@@ -89,10 +97,16 @@ function traceRequest(messages, original, current, allowed, refs, turn, privateC
   return cleaned;
 }
 
+function visibleOrigin(source, current) {
+  return source && !source.deleted && !source.incognito && !source.delegation &&
+    !source.incognito_periods?.length && source.profile?.id === current.profile?.id;
+}
+
 async function consultedMemory({ session_id, message_id, edit }) {
   const session = await requireSession(session_id);
   const profile = await sessionProfile(session);
   if (!allowsMemory(session, profile)) return { items: [] };
+  if (edit && blocksLearning(session)) throw validation('La memoria es de solo lectura.');
   const conv = await conversation(session.id);
   const page = await conv.entries({ minEntryId: message_id, maxEntryId: message_id }, 1, undefined, ctx());
   const entry = page.items[0];
@@ -101,7 +115,7 @@ async function consultedMemory({ session_id, message_id, edit }) {
   const { items } = await bridge('agent_internal_memory_consulted', {
     session_id,
     profile_id: session.profile?.id ?? null,
-    memory_scope: profile?.memory_scope ?? null,
+    memory_scope: effectiveScope(session, profile),
     refs,
     ...(edit && { edit }),
   });
@@ -111,6 +125,7 @@ async function consultedMemory({ session_id, message_id, edit }) {
   if (
     !allowsMemory(current, fresh) ||
     current.profile?.id !== session.profile?.id ||
+    current.memory_mode !== session.memory_mode ||
     fresh?.memory_scope !== profile?.memory_scope ||
     JSON.stringify(current.incognito_periods) !== JSON.stringify(session.incognito_periods)
   ) {
@@ -118,20 +133,16 @@ async function consultedMemory({ session_id, message_id, edit }) {
   }
   return {
     items: items.map(({ message_origin: origin, ...item }) => {
-      const source = origin && map[origin.session_id];
-      if (
-        source &&
-        !source.deleted &&
-        !source.incognito &&
-        !source.delegation &&
-        !source.incognito_periods?.length &&
-        source.profile?.id === current.profile?.id &&
-        /^[1-9]\d*$/.test(origin.message_id)
-      )
-        item.message_origin = origin;
+      const version = item.current?.versions.find(v => v.version === item.version);
+      const sessionId = origin?.session_id || version?.source?.session_id || version?.source?.edited_in;
+      if (sessionId && visibleOrigin(map[sessionId], current)) {
+        if (origin && /^[1-9]\d*$/.test(origin.message_id)) item.message_origin = origin;
+        else item.session_origin = sessionId;
+      }
+      if (blocksLearning(current)) delete item.current;
       return item;
     }),
   };
 }
 
-module.exports = { allowsMemory, traceRequest, consultedMemory, filterMemoryTools, datedMatch };
+module.exports = { allowsMemory, canLearn, traceRequest, consultedMemory, filterMemoryTools, datedMatch };

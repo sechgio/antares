@@ -130,7 +130,7 @@ def test_essential_memory_is_injected_without_relevance(store):
     assert str(pinned["id"]) in rendered["items"]
 
 
-def test_essential_memories_do_not_consume_the_ranked_item_budget(store):
+def test_essential_memories_take_priority_within_the_line_budget(store):
     mem = memory.memory_for(store)
     for index in range(3):
         agent_tools.run(
@@ -152,7 +152,8 @@ def test_essential_memories_do_not_consume_the_ranked_item_budget(store):
     pinned_lines = [line for line in lines if "Fijado" in line]
     ranked_lines = [line for line in lines if "Dato" in line]
     assert len(pinned_lines) == 3, "los fijados entran todos sin consumir el cupo"
-    assert len(ranked_lines) == memory.CONTEXT_ITEMS, "el cupo de relevancia se mantiene para el resto"
+    assert len(ranked_lines) == memory.CONTEXT_ITEMS - 3
+    assert len(rendered["context"].splitlines()) == 10
 
 
 def test_essential_requires_boolean_and_rejects_journals(store):
@@ -211,8 +212,8 @@ def test_capture_absorbs_memories_and_advances_watermark(store, reopen_memory):
     counts = mem.capture(
         "s1",
         None,
-        [{"title": "Puerto del servidor", "content": "El servidor usa el 8443"}],
-        [{"title": "Tono breve", "content": "Prefiere respuestas breves"}],
+        [{"message_id": "m1", "title": "Puerto del servidor", "content": "El servidor usa el 8443"}],
+        [{"message_id": "m2", "title": "Tono breve", "content": "Prefiere respuestas breves"}],
         up_to_ts=5000,
     )
     assert counts["promoted"] == 2
@@ -222,7 +223,7 @@ def test_capture_absorbs_memories_and_advances_watermark(store, reopen_memory):
     sources = {item["source"].get("via") for item in mem.items()}
     assert "capture" in sources
     again = mem.capture(
-        "s1", None, [{"title": "Puerto del servidor", "content": "El servidor usa el 8443"}], [], up_to_ts=6000
+        "s1", None, [{"message_id": "m1", "title": "Puerto del servidor", "content": "El servidor usa el 8443"}], [], up_to_ts=6000
     )
     assert again["promoted"] == 0 and again["deduplicated"] + again["updated"] == 1
     assert mem.capture_watermark("s1") == 6000

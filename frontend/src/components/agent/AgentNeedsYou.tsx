@@ -3,6 +3,7 @@ import { agentApi, type AgentDecisionTarget, type AgentInboxItem, type AgentInbo
 import { onNotify } from '../../api/core';
 import { notifyFailure } from '../../utils/notifyFailure';
 import Button from '../ui/Button';
+import { GENERIC_VERIFICATION_SUMMARY } from './taskResultSummary';
 
 type Inbox = Awaited<ReturnType<typeof agentApi.agentInboxList>>;
 
@@ -21,7 +22,7 @@ export function useAgentInbox() {
   const refresh = useCallback(async () => {
     const current = ++request.current;
     try {
-      const value = await agentApi.agentInboxList();
+      const value = await agentApi.agentInboxList(true);
       if (current === request.current) setInbox(value);
     } catch {
       if (current === request.current) setInboxError('No se pudo actualizar la bandeja del agente.');
@@ -30,12 +31,16 @@ export function useAgentInbox() {
     if (current === request.current) setInboxError(null);
   }, []);
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
     const unsubscribe = onNotify((method, params) => {
-      if (method === 'agent.changed' && params && typeof params === 'object' && 'inbox' in params && params.inbox === true)
-        void refresh();
+      if (method !== 'agent.changed' || (params && typeof params === 'object' && 'partial' in params)) return;
+      clearTimeout(timer);
+      if (params && typeof params === 'object' && 'inbox' in params && params.inbox) void refresh();
+      else timer = setTimeout(refresh, 400);
     });
     void refresh();
     return () => {
+      clearTimeout(timer);
       request.current += 1;
       unsubscribe();
     };
@@ -50,7 +55,12 @@ export function useAgentInbox() {
     });
   };
 
-  return { ...inbox, dismiss, inboxError, refresh };
+  const pending = (inbox.pending ?? []).filter(item =>
+    item.id.startsWith('approval-') || (item.id.startsWith('result-') && item.detail !== GENERIC_VERIFICATION_SUMMARY)
+  ).map(item => ({
+    id: item.id, session_id: item.session_id, title: item.label, number: 0, ask: item.detail, target: item.target,
+  }));
+  return { ...inbox, needs_you: [...inbox.needs_you, ...pending], dismiss, inboxError, refresh };
 }
 
 export function AgentNeedsYou({ decisions, focus, onOpen }: {
@@ -78,7 +88,7 @@ export function AgentNeedsYou({ decisions, focus, onOpen }: {
             className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-base outline-none focus:ring-1 focus:ring-[var(--accent-primary)]"
           >
             <p className="break-words font-medium text-[var(--text-primary)]">
-              #{item.number} {item.title}
+              {item.number > 0 && `#${item.number} `}{item.title}
             </p>
             {item.owner_name && <p className="break-words text-sm text-[var(--text-muted)]">Responsable · {item.owner_name}</p>}
             {item.ask && <p className="break-words text-[var(--text-secondary)]">{item.ask}</p>}

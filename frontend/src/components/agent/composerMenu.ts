@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState, type MouseEvent } from 'react';
+import { useLayoutEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import {
   useAnchoredPopover,
   type PopoverPosition,
@@ -8,7 +8,8 @@ import {
 const COMPOSER_MENU_WIDTH = 280;
 const PICKER_GAP = 6;
 const WINDOW_EDGE = 8;
-const MIN_LIST_HEIGHT = 120;
+const MIN_SIDE_WIDTH = 224;
+const MIN_LIST_HEIGHT = 160;
 export const COMPOSER_PICKER = {
   direction: 'down',
   estimatedWidth: COMPOSER_MENU_WIDTH,
@@ -16,25 +17,34 @@ export const COMPOSER_PICKER = {
   maxHeightCap: 560,
 } as const;
 
-function pickerPosition(panel: DOMRect, trigger: DOMRect, popup: HTMLElement | null, cap: number): PopoverPosition {
-  const width = trigger.width || COMPOSER_MENU_WIDTH;
-  const bottom = panel.bottom || window.innerHeight - WINDOW_EDGE;
-  const below = trigger.bottom + PICKER_GAP;
-  const room = bottom - below;
-  const height = popup?.offsetHeight ?? cap;
-  if (room >= Math.min(height, MIN_LIST_HEIGHT)) {
-    return { left: trigger.left, top: below, width, maxHeight: Math.min(room, cap) };
-  }
+type PickerPosition = PopoverPosition & { origin?: string; overlaps?: boolean };
 
+function horizontalPosition(panel: DOMRect, trigger: DOMRect) {
+  const edge = window.innerWidth - WINDOW_EDGE;
+  const width = Math.min(trigger.width || COMPOSER_MENU_WIDTH, edge - WINDOW_EDGE);
+  const minimum = Math.min(width, MIN_SIDE_WIDTH);
   const right = panel.right + PICKER_GAP;
-  const left = panel.left - PICKER_GAP - width;
-  const side = right + width <= window.innerWidth - WINDOW_EDGE ? right : left >= WINDOW_EDGE ? left : null;
-  const maxHeight = Math.min(cap, bottom - WINDOW_EDGE);
+  if (edge - right >= minimum) return { left: right, width: Math.min(width, edge - right), origin: 'left' };
+  const leftWidth = Math.min(width, panel.left - PICKER_GAP - WINDOW_EDGE);
+  if (leftWidth >= minimum) return { left: panel.left - PICKER_GAP - leftWidth, width: leftWidth, origin: 'right' };
+  return { left: Math.max(WINDOW_EDGE, Math.min(trigger.left, edge - width)), width, origin: null };
+}
+
+function pickerPosition(panel: DOMRect, trigger: DOMRect, popup: HTMLElement | null, cap: number): PickerPosition {
+  const { left, width, origin } = horizontalPosition(panel, trigger);
+  const bottom = Math.min(panel.bottom || window.innerHeight, window.innerHeight - WINDOW_EDGE);
+  const height = popup?.offsetHeight ?? cap;
+  const above = trigger.top - PICKER_GAP;
+  const limit = !origin && above - WINDOW_EDGE >= Math.min(height, MIN_LIST_HEIGHT) ? above : bottom;
+  const maxHeight = Math.min(cap, limit - WINDOW_EDGE);
+  const top = Math.max(WINDOW_EDGE, Math.min(trigger.top, limit - Math.min(height, maxHeight)));
   return {
-    left: side ?? trigger.left,
-    top: Math.min(side === null ? below : trigger.top, bottom - Math.min(height, maxHeight)),
+    left,
+    top,
     width,
     maxHeight,
+    overlaps: !origin,
+    origin: origin ? `${origin} ${trigger.top - top + trigger.height / 2}px` : 'bottom center',
   };
 }
 
@@ -64,6 +74,14 @@ export function usePickerPopover(options: UseAnchoredPopoverOptions = COMPOSER_P
   return {
     ...menu,
     open,
+    dismissOnKey(event: KeyboardEvent<HTMLDivElement>) {
+      const back = panel && event.key === 'ArrowLeft' && !(event.target instanceof HTMLInputElement);
+      if (event.key !== 'Escape' && !back) return;
+      event.preventDefault();
+      event.stopPropagation();
+      menu.close();
+      triggerRef.current?.focus();
+    },
     toggle: (event: MouseEvent<HTMLButtonElement>) => (menu.isOpen ? menu.close() : open(event)),
     positioned: isOpen && !!menu.position,
     panelStyle: composerMenuStyle(menu.position),
@@ -71,8 +89,10 @@ export function usePickerPopover(options: UseAnchoredPopoverOptions = COMPOSER_P
   };
 }
 
-function composerMenuStyle(position: PopoverPosition | null): React.CSSProperties {
+function composerMenuStyle(position: PickerPosition | null): React.CSSProperties {
   return {
+    transformOrigin: position?.origin,
+    boxShadow: position?.overlaps ? 'var(--shadow-md)' : undefined,
     top: position?.top ?? -9999,
     left: position?.left ?? -9999,
     width: position?.width ?? COMPOSER_MENU_WIDTH,
@@ -82,7 +102,7 @@ function composerMenuStyle(position: PopoverPosition | null): React.CSSPropertie
 }
 
 const MENU_PANEL =
-  'fixed z-menu-raised rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 overscroll-contain';
+  'agent-composer-picker fixed z-menu-raised rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 overscroll-contain';
 export const MENU_ROW =
   'flex min-h-[1.875rem] w-full items-center gap-1 rounded-lg px-2 py-1 text-left text-sm hover:bg-[var(--bg-input)] focus-visible:bg-[var(--bg-input)]';
 export const MENU_CHECK = 'ml-auto shrink-0 text-[var(--accent-blue)]';

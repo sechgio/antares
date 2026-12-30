@@ -97,9 +97,12 @@ def result_failed(full: str) -> bool:
         return False
     return isinstance(data, dict) and _failed_receipt(data)
 
+RESPONSE_POLICY = json.loads(resource_path("shared/agent-response.json").read_text(encoding="utf-8"))
 _SYSTEM_PROMPT = (
-    "Eres el agente de Antares, una app de escritorio de documentos e imágenes. "
-    "Responde en español. Tienes herramientas para consultar el estado de la app "
+    f"{RESPONSE_POLICY['identity']}{RESPONSE_POLICY['language']} "
+    "Responde primero a cada parte en orden. Usa una o dos frases para preguntas simples y adapta el trato. "
+    "Si piden solo un plan o explicación, responde directamente sin ejecutar acciones. "
+    "Cierra con el resultado si no hay pendientes. Tienes herramientas para consultar el estado de la app "
     "(métodos de solo lectura) y herramientas con efectos que el usuario aprueba "
     "una a una. Usa herramientas cuando la respuesta dependa de datos reales de la "
     "app; si una herramienta requiere aprobación explícale al usuario qué hará. "
@@ -113,6 +116,11 @@ _TOOL_OUTPUT_ORIGIN_RE = re.compile(r"[^A-Za-z0-9_.:-]+")
 _CONTROL_TOOL_RESULTS = frozenset(
     json.loads(resource_path("shared/agent-tool-output.json").read_text(encoding="utf-8"))["control_tool_results"]
 )
+
+
+def response_language_rule(language: str) -> str:
+    chosen = RESPONSE_POLICY["names"].get(language)
+    return f"Idioma elegido por el usuario para el resultado y los avances: {chosen}." if chosen else str(RESPONSE_POLICY["language"])
 
 
 def _tool_output_block(name: object, content: str) -> str:
@@ -139,34 +147,79 @@ def _linked_providers(server: JsonObject) -> JsonObject:
     return {"providers": [str(provider)]} if provider else {}
 
 
+def _pdf_tool_schema(name: str) -> JsonObject:
+    output = {"type": "string", "description": "Nombre del PDF de salida en los borradores de esta conversación"}
+    if name == "formatos_generate":
+        return {"type": "object", "required": ["format_id"], "properties": {
+            "format_id": {"type": "string", "description": "Identificador del formato"},
+            "desde": {"type": "integer", "minimum": 1, "description": "Primer número de la serie"},
+            "hasta": {"type": "integer", "minimum": 1, "description": "Último número de la serie"},
+            "output_path": output,
+        }}
+    pdf = {"type": "string", "description": "Ruta autorizada del PDF de entrada"}
+    if name == "sellador_inspect_pdf":
+        return {"type": "object", "required": ["pdf_path"], "properties": {"pdf_path": pdf}}
+    position = {
+        "x": {"type": "number", "minimum": 0, "description": "Posición horizontal del sello"},
+        "y": {"type": "number", "minimum": 0, "description": "Posición vertical del sello"},
+        "width": {"type": "number", "description": "Ancho del sello"},
+        "height": {"type": "number", "description": "Alto del sello"},
+    }
+    return {"type": "object", "required": ["pdf_path", "stamp_path", "stamp_count"], "properties": {
+        "pdf_path": pdf, "stamp_path": {"type": "string", "description": "Ruta autorizada de la imagen del sello"},
+        "stamp_count": {"type": "integer", "minimum": 1, "description": "Cantidad de sellos"},
+        "seed": {"type": "integer", "description": "Semilla para repetir la distribución"},
+        "stamp_placements": {"type": "array", "description": "Ubicaciones explícitas de los sellos",
+                             "items": {"type": "object", "required": ["page_index"], "properties": {
+                                 "page_index": {"type": "integer", "minimum": 0, "description": "Índice de página desde cero"},
+                                 **position,
+                             }}},
+        "output_path": output, **position,
+    }}
+
+
 def local_tool_specs() -> list[JsonObject]:
     from backend.core.agent import agent_tools as _agent_tools
     from backend.core.agent import modules
+    from backend.core.converter import FORMATOS_SOPORTADOS
 
-    agent_tools = _agent_tools.SPECS
-    specs: list[JsonObject] = [
-        dict(agent_tools[m]) if m in agent_tools else
-        {
-            "name": m,
-            "description": f"{modules.label_for(modules.module_for(m))} · {m} (solo lectura)",
-            "gated": False,
-            "module": modules.module_for(m),
-            "inputSchema": input_schema_for(m),
-        }
-        for m in readonly_methods()
-    ]
-    specs += [
-        {
-            "name": m,
-            "description": f"{modules.label_for(modules.module_for(m))} · {m} (efecto: requiere aprobación del usuario)",
-            "gated": True,
-            "module": modules.module_for(m),
-            "inputSchema": input_schema_for(m),
-        }
-        if m not in agent_tools else dict(agent_tools[m])
-        for m in gated_methods()
-    ]
-    return specs
+    definitions = dict(_agent_tools.SPECS)
+    descriptions = {
+        "canvas_bootstrap": "Lista los lienzos y devuelve el más reciente sin modificarlo. Para un ID usa canvas_get.",
+        "canvas_list": "Lista los documentos de Canvas y sus ID sin abrirlos ni cambiarlos. Usa canvas_get para leer uno.",
+        "canvas_get": "Lee un documento de Canvas por ID sin cambiarlo. Usa canvas_list si desconoces el ID.",
+        "informes_v2_update": "Actualiza un informe existente y devuelve el registro guardado. Requiere aprobación. "
+                              "Para generar solo el PDF usa informes_v2_export_pdf.",
+        "formats": "Lista formatos de conversión disponibles sin modificar archivos. Para convertir usa process_start.",
+        "is_video": "Comprueba si la ruta corresponde a un vídeo sin modificar el archivo.",
+        "design_memory_update": "Actualiza por ID una nota de diseño existente. Requiere aprobación.",
+        "formatos_generate": "Genera un PDF numerado a partir de un formato existente. Requiere aprobación.",
+        "sellador_inspect_pdf": "Sellador · sellador_inspect_pdf (solo lectura): consulta las páginas y medidas del PDF.",
+        "sellador_apply": "Sellador · sellador_apply (efecto: requiere aprobación): genera un PDF sellado. "
+                          "Consulta sellador_inspect_pdf para elegir las ubicaciones.",
+        "process_start": "Inicia una conversión que escribe archivos en destino y devuelve started y el ID o motivo. "
+                         "Requiere aprobación. Consulta process_status antes de repetir.",
+        "process_status": "Consulta progreso, errores y resultado de una conversión sin cambiarla. Usa el ID de process_start.",
+    }
+    for name, description in descriptions.items():
+        schema = input_schema_for(name)
+        if name in {"formatos_generate", "sellador_inspect_pdf", "sellador_apply"}:
+            schema = _pdf_tool_schema(name)
+        if name == "process_start":
+            original = schema["properties"]
+            if not isinstance(original, dict):
+                raise ValueError("Esquema inválido de process_start")
+            properties = dict(original)
+            properties["files"] = {**properties["files"], "items": {"type": "string"}, "minItems": 1}
+            properties["job_id"] = {"type": "string"}
+            properties["formato"] = {"type": "string", "enum": FORMATOS_SOPORTADOS.list_formats()}
+            properties["sequence_mode"] = {"type": "string", "enum": ["record", "global", "filename"]}
+            schema = {**schema, "properties": properties}
+        if name == "process_status":
+            schema = {**schema, "properties": {"job_id": {"type": "string"}}}
+        definitions[name] = {"name": name, "module": modules.module_for(name), "gated": name not in _readonly_methods(),
+                             "description": description, "inputSchema": schema}
+    return [dict(definitions[name]) for name in (*readonly_methods(), *gated_methods()) if name in definitions]
 
 
 def tool_specs() -> list[JsonObject]:

@@ -97,10 +97,11 @@ function recordDelivery(doc, task, { at, due_at, outcome }) {
     at, due_at, status: 'delivered', silent: !!task.silent,
     ...(noop ? { noop: true } : outcome.output ? { output: outcome.output } : {}),
     ...(outcome.message_id && { message_id: outcome.message_id, start_id: outcome.start_id }),
+    ...(outcome.requiresAction && { requires_action: true }),
     ...deliveryEvidence(outcome),
   });
   if (!noop && outcome.output) task.output = outcome.output;
-  if (task.procedure_trial) return run;
+  if (task.procedure_trial || outcome.requiresAction) return run;
   const { pendTaskEvent } = require('./agent-events-fire');
   if (task.kind !== 'queue') pendTaskEvent(doc, task, run, 'task_completed');
   if (!noop) pendTaskEvent(doc, task, run, 'task_result_new');
@@ -169,7 +170,20 @@ function consecutiveFailures(runs) {
   return count;
 }
 
-function taskOutcome(text, entries) {
+function taskOutcome(text, entries, manualReview) {
+  const final = entries.at(-1)?.model?.[0];
+  return reconcileOutcome(reportedOutcome(text, entries), final, manualReview);
+}
+
+function reconcileOutcome(outcome, final, manualReview) {
+  if (manualReview && final?.outcome === 'requiere_accion' && outcome.kind === 'done')
+    return { ...outcome, requiresAction: true };
+  if (final?.outcome && final.outcome !== 'exito' && ['done', 'noop'].includes(outcome.kind))
+    return { ...outcome, kind: 'blocked', reason: final.summary };
+  return outcome;
+}
+
+function reportedOutcome(text, entries) {
   const result = entries.findLast((entry) => {
     const message = entry.model?.[0];
     return entry.kind === 'pi.tool-result' && message?.toolName === TASK_REPORT_TOOL.name && !message.isError;
@@ -219,7 +233,7 @@ function deliveryEvidenceIssue(acceptance) {
 }
 
 function deliveryEvidenceWarning(outcome) {
-  return outcome.evidence?.incomplete ? 'Quedó pendiente comprobar el resultado exacto.' : undefined;
+  return outcome.requiresAction || outcome.evidence?.incomplete ? 'Quedó pendiente comprobar el resultado exacto.' : undefined;
 }
 
 function queueBudgetHold(aborted, continuation, rounds) {
@@ -245,19 +259,19 @@ function latestTaskTurn(entries) {
   return entries.slice(entries.findLastIndex(startsUserTurn) + 1);
 }
 
-function latestTaskOutcome(entries) {
+function latestTaskOutcome(entries, manualReview) {
   const turn = latestTaskTurn(entries);
-  return taskOutcome(lastAnswerText(turn), turn);
+  return taskOutcome(lastAnswerText(turn), turn, manualReview);
 }
 
-async function submissionOutcome(session, submission) {
+async function submissionOutcome(session, submission, manualReview) {
   const { conversation } = require('./agent-shared');
   const conv = await conversation(session.id);
   const entries = await require('./agent-projection').allEntries(conv);
   const start = entries.findIndex((entry) => entry.id === submission.entry);
   const end = entries.findIndex((entry) => entry.id === submission.answer);
   if (start < 0 || end <= start) return { kind: 'blocked', reason: 'No se pudo recuperar la respuesta de este encargo.' };
-  return submissionResult(conv, submission.requestId, entries, start, end);
+  return submissionResult(conv, submission.requestId, entries, start, end, manualReview);
 }
 
 async function earlierSubmissionStarts(conv, requestId) {
@@ -274,11 +288,11 @@ async function earlierSubmissionStarts(conv, requestId) {
   }, require('./agent-shared').ctx());
 }
 
-async function submissionResult(conv, requestId, entries, start, end) {
+async function submissionResult(conv, requestId, entries, start, end, manualReview) {
   const { shared } = require('./agent-shared');
   const turn = entries.slice(start + 1, end + 1);
   const report = lastAnswerText(turn);
-  const outcome = taskOutcome(report, turn);
+  const outcome = taskOutcome(report, turn, manualReview);
   if (outcome.kind !== 'done' && outcome.kind !== 'noop') return outcome;
   const starts = await earlierSubmissionStarts(conv, requestId);
   let collecting = false;
