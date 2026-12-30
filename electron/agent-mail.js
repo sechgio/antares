@@ -1,7 +1,6 @@
 'use strict';
 
 const { createHash, randomUUID } = require('node:crypto');
-const PostalMime = require('postal-mime');
 const cloud = require('./cloud-connector-common');
 const providers = require('./connections-providers');
 const connections = require('./connections-session');
@@ -208,6 +207,7 @@ async function readGmail(request, id) {
     throw new Error('No se pudo revisar el contenido completo del borrador de Gmail');
   }
   const raw = Buffer.from(message.raw, 'base64url');
+  const PostalMime = require('postal-mime');
   const email = await PostalMime.parse(raw, { forceRfc822Attachments: true, maxNestingDepth: 12 });
   const recipients = (list = []) => list.map((recipient) => recipient.address);
   if (email.attachments.some((attachment) => attachment.related || attachment.disposition === 'inline')) {

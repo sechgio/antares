@@ -58,6 +58,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Agent carga el lector de borradores de Gmail al revisarlos y ahorra memoria al abrir el chat.
+
 - Canvas separa el contenido de cada tipo de capa del cálculo de estilos durante el desplazamiento y el arrastre.
 - El flujo de PDF del agente prepara los datos de cada plantilla por separado y reutiliza las imágenes ya validadas en los informes v2.
 - El historial del agente agrupa archivos y paneles por turno sin copiar la lista completa por cada elemento añadido.

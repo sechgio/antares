@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const PostalMime = require('postal-mime');
 const { stubModule, waitFor } = require('./helpers/harness');
 const { until } = require('./helpers/agent-test-timing');
 
@@ -107,6 +106,7 @@ async function main() {
       }
       if (url.endsWith('/drafts/gmail-id?format=raw')) return Response.json({ message: { id: 'msg', raw } });
       if (url.endsWith('/drafts/send')) {
+        const PostalMime = require('postal-mime');
         sent.push(await PostalMime.parse(Buffer.from(JSON.parse(options.body).message.raw, 'base64url')));
         return Response.json({ id: 'sent' });
       }
@@ -152,6 +152,7 @@ async function main() {
     assert.deepEqual(sent.pop(), outlook);
 
     await runtime.open({ storage: new MemoryStorage(), bridge, skipImport: true, dir });
+    assert.ok(!require.cache[require.resolve('postal-mime')], 'Abrir Agent y usar Outlook no requiere el lector MIME de Gmail');
     runtime._internal.shared.nativeTools = { ...native, draftsDir: () => dir };
     const faux = fauxProvider();
     runtime._internal._providerOverrides.set('faux', faux.provider);
@@ -185,6 +186,7 @@ async function main() {
     assert.deepEqual([...approvals.values()].map((a) => a.method), ['mail_draft']);
     assert.equal(sent.length, 0);
     assert.ok(raw, 'La rutina creó un borrador');
+    assert.ok(require.cache[require.resolve('postal-mime')], 'Gmail revisó el borrador con el lector MIME');
     const { messages } = await runtime.handlers.agent_messages_list({ session_id: bot.id });
     assert.ok(
       messages.some((message) => message.role === 'tool_result' && /Una rutina no puede enviar/.test(message.content)),
