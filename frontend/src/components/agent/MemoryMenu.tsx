@@ -1,8 +1,8 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { Brain, ChevronDown, Flag, Pin, Search, Trash2 } from 'lucide-react';
 import { agentApi, type AgentMemoryItem, type AgentProfile } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
-import { useAnchoredPopover, type PopoverPosition } from '../../hooks/useAnchoredPopover';
+import { PANEL_HEIGHT, useMemoryPopover } from './useMemoryPopover';
 import { useDialog } from '../../hooks/useDialog';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useToast } from '../../hooks/useToast';
@@ -70,39 +70,6 @@ function trackEdit(action: string, sessionId?: string) {
   return sessionId && (action === 'edit' || action === 'revert') ? { session_id: sessionId } : {};
 }
 
-const PANEL_HEIGHT = 560;
-
-function useMemoryPopover() {
-  const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
-    align: 'start',
-    estimatedWidth: 432,
-    estimatedHeight: PANEL_HEIGHT,
-    maxHeightCap: PANEL_HEIGHT,
-    stopEscapePropagation: true,
-  });
-  const { isOpen, position, popupRef, triggerRef } = menu;
-  const [exitPosition, setExitPosition] = useState<PopoverPosition | null>(null);
-  useLayoutEffect(() => {
-    const panel = popupRef.current;
-    if (!panel || !position) return;
-    if (isOpen) {
-      const trigger = triggerRef.current?.getBoundingClientRect();
-      if (trigger) {
-        const x = trigger.left + trigger.width / 2 - position.left;
-        panel.style.transformOrigin = `${x}px ${position.top < trigger.top ? 'bottom' : 'top'}`;
-      }
-      return;
-    }
-    const transitions = panel.getAnimations?.();
-    if (!transitions?.length) return;
-    setExitPosition(position);
-    void Promise.allSettled(transitions.map(animation => animation.finished)).then(() => {
-      setExitPosition(current => current === position ? null : current);
-    });
-  }, [isOpen, position, popupRef, triggerRef]);
-  return { ...menu, position: position ?? exitPosition };
-}
-
 function RemoveMemory({ onClick }: { onClick: () => void }) {
   return <Button variant="ghost" size="none" className="ml-auto size-7 hover:!text-[var(--accent-red)]"
     title="Borrar definitivamente" aria-label="Borrar definitivamente" onClick={onClick}>
@@ -157,7 +124,7 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
   };
 
   const toggle = () => {
-    if (!menu.isOpen && !menu.position) {
+    if (!menu.mounted) {
       setItems([]);
       setEditing(null);
       void load();
@@ -237,7 +204,7 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
           <Brain size={18} aria-hidden="true" />
         </Button>
       </WithHoverTooltip>
-      {(menu.isOpen || menu.position) && (
+      {menu.mounted && (
         <div
           ref={menu.popupRef}
           role="dialog"
