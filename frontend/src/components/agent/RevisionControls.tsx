@@ -1,22 +1,22 @@
 import { useState } from 'react';
+import { revisionDetail, revisionHistory } from '../../api/agentArtifactActions';
 import { agentApi } from '../../api/agentApi';
 import { diffLines } from './diffLines';
 import { FileDiff } from './FileDiff';
 import { errorMessage } from '../../utils/errors';
 import MessageMarkdown from './MessageMarkdown';
 
-type Response = Awaited<ReturnType<typeof agentApi.agentArtifactAction>>;
+type Revision = ReturnType<typeof revisionDetail>;
 type Params = Parameters<typeof agentApi.agentArtifactAction>[0];
 
 export function RevisionControls({ request, onSaved }: {
   request: Pick<Params, 'session_id' | 'artifact_id' | 'file_index' | 'sha256'>;
   onSaved: (hash?: string) => void;
 }) {
-  const [versions, setVersions] = useState<Response['revisions']>();
-  const [current, setCurrent] = useState<Response>();
+  const [versions, setVersions] = useState<ReturnType<typeof revisionHistory>>();
+  const [current, setCurrent] = useState<Revision>();
   const [draft, edit] = useState<string>();
-  const [past, setPast] = useState<Response>();
-  const [selected, select] = useState<number>();
+  const [past, setPast] = useState<Revision & { revision: number }>();
   const [error, fail] = useState('');
   const [busy, pending] = useState(false);
   async function run(work: () => Promise<void>) {
@@ -27,21 +27,20 @@ export function RevisionControls({ request, onSaved }: {
     finally { pending(false); }
   }
   async function load() {
-    const history = await agentApi.agentArtifactAction({ ...request, action: 'versions' });
-    const data = await agentApi.agentArtifactAction({ ...request, action: 'revision_detail' });
-    setVersions(history.revisions ?? []);
+    const history = revisionHistory(await agentApi.agentArtifactAction({ ...request, action: 'versions' }));
+    const data = revisionDetail(await agentApi.agentArtifactAction({ ...request, action: 'revision_detail' }));
+    setVersions(history);
     setCurrent(data);
     edit(data.markdown ?? undefined);
   }
   async function compare(revision: number) {
     const data = await agentApi.agentArtifactAction({ ...request, action: 'revision_detail', revision });
-    setPast(data);
-    select(revision);
+    setPast({ ...revisionDetail(data), revision });
   }
-  async function save(restore: boolean) {
-    const data = await agentApi.agentArtifactAction(restore
-      ? { ...request, action: 'restore', revision: selected }
-      : { ...request, action: 'save_markdown', markdown: draft });
+  async function save(change: { action: 'restore'; revision: number } | { action: 'save_markdown'; markdown: string }) {
+    const sha256 = request.sha256 ?? current?.sha256;
+    if (!sha256) throw new Error('No se pudo comprobar la versión actual.');
+    const data = await agentApi.agentArtifactAction({ ...request, ...change, sha256 });
     setVersions(undefined);
     setPast(undefined);
     onSaved(data.sha256);
@@ -62,14 +61,14 @@ export function RevisionControls({ request, onSaved }: {
         <FileDiff change={{ hunks: [lines], whole: true, starts: [1], added: lines.filter(l => l.kind === 'add').length,
           removed: lines.filter(l => l.kind === 'remove').length }} />
         <button className="underline" disabled={busy || draft !== current?.markdown}
-          onClick={() => void run(() => save(true))}>Restaurar v{selected}</button>
+          onClick={() => void run(() => save({ action: 'restore', revision: past.revision }))}>Restaurar v{past.revision}</button>
       </>}
       {draft !== undefined && <>
         <textarea aria-label="Editar Markdown" className="min-h-36 w-full rounded border bg-transparent p-2 font-mono"
           disabled={busy} value={draft} onChange={event => edit(event.target.value)} />
         <MessageMarkdown text={draft} />
         <button className="underline" disabled={busy || draft === current?.markdown || !draft.trim()}
-          onClick={() => void run(() => save(false))}>Guardar nueva versión</button>
+          onClick={() => void run(() => save({ action: 'save_markdown', markdown: draft }))}>Guardar nueva versión</button>
       </>}
     </>}
   </details>;

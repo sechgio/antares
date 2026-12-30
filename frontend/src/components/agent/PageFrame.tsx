@@ -182,9 +182,10 @@ export function PagePanel({ props, sessionId }: { props: PagePanelProps; session
     height => setClipped(height > PAGE_INLINE_MAX), editable ? setAdjustments : undefined);
   const select = (sha256?: string) => setRevision({ original: props.sha256, sha256 });
   async function save() {
-    if (!editable || !current.sha256) return;
+    const hash = current?.sha256;
+    if (!editable || !hash) return;
     await toast(async () => {
-      const result = await agentApi.agentArtifactAction({ ...request, sha256: current.sha256, action: 'save_design_adjustments', adjustments });
+      const result = await agentApi.agentArtifactAction({ ...request, sha256: hash, action: 'save_design_adjustments', adjustments });
       if (!result.sha256) throw new Error('El guardado no devolvió la revisión del diseño');
       select(result.sha256);
     }, { success: 'Ajustes de diseño guardados', error: 'No se pudieron guardar los ajustes de diseño', rethrow: false });

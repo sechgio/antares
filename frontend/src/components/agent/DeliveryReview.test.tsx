@@ -10,6 +10,15 @@ import MessageMarkdown from './MessageMarkdown';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
+it('no presenta un historial incompleto como una lista vacía', async () => {
+  vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async request =>
+    request.action === 'versions' ? {} : { url: 'http://127.0.0.1/page', markdown: '# Informe', sha256: 'h1' });
+  render(<ToastProvider><PagePanel sessionId="s1" props={{ title: 'Notas', artifact_id: 'doc', sha256: 'h1' }} /></ToastProvider>);
+  fireEvent.click(await screen.findByText('Versiones y edición'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/historial/i);
+  expect(screen.queryByRole('textbox', { name: 'Editar Markdown' })).toBeNull();
+});
+
 it('muestra la página Markdown y conserva la edición si se adelanta otra revisión', async () => {
   const action = vi.spyOn(agentApi, 'agentArtifactAction').mockImplementation(async request => {
     if (request.action === 'versions') return { revisions: [{ revision: 1, parent_revision: null }] };

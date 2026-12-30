@@ -6,6 +6,32 @@ import type { AgentPlanStatus } from './agentPlan';
 import type { AgentHandoff, AgentHandoffAction } from './agentHandoff';
 import type { CanvasDocument } from '../components/canvas/types';
 
+import type { ArtifactAction, AgentArtifactActionResult } from './agentArtifactActions';
+import type {
+  AgentTaskStatus, AgentQueueState, AgentRunEffect, AgentTask, AgentArtifact,
+} from './agentTasks';
+import type {
+  MemoryDecision, MemoryCard, Consolidation, AgentMemoryBase,
+  AgentMemoryItem, ConsultedMemory, ConsultedEdit, AgentMemoryEditFields,
+} from './agentMemory';
+import type {
+  AgentSkill, WriteDiffPreview, SkillSuggestion, AgentSkillReview, AgentSkillCreateParams,
+} from './agentSkills';
+
+export type {
+  AgentTaskStatus, AgentTaskEvent, AgentTaskKind, AgentQueuePauseReason, AgentQueueState,
+  AgentRunEffect, AgentTaskRun, TriggerProvider, AgentExternalTrigger, AgentTaskResultTrigger,
+  AgentCalendarSchedule, AgentTask, AgentDocumentArtifact, AgentImageArtifact, AgentPageArtifact,
+  AgentArtifact,
+} from './agentTasks';
+export type {
+  MemoryDecision, MemoryCard, ConsolidationAction, Consolidation, AgentMemoryItem,
+  ConsultedMemory, ConsultedEdit,
+} from './agentMemory';
+export type {
+  AgentSkill, WriteDiffPreview, AgentSkillReviewFile, SkillSuggestion, SkillVersion,
+  AgentSkillReview, AgentSkillCreateParams,
+} from './agentSkills';
 export type { AgentPlanStatus } from './agentPlan';
 
 export type { AgentDelegation, AgentRole, AgentRoom, AgentRoomMember } from './agentDelegation';
@@ -446,130 +472,6 @@ export interface AgentApproval {
   dispatch?: { status: string; finished_at?: number };
 }
 
-export type AgentTaskStatus =
-  'pending' | 'delivering' | 'delivered' | 'cancelled' | 'uncertain' |
-  'needs_input' | 'blocked' | 'to_verify';
-
-export interface AgentTaskEvent {
-  at: number;
-  from?: AgentTaskStatus;
-  to: AgentTaskStatus;
-  reason?: string;
-}
-export type AgentTaskKind = 'schedule' | 'queue';
-export type AgentQueuePauseReason = 'manual' | 'continuation' | 'failed' | 'cancelled';
-
-export interface AgentQueueState {
-  session_id: string;
-  paused: boolean;
-  paused_reason?: AgentQueuePauseReason;
-  pending: number;
-  running: number;
-}
-
-export type AgentRunEffect = 'applied' | 'none' | 'unknown';
-
-export interface AgentTaskRun {
-  id?: string;
-  at: number;
-  due_at: number;
-  status: 'delivered' | 'failed' | 'uncertain' | 'needs_input' | 'blocked';
-  silent?: boolean;
-  noop?: boolean;
-  requires_action?: boolean;
-  output?: string;
-  verified_at?: number;
-  late?: boolean;
-  error?: string;
-  stopped?: boolean;
-  effect?: AgentRunEffect;
-  evidence?: { status: 'checked' | 'unverified'; outputs: unknown[] };
-}
-
-export type TriggerProvider = 'google' | 'microsoft';
-
-export type AgentExternalTrigger =
-  | { type: 'email_received'; provider: TriggerProvider; query: string }
-  | { type: 'drive_file_added'; provider: TriggerProvider; folder_id: string }
-  | { type: 'webhook'; path: string };
-
-export type AgentTaskResultTrigger = { type: 'task_completed' | 'task_result_new' | 'task_result_verified'; task_id: string };
-
-type AgentTaskTrigger =
-  | { type: 'file_changed'; path: string; pattern?: string }
-  | AgentTaskResultTrigger
-  | { type: 'sheet_row_added'; spreadsheet_id: string; range: string; key_column: string }
-  | AgentExternalTrigger;
-
-export type AgentCalendarSchedule = { at_local_time: string; days_of_week?: number[] } | { cron: string };
-
-export interface AgentTask {
-  condition?: string;
-  proactive_summary?: string;
-  id: string;
-  session_id: string;
-  kind?: AgentTaskKind;
-  seq?: number;
-  content: string;
-  due_at: number;
-  interval_ms: number;
-  calendar?: AgentCalendarSchedule;
-  window_minutes?: number;
-  status: AgentTaskStatus;
-  paused?: boolean;
-  active_run_id?: string;
-  created_at: number;
-  updated_at?: number;
-  timezone?: string;
-  silent?: boolean;
-  origin_task_id?: string;
-  trigger?: AgentTaskTrigger;
-  target_session_id?: string;
-  procedure_trial?: { id: string; version: number; title: string; field_report?: { folder: string }; routine_sample?: true };
-  field_report?: { folder: string; version: number };
-  trial_id?: string;
-  runs?: AgentTaskRun[];
-  last_run_at?: number;
-  last_status?: AgentTaskRun['status'];
-  last_error?: string;
-  retry_at?: number;
-  output?: string;
-  question?: string;
-  events?: AgentTaskEvent[];
-  reply_count?: number;
-}
-
-export interface AgentDocumentArtifact {
-  created_at?: number;
-  kind?: 'document';
-  id: string;
-  family: string;
-  template_id: string;
-  template_revision: string;
-  module?: string;
-  sources?: { ids?: string[]; kind: string }[];
-  reviewed?: Record<string, string>;
-  receipt?: {
-    channel?: AgentChannel | null;
-    approval_source?: AgentApprovalSource | null;
-    status?: string | null;
-  };
-  files: { name: string; sha256: string; pages: number; mime: string; size: number }[];
-}
-
-export interface AgentImageArtifact extends Omit<AgentDocumentArtifact, 'kind' | 'files' | 'template_id' | 'template_revision'> {
-  kind: 'image'; family: 'image';
-  files: (Omit<AgentDocumentArtifact['files'][number], 'pages'> & { title: string; width: number; height: number })[];
-}
-export interface AgentPageArtifact extends Omit<AgentDocumentArtifact, 'kind' | 'files'> {
-  living_snapshot?: boolean;
-  kind: 'page';
-  title: string;
-  files: Omit<AgentDocumentArtifact['files'][number], 'pages'>[];
-}
-
-export type AgentArtifact = AgentDocumentArtifact | AgentPageArtifact | AgentImageArtifact;
-
 export type AgentQuestionOption = string | { label: string; description?: string };
 
 export interface AgentQuestion {
@@ -670,177 +572,6 @@ export interface AgentContext {
   workspace?: string | null;
 }
 
-type MemoryLayer = 'episodic' | 'semantic' | 'procedural';
-
-export type MemoryDecision = 'save' | 'once' | 'reject' | 'undo';
-export type MemoryCard = {
-  id: string;
-  message_id: number;
-  title: string;
-  content: string;
-  previous?: string | null;
-  status: 'proposal' | 'saved' | 'inferred' | 'review';
-};
-
-export type ConsolidationAction = {
-  memory_id?: string;
-  decided_at?: number;
-  id?: string;
-  action: string;
-  state: 'pending' | 'applied' | 'accepted' | 'dismissed' | 'undone' | 'readonly' | 'stale';
-  title: string;
-  content?: string;
-  previous?: string;
-  reason?: string;
-  evidence: { snippet: string; date?: string }[];
-};
-
-export type Consolidation = {
-  by_user?: boolean;
-  id: string;
-  at: number;
-  profile_id: string;
-  counts: Record<string, number>;
-  actions: ConsolidationAction[];
-};
-
-interface AgentMemoryBase {
-  layer?: MemoryLayer;
-  memory_type?: 'user_profile' | 'organization';
-  origin_sessions?: string[];
-  id: string;
-  title: string;
-  status: 'active' | 'disabled' | 'suspended' | 'superseded' | 'archived' | 'forgotten';
-  reason: string | null;
-  confidence?: 'inferred' | 'confirmed';
-  expires_at?: number | null;
-  profile_id?: string;
-  shared_with_profiles?: string[];
-  pending_conflict?: boolean;
-  superseded_by?: string | null;
-  supersedes?: string | null;
-  essential?: boolean;
-  version: number;
-  updated_at: number;
-  content?: string;
-  date?: string;
-  when?: string;
-  steps?: { tool: string; purpose: string }[];
-  last_used_at?: number | null;
-  last_used_session_id?: string;
-  last_used_version?: number;
-  source: { kind: 'user' | 'agent'; session_id?: string; message_id?: string; op_ids?: string[]; artifact_ids?: string[]; reverted_to?: number; edited_in?: string; via?: string; journal_ids?: string[]; source_layer?: MemoryLayer; evidence_ids?: string[] };
-  versions: {
-    version: number; created_at: number; source: AgentMemoryBase['source']; title?: string; content?: string;
-    when?: string; date?: string; steps?: AgentMemoryBase['steps']; origin_sessions?: string[];
-    workstream_status?: string; next_step?: string; needs?: string; aliases?: string[];
-  }[];
-}
-
-export type AgentMemoryItem = AgentMemoryBase & (
-  | { kind: 'preference' | 'fact' | 'journal' | 'procedure' | 'rule' }
-  | { kind: 'workstream'; workstream_status: 'activo' | 'necesita_usuario' | 'pausado' | 'hecho'; next_step: string; needs?: string }
-  | { kind: 'entity'; entity_type: 'persona' | 'obra' | 'ot' | 'nis' | 'organizacion' | 'proyecto' | 'cliente' | 'lugar' | 'herramienta' | 'otro'; aliases: string[] }
-);
-
-export interface ConsultedMemory {
-  id: string;
-  version: number;
-  confidence: 'confirmed' | 'inferred';
-  via: 'context' | 'search';
-  scope?: 'bot' | 'general' | 'shared';
-  title?: string;
-  text?: string;
-  current?: AgentMemoryItem;
-  session_origin?: string;
-  message_origin?: { session_id: string; message_id: string };
-}
-
-export type ConsultedEdit = {
-  id: string; version: number; action: 'edit' | 'disable'; content?: string; when?: string; next_step?: string; needs?: string;
-};
-
-type WorkstreamMemory = Extract<AgentMemoryItem, { kind: 'workstream' }>;
-type EntityMemory = Extract<AgentMemoryItem, { kind: 'entity' }>;
-type AgentMemoryEditFields = Partial<Pick<WorkstreamMemory, 'workstream_status' | 'next_step' | 'needs'>
-  & Pick<EntityMemory, 'entity_type' | 'aliases'>>;
-
-interface SkillEvidence {
-  source_layer?: MemoryLayer;
-  evidence_ids?: string[];
-}
-
-export interface AgentSkill extends SkillEvidence {
-  author?: string;
-  layer?: 'procedural';
-  enabled?: boolean;
-  example?: string;
-  id: string;
-  name: string;
-  description: string;
-  review_id?: string;
-  review_status?: 'pending' | 'approved';
-  location?: string;
-  provenance?: string;
-}
-
-export interface WriteDiffPreview {
-  added_lines: number;
-  removed_lines: number;
-  unchanged: boolean;
-  preview: string;
-  truncated: boolean;
-}
-
-export interface AgentSkillReviewFile extends Omit<WriteDiffPreview, 'unchanged'> {
-  path: string;
-  status: 'added' | 'modified' | 'removed';
-  unreadable?: boolean;
-}
-
-export interface SkillSuggestion extends SkillEvidence {
-  name: string;
-  description: string;
-  key: string;
-  hash: string;
-  content: string;
-  diff: string;
-  frequency: number;
-  sessions: number;
-  verified: number;
-  last: number;
-}
-
-export interface SkillVersion extends SkillEvidence {
-  number: number;
-  hash: string;
-  approved_at: number | null;
-  origin: 'user' | 'repetition' | 'corrections';
-  restored_from?: number;
-  description?: string;
-  body?: string;
-  metrics?: { uses: number; successes: number; corrections: number; tokens: number; measured: number };
-}
-
-export interface AgentSkillReview {
-  versions?: SkillVersion[];
-  body?: string;
-  editable?: boolean;
-  warnings?: string[];
-  portable_body?: string;
-  skill: AgentSkill;
-  hash: string;
-  pending: boolean;
-  files: AgentSkillReviewFile[];
-}
-
-export interface AgentSkillCreateParams {
-  expected_revision_id?: string;
-  name: string;
-  description: string;
-  body?: string;
-}
-
 export interface AgentDailyUsage {
   day: string;
   profile_id: string;
@@ -849,10 +580,6 @@ export interface AgentDailyUsage {
   unpriced_tokens: number;
   cost_usd: number | null;
 }
-
-type AgentArtifactActionResult = { size?: number; summary?: string; markdown?: string; detail?: string; code?: { html: string; script: string }; saved_id?: string; png_base64?: string; html?: string; pages?: number; sha256?: string; reviewed?: boolean; approval?: AgentApproval; cancelled?: boolean; opened?: boolean; url?: string; design_current?: boolean;
-  revisions?: { revision: number; parent_revision: number | null; at?: number; provenance?: Record<string, unknown>; files?: { index?: number; name?: string; sha256?: string; bytes?: number; available?: boolean }[] }[];
-  tombstoned?: boolean; restored?: number };
 
 const runArtifactPreviewLimited = createConcurrencyLimiter(4);
 
@@ -1136,11 +863,7 @@ export const agentApi = {
   agentCanvasApplyLayers: (params: Record<string, unknown>) =>
     _invoke<CanvasLayersResult>('agent_canvas_apply_layers', params),
 
-  agentArtifactAction: (params: { session_id: string; artifact_id: string; file_index: number; action: 'preview' | 'embed' | 'review' | 'open' | 'open_in_browser' | 'save' | 'print' | 'versions' | 'restore' | 'revision_detail' | 'save_markdown' | 'save_design_adjustments' | 'save_living_ui';
-    panel_id?: string; state_json?: string; markdown?: string;
-    color_scheme?: 'light' | 'dark';
-    adjustments?: Record<string, Record<string, string | number>>;
-    request_id?: string; sha256?: string; page?: number; full_size?: boolean; printer_name?: string; copies?: number; pages?: string; duplex?: string; quality?: string; revision?: number }) =>
+  agentArtifactAction: (params: ArtifactAction) =>
     runArtifactAction(params.action, () => _invoke<AgentArtifactActionResult>('agent_artifact_action', params)),
 
   agentDeliverablesList: () => _invoke<{ files: AgentDeliverable[] }>('agent_deliverables_list'),
