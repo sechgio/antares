@@ -15,6 +15,7 @@ import { appendStreamAudio, releaseAudioElement, storedVolumeState, toggleMute }
 const STALL_TIMEOUT_MS = 30_000;
 const RETRY_DELAY_MS = 3_000;
 const MAX_RETRIES = 2;
+const MAX_PLAIN_STREAMS = 32;
 
 export interface RadioPlayer {
   station: Atom<Station>;
@@ -57,6 +58,21 @@ export function createPlayer(): RadioPlayer {
   const bus = new BroadcastChannel('antares:radio:playback');
   const windowId = crypto.randomUUID();
 
+  function rememberPlainStream(url: string) {
+    plainStreams.delete(url);
+    plainStreams.add(url);
+    if (plainStreams.size > MAX_PLAIN_STREAMS) {
+      const oldest = plainStreams.values().next();
+      if (!oldest.done) plainStreams.delete(oldest.value);
+    }
+  }
+
+  function prefersPlainStream(url: string) {
+    if (!plainStreams.has(url)) return false;
+    rememberPlainStream(url);
+    return true;
+  }
+
   function stop(nextStatus: PlayerStatus = 'paused') {
     generation++;
     window.clearTimeout(timeout);
@@ -80,7 +96,7 @@ export function createPlayer(): RadioPlayer {
     storage.set('station', next);
     status.set('connecting');
     bus.postMessage({ type: 'play', sender: windowId });
-    const metered = analyse && !plainStreams.has(next.url);
+    const metered = analyse && !prefersPlainStream(next.url);
     meterMode.set(metered ? 'levels' : 'activity');
     const element = appendStreamAudio(metered ? 1 : volume.get() / 100);
     audio = element;
@@ -90,7 +106,7 @@ export function createPlayer(): RadioPlayer {
     const fail = () => {
       if (!current()) return;
       if (metered) {
-        plainStreams.add(next.url);
+        rememberPlainStream(next.url);
         void play(next, false);
       } else if (retries < MAX_RETRIES) {
         retries++;
@@ -204,6 +220,7 @@ export function createPlayer(): RadioPlayer {
   function dispose() {
     disposed = true;
     stop();
+    plainStreams.clear();
     bus.close();
     if (audioContext) void audioContext.close();
   }

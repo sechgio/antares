@@ -85,6 +85,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 - Canvas vuelve a indicar que estás viendo el documento al guardar y descarta errores de presencia de documentos cerrados.
 - Radio limita la memoria que ocupan las búsquedas de emisoras y los perfiles de artistas durante sesiones largas.
+- Radio recuerda las 32 emisoras usadas más recientemente que necesitan reproducirse sin el analizador de audio.
 - El agente permite consultar por partes las salidas muy grandes sin conservar todo el texto en la memoria de Electron.
 - Las páginas, imágenes y PDF ya guardados siguen disponibles si falla el registro de su historial de versiones.
 - Al restaurar una versión, Antares conserva los archivos ajenos y revierte los reemplazos si falla otro archivo o el guardado del catálogo.

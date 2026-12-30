@@ -236,6 +236,37 @@ describe('RadioWidget player lifecycle', () => {
     return { player, media };
   }
 
+  it('remembers only the 32 most recently used streams that need plain playback', async () => {
+    mockAudio();
+    let attempts = 0;
+    vi.stubGlobal('AudioContext', class {
+      constructor() {
+        attempts++;
+        throw new Error('Audio analysis unavailable');
+      }
+    });
+    const player = createPlayer();
+    const play = async (id: number) => {
+      await player.play({ id: String(id), name: 'Test', url: `https://radio.test/${id}` });
+      const media = document.querySelector('audio')!;
+      media.dispatchEvent(new Event('playing'));
+      expect(player.status.get()).toBe('live');
+      expect(player.meterMode.get()).toBe('activity');
+    };
+    try {
+      for (let i = 0; i < 32; i++) await play(i);
+      await play(0);
+      expect(attempts).toBe(32);
+      await play(32);
+      await play(0);
+      expect(attempts).toBe(33);
+      await play(1);
+      expect(attempts).toBe(34);
+    } finally {
+      player.dispose();
+    }
+  });
+
   it('does not autoplay on mount and releases the stream on dispose, ignoring late media events', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
