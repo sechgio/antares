@@ -84,6 +84,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Canvas libera las vistas previas de las plantillas al cerrar el explorador con el buscador enfocado.
+
 - «Acceso completo» ejecuta los scripts de solo lectura sin pedir aprobación. Si una acción necesita confirmación individual, Antares la bloquea, explica el motivo y continúa con el resto del encargo.
 
 - El navegador del agente conserva su ancho al abrirlo desde el chat y mantiene visible la barra de direcciones.
