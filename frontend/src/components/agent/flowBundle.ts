@@ -6,7 +6,7 @@ const privateData = new RegExp([credential, local, String.raw`@|[a-z]:[\\/]|\\\\
 const text = (max: number) => z.string().trim().max(max).refine(value => !privateData.test(value.normalize('NFKC')));
 const routine = z.strictObject({
   content: text(4000).nonempty(),
-  condition: text(2000).optional(),
+  condition: text(2000).nonempty().optional(),
   every_minutes: z.number().int().min(1).max(525600).optional(),
   cron: z.string().max(100).regex(/^[0-9*, /-]+$/).optional(),
   event: z.string().max(50).regex(/^[a-z_]+$/).optional(),
@@ -57,7 +57,8 @@ export function parseFlow(raw: string) {
     throw new Error('Revisa ' + field + '. Hay datos privados o un campo no admitido.');
   }
   const definitions = result.data.definitions ?? [];
-  if (definitions.some(item => !result.data.skills.includes(item.name)) ||
+  if (new Set(result.data.skills).size !== result.data.skills.length ||
+      definitions.some(item => !result.data.skills.includes(item.name)) ||
       new Set(definitions.map(item => item.name)).size !== definitions.length) throw new Error('Revisa las skills del flujo.');
   return result.data;
 }
@@ -86,10 +87,12 @@ export function routineKey(item: Flow['routines'][number]) {
   return JSON.stringify([item.content, item.condition, item.event, item.every_minutes, item.cron]);
 }
 
+export function bindSkill(name: string, available: AgentSkill[]) {
+  const matches = available.filter(item => item.name === name && item.review_status !== 'pending');
+  if (matches.length !== 1) throw new Error('Instala y aprueba una única skill llamada «' + name + '» antes de importar.');
+  return matches[0].id;
+}
+
 export function bindSkills(flow: Flow, available: AgentSkill[]) {
-  return flow.skills.map(name => {
-    const matches = available.filter(item => item.name === name && item.review_status !== 'pending');
-    if (matches.length !== 1) throw new Error('Instala y aprueba una única skill llamada «' + name + '» antes de importar.');
-    return matches[0].id;
-  });
+  return flow.skills.map(name => bindSkill(name, available));
 }

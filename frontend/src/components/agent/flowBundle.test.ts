@@ -23,6 +23,16 @@ it.each(['alguien@example.org', 'C:\\Personal\\archivo.pdf', 'token=123456', 'ht
   expect(() => makeFlow({ ...agent, instructions: value }, skills, [])).toThrow();
 });
 
+it.each(['', '   '])('rechaza una condición vacía antes de importar (%s)', condition => {
+  const flow = makeFlow(agent, skills, [task]);
+  expect(() => parseFlow(JSON.stringify({ ...flow, routines: [{ ...flow.routines[0], condition }] }))).toThrow(/condition/);
+});
+
+it('rechaza referencias duplicadas incluso tras normalizar espacios', () => {
+  const flow = makeFlow(agent, skills, [task]);
+  expect(() => parseFlow(JSON.stringify({ ...flow, skills: ['tablas', ' tablas '] }))).toThrow(/skills/);
+});
+
 it('rechaza campos de ejecución de un archivo ajeno', () => {
   const flow = makeFlow(agent, skills, [task]);
   expect(() => parseFlow(JSON.stringify({ ...flow, tools: ['mail_send'] }))).toThrow();

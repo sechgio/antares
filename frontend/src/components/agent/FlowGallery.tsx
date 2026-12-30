@@ -6,7 +6,7 @@ import { errorMessage } from '../../utils/errors';
 import Button from '../ui/Button';
 import Textarea from '../ui/Textarea';
 import { BOT_TEMPLATES } from './botTemplates';
-import { bindSkills, makeFlow, parseFlow, routineKey, type Flow } from './flowBundle';
+import { bindSkill, bindSkills, makeFlow, parseFlow, routineKey, type Flow } from './flowBundle';
 
 type Props = {
   profiles: AgentProfile[];
@@ -35,23 +35,44 @@ async function exportProfile(profile: AgentProfile, sessions: AgentSession[]) {
   return { item: parseFlow(JSON.stringify({ ...flow, definitions })), active };
 }
 
-async function install(flow: Flow) {
-  const skills = flow.skills.length ? (await agentApi.agentSkillsList()).skills : [];
-  for (const definition of flow.definitions ?? []) {
-    const existing = skills.find(skill => skill.name === definition.name);
-    if (existing) {
-      const { review } = await agentApi.agentPortableSkill(existing.id);
-      if (review.pending || review.portable_body !== definition.body) {
-        throw new Error('Ya existe otra versión de «' + definition.name + '». Revisa la skill en Complementos.');
-      }
-    } else {
-      const { skill } = await agentApi.agentSkillCreate(definition);
-      skills.push(skill);
+async function prepareImport(flow: Flow) {
+  const library = flow.skills.length ? await agentApi.agentSkillsList() : null;
+  if (library?.truncated) throw new Error('La lista de skills está incompleta. Revisa la biblioteca antes de importar.');
+  const skills = [...(library?.skills ?? [])];
+  const missing = [];
+  for (const name of flow.skills) {
+    const definition = flow.definitions?.find(item => item.name === name);
+    if (definition && !skills.some(skill => skill.name === name)) {
+      missing.push(definition);
+      continue;
+    }
+    const id = bindSkill(name, skills);
+    if (!definition) continue;
+    const { review } = await agentApi.agentPortableSkill(id);
+    if (review.pending || review.portable_body !== definition.body) {
+      throw new Error('Ya existe otra versión de «' + definition.name + '». Revisa la skill en Complementos.');
     }
   }
-  return (await agentApi.agentProfileSave({
-    ...flow.agent, flow_routines: flow.routines, starter: '', tools: [], skill_ids: bindSkills(flow, skills), memory_scope: 'none',
-  })).profile;
+  return { skills, missing };
+}
+
+async function install(flow: Flow) {
+  const { skills, missing } = await prepareImport(flow);
+  const created: string[] = [];
+  try {
+    for (const definition of missing) {
+      const { skill } = await agentApi.agentSkillCreate(definition);
+      skills.push(skill);
+      created.push(skill.name);
+    }
+    return (await agentApi.agentProfileSave({
+      ...flow.agent, flow_routines: flow.routines, starter: '', tools: [], skill_ids: bindSkills(flow, skills), memory_scope: 'none',
+    })).profile;
+  } catch (err) {
+    if (!created.length) throw err;
+    const reason = errorMessage(err, 'No se pudo importar el flujo.');
+    throw new Error(reason + ' Se crearon las siguientes skills: ' + created.join(', ') + '. Puedes reintentar la importación.');
+  }
 }
 
 function ImportWarning({ description, body }: { description: string; body: string }) {
