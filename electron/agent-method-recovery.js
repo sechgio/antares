@@ -5,15 +5,21 @@ const { clampRetryAfterMs } = require('./agent-http');
 
 const TRANSIENT = new Set(['transient', 'connector_temporary_failure', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN']);
 const PERMISSION = new Set(['permission', 'EACCES', 'EPERM', 'connection_reauth_required', 'connector_blocked']);
-const DEPENDENCY = /ModuleNotFoundError|No module named|Cannot find module|dependencia no disponible|externally-managed-environment/i;
-const DENIED = /permission denied|access denied|acceso denegado|no est[áa] autorizad|el usuario rechazó|policy blocked/i;
-const REFLECT = 'No la repitas. Usa task_reflect y prueba una alternativa local equivalente y autorizada. ' +
+const DEPENDENCY =
+  /ModuleNotFoundError|No module named|Cannot find module|dependencia no disponible|externally-managed-environment/i;
+const DENIED =
+  /permission denied|access denied|acceso denegado|no est[áa] autorizad|el usuario rechazó|policy blocked/i;
+const REFLECT =
+  'No la repitas. Usa task_reflect y prueba una alternativa local equivalente y autorizada. ' +
   'Explica el cambio en una frase. Si no hay alternativa, entrega lo completado e indica lo pendiente.';
-const REFUSED = 'Falta permiso o se rechazó la acción. No la repitas ni la ejecutes por otra vía. Continúa solo con tareas independientes.';
-const CHECK = 'La acción podría haberse aplicado. No la repitas. Comprueba el estado con una lectura autorizada o indica qué falta verificar.';
+const REFUSED =
+  'Falta permiso o se rechazó la acción. No la repitas ni la ejecutes por otra vía. Continúa solo con tareas independientes.';
+const CHECK =
+  'La acción podría haberse aplicado. No la repitas. Comprueba el estado con una lectura autorizada o indica qué falta verificar.';
 
 function recoveryBlock(data, spec = {}) {
-  if (data?.effect_state === 'unknown' || (data?.uncertain === true && (spec.gated || spec.replay_safe !== true))) return CHECK;
+  if (data?.effect_state === 'unknown' || (data?.uncertain === true && (spec.gated || spec.replay_safe !== true)))
+    return CHECK;
   if (!data?.error) return;
   if (data.effect_state === 'applied') return 'La acción ya se aplicó. No la repitas. Comprueba el resultado.';
   if (PERMISSION.has(data.code) || DENIED.test(String(data.error))) return REFUSED;
@@ -67,9 +73,17 @@ async function retryDispatch(spec, request, context, api, dispatch, delay) {
   if (context?.abortSignal?.aborted) throw aborted();
   const callId = dispatchCallId(id, api.taskId);
   const approvalId = shared.approvalsByCall.get(callKey(request.session_id, callId));
-  const updated = { ...request, call_id: callId, approval_id: approvalId, params: decision?.arguments ?? request.params };
+  const updated = {
+    ...request,
+    call_id: callId,
+    approval_id: approvalId,
+    params: decision?.arguments ?? request.params,
+  };
   if (spec.kind === 'native') {
-    Object.assign(updated, await require('./agent-tool-dispatch').toolDispatchContext(spec, updated.session_id, updated.params));
+    Object.assign(
+      updated,
+      await require('./agent-tool-dispatch').toolDispatchContext(spec, updated.session_id, updated.params),
+    );
   }
   return dispatch(spec, updated, context, child);
 }
@@ -95,9 +109,14 @@ async function reflectFailure(spec, turn, settled, api, context) {
   const child = Object.create(api, { callId: { value: id } });
   const args = {
     unexpected_outcome: 'La operación ' + spec.name + ' falló dos veces (' + data.code + ').',
-    next_step: 'Evita repetir la operación. Prueba una alternativa equivalente y autorizada, explica el cambio y verifica. Si no existe, entrega lo completado.',
+    next_step:
+      'Evita repetir la operación. Prueba una alternativa equivalente y autorizada, explica el cambio y verifica. Si no existe, entrega lo completado.',
   };
-  const decision = await require('./agent-tool-gating').beforeTool({ name: reflect.name, arguments: args, id }, child, context);
+  const decision = await require('./agent-tool-gating').beforeTool(
+    { name: reflect.name, arguments: args, id },
+    child,
+    context,
+  );
   if (decision?.block) return;
   const result = await require('./agent-tool-execution').executeTool(reflect, args, child, context);
   if (result.isError) return;

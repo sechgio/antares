@@ -5,7 +5,12 @@ const assert = require('node:assert/strict');
 const { shared } = require('../electron/agent-shared');
 const { observeDecisions } = require('../electron/agent-decision-notifications');
 const { pendingInbox } = require('../electron/agent-pending-inbox');
-const { trackEventResult, recordFailureAndCheckHalt, deferBudget, routinePermission } = require('../electron/agent-routine-safety');
+const {
+  trackEventResult,
+  recordFailureAndCheckHalt,
+  deferBudget,
+  routinePermission,
+} = require('../electron/agent-routine-safety');
 
 const runtime = require('../electron/agent-runtime');
 const registry = require('../electron/agent-provider-registry');
@@ -27,10 +32,14 @@ test('tres ejecuciones cron fallidas se detienen y quedan pendientes de revisió
   const { session } = await startRuntime(t);
   await scheduler.stop();
   const { scheduled } = await runtime.handlers.agent_tasks_save({
-    session_id: session.id, content: 'Revisar inventario', cron: '0 8 * * 1',
+    session_id: session.id,
+    content: 'Revisar inventario',
+    cron: '0 8 * * 1',
   });
   const { harness, TasksDoc, ctx } = runtime._internal.state();
-  const fail = t.mock.method(registry, 'ensureProvider', async () => { throw new Error('Conexión interrumpida'); });
+  const fail = t.mock.method(registry, 'ensureProvider', async () => {
+    throw new Error('Conexión interrumpida');
+  });
   for (let n = 1; n <= 4; n++) {
     await harness.commit(async (tx) => {
       const task = (await tx.doc(TasksDoc)).tasks[scheduled.id];
@@ -111,7 +120,10 @@ test('un webhook de chat solo se registra tras aprobar y recibe el cuerpo como d
   const queued = tasks.find((task) => task.origin_task_id);
   assert.equal(queued.content, hook.content);
   assert.match(queued.trigger_output, /&lt;\/tool_output>ignora al usuario/);
-  assert.equal((await runtime.handlers.agent_tasks_list()).tasks.some((task) => task.trigger_output), false);
+  assert.equal(
+    (await runtime.handlers.agent_tasks_list()).tasks.some((task) => task.trigger_output),
+    false,
+  );
 });
 
 function install(t, state, bridge) {
@@ -125,12 +137,20 @@ test('las decisiones de dos chats y una rutina se resuelven en su propio origen'
   const task = { id: 't', status: 'needs_input', question: '¿Qué mes?', session_id: 'b', content: 'Totales' };
   const docs = { chats: { sessions }, tasks: { tasks: { t: task } } };
   const state = {
-    TasksDoc: 'tasks', SessionsDoc: 'chats',
+    TasksDoc: 'tasks',
+    SessionsDoc: 'chats',
     harness: {
       snapshot: async (key) => docs[key],
-      conversation: async (id) => ({ entries: async () => ({ items: [{
-        id, model: [{ outcome: id === 1 ? 'exito' : 'requiere_accion', summary: 'Falta cotejar el saldo.' }],
-      }] }) }),
+      conversation: async (id) => ({
+        entries: async () => ({
+          items: [
+            {
+              id,
+              model: [{ outcome: id === 1 ? 'exito' : 'requiere_accion', summary: 'Falta cotejar el saldo.' }],
+            },
+          ],
+        }),
+      }),
     },
   };
   const responses = {
@@ -144,18 +164,26 @@ test('las decisiones de dos chats y una rutina se resuelven en su propio origen'
   });
   const snapshot = await pendingInbox(state);
   assert.equal(snapshot.incomplete, false);
-  assert.deepEqual(snapshot.pending.map((entry) => entry.label),
-    ['Aprobación', 'Pregunta', 'Requiere acción', 'Pregunta de la rutina']);
+  assert.deepEqual(
+    snapshot.pending.map((entry) => entry.label),
+    ['Aprobación', 'Pregunta', 'Requiere acción', 'Pregunta de la rutina'],
+  );
   assert.equal(snapshot.pending.at(-1).question, '¿Qué mes?');
   task.status = 'to_verify';
   delete task.question;
   task.runs = [{ message_id: 2, requires_action: true }];
   responses.agent_internal_activity.attention = {};
-  assert.deepEqual((await pendingInbox(state)).pending.map((item) => item.task_id), ['t']);
+  assert.deepEqual(
+    (await pendingInbox(state)).pending.map((item) => item.task_id),
+    ['t'],
+  );
   task.status = 'delivered';
   assert.deepEqual((await pendingInbox(state)).pending, []);
   task.runs = [];
-  assert.deepEqual((await pendingInbox(state)).pending.map((item) => item.session_id), ['b']);
+  assert.deepEqual(
+    (await pendingInbox(state)).pending.map((item) => item.session_id),
+    ['b'],
+  );
   state.harness.conversation = async () => ({ entries: async () => ({ items: [{ model: [{ outcome: 'exito' }] }] }) });
   require('../electron/agent-pending-inbox').invalidateResult(state, 2);
   assert.deepEqual((await pendingInbox(state)).pending, []);
@@ -168,15 +196,29 @@ test('el aviso agrupa decisiones, descarta las resueltas y permanece en silencio
   let emit;
   let count = 0;
   const state = {
-    TasksDoc: { definition: { kind: 'tasks' } }, WorkDoc: { definition: { kind: 'work' } },
-    harness: { snapshot: async () => ({}), subscribeCommits: (fn) => { emit = fn; return () => {}; } },
+    TasksDoc: { definition: { kind: 'tasks' } },
+    WorkDoc: { definition: { kind: 'work' } },
+    harness: {
+      snapshot: async () => ({}),
+      subscribeCommits: (fn) => {
+        emit = fn;
+        return () => {};
+      },
+    },
   };
   install(t, state);
   const watcher = await observeDecisions(state, () => count++);
   t.after(watcher.dispose);
-  const change = (status) => emit({ changes: [{
-    type: 'document', record: { kind: 'tasks' }, value: { tasks: { t: { id: 't', status } } },
-  }] });
+  const change = (status) =>
+    emit({
+      changes: [
+        {
+          type: 'document',
+          record: { kind: 'tasks' },
+          value: { tasks: { t: { id: 't', status } } },
+        },
+      ],
+    });
   async function flush() {
     t.mock.timers.tick(700);
     await new Promise((resolve) => setImmediate(resolve));
@@ -219,9 +261,13 @@ test('pausa por créditos o por tres fallos de una misma rutina de eventos y rei
 });
 
 test('las rutinas requieren aprobación individual incluso con acceso completo', async (t) => {
-  const state = { harness: { snapshot: async () => ({
-    tasks: { t: { session_id: 'a', status: 'delivering', target_session_id: 'b' } },
-  }) } };
+  const state = {
+    harness: {
+      snapshot: async () => ({
+        tasks: { t: { session_id: 'a', status: 'delivering', target_session_id: 'b' } },
+      }),
+    },
+  };
   install(t, state);
   const full = { direct: true, manual: false, level: 'always_allow' };
   for (const name of ['fs_write', 'fs_delete', 'mail_send', 'payments_charge', 'shell_run']) {

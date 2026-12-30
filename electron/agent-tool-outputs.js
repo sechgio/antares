@@ -13,7 +13,9 @@ function storeLargeOutput({ sessionId, total, text, index }) {
   const db = new DatabaseSync('');
   try {
     const key = generateKeySync('aes', { length: 256 });
-    db.exec('PRAGMA cache_size=-512; BEGIN; CREATE TABLE blocks (id INTEGER PRIMARY KEY, iv BLOB, data BLOB, tag BLOB)');
+    db.exec(
+      'PRAGMA cache_size=-512; BEGIN; CREATE TABLE blocks (id INTEGER PRIMARY KEY, iv BLOB, data BLOB, tag BLOB)',
+    );
     const insert = db.prepare('INSERT INTO blocks VALUES (?, ?, ?, ?)');
     for (let page = 0; page < index.length; page += BLOCK_PAGES) {
       const id = page / BLOCK_PAGES;
@@ -87,9 +89,13 @@ function preview(cache, sessionId, text, isError) {
   }
   for (let side = 2800; ; side = Math.floor(side / 2)) {
     const summary = JSON.stringify({
-      truncated: true, total_chars: entry.total,
-      preview: slice(entry, 0, side).join(''), tail: slice(entry, entry.total - side, side).join(''),
-      output_id, read_with: 'shell_output', ...(isError && { isError }),
+      truncated: true,
+      total_chars: entry.total,
+      preview: slice(entry, 0, side).join(''),
+      tail: slice(entry, entry.total - side, side).join(''),
+      output_id,
+      read_with: 'shell_output',
+      ...(isError && { isError }),
     });
     if (summary.length <= 6000) return summary;
   }
@@ -98,12 +104,26 @@ function preview(cache, sessionId, text, isError) {
 function read(cache, sessionId, { output_id, offset = 0, limit = PAGE_SIZE, stream = 'stdout' }) {
   const entry = cache?.get(output_id);
   if (!entry || entry.sessionId !== sessionId) throw new Error('La salida ya no está disponible en esta conversación');
-  if (stream !== 'stdout' || !Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > PAGE_SIZE)
+  if (
+    stream !== 'stdout' ||
+    !Number.isInteger(offset) ||
+    offset < 0 ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > PAGE_SIZE
+  )
     throw new Error('Canal, posición o tamaño de página inválido');
   let page = offset >= entry.total ? [] : slice(entry, offset, limit);
   while (JSON.stringify(page.join('')).length > 5400) page = page.slice(0, Math.ceil(page.length / 2));
   const next = offset + page.length;
-  return { output_id, stream, offset, total_chars: entry.total, content: page.join(''), next_offset: next < entry.total ? next : null };
+  return {
+    output_id,
+    stream,
+    offset,
+    total_chars: entry.total,
+    content: page.join(''),
+    next_offset: next < entry.total ? next : null,
+  };
 }
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -112,7 +132,8 @@ const NO_ATTACH_IMAGE = /^(cua_|desktop_)/;
 
 async function attachToolImage(spec, api, context, parsed, isError, models) {
   const ref = parsed?.image || parsed?.observation?.image;
-  if (isError || NO_ATTACH_IMAGE.test(spec.name) || ref?.mime !== 'image/jpeg' || typeof ref.path !== 'string') return null;
+  if (isError || NO_ATTACH_IMAGE.test(spec.name) || ref?.mime !== 'image/jpeg' || typeof ref.path !== 'string')
+    return null;
   const model = (await api.agent(context)).model;
   return model && models.getModel(model.provider, model.modelId)?.input.includes('image') ? resultImage(ref) : null;
 }

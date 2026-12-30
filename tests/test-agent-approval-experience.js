@@ -7,12 +7,21 @@ const { observeTool, finishOutcome } = require('../electron/agent-turn-outcome')
 test('el cierre conserva lo completado y explica los bloqueos una sola vez', () => {
   const mail = 'Acceso completo bloqueó el envío del correo porque requiere confirmación individual.';
   const slack = 'Acceso completo bloqueó la publicación en Slack porque requiere confirmación individual.';
-  const turn = { permissionBlocks: new Map([['a', mail], ['b', slack], ['c', mail]]) };
+  const turn = {
+    permissionBlocks: new Map([
+      ['a', mail],
+      ['b', slack],
+      ['c', mail],
+    ]),
+  };
   const answer = { stopReason: 'stop', content: [{ type: 'text', text: 'Informe generado.' }] };
   finishOutcome(turn, answer);
   finishOutcome(turn, answer);
   assert.equal(answer.outcome, 'requiere_accion');
-  assert.deepEqual(answer.content.map(item => item.text), ['Informe generado.', '\n\n' + mail + '\n' + slack]);
+  assert.deepEqual(
+    answer.content.map((item) => item.text),
+    ['Informe generado.', '\n\n' + mail + '\n' + slack],
+  );
 });
 
 test('una cuenta desconectada deja la explicación y el siguiente paso en la respuesta final', () => {

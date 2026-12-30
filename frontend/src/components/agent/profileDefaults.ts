@@ -18,8 +18,11 @@ export function proposedTools(proposal: AgentProfileProposal, tools: AgentToolSp
     for (const name of ['web_open', 'web_read', 'web_text', 'web_find']) names.add(name);
   if (proposal.tools) {
     for (const name of proposal.tools) {
-      if (/^(fs_list|fs_read|fs_search|file_read|web_open|web_read|web_text|web_find|canvas_list)$/.test(name)) names.add(name);
+      if (/^(fs_list|fs_read|fs_search|file_read|web_open|web_read|web_text|web_find|canvas_list)$/.test(name))
+        names.add(name);
     }
   }
-  return new Set(tools.filter((tool) => tool.kind !== 'mcp' && !tool.gated && names.has(tool.name)).map((tool) => tool.name));
+  return new Set(
+    tools.filter((tool) => tool.kind !== 'mcp' && !tool.gated && names.has(tool.name)).map((tool) => tool.name),
+  );
 }

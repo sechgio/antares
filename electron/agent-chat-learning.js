@@ -29,7 +29,9 @@ const LABELS = {
 
 function goalOf(text) {
   const input = text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
-  return GOALS.find(([pattern]) => pattern.test(input)) ?? [null, 'procesar', 'el resultado solicitado con su comprobación'];
+  return (
+    GOALS.find(([pattern]) => pattern.test(input)) ?? [null, 'procesar', 'el resultado solicitado con su comprobación']
+  );
 }
 
 function samples(entries, session) {
@@ -44,19 +46,33 @@ function samples(entries, session) {
       const input = require('./agent-projection').userTextOf(msg);
       if (input.startsWith(shared.CHECK_MARKER)) continue;
       goal = input && !input.startsWith(shared.CONTEXT_MARKER) ? goalOf(input) : null;
-      if (goal) words = new Set(input.toLowerCase().match(/[\p{L}\d]+/gu)?.slice(0, 40));
+      if (goal)
+        words = new Set(
+          input
+            .toLowerCase()
+            .match(/[\p{L}\d]+/gu)
+            ?.slice(0, 40),
+        );
       tools = [];
     }
     if (!goal) continue;
     if (entry.kind === 'pi.tool-result') {
       const name = msg.toolName;
-      if (msg.isError || /^(?:skills_|memory_|procedure_|session|agent_|profile_|mcp_|subagent)/.test(name)) goal = null;
-      else if (/^[a-z][a-z_]{1,63}$/.test(name) && shared.toolSpecs.get(name)?.kind === 'backend' && tools.at(-1) !== name)
+      if (msg.isError || /^(?:skills_|memory_|procedure_|session|agent_|profile_|mcp_|subagent)/.test(name))
+        goal = null;
+      else if (
+        /^[a-z][a-z_]{1,63}$/.test(name) &&
+        shared.toolSpecs.get(name)?.kind === 'backend' &&
+        tools.at(-1) !== name
+      )
         tools.push(name);
     }
     if (entry.kind !== 'pi.assistant' || (!msg.outcome && msg.stopReason !== 'stop')) continue;
-    const verified = msg.outcome === 'exito' && tools.length > 0 && tools.length <= 12 &&
-      !msg.assessments?.some(check => check.verdict !== 'cumple');
+    const verified =
+      msg.outcome === 'exito' &&
+      tools.length > 0 &&
+      tools.length <= 12 &&
+      !msg.assessments?.some((check) => check.verdict !== 'cumple');
     result.push({ id: 'chat:' + session.id + ':' + entry.id, session: session.id, goal, tools, words, verified });
     goal = null;
   }
@@ -69,15 +85,15 @@ function diagnose(current, history) {
   let best = 0;
   for (const sample of history) {
     if (sample.id === current.id) continue;
-    const sharedWords = [...current.words].filter(word => sample.words.has(word)).length;
+    const sharedWords = [...current.words].filter((word) => sample.words.has(word)).length;
     if (sharedWords < 2) continue;
     const score = sharedWords / (current.words.size + sample.words.size - sharedWords);
     best = Math.max(score, best);
     if (score >= limits.similarity) related.push(sample);
   }
   if (!best) return;
-  const count = new Set(related.map(r => r.session)).size;
-  const verified = related.filter(r => r.verified).length;
+  const count = new Set(related.map((r) => r.session)).size;
+  const verified = related.filter((r) => r.verified).length;
   const reasons = [];
   if (best < limits.similarity) reasons.push('parecido_insuficiente');
   else {
@@ -86,29 +102,56 @@ function diagnose(current, history) {
     if (!reasons.length) reasons.push('secuencia_distinta');
   }
   require('./agent-cache-telemetry').emit('agent.skill_skipped', {
-    source: 'chat', reasons, sessions: count, similarity: best, verified,
+    source: 'chat',
+    reasons,
+    sessions: count,
+    similarity: best,
+    verified,
   });
 }
 
 function draft(sample, matches, profile) {
   const [, goal, output] = sample.goal;
   const key = hash('sha256', JSON.stringify(['chat', profile.id, goal, sample.tools]));
-  const steps = sample.tools.map((name, i) =>
-    (i + 1) + '. ' + (LABELS[name] ?? 'Aplicar la operación indicada al recurso autorizado') + ' (' + name + ').');
+  const steps = sample.tools.map(
+    (name, i) =>
+      i + 1 + '. ' + (LABELS[name] ?? 'Aplicar la operación indicada al recurso autorizado') + ' (' + name + ').',
+  );
   const name = goal + '-' + sample.tools[0].replaceAll('_', '-').slice(0, 28) + '-' + key.slice(0, 6);
   const purpose = goal + ' con ' + sample.tools.join(', ');
   const content = [
-    '---', 'name: ' + name, 'description: Para ' + purpose + '.', '---',
-    '## Cuándo usarla', 'Cuando el usuario pida ' + purpose + '.',
-    '## Entradas que necesita', 'El encargo actual, los recursos autorizados y el criterio de aceptación.',
-    '## Pasos', ...steps, 'Salida esperada · Entrega ' + output + '.',
-    '## Reglas y restricciones', 'Respeta el pedido actual y las aprobaciones. No reutilices rutas ni permisos de otro chat.',
-    '## Cómo verificar el resultado', 'Vuelve a leer el resultado en su destino y contrástalo con los datos de entrada y el pedido.',
-    '## Errores conocidos y correcciones', 'Si falta acceso o la comprobación falla, indica qué queda pendiente sin repetir escrituras.',
-    '## Origen', 'Patrón observado en ' + matches.length + ' encargos verificados.',
+    '---',
+    'name: ' + name,
+    'description: Para ' + purpose + '.',
+    '---',
+    '## Cuándo usarla',
+    'Cuando el usuario pida ' + purpose + '.',
+    '## Entradas que necesita',
+    'El encargo actual, los recursos autorizados y el criterio de aceptación.',
+    '## Pasos',
+    ...steps,
+    'Salida esperada · Entrega ' + output + '.',
+    '## Reglas y restricciones',
+    'Respeta el pedido actual y las aprobaciones. No reutilices rutas ni permisos de otro chat.',
+    '## Cómo verificar el resultado',
+    'Vuelve a leer el resultado en su destino y contrástalo con los datos de entrada y el pedido.',
+    '## Errores conocidos y correcciones',
+    'Si falta acceso o la comprobación falla, indica qué queda pendiente sin repetir escrituras.',
+    '## Origen',
+    'Patrón observado en ' + matches.length + ' encargos verificados.',
   ].join('\n');
-  return { content, evidence: { key, profile: profile.id, version: 1, frequency: matches.length, last: Date.now(),
-    sessions: [...new Set(matches.map(m => m.session))], runs: matches.map(m => m.id) } };
+  return {
+    content,
+    evidence: {
+      key,
+      profile: profile.id,
+      version: 1,
+      frequency: matches.length,
+      last: Date.now(),
+      sessions: [...new Set(matches.map((m) => m.session))],
+      runs: matches.map((m) => m.id),
+    },
+  };
 }
 
 function permits(profile) {
@@ -136,18 +179,23 @@ async function suggest(state, entry) {
   const threshold = current.goal[0] || current.tools.length > 1 ? 2 : 3;
   const matches = [];
   const observed = [];
-  const other = Object.values(map).filter(s => s.id !== session.id && eligible(s, id))
-    .sort((a, b) => b.updated_at - a.updated_at).slice(0, 10);
+  const other = Object.values(map)
+    .filter((s) => s.id !== session.id && eligible(s, id))
+    .sort((a, b) => b.updated_at - a.updated_at)
+    .slice(0, 10);
   for (const source of [session, ...other]) {
     const history = source === session ? runs : await recent(state, source);
     observed.push(...history);
-    if (current.verified) matches.push(...history.filter(r => r.verified && r.goal === current.goal && r.tools.join() === current.tools.join()));
+    if (current.verified)
+      matches.push(
+        ...history.filter((r) => r.verified && r.goal === current.goal && r.tools.join() === current.tools.join()),
+      );
     if (matches.length >= threshold) break;
   }
   if (shared.state !== state) return;
   if (matches.length < threshold) return diagnose(current, observed);
   const fresh = await sessions();
-  if (!matches.every(m => eligible(fresh[m.session], id)) || !permits((await profiles())[id])) return;
+  if (!matches.every((m) => eligible(fresh[m.session], id)) || !permits((await profiles())[id])) return;
   const proposal = draft(current, matches, profile);
   const row = await bridge('agent_internal_skill_suggest', proposal);
   if (row.key === proposal.evidence.key) require('./agent-projection').emitChanged({ skill_suggestions: 1 });
@@ -157,8 +205,9 @@ function observe(entry) {
   const message = entry.model?.[0];
   if (entry.kind !== 'pi.assistant' || !(message?.outcome || message?.stopReason === 'stop')) return;
   const state = shared.state;
-  state.chatLearning = Promise.resolve(state.chatLearning).then(() => suggest(state, entry))
-    .catch(err => console.warn('No se pudo preparar una sugerencia de habilidad del chat.', err?.name));
+  state.chatLearning = Promise.resolve(state.chatLearning)
+    .then(() => suggest(state, entry))
+    .catch((err) => console.warn('No se pudo preparar una sugerencia de habilidad del chat.', err?.name));
 }
 
 module.exports = { observe };

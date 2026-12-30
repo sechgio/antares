@@ -65,7 +65,8 @@ test('el borrado de la conversación y el cierre del agente liberan las salidas 
   const path = require('node:path');
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'antares-outputs-'));
   const bridge = async (method) => {
-    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_provider')
+      return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
     if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
     if (method === 'agent_internal_memory_context') return { context: '' };
     if (method === 'agent_internal_tools') return { tools: [] };
@@ -80,7 +81,8 @@ test('el borrado de la conversación y el cierre del agente liberan las salidas 
   await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
   runtime._internal._providerOverrides.set('faux', fauxProvider().provider);
   const state = runtime._internal.state();
-  const create = async () => (await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' })).session.id;
+  const create = async () =>
+    (await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' })).session.id;
   const a = await create();
   const b = await create();
   const add = (id) => {

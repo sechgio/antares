@@ -12,10 +12,12 @@ import SkillHistory from './SkillHistory';
 
 export function SkillEvidence({ source }: { source: Pick<AgentSkill, 'source_layer' | 'evidence_ids'> }) {
   if (!source.source_layer || !source.evidence_ids?.length) return null;
-  return <details className="my-2 break-all text-xs text-[var(--text-muted)]">
-    <summary className="cursor-pointer">Evidencia · {LAYERS[source.source_layer]}</summary>
-    {source.evidence_ids.join(' · ')}
-  </details>;
+  return (
+    <details className="my-2 break-all text-xs text-[var(--text-muted)]">
+      <summary className="cursor-pointer">Evidencia · {LAYERS[source.source_layer]}</summary>
+      {source.evidence_ids.join(' · ')}
+    </details>
+  );
 }
 
 export function SkillPreview({ review }: { review: AgentSkillReview }) {
@@ -145,7 +147,11 @@ export default function SkillDetail({ review, source, onClose, refresh, onTrySki
             </label>
           </>
         )}
-        {restoring && <p className="text-sm">La versión {restoring} se guardará como una nueva versión. Se conservará el historial.</p>}
+        {restoring && (
+          <p className="text-sm">
+            La versión {restoring} se guardará como una nueva versión. Se conservará el historial.
+          </p>
+        )}
         {change && (
           <FileDiff
             change={change}
@@ -194,15 +200,19 @@ export default function SkillDetail({ review, source, onClose, refresh, onTrySki
         )}
         {mode === 'diff' && (
           <>
-            <Button variant="secondary" disabled={busy} onClick={() => {
-              if (restoring) {
-                setDescription(skill.description);
-                setBody(review.body ?? '');
-                setRestoring(undefined);
-                setError('');
-                setMode('read');
-              } else setMode('edit');
-            }}>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                if (restoring) {
+                  setDescription(skill.description);
+                  setBody(review.body ?? '');
+                  setRestoring(undefined);
+                  setError('');
+                  setMode('read');
+                } else setMode('edit');
+              }}
+            >
               {restoring ? 'Volver al historial' : 'Seguir editando'}
             </Button>
             <Button disabled={busy} onClick={() => void approve()}>

@@ -10,11 +10,15 @@ const { captureEvidence, parseCapture } = require('../electron/agent-memory-capt
 
 function testCapture() {
   const messages = ['Mi tarjeta es 4111 1111 1111 1111', 'Mi clave es solo-de-prueba', 'Trabajo en el Taller Norte'];
-  const evidence = captureEvidence(messages.map((content, index) => ({ id: String(index), role: 'user', content })), {});
+  const evidence = captureEvidence(
+    messages.map((content, index) => ({ id: String(index), role: 'user', content })),
+    {},
+  );
   assert.deepEqual(evidence, [{ id: '2', text: messages[2] }]);
   const facts = [{ topic: 'organization', title: 'Empresa', evidence: messages[2] }];
-  assert.deepEqual(parseCapture(JSON.stringify({ facts, preferences: [] }), evidence).facts,
-    [{ topic: 'organization', title: 'Empresa', content: messages[2], message_id: '2' }]);
+  assert.deepEqual(parseCapture(JSON.stringify({ facts, preferences: [] }), evidence).facts, [
+    { topic: 'organization', title: 'Empresa', content: messages[2], message_id: '2' },
+  ]);
 }
 
 async function test() {
@@ -37,18 +41,42 @@ async function test() {
       proposals.push(params);
       return { key: params.evidence.key };
     }
-    if (method === 'agent_internal_tools') return { tools: [
-      { name: 'fs_list', kind: 'backend', module: 'computer', replay_safe: true, gated: false,
-        inputSchema: require('./helpers/agent-tool-schema').backendSchema('fs_list') },
-      { name: 'skills_read', kind: 'backend', module: 'agent', replay_safe: true, gated: false,
-        inputSchema: require('./helpers/agent-tool-schema').backendSchema('skills_read') },
-    ] };
-    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
-    if (method === 'agent_internal_dispatch' && params.name === 'skills_read') return { result: JSON.stringify({
-      id: skillId, name: 'revisar', content: 'Comprueba la carpeta', file_path: 'SKILL.md',
-      revision_id: revision, approval_number: 2,
-    }) };
-    if (method === 'agent_internal_dispatch') return { result: JSON.stringify({ path: dir, entries: [{ name: 'privado' }] }) };
+    if (method === 'agent_internal_tools')
+      return {
+        tools: [
+          {
+            name: 'fs_list',
+            kind: 'backend',
+            module: 'computer',
+            replay_safe: true,
+            gated: false,
+            inputSchema: require('./helpers/agent-tool-schema').backendSchema('fs_list'),
+          },
+          {
+            name: 'skills_read',
+            kind: 'backend',
+            module: 'agent',
+            replay_safe: true,
+            gated: false,
+            inputSchema: require('./helpers/agent-tool-schema').backendSchema('skills_read'),
+          },
+        ],
+      };
+    if (method === 'agent_internal_provider')
+      return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_dispatch' && params.name === 'skills_read')
+      return {
+        result: JSON.stringify({
+          id: skillId,
+          name: 'revisar',
+          content: 'Comprueba la carpeta',
+          file_path: 'SKILL.md',
+          revision_id: revision,
+          approval_number: 2,
+        }),
+      };
+    if (method === 'agent_internal_dispatch')
+      return { result: JSON.stringify({ path: dir, entries: [{ name: 'privado' }] }) };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
     if (method === 'agent_internal_approval_ensure') return require('./helpers/manual-approval')(params);
     if (method === 'agent_internal_activity') return { attention: {} };
@@ -101,11 +129,25 @@ async function test() {
     await (await conversation(first)).waitForIdle(ctx());
     await runtime.shutdown();
     await open();
-    const { review: { versions } } = await require('../electron/agent-action-review').reviewAction(
-      'agent_skill_review', { skill_id: skillId }, async () => ({ review: { versions: [
-        { number: 1, hash: revision }, { number: 2, hash: revision }, { number: 3, hash: revision },
-      ] } }));
-    assert.deepEqual(versions.map(v => v.metrics.uses), [0, 1, 0]);
+    const {
+      review: { versions },
+    } = await require('../electron/agent-action-review').reviewAction(
+      'agent_skill_review',
+      { skill_id: skillId },
+      async () => ({
+        review: {
+          versions: [
+            { number: 1, hash: revision },
+            { number: 2, hash: revision },
+            { number: 3, hash: revision },
+          ],
+        },
+      }),
+    );
+    assert.deepEqual(
+      versions.map((v) => v.metrics.uses),
+      [0, 1, 0],
+    );
     const row = versions[1].metrics;
     assert.equal(row?.uses, 1);
     assert.equal(row.successes, 1);
@@ -117,7 +159,11 @@ async function test() {
     assert.equal(evidence.runs.length, 2);
     assert.doesNotMatch(content, /privado|febrero|antares-learning/);
     assert.match(content, /Entradas que necesita[\s\S]+Pasos[\s\S]+fs_list[\s\S]+Salida[\s\S]+verificar el resultado/);
-    const { profile } = await runtime.handlers.agent_profile_save({ name: 'Sin memoria', instructions: '', memory_scope: 'none' });
+    const { profile } = await runtime.handlers.agent_profile_save({
+      name: 'Sin memoria',
+      instructions: '',
+      memory_scope: 'none',
+    });
     const other = await create(profile.id);
     await run(other, 'Revisa los archivos');
     await run(other, 'Revisa los archivos');
@@ -130,4 +176,7 @@ async function test() {
   }
 }
 
-test().catch(error => { console.error(error); process.exitCode = 1; });
+test().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

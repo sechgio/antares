@@ -12,7 +12,10 @@ async function prepareSteps(api, context, profile, turn) {
     budget.startTask ??= api.taskId;
     return budget.startTask === api.taskId;
   }, context);
-  if (first) turn.startStep = 'Al iniciar esta sesión, antes del encargo y con los permisos vigentes, ejecuta una vez este paso.\n' + profile.start_step;
+  if (first)
+    turn.startStep =
+      'Al iniciar esta sesión, antes del encargo y con los permisos vigentes, ejecuta una vez este paso.\n' +
+      profile.start_step;
 }
 
 async function closingStep(answer, turn, api, context) {
@@ -26,8 +29,13 @@ async function closingStep(answer, turn, api, context) {
   }, context);
   if (!run) return;
   answer.content = [];
-  return { continue: shared.CHECK_MARKER + ' Antes de responder ejecuta el cierre del agente con los permisos vigentes. ' +
-    'Usa lo ya realizado sin repetir escrituras. Si falta una comprobación, indícala.\n' + turn.closeStep };
+  return {
+    continue:
+      shared.CHECK_MARKER +
+      ' Antes de responder ejecuta el cierre del agente con los permisos vigentes. ' +
+      'Usa lo ya realizado sin repetir escrituras. Si falta una comprobación, indícala.\n' +
+      turn.closeStep,
+  };
 }
 
 module.exports = { prepareSteps, closingStep };

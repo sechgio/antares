@@ -14,13 +14,19 @@ async function main() {
   let pending;
   const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') return { tools: [] };
-    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_provider')
+      return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
     if (method === 'agent_internal_approvals_pending')
       return { approvals: params.session_id === pending ? [{ id: 'pending', call_id: 'call' }] : [] };
     if (method === 'agent_internal_activity') return { attention: {} };
-    if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {
-      temporary_grants: params.session_id === pending ? [{ method: 'fs_write' }] : [],
-    } };
+    if (method === 'agent_internal_artifacts')
+      return {
+        artifacts: [],
+        questions: [],
+        context: {
+          temporary_grants: params.session_id === pending ? [{ method: 'fs_write' }] : [],
+        },
+      };
     if (method === 'agent_internal_memory_context') return { context: '' };
     if (method === 'agent_internal_memory_capture_input') return { since_ts: Date.now() };
     return require('./helpers/session-cleanup')(method);
@@ -38,7 +44,9 @@ async function main() {
   };
   try {
     await open();
-    const { session: { id } } = await h.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    const {
+      session: { id },
+    } = await h.agent_session_create({ provider: 'faux', model: 'faux-1' });
     await h.agent_session_incognito_set({ id, incognito: true });
     await h.agent_session_permissions_set({ id, permission_mode: 'full' });
     await send(id, 'Elige un color', 'Azul');
@@ -47,13 +55,16 @@ async function main() {
     const original = await page(id);
     assert.equal(original.pending_approvals.length, 1);
     assert.equal(original.context.temporary_grants.length, 1);
-    const at = original.messages.find(m => m.content === 'Azul').id;
+    const at = original.messages.find((m) => m.content === 'Azul').id;
     const { session: branch } = await h.agent_session_fork({ session_id: id, message_id: at });
     assert.notEqual(branch.id, id);
     assert.equal(branch.permission_mode, 'ask');
     assert.equal(branch.incognito, true);
     const copy = await page(branch.id);
-    assert.deepEqual(copy.messages.map(m => m.content), ['Elige un color', 'Azul']);
+    assert.deepEqual(
+      copy.messages.map((m) => m.content),
+      ['Elige un color', 'Azul'],
+    );
     assert.deepEqual(copy.pending_approvals, []);
     assert.equal(copy.context.temporary_grants, undefined);
     await send(branch.id, 'Prueba otra dirección', 'Verde');
@@ -62,20 +73,27 @@ async function main() {
     await open();
     assert.deepEqual((await page(id)).messages, original.messages);
     assert.equal((await page(branch.id)).messages.at(-1).content, 'Verde');
-    const target = { session_id: id, message_id: original.messages.find(m => m.content === 'Otro').id };
+    const target = { session_id: id, message_id: original.messages.find((m) => m.content === 'Otro').id };
     await assert.rejects(h.agent_edit_preview({ ...target, message_id: at }), /propio/);
     const review = await h.agent_edit_preview(target);
     const { session: edited } = await h.agent_session_fork({ ...target, edit_revision: review.revision });
     await send(edited.id, 'Uno más claro', 'Celeste');
-    assert.deepEqual((await page(edited.id)).messages.map(m => m.content), ['Elige un color', 'Azul', 'Uno más claro', 'Celeste']);
+    assert.deepEqual(
+      (await page(edited.id)).messages.map((m) => m.content),
+      ['Elige un color', 'Azul', 'Uno más claro', 'Celeste'],
+    );
     const ask = () => h.agent_side_chat({ session_id: id, question: '¿Qué color elegiste?' });
-    provider.setResponses([context => {
-      assert.match(JSON.stringify(context.messages), /Azul/);
-      assert.equal(context.tools?.length ?? 0, 0);
-      return fauxAssistantMessage('Azul y rojo');
-    }]);
+    provider.setResponses([
+      (context) => {
+        assert.match(JSON.stringify(context.messages), /Azul/);
+        assert.equal(context.tools?.length ?? 0, 0);
+        return fauxAssistantMessage('Azul y rojo');
+      },
+    ]);
     assert.equal((await ask()).answer, 'Azul y rojo');
-    provider.setResponses([fauxAssistantMessage([fauxToolCall('fs_write', { path: 'x', content: 'x' })], { stopReason: 'toolUse' })]);
+    provider.setResponses([
+      fauxAssistantMessage([fauxToolCall('fs_write', { path: 'x', content: 'x' })], { stopReason: 'toolUse' }),
+    ]);
     await assert.rejects(ask(), /solo lectura/);
     assert.deepEqual((await page(id)).messages, original.messages);
     console.log('[PASS] ramas independientes, edición y chat lateral sin herramientas, incluso al reiniciar');
@@ -85,4 +103,7 @@ async function main() {
   }
 }
 
-main().catch((err) => { console.error(err); process.exitCode = 1; });
+main().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

@@ -3,7 +3,12 @@ import { useLiveRef } from '../../../hooks/useLiveRef';
 
 export function useCanvasOpenRequest(onOpenDoc: (id: string) => void) {
   const openRef = useLiveRef(onOpenDoc);
-  const open = useCallback((id: string) => { void openRef.current(id); }, [openRef]);
+  const open = useCallback(
+    (id: string) => {
+      void openRef.current(id);
+    },
+    [openRef],
+  );
 
   useEffect(() => {
     const openRequested = () => {

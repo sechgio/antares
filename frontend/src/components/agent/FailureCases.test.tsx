@@ -6,8 +6,13 @@ import { FailureHistory, caseKey } from './FailureCases';
 it('solo registra un fallo con autorización y permite consultarlo y borrarlo sin copiar el chat', () => {
   localStorage.removeItem(caseKey);
   const message = {
-    ts: 0, content: 'Texto confidencial', role: 'assistant' as const, outcome: 'fallo' as const,
-    tool_calls: [{ name: 'file_read', params: { path: 'cliente.pdf' }, id: 'dato', gated: false, status: 'failed' as const }],
+    ts: 0,
+    content: 'Texto confidencial',
+    role: 'assistant' as const,
+    outcome: 'fallo' as const,
+    tool_calls: [
+      { name: 'file_read', params: { path: 'cliente.pdf' }, id: 'dato', gated: false, status: 'failed' as const },
+    ],
   };
   const card = render(<TaskResultCard message={message} messages={[message]} />);
   fireEvent.click(screen.getByText('Guardar fallo para pruebas'));

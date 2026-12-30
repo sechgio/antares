@@ -5,12 +5,12 @@ const { shared, bridge } = require('./agent-shared');
 const { allowsMemory } = require('./agent-memory-trace');
 
 const title = '## Condiciones y preferencias (datos del usuario sin permisos nuevos)';
-const digest = text => hash('sha256', text);
+const digest = (text) => hash('sha256', text);
 
 async function continuityData(session, profile, messages, redact, ledger) {
   const facts = new Set();
   const refs = [];
-  const clean = text => require('./agent-ledger').clean(redact(text));
+  const clean = (text) => require('./agent-ledger').clean(redact(text));
   for (const line of ledger?.split('\n') || []) {
     if (line === 'Preguntas abiertas') break;
     if (line.startsWith('- ')) facts.add(clean(line.slice(2)));
@@ -24,12 +24,15 @@ async function continuityData(session, profile, messages, redact, ledger) {
     }
     if (used.size) {
       const { items } = await bridge('agent_internal_memory_consulted', {
-        session_id: session.id, profile_id: session.profile?.id ?? null,
-        memory_scope: profile?.memory_scope ?? null, refs: [...used.values()].slice(-512),
+        session_id: session.id,
+        profile_id: session.profile?.id ?? null,
+        memory_scope: profile?.memory_scope ?? null,
+        refs: [...used.values()].slice(-512),
       });
       for (const row of items) {
         const item = row.current;
-        if (item?.kind !== 'preference' || item.status !== 'active' || item.version !== row.version || !row.text) continue;
+        if (item?.kind !== 'preference' || item.status !== 'active' || item.version !== row.version || !row.text)
+          continue;
         if (item.expires_at && item.expires_at <= Date.now()) continue;
         if (redact(row.text) !== row.text) continue;
         facts.add(clean(row.text));
@@ -37,7 +40,9 @@ async function continuityData(session, profile, messages, redact, ledger) {
       }
     }
   }
-  const block = facts.size ? [title, ...Array.from(facts, text => JSON.stringify(text).replaceAll('<', '\\u003c')), ''].join('\n') : '';
+  const block = facts.size
+    ? [title, ...Array.from(facts, (text) => JSON.stringify(text).replaceAll('<', '\\u003c')), ''].join('\n')
+    : '';
   return { block, refs };
 }
 
@@ -46,12 +51,16 @@ async function recordSummary(session, view, cut, result, data, started) {
   const summary = data.block ? data.block + '\n' + result.summary : result.summary;
   if (view) {
     const { estimateMessageTokens } = await import('@earendil-works/pi-ai/utils/estimate');
-    const count = messages => messages.reduce((n, m) => n + estimateMessageTokens(m), 0);
+    const count = (messages) => messages.reduce((n, m) => n + estimateMessageTokens(m), 0);
     shared.state.pendingCompactionMetrics ??= new Map();
     const pending = shared.state.pendingCompactionMetrics;
     pending.set(session.id, {
-      firstKept: view.entries[cut]?.id, hash: digest(summary.trim()), block: data.block, refs: data.refs,
-      before: count(view.messages), kept: count(view.contributions.slice(cut).flat()),
+      firstKept: view.entries[cut]?.id,
+      hash: digest(summary.trim()),
+      block: data.block,
+      refs: data.refs,
+      before: count(view.messages),
+      kept: count(view.contributions.slice(cut).flat()),
       duration_ms: Math.round(performance.now() - started),
     });
     if (pending.size > 64) pending.delete(pending.keys().next().value);
@@ -67,8 +76,11 @@ async function committed(session, head, summary) {
   const { estimateMessageTokens } = await import('@earendil-works/pi-ai/utils/estimate');
   return {
     refs: data.refs,
-    metrics: { tokens_before: data.before, tokens_after: data.kept + estimateMessageTokens(head.model[0]),
-      duration_ms: data.duration_ms },
+    metrics: {
+      tokens_before: data.before,
+      tokens_after: data.kept + estimateMessageTokens(head.model[0]),
+      duration_ms: data.duration_ms,
+    },
   };
 }
 

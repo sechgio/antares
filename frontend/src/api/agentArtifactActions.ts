@@ -11,18 +11,23 @@ type Target = {
 type PrintOptions = { printer_name?: string; copies?: number; pages?: string; duplex?: string; quality?: string };
 type PageOptions = { color_scheme?: 'light' | 'dark' };
 
-export type ArtifactAction = Target & (
-  | ({ action: 'preview'; page?: number; full_size?: boolean } & PageOptions)
-  | ({ action: 'embed'; panel_id?: string; state_json?: string } & PageOptions)
-  | { action: 'review' | 'open' | 'open_in_browser' | 'save'; page?: number }
-  | ({ action: 'print'; page?: number } & PrintOptions)
-  | { action: 'versions' }
-  | { action: 'restore'; revision: number }
-  | { action: 'revision_detail'; revision?: number }
-  | { action: 'save_markdown'; markdown: string; sha256: string }
-  | { action: 'save_design_adjustments'; sha256: string; adjustments: Record<string, Record<string, string | number>> }
-  | { action: 'save_living_ui'; panel_id: string; state_json: string }
-);
+export type ArtifactAction = Target &
+  (
+    | ({ action: 'preview'; page?: number; full_size?: boolean } & PageOptions)
+    | ({ action: 'embed'; panel_id?: string; state_json?: string } & PageOptions)
+    | { action: 'review' | 'open' | 'open_in_browser' | 'save'; page?: number }
+    | ({ action: 'print'; page?: number } & PrintOptions)
+    | { action: 'versions' }
+    | { action: 'restore'; revision: number }
+    | { action: 'revision_detail'; revision?: number }
+    | { action: 'save_markdown'; markdown: string; sha256: string }
+    | {
+        action: 'save_design_adjustments';
+        sha256: string;
+        adjustments: Record<string, Record<string, string | number>>;
+      }
+    | { action: 'save_living_ui'; panel_id: string; state_json: string }
+  );
 
 export type ArtifactRevision = {
   revision: number;

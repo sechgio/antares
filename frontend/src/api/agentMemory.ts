@@ -57,19 +57,61 @@ export interface AgentMemoryBase {
   last_used_at?: number | null;
   last_used_session_id?: string;
   last_used_version?: number;
-  source: { kind: 'user' | 'agent'; session_id?: string; message_id?: string; op_ids?: string[]; artifact_ids?: string[]; reverted_to?: number; edited_in?: string; via?: string; journal_ids?: string[]; source_layer?: MemoryLayer; evidence_ids?: string[] };
+  source: {
+    kind: 'user' | 'agent';
+    session_id?: string;
+    message_id?: string;
+    op_ids?: string[];
+    artifact_ids?: string[];
+    reverted_to?: number;
+    edited_in?: string;
+    via?: string;
+    journal_ids?: string[];
+    source_layer?: MemoryLayer;
+    evidence_ids?: string[];
+  };
   versions: {
-    version: number; created_at: number; source: AgentMemoryBase['source']; title?: string; content?: string;
-    when?: string; date?: string; steps?: AgentMemoryBase['steps']; origin_sessions?: string[];
-    workstream_status?: string; next_step?: string; needs?: string; aliases?: string[];
+    version: number;
+    created_at: number;
+    source: AgentMemoryBase['source'];
+    title?: string;
+    content?: string;
+    when?: string;
+    date?: string;
+    steps?: AgentMemoryBase['steps'];
+    origin_sessions?: string[];
+    workstream_status?: string;
+    next_step?: string;
+    needs?: string;
+    aliases?: string[];
   }[];
 }
 
-export type AgentMemoryItem = AgentMemoryBase & (
-  | { kind: 'preference' | 'fact' | 'journal' | 'procedure' | 'rule' }
-  | { kind: 'workstream'; workstream_status: 'activo' | 'necesita_usuario' | 'pausado' | 'hecho'; next_step: string; needs?: string }
-  | { kind: 'entity'; entity_type: 'persona' | 'obra' | 'ot' | 'nis' | 'organizacion' | 'proyecto' | 'cliente' | 'lugar' | 'herramienta' | 'otro'; aliases: string[] }
-);
+export type AgentMemoryItem = AgentMemoryBase &
+  (
+    | { kind: 'preference' | 'fact' | 'journal' | 'procedure' | 'rule' }
+    | {
+        kind: 'workstream';
+        workstream_status: 'activo' | 'necesita_usuario' | 'pausado' | 'hecho';
+        next_step: string;
+        needs?: string;
+      }
+    | {
+        kind: 'entity';
+        entity_type:
+          | 'persona'
+          | 'obra'
+          | 'ot'
+          | 'nis'
+          | 'organizacion'
+          | 'proyecto'
+          | 'cliente'
+          | 'lugar'
+          | 'herramienta'
+          | 'otro';
+        aliases: string[];
+      }
+  );
 
 export interface ConsultedMemory {
   id: string;
@@ -85,10 +127,17 @@ export interface ConsultedMemory {
 }
 
 export type ConsultedEdit = {
-  id: string; version: number; action: 'edit' | 'disable'; content?: string; when?: string; next_step?: string; needs?: string;
+  id: string;
+  version: number;
+  action: 'edit' | 'disable';
+  content?: string;
+  when?: string;
+  next_step?: string;
+  needs?: string;
 };
 
 type WorkstreamMemory = Extract<AgentMemoryItem, { kind: 'workstream' }>;
 type EntityMemory = Extract<AgentMemoryItem, { kind: 'entity' }>;
-export type AgentMemoryEditFields = Partial<Pick<WorkstreamMemory, 'workstream_status' | 'next_step' | 'needs'>
-  & Pick<EntityMemory, 'entity_type' | 'aliases'>>;
+export type AgentMemoryEditFields = Partial<
+  Pick<WorkstreamMemory, 'workstream_status' | 'next_step' | 'needs'> & Pick<EntityMemory, 'entity_type' | 'aliases'>
+>;

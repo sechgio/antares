@@ -16,7 +16,10 @@ function decisions(doc) {
 function show() {
   const { Notification } = require('electron');
   if (!Notification.isSupported()) return;
-  const note = new Notification({ title: 'Pendiente de ti', body: 'Abre Antares para revisar una decisión del agente.' });
+  const note = new Notification({
+    title: 'Pendiente de ti',
+    body: 'Abre Antares para revisar una decisión del agente.',
+  });
   note.on('click', () => {
     const win = require('./window-manager').getMainWindow();
     if (!win || win.isDestroyed()) return;
@@ -55,7 +58,11 @@ async function observeDecisions(state, notify = show) {
         }
       }
       if (ready && !closed) {
-        try { notify(); } catch { console.warn('No se pudo enviar la notificación del agente.'); }
+        try {
+          notify();
+        } catch {
+          console.warn('No se pudo enviar la notificación del agente.');
+        }
       }
     }, 600);
     timer.unref?.();

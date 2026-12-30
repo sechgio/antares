@@ -118,10 +118,29 @@ async function main() {
     const gated = ['shell_run', 'excel_update_range'].includes(name);
     const string = { type: 'string', description: 'Destino o comando de la operación de prueba' };
     const properties = name.startsWith('excel_')
-      ? { item_id: string, worksheet: string, range: string, ...(gated && { values: { type: 'array', description: 'Valores por celda', items: { type: 'array', items: { type: 'number' } } } }) }
-      : name === 'shell_run' ? { command: string, cwd: string } : { path: string };
-    return { name, kind: 'backend', module: 'computer', gated, replay_safe: !gated,
-      inputSchema: { type: 'object', properties, additionalProperties: false } };
+      ? {
+          item_id: string,
+          worksheet: string,
+          range: string,
+          ...(gated && {
+            values: {
+              type: 'array',
+              description: 'Valores por celda',
+              items: { type: 'array', items: { type: 'number' } },
+            },
+          }),
+        }
+      : name === 'shell_run'
+        ? { command: string, cwd: string }
+        : { path: string };
+    return {
+      name,
+      kind: 'backend',
+      module: 'computer',
+      gated,
+      replay_safe: !gated,
+      inputSchema: { type: 'object', properties, additionalProperties: false },
+    };
   });
   const destination = path.join(dir, 'PDF');
   const pdf = 'valorizacion-014.pdf';
@@ -158,11 +177,20 @@ async function main() {
   }
   const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') return { tools };
-    if (method === 'agent_internal_dispatch') return { result: JSON.stringify(await dispatch(params.name, params.params)) };
-    if (method === 'agent_internal_provider') return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
+    if (method === 'agent_internal_dispatch')
+      return { result: JSON.stringify(await dispatch(params.name, params.params)) };
+    if (method === 'agent_internal_provider')
+      return { style: 'openai_chat', base_url: 'http://unused', api_key: 'test' };
     if (method === 'agent_internal_approvals_pending') return { approvals: [] };
-    if (method === 'agent_internal_approval_ensure') return { approval: { ...params, id: params.call_id,
-      status: params.params.item_id === 'denied' ? 'denied' : 'approved', source: 'manual' } };
+    if (method === 'agent_internal_approval_ensure')
+      return {
+        approval: {
+          ...params,
+          id: params.call_id,
+          status: params.params.item_id === 'denied' ? 'denied' : 'approved',
+          source: 'manual',
+        },
+      };
     if (method === 'agent_internal_memory_context') return { context: '' };
     if (method === 'agent_internal_memory_capture_input') return { since_ts: Date.now() };
     if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [] };
@@ -170,7 +198,14 @@ async function main() {
     if (method === 'agent_internal_activity') return { attention: {} };
     return require('./helpers/session-cleanup')(method);
   };
-  const options = { dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true, batchWindowMs: 0, retry: { enabled: false } };
+  const options = {
+    dir,
+    dbPath: path.join(dir, 'agent.sqlite'),
+    bridge,
+    skipImport: true,
+    batchWindowMs: 0,
+    retry: { enabled: false },
+  };
   try {
     await runtime.open(options);
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
@@ -192,16 +227,23 @@ async function main() {
     assert.equal(peak, 2);
     assert.equal((await list()).at(-1).summary, 'Valorización 014.');
     await run('Resume ambos archivos', [round(read('missing.pdf'), read(pdf))], 'Solo pude leer uno.', 'fallo');
-    await run('Resume de nuevo', [round(read(pdf))],
-      fauxAssistantMessage([], { stopReason: 'error', errorMessage: 'Proveedor no disponible' }), 'fallo');
+    await run(
+      'Resume de nuevo',
+      [round(read(pdf))],
+      fauxAssistantMessage([], { stopReason: 'error', errorMessage: 'Proveedor no disponible' }),
+      'fallo',
+    );
     const target = { item_id: 'book-1', worksheet: 'Ventas', range: 'B2' };
     const edit = () => round(fauxToolCall('excel_update_range', { ...target, values: [[42]] }));
     const check = () => round(fauxToolCall('excel_read_range', target));
     await run('Edita Excel', [edit(), fauxAssistantMessage('Listo'), check()], 'B2 vale 42.', 'exito');
     assert.deepEqual((await probe.request({ name: 'excel_read_range', args: target })).values, [[42]]);
-    await run('Verifica la celda correcta', [
-      edit(), round(fauxToolCall('excel_read_range', { ...target, range: 'B3' })), fauxAssistantMessage('Listo'),
-    ], 'Todo listo.', 'requiere_accion');
+    await run(
+      'Verifica la celda correcta',
+      [edit(), round(fauxToolCall('excel_read_range', { ...target, range: 'B3' })), fauxAssistantMessage('Listo')],
+      'Todo listo.',
+      'requiere_accion',
+    );
     wrong = true;
     await run('Edita otra vez', [edit(), check()], 'Todo listo.', 'requiere_accion');
     assert.doesNotMatch((await list()).at(-1).content, /Todo listo/);
@@ -209,25 +251,38 @@ async function main() {
     readError = true;
     await run('Relectura fallida', [edit(), check()], 'Todo listo.', 'requiere_accion');
     readError = false;
-    await run('Sin permiso', [
-      round(fauxToolCall('excel_update_range', { ...target, item_id: 'denied', values: [[0]] })), check(),
-    ], 'Todo listo.', 'requiere_accion');
+    await run(
+      'Sin permiso',
+      [round(fauxToolCall('excel_update_range', { ...target, item_id: 'denied', values: [[0]] })), check()],
+      'Todo listo.',
+      'requiere_accion',
+    );
     assert.doesNotMatch((await list()).at(-1).content, /Todo listo/);
     await run('Resume el archivo', [round(read('missing.pdf'))], 'No pude abrirlo.', 'fallo');
-    await run('Ordena la carpeta', [
-      round(fauxToolCall('fs_list', {})),
-      round(fauxToolCall('shell_run', { cwd: dir, command: 'Move-Item' })),
-      round(fauxToolCall('fs_list', { path: dir }), fauxToolCall('fs_list', { path: destination })),
-    ], 'Moví el PDF.', 'exito');
+    await run(
+      'Ordena la carpeta',
+      [
+        round(fauxToolCall('fs_list', {})),
+        round(fauxToolCall('shell_run', { cwd: dir, command: 'Move-Item' })),
+        round(fauxToolCall('fs_list', { path: dir }), fauxToolCall('fs_list', { path: destination })),
+      ],
+      'Moví el PDF.',
+      'exito',
+    );
     assert.deepEqual(fs.readdirSync(destination), [pdf]);
     fs.renameSync(path.join(destination, pdf), path.join(dir, pdf));
     fs.rmdirSync(destination);
-    await run('Mueve el PDF y comprueba el destino', [
-      round(fauxToolCall('fs_list', {})),
-      round(fauxToolCall('shell_run', { cwd: dir, command: 'Move-Item' })),
-      round(fauxToolCall('fs_list', {})),
-      fauxAssistantMessage('Hecho.'),
-    ], 'Todo listo.', 'requiere_accion');
+    await run(
+      'Mueve el PDF y comprueba el destino',
+      [
+        round(fauxToolCall('fs_list', {})),
+        round(fauxToolCall('shell_run', { cwd: dir, command: 'Move-Item' })),
+        round(fauxToolCall('fs_list', {})),
+        fauxAssistantMessage('Hecho.'),
+      ],
+      'Todo listo.',
+      'requiere_accion',
+    );
     assert.match((await list()).at(-1).content, /origen y destino/);
     const reading = Promise.withResolvers();
     provider.setResponses([
@@ -244,7 +299,8 @@ async function main() {
     await (await conversation(session_id)).waitForIdle(ctx());
     assert.equal((await list()).at(-1).outcome, 'requiere_accion');
     await run('Hola', [], 'Hola', undefined);
-    const outcomes = async () => (await list()).filter((m) => m.outcome).map(({ outcome, summary }) => [outcome, summary]);
+    const outcomes = async () =>
+      (await list()).filter((m) => m.outcome).map(({ outcome, summary }) => [outcome, summary]);
     const before = await outcomes();
     assert.equal(before.length, 12);
     await runtime.shutdown();
@@ -258,4 +314,7 @@ async function main() {
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

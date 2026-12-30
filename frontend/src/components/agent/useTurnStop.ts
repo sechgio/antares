@@ -8,7 +8,11 @@ export function useTurnStop(session: string, stoppingId: string) {
   const stopping = active?.session === session || Boolean(session && stoppingId === session);
   const hardStopping = active?.session === session && active.mode === 'hard';
 
-  async function stop(mode: StopMode = 'hard', admission: Promise<unknown> | undefined, refresh: () => Promise<unknown>) {
+  async function stop(
+    mode: StopMode = 'hard',
+    admission: Promise<unknown> | undefined,
+    refresh: () => Promise<unknown>,
+  ) {
     const request = { session, mode };
     setActive(request);
     try {
@@ -20,7 +24,7 @@ export function useTurnStop(session: string, stoppingId: string) {
         await refresh();
       }
     } finally {
-      setActive(current => current === request ? undefined : current);
+      setActive((current) => (current === request ? undefined : current));
     }
   }
   return { stop, stopping, hardStopping };

@@ -12,9 +12,17 @@ const topics = [
 function shortTitle(text) {
   const line = text.trim().split('\n')[0].replace(/\s+/g, ' ');
   if (line.length <= 60) return line;
-  const words = line.slice(0, 61).replace(/\s+\S*$/, '').slice(0, 60);
+  const words = line
+    .slice(0, 61)
+    .replace(/\s+\S*$/, '')
+    .slice(0, 60);
   const phrase = words.split(/[,;:] |\s+(?:para que|y luego|después de|and then)\s+/i)[0];
-  return phrase.replace(/(?:\s+(?:y|o|e|a|en|con|de|del|al|la|el|los|las|un|una|para|por|and|or|in|the|to|with|of))+[.,:;]?$/i, '') || words;
+  return (
+    phrase.replace(
+      /(?:\s+(?:y|o|e|a|en|con|de|del|al|la|el|los|las|un|una|para|por|and|or|in|the|to|with|of))+[.,:;]?$/i,
+      '',
+    ) || words
+  );
 }
 
 function updateTitle(session, title) {
@@ -23,8 +31,8 @@ function updateTitle(session, title) {
     if (session.title !== 'Conversación' && session.title !== session.profile?.name) return;
     session.title_origin = 'auto';
   } else {
-    const before = topics.findIndex(re => re.test(session.title));
-    const after = topics.findIndex(re => re.test(title));
+    const before = topics.findIndex((re) => re.test(session.title));
+    const after = topics.findIndex((re) => re.test(title));
     if (before < 0 || after < 0 || before === after || title.split(' ').length < 3) return;
     if (/^(?:mejor|pero|corrige|en vez|sin|con|instead)\b/i.test(title)) return;
     session.title_origin = 'updated';

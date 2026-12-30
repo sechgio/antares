@@ -9,7 +9,10 @@ import MessageMarkdown from './MessageMarkdown';
 type Revision = ReturnType<typeof revisionDetail>;
 type Params = Parameters<typeof agentApi.agentArtifactAction>[0];
 
-export function RevisionControls({ request, onSaved }: {
+export function RevisionControls({
+  request,
+  onSaved,
+}: {
   request: Pick<Params, 'session_id' | 'artifact_id' | 'file_index' | 'sha256'>;
   onSaved: (hash?: string) => void;
 }) {
@@ -22,9 +25,13 @@ export function RevisionControls({ request, onSaved }: {
   async function run(work: () => Promise<void>) {
     pending(true);
     fail('');
-    try { await work(); }
-    catch (e) { fail(errorMessage(e, 'No se pudo abrir o guardar la revisión')); }
-    finally { pending(false); }
+    try {
+      await work();
+    } catch (e) {
+      fail(errorMessage(e, 'No se pudo abrir o guardar la revisión'));
+    } finally {
+      pending(false);
+    }
   }
   async function load() {
     const history = revisionHistory(await agentApi.agentArtifactAction({ ...request, action: 'versions' }));
@@ -43,38 +50,79 @@ export function RevisionControls({ request, onSaved }: {
     return sha256;
   }
   async function save(change: { action: 'restore'; revision: number } | { action: 'save_markdown'; markdown: string }) {
-    const data = await agentApi.agentArtifactAction(change.action === 'restore'
-      ? { ...request, ...change }
-      : { ...request, ...change, sha256: currentHash() });
+    const data = await agentApi.agentArtifactAction(
+      change.action === 'restore' ? { ...request, ...change } : { ...request, ...change, sha256: currentHash() },
+    );
     setVersions(undefined);
     setPast(undefined);
     onSaved(data.sha256);
   }
   const lines = past ? diffLines(past.detail ?? '', current?.detail ?? '') : [];
-  return <details className="space-y-2 p-2 text-sm" onToggle={event => {
-    if (event.currentTarget.open && !versions && !busy) void run(load);
-  }}>
-    <summary className="cursor-pointer">Versiones y edición</summary>
-    {busy && <p role="status">Cargando…</p>}
-    {error && <p role="alert">{error}</p>}
-    {versions && <>
-      <div className="flex flex-wrap items-center gap-2">
-        {versions.map(v => <button className="rounded border px-2 py-1" key={v.revision} disabled={busy}
-          onClick={() => void run(() => compare(v.revision))}>Comparar v{v.revision}</button>)}
-      </div>
-      {past && <>
-        <FileDiff change={{ hunks: [lines], whole: true, starts: [1], added: lines.filter(l => l.kind === 'add').length,
-          removed: lines.filter(l => l.kind === 'remove').length }} />
-        <button className="underline" disabled={busy || draft !== current?.markdown}
-          onClick={() => void run(() => save({ action: 'restore', revision: past.revision }))}>Restaurar v{past.revision}</button>
-      </>}
-      {draft !== undefined && <>
-        <textarea aria-label="Editar Markdown" className="min-h-36 w-full rounded border bg-transparent p-2 font-mono"
-          disabled={busy} value={draft} onChange={event => edit(event.target.value)} />
-        <MessageMarkdown text={draft} />
-        <button className="underline" disabled={busy || draft === current?.markdown || !draft.trim()}
-          onClick={() => void run(() => save({ action: 'save_markdown', markdown: draft }))}>Guardar nueva versión</button>
-      </>}
-    </>}
-  </details>;
+  return (
+    <details
+      className="space-y-2 p-2 text-sm"
+      onToggle={(event) => {
+        if (event.currentTarget.open && !versions && !busy) void run(load);
+      }}
+    >
+      <summary className="cursor-pointer">Versiones y edición</summary>
+      {busy && <p role="status">Cargando…</p>}
+      {error && <p role="alert">{error}</p>}
+      {versions && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            {versions.map((v) => (
+              <button
+                className="rounded border px-2 py-1"
+                key={v.revision}
+                disabled={busy}
+                onClick={() => void run(() => compare(v.revision))}
+              >
+                Comparar v{v.revision}
+              </button>
+            ))}
+          </div>
+          {past && (
+            <>
+              <FileDiff
+                change={{
+                  hunks: [lines],
+                  whole: true,
+                  starts: [1],
+                  added: lines.filter((l) => l.kind === 'add').length,
+                  removed: lines.filter((l) => l.kind === 'remove').length,
+                }}
+              />
+              <button
+                className="underline"
+                disabled={busy || draft !== current?.markdown}
+                onClick={() => void run(() => save({ action: 'restore', revision: past.revision }))}
+              >
+                Restaurar v{past.revision}
+              </button>
+            </>
+          )}
+          {draft !== undefined && (
+            <>
+              <textarea
+                aria-label="Editar Markdown"
+                className="min-h-36 w-full rounded border bg-transparent p-2 font-mono"
+                disabled={busy}
+                value={draft}
+                onChange={(event) => edit(event.target.value)}
+              />
+              <MessageMarkdown text={draft} />
+              <button
+                className="underline"
+                disabled={busy || draft === current?.markdown || !draft.trim()}
+                onClick={() => void run(() => save({ action: 'save_markdown', markdown: draft }))}
+              >
+                Guardar nueva versión
+              </button>
+            </>
+          )}
+        </>
+      )}
+    </details>
+  );
 }

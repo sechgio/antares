@@ -19,9 +19,13 @@ function modelCost(key, usage) {
   const rates = prices(provider, key.slice(sep + 1));
   if (provider === 'ollama') return 0;
   if (!rates) return null;
-  return ((usage.input || 0) * rates.input + (usage.output || 0) * rates.output +
-    (usage.cacheRead || 0) * (rates.cache_read ?? rates.input) +
-    (usage.cacheWrite || 0) * (rates.cache_write ?? rates.input)) / 1e6;
+  return (
+    ((usage.input || 0) * rates.input +
+      (usage.output || 0) * rates.output +
+      (usage.cacheRead || 0) * (rates.cache_read ?? rates.input) +
+      (usage.cacheWrite || 0) * (rates.cache_write ?? rates.input)) /
+    1e6
+  );
 }
 
 function cost(usage) {
@@ -76,7 +80,8 @@ async function restriction(session) {
     return 'Alcanzaste el tope de gasto de esta sesión. Auméntalo o quítalo en Productividad para continuar.';
   }
   const known = session.provider === 'ollama' || prices(session.provider, session.model);
-  if (total === null || !known) return 'Falta una tarifa para comprobar el tope de gasto. Revisa el modelo y el límite de la sesión.';
+  if (total === null || !known)
+    return 'Falta una tarifa para comprobar el tope de gasto. Revisa el modelo y el límite de la sesión.';
 }
 
 async function checkAdmission(session) {

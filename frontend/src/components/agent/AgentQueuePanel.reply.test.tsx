@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { TaskReplyBox } from './AgentQueuePanel';
 
-it.each([true, false])('conserva el borrador durante la espera y lo limpia al responder con inline=%s', inline => {
+it.each([true, false])('conserva el borrador durante la espera y lo limpia al responder con inline=%s', (inline) => {
   const onSubmit = vi.fn();
   const box = (busy: boolean) => <TaskReplyBox busy={busy} inline={inline} question="¿Cuándo?" onSubmit={onSubmit} />;
   const { rerender } = render(box(false));

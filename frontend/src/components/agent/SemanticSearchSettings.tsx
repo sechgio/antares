@@ -18,29 +18,43 @@ export default function SemanticSearchSettings() {
   const [applied, setApplied] = useState(false);
   useEffect(() => {
     let live = true;
-    agentApi.agentEmbeddingsGet().then((settings) => {
-      if (live) {
-        setSaved(settings);
-        setDraft(settings);
-      }
-    }).catch((err) => {
-      if (live) setError(errorMessage(err, 'No se pudo consultar la búsqueda semántica'));
-    });
-    return () => { live = false; };
+    agentApi
+      .agentEmbeddingsGet()
+      .then((settings) => {
+        if (live) {
+          setSaved(settings);
+          setDraft(settings);
+        }
+      })
+      .catch((err) => {
+        if (live) setError(errorMessage(err, 'No se pudo consultar la búsqueda semántica'));
+      });
+    return () => {
+      live = false;
+    };
   }, []);
 
-  if (!draft || !saved) return <p className={HINT} role="status">{error || 'Cargando búsqueda semántica…'}</p>;
+  if (!draft || !saved)
+    return (
+      <p className={HINT} role="status">
+        {error || 'Cargando búsqueda semántica…'}
+      </p>
+    );
   const { enabled, provider, url, model } = draft;
   const hasKey = saved.has_key && saved.url === url.trim();
-  const changed = enabled !== saved.enabled || (enabled && (
-    provider !== saved.provider || url !== saved.url || model !== saved.model || keyAction !== 'keep'
-  ));
+  const changed =
+    enabled !== saved.enabled ||
+    (enabled && (provider !== saved.provider || url !== saved.url || model !== saved.model || keyAction !== 'keep'));
   async function apply() {
     setSaving(true);
     setError('');
     try {
       const result = await agentApi.agentEmbeddingsSet({
-        enabled, provider, url: url.trim(), model: model.trim(), key_action: keyAction,
+        enabled,
+        provider,
+        url: url.trim(),
+        model: model.trim(),
+        key_action: keyAction,
       });
       setSaved(result);
       setDraft(result);
@@ -54,59 +68,108 @@ export default function SemanticSearchSettings() {
   }
 
   return (
-    <fieldset disabled={saving} className={CARD} onKeyDown={(event) => {
-      if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault();
-    }}>
+    <fieldset
+      disabled={saving}
+      className={CARD}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault();
+      }}
+    >
       <Row label={label} hint="Para todos los agentes con memoria. La búsqueda por palabras sigue activa.">
-        <Toggle aria-label={label} checked={enabled} onChange={(value) => {
-          setDraft({ ...saved, enabled: value });
-          setApplied(false);
-          setKeyAction('keep');
-          setError('');
-        }} />
+        <Toggle
+          aria-label={label}
+          checked={enabled}
+          onChange={(value) => {
+            setDraft({ ...saved, enabled: value });
+            setApplied(false);
+            setKeyAction('keep');
+            setError('');
+          }}
+        />
       </Row>
       {enabled && (
         <div className="space-y-3 py-3 text-sm text-[var(--text-secondary)]">
-          <SegmentedControl<EmbeddingStatus['provider']> aria-label="Proveedor de embeddings" value={provider}
+          <SegmentedControl<EmbeddingStatus['provider']>
+            aria-label="Proveedor de embeddings"
+            value={provider}
             onChange={(value) => {
               if (provider === value) return;
               setDraft({ ...draft, provider: value, url: '', model: '' });
               setKeyAction('keep');
             }}
-            options={[{ value: 'local', label: 'Local' }, { value: 'remote', label: 'Remoto' }]} />
+            options={[
+              { value: 'local', label: 'Local' },
+              { value: 'remote', label: 'Remoto' },
+            ]}
+          />
           <p className={HINT}>
             {provider === 'remote'
               ? 'El proveedor recibirá tus consultas, recuerdos y fragmentos de chats autorizados. Puede cobrar por el uso.'
               : 'Usa un servidor de embeddings compatible con OpenAI en este equipo.'}
           </p>
-          <label className="block space-y-1">URL de embeddings
-            <Input className="w-full" value={url} maxLength={512} autoComplete="off"
+          <label className="block space-y-1">
+            URL de embeddings
+            <Input
+              className="w-full"
+              value={url}
+              maxLength={512}
+              autoComplete="off"
               placeholder={provider === 'local' ? 'http://127.0.0.1:11434/v1/embeddings' : 'https://…/v1/embeddings'}
-              onChange={(event) => setDraft({ ...draft, url: event.target.value })} />
+              onChange={(event) => setDraft({ ...draft, url: event.target.value })}
+            />
           </label>
-          <label className="block space-y-1">Modelo de embeddings
-            <Input className="w-full" value={model} maxLength={128} autoComplete="off"
-              onChange={(event) => setDraft({ ...draft, model: event.target.value })} />
+          <label className="block space-y-1">
+            Modelo de embeddings
+            <Input
+              className="w-full"
+              value={model}
+              maxLength={128}
+              autoComplete="off"
+              onChange={(event) => setDraft({ ...draft, model: event.target.value })}
+            />
           </label>
-          <label className="block space-y-1">Clave del proveedor
-            <select value={keyAction} onChange={(event) => setKeyAction(event.target.value as EmbeddingKeyAction)}
-              className="block w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2">
+          <label className="block space-y-1">
+            Clave del proveedor
+            <select
+              value={keyAction}
+              onChange={(event) => setKeyAction(event.target.value as EmbeddingKeyAction)}
+              className="block w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2"
+            >
               <option value="keep">{hasKey ? 'Conservar la clave' : 'Sin clave'}</option>
               <option value="replace">{hasKey ? 'Cambiar' : 'Introducir'} clave en Windows</option>
               {hasKey && <option value="clear">Eliminar clave guardada</option>}
             </select>
           </label>
-          {saved.environment && <p className={HINT}>Al aplicar, estos ajustes sustituirán a las variables de entorno.</p>}
+          {saved.environment && (
+            <p className={HINT}>Al aplicar, estos ajustes sustituirán a las variables de entorno.</p>
+          )}
         </div>
       )}
-      {error && <p role="alert" className="py-2 text-sm text-[var(--accent-red)]">{error}</p>}
+      {error && (
+        <p role="alert" className="py-2 text-sm text-[var(--accent-red)]">
+          {error}
+        </p>
+      )}
       {changed ? (
         <div className="flex flex-wrap items-center justify-between gap-2 py-3">
           <span className={HINT}>Se guarda por separado del perfil.</span>
-          <Button type="button" size="sm" pending={saving} disabled={enabled && (!url.trim() || !model.trim())}
-            onClick={() => void apply()}>Aplicar búsqueda</Button>
+          <Button
+            type="button"
+            size="sm"
+            pending={saving}
+            disabled={enabled && (!url.trim() || !model.trim())}
+            onClick={() => void apply()}
+          >
+            Aplicar búsqueda
+          </Button>
         </div>
-      ) : applied && <p role="status" className={HINT}>Ajustes de búsqueda guardados.</p>}
+      ) : (
+        applied && (
+          <p role="status" className={HINT}>
+            Ajustes de búsqueda guardados.
+          </p>
+        )
+      )}
     </fieldset>
   );
 }

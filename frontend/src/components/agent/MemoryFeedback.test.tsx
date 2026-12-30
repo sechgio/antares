@@ -7,14 +7,21 @@ const proposal = { id: 'p', message_id: 3, title: 'Formato', content: 'Chat A', 
 const other = { ...proposal, id: 'q', content: 'Chat B' };
 
 function conversation(sessionId: string, revision = '1') {
-  return <FeedbackProvider sessionId={sessionId} revision={revision}><MemoryFeedback messageId={3} /></FeedbackProvider>;
+  return (
+    <FeedbackProvider sessionId={sessionId} revision={revision}>
+      <MemoryFeedback messageId={3} />
+    </FeedbackProvider>
+  );
 }
 
 function pendingDecision() {
   type Result = Awaited<ReturnType<typeof agentApi.agentMemoryFeedback>>;
   let resolve!: (value: Result) => void;
   let reject!: (error: Error) => void;
-  const promise = new Promise<Result>((done, fail) => { resolve = done; reject = fail; });
+  const promise = new Promise<Result>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
   return { promise, resolve, reject };
 }
 
@@ -77,11 +84,16 @@ it('ignora respuestas de la primera visita al volver de B a A', async () => {
 
 it('ofrece la versión a reemplazar, confirma el guardado y permite deshacerlo', async () => {
   const row = { id: 'a', message_id: 3, title: 'Fechas', content: 'Siempre incluye el día' };
-  const api = vi.spyOn(agentApi, 'agentMemoryFeedback')
+  const api = vi
+    .spyOn(agentApi, 'agentMemoryFeedback')
     .mockResolvedValueOnce({ cards: [{ ...row, status: 'proposal', previous: 'Solo fecha' }] })
     .mockResolvedValueOnce({ cards: [{ ...row, status: 'saved' }] })
     .mockResolvedValueOnce({ cards: [] });
-  render(<FeedbackProvider sessionId="s" revision="1"><MemoryFeedback messageId={3} /></FeedbackProvider>);
+  render(
+    <FeedbackProvider sessionId="s" revision="1">
+      <MemoryFeedback messageId={3} />
+    </FeedbackProvider>,
+  );
   await screen.findByText('¿Guardo esto para próximas conversaciones?');
   expect(screen.getByText(/Solo fecha/)).toBeInTheDocument();
   expect(screen.getByText('Solo esta vez')).toBeEnabled();

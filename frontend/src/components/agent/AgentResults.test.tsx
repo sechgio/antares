@@ -13,17 +13,34 @@ import ProductivityPanel from './ProductivityPanel';
 it('conserva salidas con el mismo nombre en carpetas diferentes y omite escrituras fallidas', () => {
   const preview = vi.fn();
   const write = (path: string) => ({
-    id: path, name: 'fs_write', gated: true, params: {}, status: 'done' as const, result: JSON.stringify({ saved_path: path }),
+    id: path,
+    name: 'fs_write',
+    gated: true,
+    params: {},
+    status: 'done' as const,
+    result: JSON.stringify({ saved_path: path }),
   });
   const message = { ts: 9, role: 'assistant' as const, outcome: 'exito' as const, content: 'Guardado' };
-  render(<FilePreviewContext.Provider value={preview}>
-    <TaskResultCard message={message} messages={[{
-      ts: 7, role: 'assistant', content: '', tool_calls: [
-        write('C:/enero/resumen.xlsx'), write('C:/febrero/resumen.xlsx'),
-        { ...write('C:/prueba.txt'), status: 'failed' },
-      ],
-    }, message]} />
-  </FilePreviewContext.Provider>);
+  render(
+    <FilePreviewContext.Provider value={preview}>
+      <TaskResultCard
+        message={message}
+        messages={[
+          {
+            ts: 7,
+            role: 'assistant',
+            content: '',
+            tool_calls: [
+              write('C:/enero/resumen.xlsx'),
+              write('C:/febrero/resumen.xlsx'),
+              { ...write('C:/prueba.txt'), status: 'failed' },
+            ],
+          },
+          message,
+        ]}
+      />
+    </FilePreviewContext.Provider>,
+  );
   expect(screen.queryByText('prueba.txt')).toBeNull();
   expect(screen.getAllByText('resumen.xlsx')).toHaveLength(2);
   fireEvent.click(screen.getByTitle('C:/febrero/resumen.xlsx'));
@@ -37,10 +54,14 @@ const secondSkill = { name: 'dos', description: 'Segunda', body: 'Suma filas' };
 const portable = { name: 'Informe', instructions: 'Revisa el informe', description: '' };
 const library = { library: '', warnings: [], truncated: false };
 
-async function importSkills(definitions: typeof firstSkill[]) {
+async function importSkills(definitions: (typeof firstSkill)[]) {
   render(<FlowGallery profiles={[]} sessions={[]} onCreated={vi.fn()} newSession={vi.fn()} />);
   const value = JSON.stringify({
-    format: 'antares-flow/v1', agent: portable, skills: ['uno', 'dos'], definitions, routines: [],
+    format: 'antares-flow/v1',
+    agent: portable,
+    skills: ['uno', 'dos'],
+    definitions,
+    routines: [],
   });
   fireEvent.change(screen.getByLabelText('JSON del flujo'), { target: { value } });
   fireEvent.click(screen.getByText('Revisar JSON'));
@@ -49,25 +70,37 @@ async function importSkills(definitions: typeof firstSkill[]) {
   return button;
 }
 
-it.each(['ausente', 'ambigua', 'pendiente', 'distinta'])('comprueba la segunda habilidad %s antes de crear la primera', async (kind) => {
-  const skill = { ...secondSkill, id: '2'.repeat(24) };
-  const skills = kind === 'ausente' ? [] : kind === 'ambigua' ? [skill, { ...skill, id: '3'.repeat(24) }] :
-    [{ ...skill, review_status: kind === 'pendiente' ? 'pending' as const : 'approved' as const }];
-  vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({ ...library, skills });
-  vi.spyOn(agentApi, 'agentPortableSkill').mockResolvedValue({
-    review: { skill, pending: false, hash: 'a'.repeat(64), files: [], portable_body: 'Otra versión' },
-  });
-  const create = vi.spyOn(agentApi, 'agentSkillCreate').mockClear().mockResolvedValue({ skill: { ...firstSkill, id: '1'.repeat(24) } });
-  const save = vi.spyOn(agentApi, 'agentProfileSave').mockClear();
-  await importSkills(kind === 'distinta' ? [firstSkill, secondSkill] : [firstSkill]);
-  expect(await screen.findByRole('alert')).toHaveTextContent('dos');
-  expect(create).not.toHaveBeenCalled();
-  expect(save).not.toHaveBeenCalled();
-});
+it.each(['ausente', 'ambigua', 'pendiente', 'distinta'])(
+  'comprueba la segunda habilidad %s antes de crear la primera',
+  async (kind) => {
+    const skill = { ...secondSkill, id: '2'.repeat(24) };
+    const skills =
+      kind === 'ausente'
+        ? []
+        : kind === 'ambigua'
+          ? [skill, { ...skill, id: '3'.repeat(24) }]
+          : [{ ...skill, review_status: kind === 'pendiente' ? ('pending' as const) : ('approved' as const) }];
+    vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({ ...library, skills });
+    vi.spyOn(agentApi, 'agentPortableSkill').mockResolvedValue({
+      review: { skill, pending: false, hash: 'a'.repeat(64), files: [], portable_body: 'Otra versión' },
+    });
+    const create = vi
+      .spyOn(agentApi, 'agentSkillCreate')
+      .mockClear()
+      .mockResolvedValue({ skill: { ...firstSkill, id: '1'.repeat(24) } });
+    const save = vi.spyOn(agentApi, 'agentProfileSave').mockClear();
+    await importSkills(kind === 'distinta' ? [firstSkill, secondSkill] : [firstSkill]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('dos');
+    expect(create).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  },
+);
 
 it('no crea habilidades si la lista local está incompleta', async () => {
   vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({ ...library, skills: [], truncated: true });
-  const create = vi.spyOn(agentApi, 'agentSkillCreate').mockResolvedValue({ skill: { ...firstSkill, id: '1'.repeat(24) } });
+  const create = vi
+    .spyOn(agentApi, 'agentSkillCreate')
+    .mockResolvedValue({ skill: { ...firstSkill, id: '1'.repeat(24) } });
   await importSkills([firstSkill]);
   expect(await screen.findByRole('alert')).toHaveTextContent(/incompleta/);
   expect(create).not.toHaveBeenCalled();
@@ -76,49 +109,88 @@ it('no crea habilidades si la lista local está incompleta', async () => {
 it('informa de las habilidades creadas y reutiliza las mismas al reintentar guardar el perfil', async () => {
   const one = { ...firstSkill, id: '1'.repeat(24) };
   const two = { ...secondSkill, id: '2'.repeat(24) };
-  vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValueOnce({ ...library, skills: [] })
+  vi.spyOn(agentApi, 'agentSkillsList')
+    .mockResolvedValueOnce({ ...library, skills: [] })
     .mockResolvedValueOnce({ ...library, skills: [one, two] });
-  vi.spyOn(agentApi, 'agentPortableSkill').mockImplementation(async id => {
+  vi.spyOn(agentApi, 'agentPortableSkill').mockImplementation(async (id) => {
     const skill = id === one.id ? one : two;
     return { review: { skill, pending: false, hash: 'a'.repeat(64), files: [], portable_body: skill.body } };
   });
-  const create = vi.spyOn(agentApi, 'agentSkillCreate').mockClear()
-    .mockResolvedValueOnce({ skill: one }).mockResolvedValueOnce({ skill: two });
-  const save = vi.spyOn(agentApi, 'agentProfileSave').mockClear().mockRejectedValueOnce(new Error('Disco lleno'))
+  const create = vi
+    .spyOn(agentApi, 'agentSkillCreate')
+    .mockClear()
+    .mockResolvedValueOnce({ skill: one })
+    .mockResolvedValueOnce({ skill: two });
+  const save = vi
+    .spyOn(agentApi, 'agentProfileSave')
+    .mockClear()
+    .mockRejectedValueOnce(new Error('Disco lleno'))
     .mockResolvedValueOnce({ profile: { ...portable, id: 'p', starter: '', tools: [], created_at: 1, updated_at: 1 } });
   const button = await importSkills([firstSkill, secondSkill]);
   expect(await screen.findByRole('alert')).toHaveTextContent(/Disco lleno.*uno.*dos/);
   fireEvent.click(button);
   expect(await screen.findByText(/Agente creado/)).toBeVisible();
   expect(create).toHaveBeenCalledTimes(2);
-  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ skill_ids: [one.id, two.id], tools: [], memory_scope: 'none' }));
+  expect(save).toHaveBeenLastCalledWith(
+    expect.objectContaining({ skill_ids: [one.id, two.id], tools: [], memory_scope: 'none' }),
+  );
 });
 
 it('revisa agente, skill y rutina antes de guardar y solo programa al activar', async () => {
   const onCreated = vi.fn();
   const newSession = vi.fn().mockResolvedValue('s');
   const profile = {
-    name: 'Balances', instructions: 'Comprueba los totales.', description: 'Informe semanal',
-    starter: '', id: 'p', created_at: 5, updated_at: 6, tools: [],
+    name: 'Balances',
+    instructions: 'Comprueba los totales.',
+    description: 'Informe semanal',
+    starter: '',
+    id: 'p',
+    created_at: 5,
+    updated_at: 6,
+    tools: [],
   };
-  const definition = { name: 'balance', description: 'Suma las columnas', body: 'Abre Cursor y solicita permisos para leer los valores.' };
+  const definition = {
+    name: 'balance',
+    description: 'Suma las columnas',
+    body: 'Abre Cursor y solicita permisos para leer los valores.',
+  };
   const routine = { content: 'Revisa la hoja', cron: '0 8 * * 1' };
   const raw = JSON.stringify({
     format: 'antares-flow/v1',
     agent: { name: profile.name, instructions: profile.instructions, description: profile.description },
-    skills: ['balance'], definitions: [definition], routines: [routine],
+    skills: ['balance'],
+    definitions: [definition],
+    routines: [routine],
   });
   const id = '1'.repeat(24);
   vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({ skills: [], library: '', warnings: [], truncated: false });
   const create = vi.spyOn(agentApi, 'agentSkillCreate').mockResolvedValue({ skill: { id, ...definition } });
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile });
-  const schedule = vi.spyOn(agentApi, 'agentTasksSave').mockResolvedValue({ scheduled: {
-    id: 'task', session_id: 's', content: routine.content, due_at: 500, interval_ms: 0, status: 'pending', created_at: 4,
-  } });
-  render(<DialogProvider>
-    <Dialog />
-    <AgentResultsDialog panel="flows" close={vi.fn()} preview={vi.fn()} sessions={[]} profiles={[]} newSession={newSession} onCreated={onCreated} />
-  </DialogProvider>);
+  const schedule = vi.spyOn(agentApi, 'agentTasksSave').mockResolvedValue({
+    scheduled: {
+      id: 'task',
+      session_id: 's',
+      content: routine.content,
+      due_at: 500,
+      interval_ms: 0,
+      status: 'pending',
+      created_at: 4,
+    },
+  });
+  render(
+    <DialogProvider>
+      <Dialog />
+      <AgentResultsDialog
+        panel="flows"
+        close={vi.fn()}
+        preview={vi.fn()}
+        sessions={[]}
+        profiles={[]}
+        newSession={newSession}
+        onCreated={onCreated}
+      />
+    </DialogProvider>,
+  );
   fireEvent.change(screen.getByLabelText('JSON del flujo'), { target: { value: raw } });
   fireEvent.click(screen.getByText('Revisar JSON'));
   expect(await screen.findByText(definition.body)).toBeVisible();
@@ -149,9 +221,14 @@ it('revisa agente, skill y rutina antes de guardar y solo programa al activar', 
   fireEvent.click(await screen.findByText('Aprobar skills e importar sin permisos'));
   const activate = await screen.findByText('Activar rutina');
   expect(create).toHaveBeenCalledWith(definition);
-  expect(save).toHaveBeenCalledWith(expect.objectContaining({
-    skill_ids: [id], flow_routines: [routine], tools: [], memory_scope: 'none',
-  }));
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      skill_ids: [id],
+      flow_routines: [routine],
+      tools: [],
+      memory_scope: 'none',
+    }),
+  );
   expect(schedule).not.toHaveBeenCalled();
   fireEvent.click(activate);
   expect(await screen.findByText('Activa')).toBeDisabled();

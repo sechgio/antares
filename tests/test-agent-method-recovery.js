@@ -33,7 +33,10 @@ test('un efecto aplicado, incierto o una denegación impiden reintentos', async 
   assert.equal(uncertain.data.uncertain, true);
   assert.equal(uncertain.data.effect_state, 'unknown');
   for (const state of [
-    { effect_state: 'applied' }, { effect_state: 'unknown' }, { uncertain: true }, { code: 'permission' },
+    { effect_state: 'applied' },
+    { effect_state: 'unknown' },
+    { uncertain: true },
+    { code: 'permission' },
   ]) {
     const result = await run(read, { ...transient, ...state, retryable: true });
     assert.equal(result.retries, 0);
@@ -70,8 +73,16 @@ test('el chat recupera la lectura en la misma llamada y no vuelve a despachar un
   const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') {
       const result = await isolation.bridge(method, params);
-      result.tools.push({ name: 'task_reflect', kind: 'backend', module: 'plan', gated: false,
-        inputSchema: { type: 'object', properties: { unexpected_outcome: { type: 'string' }, next_step: { type: 'string' } } } });
+      result.tools.push({
+        name: 'task_reflect',
+        kind: 'backend',
+        module: 'plan',
+        gated: false,
+        inputSchema: {
+          type: 'object',
+          properties: { unexpected_outcome: { type: 'string' }, next_step: { type: 'string' } },
+        },
+      });
       return result;
     }
     if (method === 'agent_internal_dispatch') {
@@ -88,7 +99,11 @@ test('el chat recupera la lectura en la misma llamada y no vuelve a despachar un
     await runtime.open({ dir, dbPath: path.join(dir, 'agent.sqlite'), bridge, skipImport: true });
     const faux = fauxProvider();
     runtime._internal._providerOverrides.set('faux', faux.provider);
-    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', title: 'Reintento' });
+    const { session } = await runtime.handlers.agent_session_create({
+      provider: 'faux',
+      model: 'faux-1',
+      title: 'Reintento',
+    });
     const env = isolation.register(session.id, dir);
     env.allowed = ['fs_list', 'fs_write', 'task_reflect'];
     await runtime.handlers.agent_tools_set({ session_id: session.id, names: env.allowed });
@@ -97,13 +112,16 @@ test('el chat recupera la lectura en la misma llamada y no vuelve a despachar un
     const first = await sendAndWait(runtime.handlers, session.id, 'Lista los archivos', 16000, {});
     assert.equal(first.outcome, 'completed');
     assert.equal(new Set(ids).size, 2);
-    assert.deepEqual(env.records.map(item => item.name), ['fs_list']);
-    const save = id => tool(id, 'fs_write', { path: 'pedido.txt', content: '42' });
+    assert.deepEqual(
+      env.records.map((item) => item.name),
+      ['fs_list'],
+    );
+    const save = (id) => tool(id, 'fs_write', { path: 'pedido.txt', content: '42' });
     faux.setResponses([save('a'), save('b'), answer('Falta comprobar la escritura.'), answer('No pude verificarla.')]);
     const next = await sendAndWait(runtime.handlers, session.id, 'Guarda 42 en pedido.txt', 16000, {});
     assert.equal(next.outcome, 'completed');
     assert.equal(ids.length, 3);
-    const calls = next.messages.flatMap(item => item.tool_calls || []);
+    const calls = next.messages.flatMap((item) => item.tool_calls || []);
     assert.equal(JSON.parse(calls.at(-2).result).effect_state, 'unknown');
     assert.match(calls.at(-1).result, /Tool call blocked: .*incierto/);
     assert.equal(next.messages.at(-1).outcome, 'requiere_accion');
@@ -113,7 +131,7 @@ test('el chat recupera la lectura en la misma llamada y no vuelve a despachar un
     const failed = await sendAndWait(runtime.handlers, session.id, 'Lista otra vez los archivos', 16000, {});
     assert.equal(failed.outcome, 'completed');
     assert.equal(reflections, 1);
-    const last = failed.messages.flatMap(item => item.tool_calls || []).at(-1);
+    const last = failed.messages.flatMap((item) => item.tool_calls || []).at(-1);
     assert.equal(JSON.parse(last.result).reflected, true);
   } finally {
     await runtime.shutdown();

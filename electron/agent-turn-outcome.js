@@ -11,8 +11,12 @@ const { isReadOnlyTool } = require('./agent-script');
 const { sanitizeProviderError } = require('./agent-provider-registry');
 
 const CHECK = 'Falta comprobar el resultado en el destino solicitado.';
-const BARE_SUCCESS = /^[¡!]*\s*(?:todo listo|list[oa]|hecho|completado|éxito|done|all done|success|completed)[.!¡\s]*$/i;
-const RANGES = new Map([['excel_update_range', 'excel_read_range'], ['gsheets_update_range', 'gsheets_read']]);
+const BARE_SUCCESS =
+  /^[¡!]*\s*(?:todo listo|list[oa]|hecho|completado|éxito|done|all done|success|completed)[.!¡\s]*$/i;
+const RANGES = new Map([
+  ['excel_update_range', 'excel_read_range'],
+  ['gsheets_update_range', 'gsheets_read'],
+]);
 
 function rangeKey(name, args) {
   return JSON.stringify([RANGES.get(name) || name, args.item_id ?? args.spreadsheet_id, args.worksheet, args.range]);
@@ -32,11 +36,17 @@ function checkRange(turn, name, args, result) {
   const expected = check.values;
   const address = result?.address ?? result?.range;
   if (check.address && address !== check.address) return;
-  if (!Array.isArray(expected) || !expected.length || !expected.every(Array.isArray) ||
-      !Array.isArray(result?.values) || !result.values.every(Array.isArray) ||
-      (result.item_id && result.item_id !== args.item_id) ||
-      (result.spreadsheet_id && result.spreadsheet_id !== args.spreadsheet_id) ||
-      !sameValues(result.values, expected)) return;
+  if (
+    !Array.isArray(expected) ||
+    !expected.length ||
+    !expected.every(Array.isArray) ||
+    !Array.isArray(result?.values) ||
+    !result.values.every(Array.isArray) ||
+    (result.item_id && result.item_id !== args.item_id) ||
+    (result.spreadsheet_id && result.spreadsheet_id !== args.spreadsheet_id) ||
+    !sameValues(result.values, expected)
+  )
+    return;
   turn.ranges.delete(key);
   turn.observed = true;
   turn.rangeVerified = true;
@@ -55,8 +65,10 @@ function observeDirectory(turn, result) {
     else if (!path.isAbsolute(relative) && !relative.split(path.sep).includes('..')) {
       for (const [name, size] of files) change.destinations.set(name, size);
     }
-    if (change.removed?.length && change.removed.every(([name, size]) =>
-      Number.isSafeInteger(size) && change.destinations.get(name) === size)) {
+    if (
+      change.removed?.length &&
+      change.removed.every(([name, size]) => Number.isSafeInteger(size) && change.destinations.get(name) === size)
+    ) {
       turn.directories.delete(root);
       turn.moved = (turn.moved || 0) + change.removed.length;
     }
@@ -117,12 +129,16 @@ function observeSuccessfulAction(turn, name, args, result) {
 function hasIncompletePages(result) {
   if (result?.kind !== 'pdf') return false;
   const pages = result.content;
-  return !Array.isArray(pages) || pages.length !== result.pages ||
-    !pages.some(page => typeof page?.text === 'string' && page.text.trim());
+  return (
+    !Array.isArray(pages) ||
+    pages.length !== result.pages ||
+    !pages.some((page) => typeof page?.text === 'string' && page.text.trim())
+  );
 }
 
 function observeDocument(turn, files) {
-  if (Array.isArray(files) && files.length && files.every(file => file?.sha256 && file.pages > 0)) turn.observed = true;
+  if (Array.isArray(files) && files.length && files.every((file) => file?.sha256 && file.pages > 0))
+    turn.observed = true;
   else turn.uncertain = true;
 }
 
@@ -159,7 +175,12 @@ function observeTool(turn, spec, args, result, failed) {
   if (!failed) observeSuccessfulAction(turn, name, args, result);
   require('./agent-source-status').observeSource(turn, name, args, result, failed);
   observeMessageDelivery(turn, name, args, result, failed);
-  if (result?.uncertain || result?.submitted || result?.queued || (name === 'mail_draft' && !result?.mail_draft?.sha256))
+  if (
+    result?.uncertain ||
+    result?.submitted ||
+    result?.queued ||
+    (name === 'mail_draft' && !result?.mail_draft?.sha256)
+  )
     turn.uncertain = true;
   if (failed) {
     const check = turn.ranges?.get(rangeKey(name, args));
@@ -190,23 +211,35 @@ function action(summary) {
 function outputCheck(answer, turn, api) {
   if (!['stop', 'length'].includes(answer.stopReason) || answer.errorMessage) return {};
   const { unchecked, blocked, sheets } = pendingOutput(turn);
-  const targets = [...unchecked, ...(turn.permissionBlocks?.size ? [] : blocked), ...sheets].slice(0, 4).map(shared.neutralizePlanText);
+  const targets = [...unchecked, ...(turn.permissionBlocks?.size ? [] : blocked), ...sheets]
+    .slice(0, 4)
+    .map(shared.neutralizePlanText);
   if (!targets.length) {
     const exhausted = (shared.rounds.get(api.conversationId) || 0) >= MAX_TOOL_STEPS;
     const text = messageText(answer.content);
-    const pending = artifactCheck(turn, exhausted, shared.CHECK_MARKER) ??
-      computerCheck(turn, exhausted, shared.CHECK_MARKER, text);
+    const pending =
+      artifactCheck(turn, exhausted, shared.CHECK_MARKER) ?? computerCheck(turn, exhausted, shared.CHECK_MARKER, text);
     if (pending.check || pending.message) return pending;
     return skillResult.checkSkill(turn, text, exhausted, shared.CHECK_MARKER);
   }
   const pending = `Queda pendiente comprobar el resultado de ${targets.join(', ')}.`;
-  if (!(unchecked.length || sheets.length) || turn.outputCheckSent ||
-      (shared.rounds.get(api.conversationId) || 0) >= MAX_TOOL_STEPS) return { message: pending };
+  if (
+    !(unchecked.length || sheets.length) ||
+    turn.outputCheckSent ||
+    (shared.rounds.get(api.conversationId) || 0) >= MAX_TOOL_STEPS
+  )
+    return { message: pending };
   turn.outputCheckSent = true;
   const advice = [
-    unchecked.length ? 'Comprueba el contenido del archivo exacto con fs_read y verify_content=true. Observa el resultado antes de reintentar la escritura.' : '',
-    sheets.length ? 'Comprueba las hojas y columnas exactas indicadas. Si una fuente sigue incompleta, indica cuál y su error.' : '',
-  ].filter(Boolean).join(' ');
+    unchecked.length
+      ? 'Comprueba el contenido del archivo exacto con fs_read y verify_content=true. Observa el resultado antes de reintentar la escritura.'
+      : '',
+    sheets.length
+      ? 'Comprueba las hojas y columnas exactas indicadas. Si una fuente sigue incompleta, indica cuál y su error.'
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return { check: { continue: `${shared.CHECK_MARKER} ${pending} ${advice}` } };
 }
 
@@ -224,46 +257,82 @@ function artifactCheck(turn, exhausted, marker) {
     return { check: { continue: marker + ' ' + advice.join(' ') + ' No repitas la escritura.' } };
   }
   if (ranges.length)
-    return { message: 'No pude confirmar que los valores guardados coincidan con los solicitados. Revisa el rango antes de volver a editarlo.' };
+    return {
+      message:
+        'No pude confirmar que los valores guardados coincidan con los solicitados. Revisa el rango antes de volver a editarlo.',
+    };
   if (listing) return { message: 'No pude confirmar el traslado. Revisa las carpetas de origen y destino.' };
   if (turn.outputPaths?.size) return { message: 'Queda pendiente abrir y revisar el archivo generado.' };
 }
 
 function requestedDraftOnly(text = '') {
   const request = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  const positive = request.replace(/\b(?:(?:no (?:lo |la |se )?|sin )(?:envi|mand)\w+|(?:do not|don['’]t|without|never) send(?:ing)?)\b/g, '');
-  return (positive !== request || /\b(?:borrador(?:es)?|drafts?)\b/.test(request)) &&
-    !/\b(?:envi|reenvi|mand|remit|send|forward)\w*\b/.test(positive);
+  const positive = request.replace(
+    /\b(?:(?:no (?:lo |la |se )?|sin )(?:envi|mand)\w+|(?:do not|don['’]t|without|never) send(?:ing)?)\b/g,
+    '',
+  );
+  return (
+    (positive !== request || /\b(?:borrador(?:es)?|drafts?)\b/.test(request)) &&
+    !/\b(?:envi|reenvi|mand|remit|send|forward)\w*\b/.test(positive)
+  );
 }
 
 function turnOutcome(turn, answer, text) {
   if (turn.permissionBlocks?.size) return action(turn.permissionBlocks.values().next().value);
   if (!hasTools(turn)) return {};
-  if (turn.unconfirmedSends?.size) return action('No se confirmó el envío. Comprueba Enviados o el canal de Slack antes de volver a intentarlo.');
+  if (turn.unconfirmedSends?.size)
+    return action('No se confirmó el envío. Comprueba Enviados o el canal de Slack antes de volver a intentarlo.');
   if (turn.unsent?.size && !requestedDraftOnly(turn.requestText))
-    return action('No se envió el correo. Revisa el borrador en tu cuenta o pide al agente que lo prepare para enviar.');
+    return action(
+      'No se envió el correo. Revisa el borrador en tu cuenta o pide al agente que lo prepare para enviar.',
+    );
   if (turn.connectionRequested) return action('La tarea quedó pendiente. Conecta la app y pulsa Continuar.');
-  if (turn.discarded && !turn.pendingProposal) return { outcome: 'fallo', summary: turn.discarded === 'mail_send'
-    ? 'Envío descartado. El borrador sigue en tu cuenta.' : 'Publicación en Slack descartada.' };
-  if (answer.stopReason === 'error' || answer.errorMessage) return { outcome: 'fallo', summary: 'El agente no pudo terminar el turno.' };
+  if (turn.discarded && !turn.pendingProposal)
+    return {
+      outcome: 'fallo',
+      summary:
+        turn.discarded === 'mail_send'
+          ? 'Envío descartado. El borrador sigue en tu cuenta.'
+          : 'Publicación en Slack descartada.',
+    };
+  if (answer.stopReason === 'error' || answer.errorMessage)
+    return { outcome: 'fallo', summary: 'El agente no pudo terminar el turno.' };
   if (answer.stopReason !== 'stop' || !text.trim()) return action('Queda pendiente terminar el turno.');
-  if (turn.disconnected?.size) return action('No se pudo consultar la fuente. Conecta la cuenta en Complementos y vuelve a pedir la consulta.');
+  if (turn.disconnected?.size)
+    return action('No se pudo consultar la fuente. Conecta la cuenta en Complementos y vuelve a pedir la consulta.');
   if (turn.pendingProposal) return action('Revisa la propuesta y aprueba la creación del agente.');
   const { unchecked, blocked, sheets } = pendingOutput(turn);
-  if (unchecked.length || blocked.length || sheets.length || turn.computerChecks?.size ||
-      turn.ranges?.size || turn.directories?.size || turn.outputPaths?.size || turn.uncertain) return action(CHECK);
+  if (
+    unchecked.length ||
+    blocked.length ||
+    sheets.length ||
+    turn.computerChecks?.size ||
+    turn.ranges?.size ||
+    turn.directories?.size ||
+    turn.outputPaths?.size ||
+    turn.uncertain
+  )
+    return action(CHECK);
   if (turn.remaining?.length || turn.report === 'needs_input' || /NECESITA ENTRADA:/i.test(text))
     return action('Quedan pasos o datos pendientes.');
-  if (turn.failed?.length || turn.report === 'blocked' || /BLOQUEADO:/i.test(text) || turn.executionFailed || turn.errors?.size)
+  if (
+    turn.failed?.length ||
+    turn.report === 'blocked' ||
+    /BLOQUEADO:/i.test(text) ||
+    turn.executionFailed ||
+    turn.errors?.size
+  )
     return { outcome: 'fallo', summary: 'No se pudo completar la tarea.' };
   const formatError = skillResult.mismatch(turn, text);
   if (formatError) return action(formatError);
   const verified = turn.observed || turn.fileChecks?.size;
   if (!verified) return action(CHECK);
   const line = sanitizeProviderError(text.trim().split(/[\r\n]/, 1)[0]);
-  const summary = turn.rangeVerified ? 'Los valores guardados coinciden con los solicitados.'
-    : turn.moved ? 'Se comprobó el traslado por nombre y tamaño.'
-    : require('./agent-compaction').redactSecrets(line).replace(/\s+/g, ' ').slice(0, 180);
+  const summary = turn.rangeVerified
+    ? 'Los valores guardados coinciden con los solicitados.'
+    : turn.moved
+      ? 'Se comprobó el traslado por nombre y tamaño.'
+      : require('./agent-compaction').redactSecrets(line).replace(/\s+/g, ' ').slice(0, 180);
   return { outcome: 'exito', summary };
 }
 
@@ -277,19 +346,29 @@ function appendNotice(answer, text, notice) {
 function finishOutcome(turn, answer) {
   if (turn.missingFile && answer.stopReason === 'stop') {
     require('./agent-source-status').finishMissing(turn, answer);
-    if (turn.permissionBlocks?.size) appendNotice(answer, messageText(answer.content), [...new Set(turn.permissionBlocks.values())].join('\n'));
+    if (turn.permissionBlocks?.size)
+      appendNotice(answer, messageText(answer.content), [...new Set(turn.permissionBlocks.values())].join('\n'));
     skillResult.assess(turn, answer, messageText(answer.content));
     return require('./agent-skill-usage').annotate(turn, answer);
   }
   const text = messageText(answer.content);
   const result = turnOutcome(turn, answer, text);
   if (turn.permissionBlocks?.size) {
-    const reasons = [...new Set(turn.permissionBlocks.values())].filter(reason => !text.includes(reason));
+    const reasons = [...new Set(turn.permissionBlocks.values())].filter((reason) => !text.includes(reason));
     appendNotice(answer, text, reasons.join('\n'));
   } else if (turn.blockedEffect && BARE_SUCCESS.test(text.trim()))
-    answer.content = [{ type: 'text', text: 'Una operación quedó bloqueada. Revisa la solicitud antes de reintentarlo.' }];
-  if (!turn.permissionBlocks?.size && result.outcome === 'requiere_accion' &&
-      (turn.unsent?.size || turn.unconfirmedSends?.size || turn.connectionRequested || turn.disconnected?.size || turn.pendingProposal)) {
+    answer.content = [
+      { type: 'text', text: 'Una operación quedó bloqueada. Revisa la solicitud antes de reintentarlo.' },
+    ];
+  if (
+    !turn.permissionBlocks?.size &&
+    result.outcome === 'requiere_accion' &&
+    (turn.unsent?.size ||
+      turn.unconfirmedSends?.size ||
+      turn.connectionRequested ||
+      turn.disconnected?.size ||
+      turn.pendingProposal)
+  ) {
     appendNotice(answer, text, result.summary);
   }
   Object.assign(answer, result);
@@ -303,8 +382,11 @@ function recordRound(turn, history, rounds) {
   turn.usedTools = true;
   const start = history.findLastIndex((message) => message.role === 'assistant');
   const content = history[start]?.content;
-  const calls = new Map((Array.isArray(content) ? content : []).filter((block) => block.type === 'toolCall')
-    .map((call) => [call.id, callSignature(call.name, call.arguments)]));
+  const calls = new Map(
+    (Array.isArray(content) ? content : [])
+      .filter((block) => block.type === 'toolCall')
+      .map((call) => [call.id, callSignature(call.name, call.arguments)]),
+  );
   for (const message of history.slice(start + 1)) {
     if (message.role !== 'toolResult') continue;
     const key = calls.get(message.toolCallId) ?? message.toolCallId;

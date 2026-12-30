@@ -23,7 +23,7 @@ function effectiveThreshold(session, model) {
 }
 
 async function setThreshold({ id, threshold_tokens: value }) {
-  return commitSessions(map => {
+  return commitSessions((map) => {
     if (!Object.hasOwn(map, id) || map[id].deleted || map[id].delegation) throw notFound('Sesión no disponible');
     const session = map[id];
     const { min, max } = effectiveThreshold(session);

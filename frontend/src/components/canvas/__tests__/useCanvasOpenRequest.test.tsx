@@ -8,7 +8,7 @@ it('abre una sola vez, usa el manejador vigente y deja de escuchar al desmontar'
   const first = vi.fn();
   const next = vi.fn();
   sessionStorage.setItem(key, 'initial');
-  const hook = renderHook(open => useCanvasOpenRequest(open), { initialProps: first });
+  const hook = renderHook((open) => useCanvasOpenRequest(open), { initialProps: first });
   try {
     notify();
     expect(first).toHaveBeenCalledExactlyOnceWith('initial');

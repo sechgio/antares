@@ -16,16 +16,25 @@ export function preferenceText(value: Preferences) {
     value.length && '- Extensión de respuesta: ' + value.length + '.',
     value.address && '- Trato: ' + value.address + '.',
     value.direct && directLine,
-  ].filter(Boolean).join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function mergePreferences(text = '', patch: Preferences) {
-  const rest = text.split('\n').filter(line => !lengthLine.test(line) && !addressLine.test(line) && line !== directLine);
+  const rest = text
+    .split('\n')
+    .filter((line) => !lengthLine.test(line) && !addressLine.test(line) && line !== directLine);
   return [rest.join('\n').trimEnd(), preferenceText({ ...preferences(text), ...patch })].filter(Boolean).join('\n\n');
 }
 
 export function preferenceRequest(text: string): Preferences | null {
-  if (!/^(?:por favor[ ,]+|please[ ,]+)?(?:desde ahora|de ahora en adelante|a partir de ahora|from now on)\b/i.test(text.trim())) return null;
+  if (
+    !/^(?:por favor[ ,]+|please[ ,]+)?(?:desde ahora|de ahora en adelante|a partir de ahora|from now on)\b/i.test(
+      text.trim(),
+    )
+  )
+    return null;
   if (/\b(?:no|don't|never)\b/i.test(text)) return null;
   const change: Preferences = {};
   if (/\b(?:cort[ao]s?|breve[s]?|short(?:er)?|brief(?:ly)?)\b/i.test(text)) change.length = 'breve';

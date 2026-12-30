@@ -6,9 +6,12 @@ const { EPISODE_PROMPT, sessionEpisode, promotable, redactSecrets } = require('.
 const { excludedPeriods } = require('./agent-session-memory');
 const CAPTURE_MAX_MESSAGES = 40;
 
-const SECRET_DISCLOSURE = /\b(?:password|contrase[ñn]a|clave|secret[oa]?|api[-_ ]?key|token)["']?\s*(?:es\b|is\b|[:=])|(?<!\d)\d(?:[\s-]?\d){12,18}(?!\d)/i;
-const TEMPORARY_REQUEST = /^(?:solo\s+)?(?:hoy|esta vez|por esta vez|para este (?:encargo|mensaje)|en este turno)[,\s]+(?:usa|utiliza|aplica|emplea|cambia|prefiero|quiero)\b/i;
-const CONDITIONAL_REPLY = /^si\s+(?:desconoces|ignoras|no (?:lo )?(?:sabes|recuerdas|conoces|tienes))\b.{0,100}\b(?:dilo|d[ií]melo|ind[ií]calo|av[ií]same|responde|no inventes)\b/iu;
+const SECRET_DISCLOSURE =
+  /\b(?:password|contrase[ñn]a|clave|secret[oa]?|api[-_ ]?key|token)["']?\s*(?:es\b|is\b|[:=])|(?<!\d)\d(?:[\s-]?\d){12,18}(?!\d)/i;
+const TEMPORARY_REQUEST =
+  /^(?:solo\s+)?(?:hoy|esta vez|por esta vez|para este (?:encargo|mensaje)|en este turno)[,\s]+(?:usa|utiliza|aplica|emplea|cambia|prefiero|quiero)\b/i;
+const CONDITIONAL_REPLY =
+  /^si\s+(?:desconoces|ignoras|no (?:lo )?(?:sabes|recuerdas|conoces|tienes))\b.{0,100}\b(?:dilo|d[ií]melo|ind[ií]calo|av[ií]same|responde|no inventes)\b/iu;
 
 const CAPTURE_PROMPT = [
   'Eres la fase de captura de la memoria local de un agente de Antares. Lees una conversación recién cerrada',
@@ -39,36 +42,57 @@ const CAPTURE_PROMPT = [
 ].join('\n');
 
 function captureResult(message, session) {
-  if (message.role !== 'assistant' || !message.ts || SECRET_DISCLOSURE.test(message.content) ||
-      excludedPeriods(session).some(([start, end]) => message.ts >= start && message.ts <= (end ?? Infinity)))
+  if (
+    message.role !== 'assistant' ||
+    !message.ts ||
+    SECRET_DISCLOSURE.test(message.content) ||
+    excludedPeriods(session).some(([start, end]) => message.ts >= start && message.ts <= (end ?? Infinity))
+  )
     return '';
   return redactSecrets(message.content).slice(0, 800);
 }
 
 function captureEvidence(messages, session) {
   return messages
-    .filter((message) => message.role === 'user' && message.id &&
-      !String(message.content || '').startsWith(shared.CONTEXT_MARKER) &&
-      !SECRET_DISCLOSURE.test(message.content) && redactSecrets(message.content) === message.content && !excludedPeriods(session).some(
-      ([start, end]) => !message.ts || (message.ts >= start && message.ts <= (end ?? Infinity)),
-    ))
+    .filter(
+      (message) =>
+        message.role === 'user' &&
+        message.id &&
+        !String(message.content || '').startsWith(shared.CONTEXT_MARKER) &&
+        !SECRET_DISCLOSURE.test(message.content) &&
+        redactSecrets(message.content) === message.content &&
+        !excludedPeriods(session).some(
+          ([start, end]) => !message.ts || (message.ts >= start && message.ts <= (end ?? Infinity)),
+        ),
+    )
     .slice(-CAPTURE_MAX_MESSAGES)
     .map((message) => ({ id: String(message.id), text: redactSecrets(message.content).slice(0, 400) }));
 }
 
 function isTemporaryRequest(text, quote = '') {
-  return String(text || '').split(/\n|[.!?]\s+/).some((part) => {
-    const sentence = part.trim();
-    const conditional = CONDITIONAL_REPLY.test(sentence) && !/\b(?:siempre|en adelante|por defecto)\b/i.test(sentence);
-    return (TEMPORARY_REQUEST.test(sentence) || conditional) && (sentence.includes(quote) || quote.includes(sentence));
-  });
+  return String(text || '')
+    .split(/\n|[.!?]\s+/)
+    .some((part) => {
+      const sentence = part.trim();
+      const conditional =
+        CONDITIONAL_REPLY.test(sentence) && !/\b(?:siempre|en adelante|por defecto)\b/i.test(sentence);
+      return (
+        (TEMPORARY_REQUEST.test(sentence) || conditional) && (sentence.includes(quote) || quote.includes(sentence))
+      );
+    });
 }
 
 function supportedQuote(text, quote) {
   const { correctionScope, formatRequest } = require('./agent-ledger');
   const sentence = text.split(/\n|(?<=[.!?])\s+/).findLast((part) => part.includes(quote));
-  if (!sentence || /[?¿]/.test(sentence) || isTemporaryRequest(sentence, quote) ||
-      correctionScope(sentence) || formatRequest(sentence.trim())) return false;
+  if (
+    !sentence ||
+    /[?¿]/.test(sentence) ||
+    isTemporaryRequest(sentence, quote) ||
+    correctionScope(sentence) ||
+    formatRequest(sentence.trim())
+  )
+    return false;
   const before = sentence.slice(0, sentence.lastIndexOf(quote));
   return !/\b(?:no|nunca|jamás|tampoco)\b[^,.;:]*$/iu.test(before);
 }

@@ -23,8 +23,10 @@ const fields = {
 const descriptions = {
   shell_run: 'Único comando disponible en esta carpeta de prueba: ' + move,
   excel_update_range: 'Escribe values como matriz de una celda. Usa fórmulas locales en español.',
-  excel_read_range: 'Lee celdas o rangos de A1:A4. Devuelve las fórmulas locales sin calcular. Para confirmar una escritura relee el rango exacto que modificaste.',
-  fs_read: 'Lee líneas numeradas. Al rellenar plantillas de texto conserva el salto final indicado por final_newline y omite la numeración. Para verificar la escritura usa verify_content=true.',
+  excel_read_range:
+    'Lee celdas o rangos de A1:A4. Devuelve las fórmulas locales sin calcular. Para confirmar una escritura relee el rango exacto que modificaste.',
+  fs_read:
+    'Lee líneas numeradas. Al rellenar plantillas de texto conserva el salto final indicado por final_newline y omite la numeración. Para verificar la escritura usa verify_content=true.',
   mail_draft: 'Crea y relee un borrador de Outlook en la bandeja de prueba. No permite envío.',
   web_read: 'Leer una URL del archivo web sin conexión.',
 };
@@ -37,12 +39,17 @@ function schema(type) {
 
 function specs() {
   return Object.entries(fields).map(([name, params]) => ({
-    name, kind: 'backend', module: 'computer', gated: writes.has(name), replay_safe: !writes.has(name),
+    name,
+    kind: 'backend',
+    module: 'computer',
+    gated: writes.has(name),
+    replay_safe: !writes.has(name),
     description: descriptions[name] || name,
     inputSchema: {
-      type: 'object', additionalProperties: false,
+      type: 'object',
+      additionalProperties: false,
       properties: Object.fromEntries(Object.entries(params).map(([key, type]) => [key, schema(type)])),
-      required: Object.keys(params).filter(key => key !== 'verify_content'),
+      required: Object.keys(params).filter((key) => key !== 'verify_content'),
     },
   }));
 }
@@ -86,9 +93,10 @@ function environment(provider) {
     }
     if (method === 'agent_internal_dispatch') {
       if (!env?.allowed?.includes(params.name)) throw new Error('Herramienta fuera del escenario');
-      const result = env.fault === params.name
-        ? { error: 'Operación no disponible en esta prueba de fallo' }
-        : await invoke(env, params.name, params.params);
+      const result =
+        env.fault === params.name
+          ? { error: 'Operación no disponible en esta prueba de fallo' }
+          : await invoke(env, params.name, params.params);
       env.records.push({ name: params.name, result });
       return { result: JSON.stringify(result) };
     }

@@ -16,7 +16,13 @@ function normalizeRoutine(args) {
     if (!input.trigger && !input.cron && !input.at_local_time && !input.due_at && !input.spreadsheet_id)
       input.every_minutes ??= DEFAULT_ROUTINE_MIN_MINUTES;
   }
-  if (input.action === 'create' && input.due_at === undefined && Number.isInteger(input.every_minutes) && input.every_minutes > 0 && input.every_minutes <= 525600)
+  if (
+    input.action === 'create' &&
+    input.due_at === undefined &&
+    Number.isInteger(input.every_minutes) &&
+    input.every_minutes > 0 &&
+    input.every_minutes <= 525600
+  )
     input.due_at = new Date(Date.now() + input.every_minutes * 60000).toISOString();
   return input;
 }
@@ -30,9 +36,12 @@ function userWebhook(trigger, api) {
 }
 
 function conditionPrefix(condition) {
-  return 'Comprueba primero con lecturas si se cumple esta condición: ' + condition +
+  return (
+    'Comprueba primero con lecturas si se cumple esta condición: ' +
+    condition +
     '\nSi es falsa, registra task_report con status noop sin hacer cambios. Si no puedes comprobarla, solicita ayuda. ' +
-    'Solo si se cumple, realiza el encargo: ';
+    'Solo si se cumple, realiza el encargo: '
+  );
 }
 
 function setCondition(task, args, content) {

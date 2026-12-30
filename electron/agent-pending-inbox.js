@@ -9,8 +9,10 @@ const { sanitizeProviderError } = require('./agent-provider-registry');
 function pendingTask(task) {
   if (task.proactive_idea === 'pending') return false;
   if (task.status === 'to_verify') return !!task.runs?.at(-1)?.requires_action;
-  return ['blocked', 'needs_input', 'uncertain'].includes(task.status) ||
-    (task.status === 'pending' && task.paused && !!task.last_error);
+  return (
+    ['blocked', 'needs_input', 'uncertain'].includes(task.status) ||
+    (task.status === 'pending' && task.paused && !!task.last_error)
+  );
 }
 
 function canResume(task) {
@@ -20,9 +22,11 @@ function canResume(task) {
 
 function taskEntry(task) {
   return {
-    id: 'task-' + task.id, session_id: task.target_session_id || task.session_id,
+    id: 'task-' + task.id,
+    session_id: task.target_session_id || task.session_id,
     label: task.paused ? 'Rutina pausada' : task.question ? 'Pregunta de la rutina' : 'Revisar tarea',
-    detail: task.last_error || task.content, task_id: task.id,
+    detail: task.last_error || task.content,
+    task_id: task.id,
     ...(task.question && { question: task.question }),
     ...(canResume(task) && { can_resume: true }),
   };
@@ -64,7 +68,9 @@ async function readResult(state, session) {
       const hidden = session.incognito || session.incognito_periods?.some(([a, b]) => at >= a && at <= (b ?? Infinity));
       const detail = hidden ? '' : sanitizeProviderError(message.summary || '').slice(0, 400);
       return {
-        id: 'result-' + session.id + '-' + entry.id, session_id: session.id, label: 'Requiere acción',
+        id: 'result-' + session.id + '-' + entry.id,
+        session_id: session.id,
+        label: 'Requiere acción',
         detail: detail || 'Revisa el último resultado en el chat.',
       };
     }
@@ -77,20 +83,34 @@ async function sessionEntries(state, session, status) {
   const items = [];
   if (status === 'waiting_approval' || status === 'waiting_input') {
     const approvals = await pendingUserApprovals(id);
-    for (const approval of approvals) items.push({
-      id: 'approval-' + approval.id, session_id: id, label: 'Aprobación', method: approval.method,
-      detail: approval.method === 'mail_send' ? approvalCopy.mail_send
-        : approval.method === 'slack_post' ? approvalCopy.slack_post
-        : 'La acción sigue pendiente. Revisa la solicitud en el chat.',
-    });
+    for (const approval of approvals)
+      items.push({
+        id: 'approval-' + approval.id,
+        session_id: id,
+        label: 'Aprobación',
+        method: approval.method,
+        detail:
+          approval.method === 'mail_send'
+            ? approvalCopy.mail_send
+            : approval.method === 'slack_post'
+              ? approvalCopy.slack_post
+              : 'La acción sigue pendiente. Revisa la solicitud en el chat.',
+      });
   }
   if (status === 'waiting_input') {
     const { questions } = await bridge('agent_internal_artifacts', { session_id: id });
-    for (const question of questions || []) items.push({
-      id: 'question-' + question.id, session_id: id, label: 'Pregunta',
-      detail: session.incognito ? 'Abre el chat privado para responder.' :
-        question.questions.map((part) => part.prompt).join(' ').slice(0, 500),
-    });
+    for (const question of questions || [])
+      items.push({
+        id: 'question-' + question.id,
+        session_id: id,
+        label: 'Pregunta',
+        detail: session.incognito
+          ? 'Abre el chat privado para responder.'
+          : question.questions
+              .map((part) => part.prompt)
+              .join(' ')
+              .slice(0, 500),
+      });
   }
   const result = await latestResult(state, session);
   if (result) items.push(result);
@@ -99,27 +119,35 @@ async function sessionEntries(state, session, status) {
 
 async function pendingInbox(state) {
   const [all, doc, { attention = {} }] = await Promise.all([
-    sessions(), state.harness.snapshot(state.TasksDoc, ctx()), bridge('agent_internal_activity', {}),
+    sessions(),
+    state.harness.snapshot(state.TasksDoc, ctx()),
+    bridge('agent_internal_activity', {}),
   ]);
   const active = Object.values(all).filter((item) => !item.deleted);
   const items = [];
   let incomplete = false;
   await mapWithConcurrency(active, 4, async (session) => {
     try {
-      items.push(...await sessionEntries(state, session, attention[session.id]));
+      items.push(...(await sessionEntries(state, session, attention[session.id])));
     } catch {
       incomplete = true;
     }
   });
   const records = Object.values(doc?.tasks || {});
   const tasks = records.filter(pendingTask).map(taskEntry);
-  const reported = new Set(records.flatMap((task) => (task.runs ?? [])
-    .filter((run) => run.requires_action && run.message_id)
-    .map((run) => 'result-' + (task.target_session_id || task.session_id) + '-' + run.message_id)));
+  const reported = new Set(
+    records.flatMap((task) =>
+      (task.runs ?? [])
+        .filter((run) => run.requires_action && run.message_id)
+        .map((run) => 'result-' + (task.target_session_id || task.session_id) + '-' + run.message_id),
+    ),
+  );
   const visible = new Set(active.map((session) => session.id));
   const pending = [...items, ...tasks].filter((entry) => visible.has(entry.session_id) && !reported.has(entry.id));
   pending.sort((a, b) => a.session_id.localeCompare(b.session_id) || a.id.localeCompare(b.id));
-  const briefs = (doc?.proactive?.inbox || []).filter((entry) => entry.kind === 'brief' && visible.has(entry.session_id));
+  const briefs = (doc?.proactive?.inbox || []).filter(
+    (entry) => entry.kind === 'brief' && visible.has(entry.session_id),
+  );
   return { pending, incomplete, briefs };
 }
 

@@ -8,11 +8,15 @@ module.exports = async function verifyInactivity(tasks, sessionId, childId) {
   await tasks.stop();
   const now = Date.now;
   const clock = mock.method(Date, 'now', () => now() + 11 * 60000);
-  const check = taskId => wait({ kind: 'delegation', session_id: childId, timeout_s: 1 }, sessionId, { taskId });
+  const check = (taskId) => wait({ kind: 'delegation', session_id: childId, timeout_s: 1 }, sessionId, { taskId });
   try {
     const results = await Promise.all([check('stalled-a'), check('stalled-b')]);
-    assert.equal(results.filter(item => item.event === 'inactive').length, 1, 'un solo aviso en dos esperas concurrentes');
-    assert.equal(results.filter(item => item.timed_out).length, 1);
+    assert.equal(
+      results.filter((item) => item.event === 'inactive').length,
+      1,
+      'un solo aviso en dos esperas concurrentes',
+    );
+    assert.equal(results.filter((item) => item.timed_out).length, 1);
     assert.equal((await tasks.checkDelegations({ session_id: childId }, sessionId)).status, 'working');
   } finally {
     clock.mock.restore();

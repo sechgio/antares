@@ -22,7 +22,8 @@ function comparison(current: SkillVersion, previous: SkillVersion) {
   if (!delta) return `La tasa de éxito se mantuvo en ${rate(current)}.`;
   const change = `La tasa de éxito ${delta > 0 ? 'mejoró' : 'empeoró'} del ${rate(previous)} al ${rate(current)}.`;
   return delta < 0 && previous.body !== undefined
-    ? change + ` Considera volver a la versión ${previous.number}.` : change;
+    ? change + ` Considera volver a la versión ${previous.number}.`
+    : change;
 }
 
 function Stats({ version }: { version: SkillVersion }) {
@@ -60,14 +61,21 @@ export default function SkillHistory({ versions, restore }: Props) {
       <section key={number} aria-label={`Versión ${number}`} className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h4 className="font-medium">Versión {number}{version === current && ' · Actual'}</h4>
+            <h4 className="font-medium">
+              Versión {number}
+              {version === current && ' · Actual'}
+            </h4>
             <p className="text-xs text-[var(--text-muted)]">
-              {origins[version.origin]}{restored_from && ` · Restaurada desde la versión ${restored_from}`}
-              {approved_at && ' · ' + new Date(approved_at).toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short' })}
+              {origins[version.origin]}
+              {restored_from && ` · Restaurada desde la versión ${restored_from}`}
+              {approved_at &&
+                ' · ' + new Date(approved_at).toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short' })}
             </p>
           </div>
           {version.body !== undefined && version.description && (
-            <Button size="sm" variant="secondary" onClick={() => restore(version)}>Restaurar versión {number}</Button>
+            <Button size="sm" variant="secondary" onClick={() => restore(version)}>
+              Restaurar versión {number}
+            </Button>
           )}
         </div>
         <Stats version={version} />

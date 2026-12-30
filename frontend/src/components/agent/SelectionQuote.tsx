@@ -9,7 +9,12 @@ function currentSelection(root: Element) {
   const range = selection.getRangeAt(0);
   const common = range.commonAncestorContainer;
   const node = common instanceof Element ? common : common.parentElement;
-  if (!node || !root.contains(node) || !node.closest('.agent-message-answer, table, .agent-panel__table, [data-quote-preview]')) return;
+  if (
+    !node ||
+    !root.contains(node) ||
+    !node.closest('.agent-message-answer, table, .agent-panel__table, [data-quote-preview]')
+  )
+    return;
   const text = selectedExcerpt(range);
   if (!text) return;
   const rect = range.getBoundingClientRect?.() ?? node.getBoundingClientRect();
@@ -27,7 +32,9 @@ export default function SelectionQuote({ onQuoted }: { onQuoted?: () => void }) 
     if (!root || !reply) return;
     const update = () => setSelection(currentSelection(root));
     const dismiss = () => setSelection(undefined);
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss(); };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismiss();
+    };
     document.addEventListener('selectionchange', update);
     document.addEventListener('keydown', key);
     document.addEventListener('scroll', dismiss, true);
@@ -40,14 +47,25 @@ export default function SelectionQuote({ onQuoted }: { onQuoted?: () => void }) 
     };
   }, [reply]);
   if (!reply) return null;
-  return <>
-    <span hidden ref={marker} />
-    {selection && <Button size="sm" className="fixed z-menu-raised shadow-md" style={{ left: selection.left, top: selection.top }}
-      onMouseDown={event => event.preventDefault()} onClick={() => {
-        document.getSelection()?.removeAllRanges();
-        setSelection(undefined);
-        onQuoted?.();
-        reply(selection.text, selection.preview ? 'preview' : 'assistant');
-      }}><Quote size={14} /> Citar</Button>}
-  </>;
+  return (
+    <>
+      <span hidden ref={marker} />
+      {selection && (
+        <Button
+          size="sm"
+          className="fixed z-menu-raised shadow-md"
+          style={{ left: selection.left, top: selection.top }}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            document.getSelection()?.removeAllRanges();
+            setSelection(undefined);
+            onQuoted?.();
+            reply(selection.text, selection.preview ? 'preview' : 'assistant');
+          }}
+        >
+          <Quote size={14} /> Citar
+        </Button>
+      )}
+    </>
+  );
 }

@@ -29,12 +29,17 @@ function temporalQuery(input) {
     end = new Date(year, m + 1, 1).getTime();
     text = text.replace(MONTH, '');
   } else if (!latest.test(input)) return null;
-  text = text.replace(latest, '').replace(/[¿?¡!]/g, '').replace(/\b(?:qu[eé]|fue|hicimos|pas[oó]|la|el|de)(?!\p{L})/giu, ' ').trim();
+  text = text
+    .replace(latest, '')
+    .replace(/[¿?¡!]/g, '')
+    .replace(/\b(?:qu[eé]|fue|hicimos|pas[oó]|la|el|de)(?!\p{L})/giu, ' ')
+    .trim();
   return { text, start, end, latest: latest.test(input), includes: (ts) => ts >= start && ts < end };
 }
 
 const WORK_CODE = /\b(?:(?:OT|NIS)[ #:_-]*\d[\w-]*|[A-Z]{2,10}[-_]\d[\w-]*|\d{5,})\b/i;
-const RESUME = /\b(?:retom(?:a|emos)|reanuda|contin(?:[uú]a|uemos)|sig(?:ue|amos)|vuelve|volvamos|regresa|avanza|reabre|qued[oó]|dejamos|pendiente|anterior)(?!\p{L})/iu;
+const RESUME =
+  /\b(?:retom(?:a|emos)|reanuda|contin(?:[uú]a|uemos)|sig(?:ue|amos)|vuelve|volvamos|regresa|avanza|reabre|qued[oó]|dejamos|pendiente|anterior)(?!\p{L})/iu;
 const TASK = /\b(?:proyecto|trabajo|encargo|informe|obra|expediente|pedido|tarea)\s+(?:de\s+)?/i;
 
 function priorWork(input) {
@@ -46,7 +51,9 @@ function priorWork(input) {
   const quoted = rest.match(/["“«]([^"”»]{2,100})["”»]/u);
   if (quoted) return quoted[1];
   const subject = rest.split(TASK)[1];
-  const name = (subject ?? rest).match(/(?<!\p{L})\p{Lu}[\p{L}\p{N}_-]+(?:\s+(?:(?:de|del|la)\s+)?\p{Lu}[\p{L}\p{N}_-]+)*/gu);
+  const name = (subject ?? rest).match(
+    /(?<!\p{L})\p{Lu}[\p{L}\p{N}_-]+(?:\s+(?:(?:de|del|la)\s+)?\p{Lu}[\p{L}\p{N}_-]+)*/gu,
+  );
   const proper = name?.find((part) => !/^(?:El|La|En|Con|Por|Qué|Cómo|Puedes)$/.test(part));
   if (proper) return proper;
   const title = subject?.split(/[,;.!?]|\s+(?:y|para|que|con)\s+/i)[0].trim();

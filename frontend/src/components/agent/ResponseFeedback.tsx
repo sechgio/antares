@@ -1,17 +1,31 @@
 import { createContext, useContext, useState } from 'react';
 import { agentApi, type AgentProfile, type AgentMessage, type AgentSession } from '../../api/agentApi';
 import Button from '../ui/Button';
-import { mergePreferences, preferences, preferenceRequest, preferenceText, type Preferences } from './responsePreferences';
+import {
+  mergePreferences,
+  preferences,
+  preferenceRequest,
+  preferenceText,
+  type Preferences,
+} from './responsePreferences';
 import ResponseControls from './ResponseControls';
 
 export const ResponseContext = createContext<{
-  sessionId: string; agent?: AgentProfile | null; personal?: AgentProfile; saved: (profile: AgentProfile) => void;
+  sessionId: string;
+  agent?: AgentProfile | null;
+  personal?: AgentProfile;
+  saved: (profile: AgentProfile) => void;
 } | null>(null);
 
-export function responseScope(session: AgentSession | null, loaded: string, agent: AgentProfile | null, profiles: AgentProfile[],
-  saved?: (profile: AgentProfile) => void) {
+export function responseScope(
+  session: AgentSession | null,
+  loaded: string,
+  agent: AgentProfile | null,
+  profiles: AgentProfile[],
+  saved?: (profile: AgentProfile) => void,
+) {
   if (!saved || !session || excludeFromCases(session, loaded)) return null;
-  return { sessionId: session.id, agent, personal: profiles.find(item => item.id === 'antares-personal'), saved };
+  return { sessionId: session.id, agent, personal: profiles.find((item) => item.id === 'antares-personal'), saved };
 }
 
 export function LatestPreference({ messages, active = true }: { messages: AgentMessage[]; active?: boolean }) {
@@ -43,11 +57,19 @@ function PreferenceOffer({ suggestion, close }: { suggestion: Preferences; close
   async function save(id: string, field: 'user' | 'soul') {
     setBusy(true);
     try {
-      const profile = (await agentApi.agentProfilesList()).profiles.find(item => item.id === id);
+      const profile = (await agentApi.agentProfilesList()).profiles.find((item) => item.id === id);
       if (!profile) throw new Error('Perfil no disponible');
       const { name, instructions, description, starter, tools } = profile;
       const value = mergePreferences(profile[field], patch);
-      const result = await agentApi.agentProfileSave({ id, name, instructions, description, starter, tools, [field]: value });
+      const result = await agentApi.agentProfileSave({
+        id,
+        name,
+        instructions,
+        description,
+        starter,
+        tools,
+        [field]: value,
+      });
       if (result.profile[field] !== value.trim()) throw new Error('No se pudo confirmar el cambio');
       context?.saved(result.profile);
       setStatus('Preferencia guardada');
@@ -57,19 +79,42 @@ function PreferenceOffer({ suggestion, close }: { suggestion: Preferences; close
       setBusy(false);
     }
   }
-  return <div className="space-y-2 text-sm">
-    {status ? <p role="status">{status}</p> : <>
-      <p>¿Quieres guardar esta preferencia para futuras respuestas?</p>
-      {manual ? <ResponseControls value={custom} change={customize} /> : <p className="whitespace-pre-line">{label}</p>}
-      <div className="flex flex-wrap gap-2">
-        {context.personal && <Button size="sm" disabled={busy || !label}
-          onClick={() => void save('antares-personal', 'user')}>Guardar para mí</Button>}
-        {context.agent && <Button size="sm" variant="secondary" disabled={busy || !label}
-          onClick={() => void save(context.agent!.id, 'soul')}>Guardar para este agente</Button>}
-      </div>
-    </>}
-    <Button size="sm" variant="ghost" disabled={busy} onClick={close}>{status ? 'Cerrar' : 'Ahora no'}</Button>
-  </div>;
+  return (
+    <div className="space-y-2 text-sm">
+      {status ? (
+        <p role="status">{status}</p>
+      ) : (
+        <>
+          <p>¿Quieres guardar esta preferencia para futuras respuestas?</p>
+          {manual ? (
+            <ResponseControls value={custom} change={customize} />
+          ) : (
+            <p className="whitespace-pre-line">{label}</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {context.personal && (
+              <Button size="sm" disabled={busy || !label} onClick={() => void save('antares-personal', 'user')}>
+                Guardar para mí
+              </Button>
+            )}
+            {context.agent && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy || !label}
+                onClick={() => void save(context.agent!.id, 'soul')}
+              >
+                Guardar para este agente
+              </Button>
+            )}
+          </div>
+        </>
+      )}
+      <Button size="sm" variant="ghost" disabled={busy} onClick={close}>
+        {status ? 'Cerrar' : 'Ahora no'}
+      </Button>
+    </div>
+  );
 }
 
 export function PreferenceSuggestion({ text }: { text: string }) {
@@ -77,14 +122,16 @@ export function PreferenceSuggestion({ text }: { text: string }) {
   const context = useContext(ResponseContext);
   const suggestion = preferenceRequest(text);
   if (!context || !suggestion || hidden) return null;
-  const alreadySaved = [context.personal?.user, context.agent?.soul].some(value => {
+  const alreadySaved = [context.personal?.user, context.agent?.soul].some((value) => {
     const current = preferences(value);
     return Object.entries(suggestion).every(([key, choice]) => current[key as keyof Preferences] === choice);
   });
   if (alreadySaved) return null;
-  return <div className="rounded-xl border border-[var(--border-subtle)] p-3">
-    <PreferenceOffer suggestion={suggestion} close={() => hide(true)} />
-  </div>;
+  return (
+    <div className="rounded-xl border border-[var(--border-subtle)] p-3">
+      <PreferenceOffer suggestion={suggestion} close={() => hide(true)} />
+    </div>
+  );
 }
 
 export function ResponseFeedback({ messageId, close }: { messageId: number; close: () => void }) {
@@ -110,18 +157,36 @@ export function ResponseFeedback({ messageId, close }: { messageId: number; clos
       setError(true);
     }
   };
-  return <div role="group" aria-label="Valorar respuesta" className="mt-2 space-y-2 rounded-xl border border-[var(--border-subtle)] p-3 text-sm">
-    {selected < 0 ? <>
-      <p>La valoración se guarda solo en este equipo. No se envía al proveedor.</p>
-      <div className="flex flex-wrap gap-1">
-        {reasons.map((reason, i) => <Button key={reason} size="sm" variant="secondary" onClick={() => rate(i)}>{reason}</Button>)}
-        <Button size="sm" variant="ghost" onClick={close}>Cancelar</Button>
-      </div>
-    </> : <>
-      <p role="status">Valoración guardada en este equipo · {reasons[selected]}</p>
-      <PreferenceOffer suggestion={recommendations[selected]} close={close} />
-      <Button size="sm" variant="ghost" onClick={() => rate(-1)}>Quitar valoración</Button>
-    </>}
-    {error && <p role="alert">No se pudo guardar la valoración local.</p>}
-  </div>;
+  return (
+    <div
+      role="group"
+      aria-label="Valorar respuesta"
+      className="mt-2 space-y-2 rounded-xl border border-[var(--border-subtle)] p-3 text-sm"
+    >
+      {selected < 0 ? (
+        <>
+          <p>La valoración se guarda solo en este equipo. No se envía al proveedor.</p>
+          <div className="flex flex-wrap gap-1">
+            {reasons.map((reason, i) => (
+              <Button key={reason} size="sm" variant="secondary" onClick={() => rate(i)}>
+                {reason}
+              </Button>
+            ))}
+            <Button size="sm" variant="ghost" onClick={close}>
+              Cancelar
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p role="status">Valoración guardada en este equipo · {reasons[selected]}</p>
+          <PreferenceOffer suggestion={recommendations[selected]} close={close} />
+          <Button size="sm" variant="ghost" onClick={() => rate(-1)}>
+            Quitar valoración
+          </Button>
+        </>
+      )}
+      {error && <p role="alert">No se pudo guardar la valoración local.</p>}
+    </div>
+  );
 }

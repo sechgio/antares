@@ -4,7 +4,7 @@ const path = require('node:path');
 const { validation, bridge } = require('./agent-shared');
 
 function checkedIds(ids, pattern, max) {
-  if (!Array.isArray(ids) || ids.length > max || ids.some(id => typeof id !== 'string' || !pattern.test(id))) {
+  if (!Array.isArray(ids) || ids.length > max || ids.some((id) => typeof id !== 'string' || !pattern.test(id))) {
     throw validation('Revisa las skills y carpetas elegidas para este agente');
   }
   return [...new Set(ids)];
@@ -12,8 +12,8 @@ function checkedIds(ids, pattern, max) {
 
 function folders(ids, current, takeAttachments) {
   if (ids === undefined) return current?.map(({ id, path }) => ({ id, path }));
-  return checkedIds(ids, /^[a-f0-9]{18}$/, 20).map(id => {
-    const saved = current?.find(item => item.id === id);
+  return checkedIds(ids, /^[a-f0-9]{18}$/, 20).map((id) => {
+    const saved = current?.find((item) => item.id === id);
     if (saved) return { id, path: saved.path };
     const [item] = takeAttachments([id]);
     if (!item?.picked || item.kind !== 'folder' || !path.isAbsolute(item.path)) {
@@ -37,7 +37,8 @@ function routineDraft(raw) {
   const { cron, every_minutes: interval, event } = raw;
   const item = { content: portableField(raw.content, 4000) };
   if (raw.condition !== undefined) item.condition = portableField(raw.condition, 2000);
-  if ([cron, interval, event].filter(value => value !== undefined).length !== 1) throw validation('Elige un único disparador');
+  if ([cron, interval, event].filter((value) => value !== undefined).length !== 1)
+    throw validation('Elige un único disparador');
   if (Number.isInteger(interval) && interval > 0 && interval <= 525600) return { ...item, every_minutes: interval };
   if (typeof cron === 'string' && /^[\d*, /-]{1,100}$/.test(cron)) return { ...item, cron };
   if (typeof event === 'string' && /^[a-z_]{1,50}$/.test(event)) return { ...item, event };
@@ -46,8 +47,12 @@ function routineDraft(raw) {
 
 function flowDrafts(params, current) {
   if (params.flow_routines === undefined) return current?.flow_routines;
-  if (!Array.isArray(params.flow_routines) || params.flow_routines.length > 100 ||
-      JSON.stringify(params.flow_routines).length > 65536) throw validation('Revisa las rutinas del flujo');
+  if (
+    !Array.isArray(params.flow_routines) ||
+    params.flow_routines.length > 100 ||
+    JSON.stringify(params.flow_routines).length > 65536
+  )
+    throw validation('Revisa las rutinas del flujo');
   return params.flow_routines.map(routineDraft);
 }
 
@@ -74,11 +79,13 @@ function assertSkill(profile, id) {
 
 async function createSessionWithFolders(sessionId, profile, commit) {
   if (!profile?.folders?.length) return commit();
-  const folders = profile.folders.map(item => item.path);
+  const folders = profile.folders.map((item) => item.path);
   try {
     const result = await bridge('agent_internal_grants_add', { session_id: sessionId, paths: [], folders });
     if (result.rejected?.length || result.granted?.length !== folders.length) {
-      throw validation('Revisa las carpetas del agente. ' + (result.rejected?.[0]?.reason || 'No se pudo conceder acceso.'));
+      throw validation(
+        'Revisa las carpetas del agente. ' + (result.rejected?.[0]?.reason || 'No se pudo conceder acceso.'),
+      );
     }
     await commit();
   } catch (error) {

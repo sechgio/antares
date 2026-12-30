@@ -1,8 +1,14 @@
 import type { AgentApprovalSource, AgentChannel } from './agentApi';
 
 export type AgentTaskStatus =
-  'pending' | 'delivering' | 'delivered' | 'cancelled' | 'uncertain' |
-  'needs_input' | 'blocked' | 'to_verify';
+  | 'pending'
+  | 'delivering'
+  | 'delivered'
+  | 'cancelled'
+  | 'uncertain'
+  | 'needs_input'
+  | 'blocked'
+  | 'to_verify';
 
 export interface AgentTaskEvent {
   at: number;
@@ -47,7 +53,10 @@ export type AgentExternalTrigger =
   | { type: 'drive_file_added'; provider: TriggerProvider; folder_id: string }
   | { type: 'webhook'; path: string };
 
-export type AgentTaskResultTrigger = { type: 'task_completed' | 'task_result_new' | 'task_result_verified'; task_id: string };
+export type AgentTaskResultTrigger = {
+  type: 'task_completed' | 'task_result_new' | 'task_result_verified';
+  task_id: string;
+};
 
 type AgentTaskTrigger =
   | { type: 'file_changed'; path: string; pattern?: string }
@@ -79,7 +88,13 @@ export interface AgentTask {
   origin_task_id?: string;
   trigger?: AgentTaskTrigger;
   target_session_id?: string;
-  procedure_trial?: { id: string; version: number; title: string; field_report?: { folder: string }; routine_sample?: true };
+  procedure_trial?: {
+    id: string;
+    version: number;
+    title: string;
+    field_report?: { folder: string };
+    routine_sample?: true;
+  };
   field_report?: { folder: string; version: number };
   trial_id?: string;
   runs?: AgentTaskRun[];
@@ -111,8 +126,12 @@ export interface AgentDocumentArtifact {
   files: { name: string; sha256: string; pages: number; mime: string; size: number }[];
 }
 
-export interface AgentImageArtifact extends Omit<AgentDocumentArtifact, 'kind' | 'files' | 'template_id' | 'template_revision'> {
-  kind: 'image'; family: 'image';
+export interface AgentImageArtifact extends Omit<
+  AgentDocumentArtifact,
+  'kind' | 'files' | 'template_id' | 'template_revision'
+> {
+  kind: 'image';
+  family: 'image';
   files: (Omit<AgentDocumentArtifact['files'][number], 'pages'> & { title: string; width: number; height: number })[];
 }
 export interface AgentPageArtifact extends Omit<AgentDocumentArtifact, 'kind' | 'files'> {

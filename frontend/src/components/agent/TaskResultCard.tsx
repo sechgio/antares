@@ -9,7 +9,12 @@ import { GENERIC_VERIFICATION_SUMMARY } from './taskResultSummary';
 const results = {
   exito: { label: 'Éxito', Icon: CheckCircle2, tone: 'text-[var(--accent-green)]', check: 'Comprobación completada' },
   fallo: { label: 'Fallo', Icon: XCircle, tone: 'text-[var(--accent-red)]', check: 'La tarea no terminó' },
-  requiere_accion: { label: 'Requiere acción', Icon: CircleAlert, tone: 'text-[var(--accent-yellow)]', check: 'Pendiente de confirmar' },
+  requiere_accion: {
+    label: 'Requiere acción',
+    Icon: CircleAlert,
+    tone: 'text-[var(--accent-yellow)]',
+    check: 'Pendiente de confirmar',
+  },
 };
 
 type Output = { name: string; path?: string };
@@ -31,8 +36,9 @@ function outputs(call: AgentToolCall): Output[] {
   if (Array.isArray(data.artifact?.files)) {
     for (const file of data.artifact.files) candidates.push(file?.path);
   }
-  return candidates.filter((path): path is string => typeof path === 'string' && /^(?:[a-z]:[\\/]|\/)/i.test(path))
-    .map(path => ({ name: path.split(/[\\/]/).pop() || path, path }));
+  return candidates
+    .filter((path): path is string => typeof path === 'string' && /^(?:[a-z]:[\\/]|\/)/i.test(path))
+    .map((path) => ({ name: path.split(/[\\/]/).pop() || path, path }));
 }
 
 function turnFiles(message: AgentMessage, messages: AgentMessage[], artifacts?: AgentArtifact[]) {
@@ -44,7 +50,7 @@ function turnFiles(message: AgentMessage, messages: AgentMessage[], artifacts?: 
     if (part === message) break;
     if (part.outcome) files.clear();
   }
-  const names = new Set([...files.values()].map(file => file.name));
+  const names = new Set([...files.values()].map((file) => file.name));
   for (const artifact of artifacts ?? []) {
     for (const file of artifact.files) {
       if (!names.has(file.name)) files.set(artifact.id + file.name, { name: file.name });
@@ -56,10 +62,17 @@ function turnFiles(message: AgentMessage, messages: AgentMessage[], artifacts?: 
 function nextStep(outcome: NonNullable<AgentMessage['outcome']>, files: number) {
   if (outcome === 'fallo') return 'Revisa el error y corrige la causa antes de reintentar.';
   if (outcome === 'requiere_accion') return 'Resuelve lo pendiente y pide que se compruebe el resultado.';
-  return files ? 'Abre el entregable para revisarlo antes de compartirlo.' : 'Puedes pedir más detalle o una versión en otro formato.';
+  return files
+    ? 'Abre el entregable para revisarlo antes de compartirlo.'
+    : 'Puedes pedir más detalle o una versión en otro formato.';
 }
 
-export default function TaskResultCard({ message, messages, artifacts, privateChat }: {
+export default function TaskResultCard({
+  message,
+  messages,
+  artifacts,
+  privateChat,
+}: {
   privateChat?: boolean;
   message: AgentMessage;
   messages: AgentMessage[];
@@ -71,24 +84,45 @@ export default function TaskResultCard({ message, messages, artifacts, privateCh
   const { label, Icon, tone, check } = results[message.outcome];
   const files = turnFiles(message, messages, artifacts);
   return (
-    <section aria-label="Resultado de la tarea" className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-sm text-[var(--text-secondary)]">
+    <section
+      aria-label="Resultado de la tarea"
+      className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-sm text-[var(--text-secondary)]"
+    >
       <div className="flex items-center gap-2">
         <Icon size={16} className={tone} aria-hidden="true" />
         <strong className="text-base text-[var(--text-primary)]">{label}</strong>
       </div>
-      {message.summary && !message.content.includes(message.summary) && <p className="break-words">{message.summary}</p>}
+      {message.summary && !message.content.includes(message.summary) && (
+        <p className="break-words">{message.summary}</p>
+      )}
       <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1.5">
         <dt className="text-[var(--text-muted)]">Archivos</dt>
         <dd className="flex min-w-0 flex-wrap gap-1">
           {!files.size && 'Sin archivos registrados'}
-          {[...files].map(([key, { name, path }]) => path && preview ? (
-            <Button key={key} size="sm" variant="secondary" className="max-w-full gap-1" onClick={() => preview(path)} title={path}>
-              <FileText size={13} /><span className="truncate">{name}</span>
-            </Button>
-          ) : <span key={key} className="break-all">{name}</span>)}
+          {[...files].map(([key, { name, path }]) =>
+            path && preview ? (
+              <Button
+                key={key}
+                size="sm"
+                variant="secondary"
+                className="max-w-full gap-1"
+                onClick={() => preview(path)}
+                title={path}
+              >
+                <FileText size={13} />
+                <span className="truncate">{name}</span>
+              </Button>
+            ) : (
+              <span key={key} className="break-all">
+                {name}
+              </span>
+            ),
+          )}
         </dd>
-        <dt className="text-[var(--text-muted)]">Verificación</dt><dd>{check}</dd>
-        <dt className="text-[var(--text-muted)]">Siguiente paso</dt><dd>{nextStep(message.outcome, files.size)}</dd>
+        <dt className="text-[var(--text-muted)]">Verificación</dt>
+        <dd>{check}</dd>
+        <dt className="text-[var(--text-muted)]">Siguiente paso</dt>
+        <dd>{nextStep(message.outcome, files.size)}</dd>
       </dl>
       {!privateChat && message.outcome !== 'exito' && <RecordFailure message={message} messages={messages} />}
     </section>

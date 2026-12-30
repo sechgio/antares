@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Bell, ChevronRight, CircleAlert, CircleCheck, Clock3, MessageSquare, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Bell,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  Clock3,
+  MessageSquare,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { agentApi, type AgentDecisionTarget, type AgentPendingItem, type AgentSession } from '../../api/agentApi';
 import { onNotify } from '../../api/core';
 import { errorMessage } from '../../utils/errors';
@@ -38,7 +50,11 @@ function usePending() {
       clearTimeout(timer);
       timer = setTimeout(refresh, 400);
     });
-    return () => { revision.current++; clearTimeout(timer); unsubscribe(); };
+    return () => {
+      revision.current++;
+      clearTimeout(timer);
+      unsubscribe();
+    };
   }, [refresh]);
   return { inbox, error, refresh, setError };
 }
@@ -46,7 +62,13 @@ function usePending() {
 const press = 'motion-safe:enabled:active:scale-[0.97]';
 const iconButton = `size-8 ${press}`;
 
-function PendingRow({ item, title, busy, open, act }: {
+function PendingRow({
+  item,
+  title,
+  busy,
+  open,
+  act,
+}: {
   item: AgentPendingItem;
   title?: string;
   busy: boolean;
@@ -64,23 +86,51 @@ function PendingRow({ item, title, busy, open, act }: {
         <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
           <div className="flex items-baseline gap-2">
             <h3 className="text-base font-medium">{label}</h3>
-            {title && <span title={title} className="max-w-[50%] truncate text-sm text-[var(--text-muted)]">
-              <span aria-hidden="true" className="mr-2">·</span>{title}
-            </span>}
+            {title && (
+              <span title={title} className="max-w-[50%] truncate text-sm text-[var(--text-muted)]">
+                <span aria-hidden="true" className="mr-2">
+                  ·
+                </span>
+                {title}
+              </span>
+            )}
           </div>
           {method && <p className="text-sm font-medium">{methodLabel(method)}</p>}
-          {detail && detail !== method && <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{detail}</p>}
+          {detail && detail !== method && (
+            <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{detail}</p>
+          )}
         </div>
         {item.session_id && (
-          <Button variant="secondary" size="sm" className={`justify-self-start self-center whitespace-nowrap ${press}`} onClick={open}>
+          <Button
+            variant="secondary"
+            size="sm"
+            className={`justify-self-start self-center whitespace-nowrap ${press}`}
+            onClick={open}
+          >
             Abrir chat <ArrowUpRight size={14} aria-hidden="true" />
           </Button>
         )}
-        {task_id && question && <div className="col-span-full min-w-0">
-          <TaskReplyBox inline question={question} busy={busy} onSubmit={(text) => void act(() => agentApi.agentTasksRespond(task_id, text))} />
-        </div>}
-        {task_id && can_resume && <Button variant="secondary" size="sm" disabled={busy} className={`col-span-full justify-self-start ${press}`}
-          onClick={() => void act(() => agentApi.agentTasksPause(task_id, false))}>Reanudar rutina</Button>}
+        {task_id && question && (
+          <div className="col-span-full min-w-0">
+            <TaskReplyBox
+              inline
+              question={question}
+              busy={busy}
+              onSubmit={(text) => void act(() => agentApi.agentTasksRespond(task_id, text))}
+            />
+          </div>
+        )}
+        {task_id && can_resume && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            className={`col-span-full justify-self-start ${press}`}
+            onClick={() => void act(() => agentApi.agentTasksPause(task_id, false))}
+          >
+            Reanudar rutina
+          </Button>
+        )}
       </div>
     </li>
   );
@@ -90,7 +140,11 @@ function PendingDialog({ sessions, onOpen, onTasks, close }: Props & { close: ()
   const { inbox, error, refresh, setError } = usePending();
   const [busy, setBusy] = useState(false);
   const rows: AgentPendingItem[] = (inbox?.needs_you ?? []).map((item) => ({
-    id: item.id, label: item.title, session_id: item.session_id ?? '', detail: item.ask, target: item.target,
+    id: item.id,
+    label: item.title,
+    session_id: item.session_id ?? '',
+    detail: item.ask,
+    target: item.target,
   }));
   rows.push(...(inbox?.pending ?? []));
   const briefs = inbox?.briefs?.slice().sort((a, b) => b.at - a.at) ?? [];
@@ -110,27 +164,79 @@ function PendingDialog({ sessions, onOpen, onTasks, close }: Props & { close: ()
   return (
     <DialogSurface portal labelledBy="pending-title" onClose={close} className="flex max-w-xl flex-col shadow-md">
       <header className="flex shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] py-3 pl-5 pr-3">
-        <h2 id="pending-title" className="text-md font-semibold tracking-tight">Pendiente de ti</h2>
-        {rows.length > 0 && <span aria-hidden="true" className="ml-1 rounded-md bg-[var(--bg-elevated)] px-1.5 text-xs font-medium tabular-nums text-[var(--text-secondary)]">{rows.length}</span>}
-        <Button size="none" variant="ghost" className={`ml-auto ${iconButton}`} aria-label="Actualizar pendientes" title="Actualizar pendientes" disabled={busy} onClick={() => void refresh()}>
+        <h2 id="pending-title" className="text-md font-semibold tracking-tight">
+          Pendiente de ti
+        </h2>
+        {rows.length > 0 && (
+          <span
+            aria-hidden="true"
+            className="ml-1 rounded-md bg-[var(--bg-elevated)] px-1.5 text-xs font-medium tabular-nums text-[var(--text-secondary)]"
+          >
+            {rows.length}
+          </span>
+        )}
+        <Button
+          size="none"
+          variant="ghost"
+          className={`ml-auto ${iconButton}`}
+          aria-label="Actualizar pendientes"
+          title="Actualizar pendientes"
+          disabled={busy}
+          onClick={() => void refresh()}
+        >
           <RefreshCw size={15} aria-hidden="true" />
         </Button>
-        <Button size="none" variant="ghost" className={iconButton} aria-label="Cerrar pendientes" title="Cerrar" onClick={close}><X size={17} aria-hidden="true" /></Button>
+        <Button
+          size="none"
+          variant="ghost"
+          className={iconButton}
+          aria-label="Cerrar pendientes"
+          title="Cerrar"
+          onClick={close}
+        >
+          <X size={17} aria-hidden="true" />
+        </Button>
       </header>
       <div className="custom-scrollbar min-h-0 max-h-[60dvh] overflow-y-auto overscroll-contain px-5">
-        {error && <p role="alert" className="sticky top-0 z-10 flex items-start gap-2 bg-[var(--bg-base)] py-3 text-sm text-[var(--accent-red)] [overflow-wrap:anywhere]">
-          <CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{error}
-        </p>}
-        {!error && !rows.length && <p role="status" className="flex flex-col items-center gap-3 py-9 text-center text-base text-[var(--text-secondary)]">
-          {inbox ? <CircleCheck size={24} className="text-[var(--accent-green)]" aria-hidden="true" />
-            : <RefreshCw size={24} className="motion-safe:animate-spin" aria-hidden="true" />}
-          {inbox ? 'No hay decisiones pendientes.' : 'Consultando chats y rutinas…'}
-        </p>}
+        {error && (
+          <p
+            role="alert"
+            className="sticky top-0 z-10 flex items-start gap-2 bg-[var(--bg-base)] py-3 text-sm text-[var(--accent-red)] [overflow-wrap:anywhere]"
+          >
+            <CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            {error}
+          </p>
+        )}
+        {!error && !rows.length && (
+          <p
+            role="status"
+            className="flex flex-col items-center gap-3 py-9 text-center text-base text-[var(--text-secondary)]"
+          >
+            {inbox ? (
+              <CircleCheck size={24} className="text-[var(--accent-green)]" aria-hidden="true" />
+            ) : (
+              <RefreshCw size={24} className="motion-safe:animate-spin" aria-hidden="true" />
+            )}
+            {inbox ? 'No hay decisiones pendientes.' : 'Consultando chats y rutinas…'}
+          </p>
+        )}
         {rows.length > 0 && (
-          <ul aria-label={rows.length === 1 ? '1 pendiente' : `${rows.length} pendientes`} className="divide-y divide-[var(--border-subtle)]">
+          <ul
+            aria-label={rows.length === 1 ? '1 pendiente' : `${rows.length} pendientes`}
+            className="divide-y divide-[var(--border-subtle)]"
+          >
             {rows.map((item) => (
-              <PendingRow key={item.id} item={item} title={sessions.find((session) => session.id === item.session_id)?.title}
-                busy={busy} act={act} open={() => { close(); onOpen(item.session_id, item.target); }} />
+              <PendingRow
+                key={item.id}
+                item={item}
+                title={sessions.find((session) => session.id === item.session_id)?.title}
+                busy={busy}
+                act={act}
+                open={() => {
+                  close();
+                  onOpen(item.session_id, item.target);
+                }}
+              />
             ))}
           </ul>
         )}
@@ -152,7 +258,15 @@ function PendingDialog({ sessions, onOpen, onTasks, close }: Props & { close: ()
         )}
       </div>
       <footer className="flex shrink-0 justify-end border-t border-[var(--border-subtle)] p-2">
-        <Button variant="ghost" size="sm" className={press} onClick={() => { close(); onTasks(); }}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={press}
+          onClick={() => {
+            close();
+            onTasks();
+          }}
+        >
           Ver todas las tareas <ArrowRight size={14} aria-hidden="true" />
         </Button>
       </footer>

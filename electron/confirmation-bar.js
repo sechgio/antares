@@ -7,27 +7,33 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => e
 
 function skillInstructions(body) {
   let fence;
-  return escapeHtml(body).split(/\r?\n/).map(line => {
-    const marker = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
-    if (marker && !fence) fence = marker;
-    else if (fence && marker?.startsWith(fence) && line.trim() === marker) fence = undefined;
-    return fence ? line : line.replace(/^#{1,6}\s+(.+)$/, '<strong>$1</strong>');
-  }).join('\n');
+  return escapeHtml(body)
+    .split(/\r?\n/)
+    .map((line) => {
+      const marker = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
+      if (marker && !fence) fence = marker;
+      else if (fence && marker?.startsWith(fence) && line.trim() === marker) fence = undefined;
+      return fence ? line : line.replace(/^#{1,6}\s+(.+)$/, '<strong>$1</strong>');
+    })
+    .join('\n');
 }
 
 function skillContents(review) {
-  const files = (review.files ?? []).map(file => {
-    const lines = file.preview && file.preview.split('\n').map(line => {
-      const kind = line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
-      return `<span class="${kind}">${escapeHtml(line)}</span>`;
-    });
-    return `<h2>${escapeHtml(file.path)}</h2>${lines
-      ? `<pre>${lines.join('\n')}</pre>` : '<p>Cambio en un archivo que no es texto legible.</p>'}
+  const files = (review.files ?? []).map((file) => {
+    const lines =
+      file.preview &&
+      file.preview.split('\n').map((line) => {
+        const kind = line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
+        return `<span class="${kind}">${escapeHtml(line)}</span>`;
+      });
+    return `<h2>${escapeHtml(file.path)}</h2>${
+      lines ? `<pre>${lines.join('\n')}</pre>` : '<p>Cambio en un archivo que no es texto legible.</p>'
+    }
       ${file.truncated ? '<p class="warning">Diff truncado. Revisa el archivo completo antes de aprobar.</p>' : ''}`;
   });
   return `<div class="content" role="region" aria-label="Contenido de la habilidad" tabindex="0" autofocus>
     ${review.location ? `<p class="location">${escapeHtml(review.location)}</p>` : ''}
-    ${(review.warnings ?? []).map(warning => `<p class="warning">${escapeHtml(warning)}</p>`).join('')}
+    ${(review.warnings ?? []).map((warning) => `<p class="warning">${escapeHtml(warning)}</p>`).join('')}
     ${review.body ? `<pre class="instructions">${skillInstructions(review.body)}</pre>` : ''}
     ${files.join('') || '<p>No hay diff textual disponible para esta revisión.</p>'}
   </div>`;
@@ -100,8 +106,13 @@ async function confirmInApp(win, options) {
   const { WebContentsView } = require('electron');
   const view = new WebContentsView({
     webPreferences: {
-      partition: 'antares-confirmation', sandbox: true, contextIsolation: true,
-      nodeIntegration: false, javascript: false, devTools: false, webviewTag: false,
+      partition: 'antares-confirmation',
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      javascript: false,
+      devTools: false,
+      webviewTag: false,
     },
   });
   active.add(win);
@@ -156,7 +167,8 @@ async function confirmInApp(win, options) {
     ]);
     await contents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page(options, dark)));
     if (done) return await result.promise;
-    if (!centered) css = await host.insertCSS(`
+    if (!centered)
+      css = await host.insertCSS(`
       [data-app-shell] { height: calc(100dvh - min(25dvh, 168px)) !important }
       .app-dialog-overlay { bottom: min(25dvh, 168px) !important }
     `);

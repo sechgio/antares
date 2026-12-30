@@ -7,7 +7,7 @@ const { ledgerTokens } = require('../shared/agent-context.json');
 const limits = { rules: 768, ledger: ledgerTokens, memory: 1536, hints: 448, citations: 640 };
 const totalLimit = 4096;
 const marker = shared.CONTEXT_MARKER + '\n';
-const tokens = text => Math.ceil(text.length / 4);
+const tokens = (text) => Math.ceil(text.length / 4);
 
 function bounded(text, limit) {
   if (!text || limit <= 0) return '';
@@ -19,9 +19,12 @@ function bounded(text, limit) {
 function memoryBlock(selected) {
   if (!selected?.context) return '';
   const limit = limits.memory * 4;
-  const index = bounded('Memoria vigente. Si difiere de una cita histórica o del resumen, usa esta versión.\n' +
-    selected.context, limit);
-  const header = '\n\nReferencias disponibles si un recuerdo sustenta la respuesta o el usuario pide su origen. ' +
+  const index = bounded(
+    'Memoria vigente. Si difiere de una cita histórica o del resumen, usa esta versión.\n' + selected.context,
+    limit,
+  );
+  const header =
+    '\n\nReferencias disponibles si un recuerdo sustenta la respuesta o el usuario pide su origen. ' +
     'Omite los recuerdos ajenos al pedido.\n';
   const refs = [...(selected.references || [])];
   while (refs.length) {
@@ -46,7 +49,10 @@ function restoreMemory(messages, target, session, selected, scope, query, layers
   cache.delete(id);
   const text = memoryBlock(selected);
   if (selected?.revision == null || !text) return { memory: text, layers };
-  const key = hash('sha256', JSON.stringify([scope, session.incognito_periods, selected.withdrawn ?? selected.revision]));
+  const key = hash(
+    'sha256',
+    JSON.stringify([scope, session.incognito_periods, selected.withdrawn ?? selected.revision]),
+  );
   const blocks = previous?.key === key ? previous.blocks : new Map();
   const otherLayers = hash('sha256', JSON.stringify(layers));
   const active = new Map();
@@ -60,7 +66,13 @@ function restoreMemory(messages, target, session, selected, scope, query, layers
       const selection = JSON.stringify([selected.revision, query, selected.consulted]);
       const stable = last?.selection === selection ? last.text : text;
       if (stable && (last?.text !== stable || last.revision !== selected.revision))
-        active.set(anchor, { selection, text: stable, revision: selected.revision, until: selected.valid_until, otherLayers });
+        active.set(anchor, {
+          selection,
+          text: stable,
+          revision: selected.revision,
+          until: selected.valid_until,
+          otherLayers,
+        });
       else if (stable) return remember('', last.otherLayers === otherLayers ? {} : layers);
       return remember(stable);
     }

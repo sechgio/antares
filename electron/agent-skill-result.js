@@ -45,8 +45,11 @@ function observeSkill(turn, page) {
     return;
   }
   pages.delete(page.id);
-  const criteria = text.replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, '')
-    .split(/^##[ \t]+C[oó]mo verificar el resultado[ \t]*\r?$/gim)[1]?.split(/^##?\s/m)[0].trim();
+  const criteria = text
+    .replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, '')
+    .split(/^##[ \t]+C[oó]mo verificar el resultado[ \t]*\r?$/gim)[1]
+    ?.split(/^##?\s/m)[0]
+    .trim();
   if (criteria) (turn.skillCriteria ??= new Map()).set(page.id, criteria);
   else turn.skillCriteria?.delete(page.id);
   const format = declaration(text);
@@ -136,14 +139,20 @@ function checkSkill(turn, text, exhausted, marker) {
 }
 
 function assessCriterion(line, text, files) {
-  const criterion = line.replace(/^\s*(?:(?:[-*+]\s+|\d+[.)]\s+)(?:\[[ x]\]\s+)?)?(?:(?:verifica|comprueba|confirma)(?: que)?\s+)?/i, '')
-    .replace(/^(?:(?:la )?respuesta|el resultado) (?:es |sea |tiene |debe ser )?/i, '').trim();
+  const criterion = line
+    .replace(/^\s*(?:(?:[-*+]\s+|\d+[.)]\s+)(?:\[[ x]\]\s+)?)?(?:(?:verifica|comprueba|confirma)(?: que)?\s+)?/i, '')
+    .replace(/^(?:(?:la )?respuesta|el resultado) (?:es |sea |tiene |debe ser )?/i, '')
+    .trim();
   const format = declaration('## Resultado\n' + criterion);
-  const simple = /^(?:(?:devuelve|entrega|genera)\s+)?(?:una?\s+)?(?:lista?|table|tabla|json|secciones|sections)(?: de \d+(?: elementos)?)?\.?$/i;
-  if (format && (format.labels.length || simple.test(criterion))) return conforms(format, text) ? 'cumple' : 'no cumple';
-  const required = /^(?:debe )?(?:inclu(?:ye|ir|ya)|cont(?:iene|ener|enga)|must include)\s+["«“]([^"»”]+)["»”]\.?$/i.exec(criterion);
+  const simple =
+    /^(?:(?:devuelve|entrega|genera)\s+)?(?:una?\s+)?(?:lista?|table|tabla|json|secciones|sections)(?: de \d+(?: elementos)?)?\.?$/i;
+  if (format && (format.labels.length || simple.test(criterion)))
+    return conforms(format, text) ? 'cumple' : 'no cumple';
+  const required =
+    /^(?:debe )?(?:inclu(?:ye|ir|ya)|cont(?:iene|ener|enga)|must include)\s+["«“]([^"»”]+)["»”]\.?$/i.exec(criterion);
   if (required) return text.includes(required[1]) ? 'cumple' : 'no cumple';
-  if (!files.length || !/\b(?:archivos?|files?|pdf|csv|xlsx|docx|txt|excel|json)\b/i.test(criterion)) return 'no comprobable';
+  if (!files.length || !/\b(?:archivos?|files?|pdf|csv|xlsx|docx|txt|excel|json)\b/i.test(criterion))
+    return 'no comprobable';
   const failures = [];
   const manual = require('./agent-artifact-criteria').check([criterion], files, text, failures);
   if (manual || /\b(?:columnas?|filas?)\b/i.test(criterion)) return 'no comprobable';
@@ -155,12 +164,21 @@ function assess(turn, answer, text) {
   const sources = [...(turn.skillCriteria || [])];
   if (!sources.length && turn.doneMeans) sources.push([null, turn.doneMeans]);
   if (!sources.length) return;
-  const files = [...(turn.fileChecks?.values() || [])].filter(file => file.verified)
-    .map(file => ({ ext: require('node:path').extname(file.path).slice(1).toLowerCase() }));
+  const files = [...(turn.fileChecks?.values() || [])]
+    .filter((file) => file.verified)
+    .map((file) => ({ ext: require('node:path').extname(file.path).slice(1).toLowerCase() }));
   answer.assessments = sources.map(([skill, criteria]) => {
-    const checks = criteria.split(/\r?\n/).filter(line => line.trim()).map(line =>
-      answer.stopReason === 'stop' && text.trim() ? assessCriterion(line, text, files) : 'no comprobable');
-    const verdict = checks.includes('no cumple') ? 'no cumple' : checks.includes('no comprobable') ? 'no comprobable' : 'cumple';
+    const checks = criteria
+      .split(/\r?\n/)
+      .filter((line) => line.trim())
+      .map((line) =>
+        answer.stopReason === 'stop' && text.trim() ? assessCriterion(line, text, files) : 'no comprobable',
+      );
+    const verdict = checks.includes('no cumple')
+      ? 'no cumple'
+      : checks.includes('no comprobable')
+        ? 'no comprobable'
+        : 'cumple';
     return { skill, verdict, checks };
   });
 }

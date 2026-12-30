@@ -30,7 +30,11 @@ function sanitizeUndo(undo) {
 
 function matchingEffect(name, result, candidate) {
   if (!result || !candidate || candidate.method !== name) return null;
-  if (candidate.recovered === true && candidate.status === 'succeeded' && /interrump|inciert/i.test(textOf(result.msg))) {
+  if (
+    candidate.recovered === true &&
+    candidate.status === 'succeeded' &&
+    /interrump|inciert/i.test(textOf(result.msg))
+  ) {
     return candidate;
   }
   const allowed = result.msg.isError ? ['failed', 'uncertain'] : ['succeeded', 'submitted'];
@@ -54,21 +58,25 @@ function completedCall(name, spec, { msg, entry }, interrupted) {
   let result = toolResultText(name, msg);
   if (!msg.isError) return { result, status: receiptStatus(result, 'done') };
   const diagnostics = entry.data?.diagnostics || [];
-  const blocked = diagnostics.some(d => d?.code === 'blocked' || d?.code === 'tool_unavailable');
+  const blocked = diagnostics.some((d) => d?.code === 'blocked' || d?.code === 'tool_unavailable');
   if (blocked && spec?.kind === 'native' && spec.module === 'connections') {
     const prefix = 'Tool call blocked: ';
-    const diagnostic = diagnostics.find(d =>
-      d?.code === 'blocked' && typeof d.message === 'string' && d.message.startsWith(prefix + '{"error":'));
+    const diagnostic = diagnostics.find(
+      (d) => d?.code === 'blocked' && typeof d.message === 'string' && d.message.startsWith(prefix + '{"error":'),
+    );
     if (diagnostic) result = diagnostic.message.slice(prefix.length);
   }
-  const aborted = diagnostics.some(d => d?.code === 'aborted');
+  const aborted = diagnostics.some((d) => d?.code === 'aborted');
   if (aborted) result = result.replace(/\n?<harness>\n[\s\S]*?\n<\/harness>\s*$/, '') || interrupted;
   return { result, status: receiptStatus(result, blocked ? 'denied' : aborted ? 'interrupted' : 'failed') };
 }
 
 function callState({ call, spec, result, pending, slot, live, interrupted }, effect) {
   if (effect?.recovered) {
-    return { status: 'done', result: JSON.stringify({ recovered: true, detail: 'La escritura terminó antes de cerrar la aplicación' }) };
+    return {
+      status: 'done',
+      result: JSON.stringify({ recovered: true, detail: 'La escritura terminó antes de cerrar la aplicación' }),
+    };
   }
   if (result) return completedCall(call.name, spec, result, interrupted);
   if (pending) return { status: 'pending', result: null };
