@@ -662,8 +662,9 @@ def write_diff_preview(params: JsonObject, grants: dict[str, JsonObject], root: 
         if current == content:
             return {"added_lines": 0, "removed_lines": 0, "unchanged": True, "preview": "", "truncated": False}
         diff = list(difflib.unified_diff(current.splitlines(), content.splitlines(), lineterm="", n=2))
-        added = sum(1 for line in diff if line.startswith("+") and not line.startswith("+++"))
-        removed = sum(1 for line in diff if line.startswith("-") and not line.startswith("---"))
+        body = diff[2:]
+        added = sum(1 for line in body if line.startswith("+"))
+        removed = sum(1 for line in body if line.startswith("-"))
         shown = diff[:_DIFF_MAX_LINES]
         return {
             "added_lines": added,

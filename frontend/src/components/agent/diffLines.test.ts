@@ -72,6 +72,17 @@ describe('fileChange', () => {
 });
 
 describe('parseUnifiedDiff', () => {
+  it('conserva signos del contenido después de las cabeceras en varios bloques', () => {
+    const change = parseUnifiedDiff({
+      added_lines: 3, removed_lines: 3, unchanged: false, truncated: true,
+      preview: '--- anterior\n+++ actual\n@@ -1 +1 @@\n---antes\n+++despues\n@@ -8 +8 @@\n--- final\n+++ final',
+    });
+    expect(change.hunks.flat().map(({ kind, text }) => [kind, text])).toEqual([
+      ['remove', '--antes'], ['add', '++despues'], ['remove', '-- final'], ['add', '++ final'],
+    ]);
+    expect([change.removed, change.added]).toEqual([3, 3]);
+  });
+
   it('convierte el diff verificado del backend en hunks renderizables', () => {
     const change = parseUnifiedDiff({
       added_lines: 2, removed_lines: 1, unchanged: false, truncated: false,

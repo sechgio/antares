@@ -1242,6 +1242,21 @@ def test_write_approval_carries_a_bounded_diff_of_the_replacement(store):
     assert same["context"]["write_diff"]["added_lines"] == 0
 
 
+def test_write_diff_counts_header_like_content_across_hunks_even_when_truncated(store, monkeypatch):
+    original = "--antes\n1\n2\n3\n4\n5\n-- final"
+    _run(store, "fs_write", path="signos.txt", content=original)
+    params = {"path": "signos.txt", "content": "++despues\n1\n2\n3\n4\n5\n++ final", "overwrite": True}
+    diff = agent_internal._intent("s1", "fs_write", params)["context"]["write_diff"]
+    assert diff["preview"].startswith("--- \n+++ \n@@")
+    assert "\n---antes\n+++despues\n" in diff["preview"]
+    assert diff["preview"].count("\n@@") == 2
+    assert diff["added_lines"] == diff["removed_lines"] == 2
+    monkeypatch.setattr(computer_files, "_DIFF_MAX_LINES", 5)
+    short = agent_internal._intent("s1", "fs_write", params)["context"]["write_diff"]
+    assert short["truncated"] and short["preview"].endswith("+++despues")
+    assert short["added_lines"] == short["removed_lines"] == 2
+
+
 def test_write_diff_never_breaks_the_approval(store):
     _run(store, "fs_write", path="binario.txt", content="texto inicial")
     (store.drafts_dir("s1") / "binario.txt").write_bytes(b"\xff\xfe\x00\x01binario")

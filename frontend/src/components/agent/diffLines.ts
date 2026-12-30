@@ -62,8 +62,9 @@ export type { WriteDiffPreview } from '../../api/agentApi';
 
 export function parseUnifiedDiff(preview: WriteDiffPreview): FileChange {
   const lines: DiffLine[] = [];
-  for (const row of preview.preview.split('\n')) {
-    if (row.startsWith('@@') || row.startsWith('---') || row.startsWith('+++')) continue;
+  const rows = preview.preview.split('\n');
+  if (rows[0]?.startsWith('--- ') && rows[1]?.startsWith('+++ ')) rows.splice(0, 2);
+  for (const row of rows) {
     if (row.startsWith('+')) lines.push({ kind: 'add', text: row.slice(1) });
     else if (row.startsWith('-')) lines.push({ kind: 'remove', text: row.slice(1) });
     else if (row.startsWith(' ')) lines.push({ kind: 'context', text: row.slice(1) });
