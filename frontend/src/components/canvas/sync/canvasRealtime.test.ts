@@ -135,6 +135,39 @@ describe('canvas realtime transport', () => {
     }]);
   });
 
+  it('keeps two clients in sync without exposing transport references', async () => {
+    const onPresence = vi.fn();
+    activeSubscription = await subscribeCanvasDocument('doc-1', presence, { onSaved: vi.fn(), onPresence, onStatus: vi.fn() });
+    const sync = channel.on.mock.calls.find(([event]) => event === 'presence')?.[2];
+    if (typeof sync !== 'function') throw new Error('Missing presence sync listener');
+    const ana = { ...presence, presence_ref: 'a' };
+    const luis = { userId: 'user-2', displayName: 'Luis', mode: 'viewing', presence_ref: 'b' };
+    channel.presenceState.mockReturnValue({ a: [ana], b: [luis] });
+    sync();
+    expect(onPresence).toHaveBeenLastCalledWith([
+      { ...presence, presenceKey: 'a' },
+      { userId: 'user-2', displayName: 'Luis', mode: 'viewing', presenceKey: 'b' },
+    ]);
+    channel.presenceState.mockReturnValue({ b: [{ ...luis, mode: 'editing', presence_ref: 'c' }] });
+    sync();
+    expect(onPresence).toHaveBeenLastCalledWith([
+      { userId: 'user-2', displayName: 'Luis', mode: 'editing', presenceKey: 'b' },
+    ]);
+    channel.presenceState.mockReturnValue({});
+    sync();
+    expect(onPresence).toHaveBeenLastCalledWith([]);
+    expect(await activeSubscription?.updatePresence(ana)).toBe(false);
+  });
+
+  it('rejects malformed transport references and other extra fields', () => {
+    expect(collaboratorsFromPresence({ key: [
+      ...[' ', 3, null, undefined].map((presence_ref) => ({ ...presence, presence_ref })),
+      { ...presence, presence_ref: 'ref', other: true },
+      { ...presence, phx_ref: 'ref' },
+      { ...presence, presence_ref: 'ref', mode: 'unknown' },
+    ] })).toEqual([]);
+  });
+
   it('tracks identity and only retracks when the mode changes', async () => {
     activeSubscription = await subscribeCanvasDocument('doc-1', presence, {
       onSaved: vi.fn(),

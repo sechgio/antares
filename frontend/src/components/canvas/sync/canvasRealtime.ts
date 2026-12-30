@@ -59,6 +59,13 @@ function isPresence(value: unknown): value is CanvasPresence {
     && (value.mode === 'viewing' || value.mode === 'editing');
 }
 
+function incomingPresence(value: unknown): CanvasPresence | null {
+  if (!isRecord(value)) return null;
+  const { presence_ref: reference, ...presence } = value;
+  if ('presence_ref' in value && !isNonEmptyString(reference)) return null;
+  return isPresence(presence) ? presence : null;
+}
+
 function isSavedEvent(value: unknown, documentId: string): value is CanvasDocumentSavedEvent {
   if (!isRecord(value)) return false;
   return hasExactKeys(value, ['type', 'documentId', 'updatedAt', 'updatedBy'])
@@ -74,9 +81,10 @@ export function collaboratorsFromPresence(state: unknown): CanvasCollaborator[] 
 
   return Object.entries(state).flatMap(([presenceKey, entries]) => {
     if (!Array.isArray(entries)) return [];
-    return entries.flatMap((entry) => (
-      isPresence(entry) ? [{ ...entry, presenceKey }] : []
-    ));
+    return entries.flatMap((entry) => {
+      const presence = incomingPresence(entry);
+      return presence ? [{ ...presence, presenceKey }] : [];
+    });
   });
 }
 

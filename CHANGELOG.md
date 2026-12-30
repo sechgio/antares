@@ -14,6 +14,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Las ediciones simultáneas de una página se guardan en el historial en el mismo orden que en el catálogo.
 - La vista previa de escritura muestra y cuenta las líneas que comienzan con dos signos más o menos.
 - El empaquetado de Windows prepara y verifica el controlador de automatización, su licencia y el manifiesto antes de generar los instaladores.
+- Canvas vuelve a mostrar a los colaboradores cuando el servicio de presencia añade una referencia de conexión.
 
 ## [0.12.2] — 2026-12-29
 
