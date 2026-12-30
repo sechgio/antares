@@ -42,7 +42,7 @@ import Toggle from '../ui/Toggle';
 import AgentAvatar from './AgentAvatar';
 import BrokerReceipt from './BrokerReceipt';
 import { DiffStats, FileChangeStep, FileDiff } from './FileDiff';
-import { fileChange, parseUnifiedDiff } from './diffLines';
+import { fileChange } from './diffLines';
 import type { FileChange } from './diffLines';
 import CopyButton from './CopyButton';
 import { FileCard } from './ContextChips';
@@ -57,8 +57,8 @@ import PanelRenderer, { type PanelRespond } from './PanelRenderer';
 import QuestionCard, { AnsweredQuestion, answeredQuestion } from './QuestionCard';
 import Reasoning, { ThinkingStatus } from './Reasoning';
 import SubagentTrace from './SubagentTrace';
-import { channelLabel } from './channels';
-import { METHOD_LABELS, mcpServer, methodLabel } from './methodLabels';
+import { approvalPresentation } from './approvalPresentation';
+import { mcpServer, methodLabel } from './methodLabels';
 import { ConversationLanguage, progressText, activityText, joinActivityLabels, liveStatus, thinkingPhrase, turnStatus, workingPhrase } from './statusPhrase';
 import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 
@@ -1274,95 +1274,95 @@ function MessageRowView({ msg, agent, onUndo }: {
 export const MessageRow = memo(MessageRowView, (prev, next) =>
   prev.msg === next.msg && sameAgent(prev.agent, next.agent) && prev.onUndo === next.onUndo);
 
-function routineApprovalFacts({ method, params }: AgentApproval) {
-  if (method !== 'task_schedule' || params.action !== 'create') return [];
-  const trigger = params.trigger as { type?: unknown; path?: unknown; pattern?: unknown } | undefined;
-  const zone = typeof params.timezone === 'string' ? params.timezone : 'America/Lima';
-  return [
-    typeof params.content === 'string' && `Encargo · ${params.content}`,
-    typeof params.condition === 'string' && `Solo si · ${params.condition}`,
-    typeof params.agent === 'string' && `Agente · ${params.agent}`,
-    typeof params.due_at === 'string' && `Inicio · ${params.due_at}`,
-    typeof params.every_minutes === 'number' && `Intervalo · ${params.every_minutes} min`,
-    typeof params.cron === 'string' && `Cron · ${params.cron} · ${zone}`,
-    typeof params.at_local_time === 'string' && `Hora · ${params.at_local_time} · ${zone}`,
-    trigger?.type === 'webhook' && typeof trigger.path === 'string' && `Webhook local firmado con HMAC · ${trigger.path}`,
-    trigger?.type === 'file_changed' && typeof trigger.path === 'string' && `Carpeta · ${trigger.path}`,
-    typeof trigger?.pattern === 'string' && `Archivos · ${trigger.pattern}`,
-  ];
+type ApprovalModel = ReturnType<typeof approvalPresentation>;
+type ApprovalInfo = { approval: AgentApproval; model: ApprovalModel };
+
+function ApprovalEvidence({ approval, model }: ApprovalInfo) {
+  const { params } = approval;
+  const { shell, grouped, sending, facts } = model;
+  return (
+    <>
+      {shell && <p className="flex gap-2 text-sm leading-normal text-[var(--text-secondary)]">
+        <TriangleAlert size={14} aria-hidden="true" className="mt-[3px] shrink-0 text-[var(--accent-yellow)]" />
+        <span>
+          Este comando puede acceder al equipo completo con tus permisos, fuera de las carpetas adjuntas.
+        </span>
+      </p>}
+      {typeof params.command === 'string' && DESTRUCTIVE_COMMAND.test(params.command) && <p className="flex gap-2 text-sm leading-normal text-[var(--accent-red)]">
+        <TriangleAlert size={14} aria-hidden="true" className="mt-[3px] shrink-0" />
+        <span>Este comando elimina o descarta archivos y Antares no puede deshacerlo. Comprueba las rutas antes de permitirlo.</span>
+      </p>}
+      <p className="break-words text-sm text-[var(--text-secondary)]">
+        {approval.rule_label && <>{approval.rule_label} · </>}
+        {grouped ? 'Revisa cada archivo antes de confirmar.' : approval.undo_possible ? approvalCopy.undo : approvalCopy.noUndo}
+        {!grouped && !approval.risk && ' ' + approvalCopy.unknownRisk}
+      </p>
+      {Array.isArray(params.values) && <ToolCode label="Valores que se escribirán">{JSON.stringify(params.values, null, 2)}</ToolCode>}
+      {typeof params.json_body === 'string' && <ToolCode label="Contenido de la solicitud">{params.json_body}</ToolCode>}
+      {approval.method === 'skill_create' && <p>Se guardará en la biblioteca local de habilidades de Antares.</p>}
+      {!grouped && approval.risk && (
+        <p className={`text-sm leading-normal ${approval.risk === 'low' ? 'text-[var(--text-secondary)]' : approval.risk === 'high' ? 'text-[var(--accent-red)]' : 'text-[var(--accent-yellow)]'}`}>
+          Riesgo {approvalCopy.risk[approval.risk]}{approval.risk_reason && ' · ' + approval.risk_reason}
+        </p>
+      )}
+      {approval.security_review?.reason && approval.security_review.verdict !== 'ok' && (
+        <p
+          className={`text-sm leading-normal ${approval.security_review.verdict === 'block' ? 'text-[var(--accent-red)]' : 'text-[var(--accent-yellow)]'}`}
+        >
+          Revisor de seguridad · {approval.security_review.reason}
+        </p>
+      )}
+      {!grouped && !sending && (typeof params.command === 'string' || facts.length > 0) && (
+        <ul className="space-y-0.5 rounded-lg bg-[var(--bg-base)] px-3 py-2 font-mono text-xs leading-relaxed text-[var(--text-secondary)]">
+          {typeof params.command === 'string' && (
+            <li className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-[var(--text-primary)]"><span aria-hidden="true" className="select-none text-[var(--text-muted)]">$ </span><span>{params.command}</span></li>
+          )}
+          {facts.map((fact) => <li key={fact} className="break-all">{fact}</li>)}
+        </ul>
+      )}
+    </>
+  );
 }
 
-function credentialApprovalFacts({ method, params }: AgentApproval) {
-  if (method === 'http_request') return [typeof params.method === 'string' && `Método: ${params.method}`];
-  if (method !== 'lease_issue') return [];
-  return [
-    typeof params.secret_name === 'string' && `Secreto: ${params.secret_name}`,
-    typeof params.host === 'string' && `Host: ${params.host}`,
-    typeof params.scope === 'string' && `Alcance: ${params.scope}`,
-    typeof params.ttl_minutes === 'number' && `Caducidad: ${params.ttl_minutes} min`,
-  ];
-}
-
-function approvalChannelForRules(approval: AgentApproval) {
-  return approval.method === 'lease_issue' ? null : approval.channel ?? null;
-}
-
-function approvalHint(approval: AgentApproval, appGrant: string | null) {
-  if (approval.method === 'lease_issue') return 'Antares recordará este secreto y host';
-  return appGrant ? 'Solo esta acción · o siempre en esta app' : 'Solo esta acción';
-}
-
-function approvalActionLabel(approval: AgentApproval) {
-  if (approval.method === 'fs_write' || approval.method === 'fs_edit') return approvalCopy[approval.method];
-  const { params, context } = approval;
-  const label = Object.prototype.hasOwnProperty.call(METHOD_LABELS, approval.method) ? METHOD_LABELS[approval.method] : undefined;
-  const filename = typeof params.filename === 'string' && params.filename ? params.filename : params.name;
-  const mcpServer = typeof context?.account === 'string' && context.account.startsWith('MCP: ') ? context.account.slice(5) : null;
-  return approval.method === 'drafts_save' && typeof filename === 'string'
-    ? `Guardar ${filename}`
-    : label ?? (mcpServer && typeof context?.tool === 'string' ? `Usar ${context.tool} en ${mcpServer}`
-      : methodLabel(approval.method) !== approval.method ? methodLabel(approval.method) : undefined);
-}
-
-function approvalFacts(approval: AgentApproval, fileWrite: boolean, hasDraft: boolean) {
-  const { params, context } = approval;
-  return [
-    ...credentialApprovalFacts(approval),
-    ...routineApprovalFacts(approval),
-    typeof params.id === 'string' && `Elemento: ${params.id}`,
-    typeof params.name === 'string' && `Nombre: ${params.name}`,
-    typeof context?.filename === 'string' && `PDF: ${context.filename}`,
-    typeof params.printer_name === 'string' && `Impresora: ${params.printer_name}`,
-    typeof params.copies === 'number' && `Copias: ${params.copies} · Páginas: ${String(params.pages || 'Todas')}`,
-    typeof params.filename === 'string' && `Nombre de salida: ${params.filename}`,
-    typeof params.draft === 'string' && `Borrador: ${params.draft}`,
-    approval.method === 'gdrive_upload' && typeof params.replace_file_id === 'string' && `Archivo que se reemplaza: ${params.replace_file_id}`,
-    approval.method === 'onedrive_upload' && typeof params.replace_item_id === 'string' && `Archivo que se reemplaza: ${params.replace_item_id}`,
-    typeof params.destination_folder === 'string' && `Destino: ${params.destination_folder}`,
-    typeof params.folder_id === 'string' && `Carpeta remota: ${params.folder_id}`,
-    typeof params.spreadsheet_id === 'string' && `Hoja de cálculo: ${params.spreadsheet_id}`,
-    typeof params.item_id === 'string' && `Elemento remoto: ${params.item_id}`,
-    typeof params.worksheet === 'string' && `Pestaña: ${params.worksheet}`,
-    typeof params.range === 'string' && `Rango: ${params.range}`,
-    typeof params.description === 'string' && `Descripción: ${params.description.slice(0, 300)}`,
-    typeof params.url === 'string' && `Página: ${params.url}`,
-    typeof params.cwd === 'string' && `Carpeta: ${params.cwd}`,
-    (!fileWrite || !approval.resources?.length) && typeof params.path === 'string' && `Ruta: ${params.path}`,
-    typeof params.target === 'string' && `Abrir: ${params.target}${typeof params.args === 'string' ? ` ${params.args}` : ''}`,
-    typeof params.title === 'string' && `Ventana: ${params.title}`,
-    typeof params.keys === 'string' && `Teclas: ${params.keys}`,
-    typeof params.text === 'string' && `Texto: ${params.text.slice(0, 200)}`,
-    typeof params.x === 'number' && typeof params.y === 'number' && `Punto: (${params.x}, ${params.y})`,
-    typeof params.ref === 'string' && `Elemento de la página: ${params.ref}`,
-    typeof context?.page_url === 'string' && context.page_url !== params.url && `Página actual: ${context.page_url}`,
-    !hasDraft && context?.account && `Cuenta: ${context.account}`,
-    context?.sheet_id && `Hoja: ${context.sheet_id}`,
-    context?.computer?.app && `Aplicación: ${context.computer.app}`,
-    context?.computer?.window && `Ventana: ${context.computer.window}`,
-    context?.computer?.element && `Elemento: ${context.computer.element}`,
-    context?.subagent && `Solicitada por el subagente: ${context.subagent}${context.subagent_role === 'worker' ? ' (worker)' : ''}`,
-    ...(approval.resources ?? []).map((resource) => `Archivo: ${resource.path}`),
-  ].filter((fact): fact is string => !!fact);
+function ApprovalDetails({ approval, model }: ApprovalInfo) {
+  const { params } = approval;
+  const { grouped, change, draft, action } = model;
+  return (
+    <>
+      {approval.method === 'skill_create' && typeof params.content === 'string' && (
+        <div className="space-y-1">
+          <p className="text-xs leading-normal text-[var(--text-muted)]">Instrucciones que se guardarán (visibles completas antes de aprobar)</p>
+          <ToolCode label="Instrucciones de la skill">{params.content}</ToolCode>
+        </div>
+      )}
+      {!grouped && change && (
+        <div className="space-y-1">
+          <p className="flex items-center gap-2 text-xs leading-normal text-[var(--text-muted)]">
+            {change.whole ? 'Contenido que se escribirá' : 'Cambios que se aplicarán'}
+            <DiffStats change={change} />
+          </p>
+          <FileDiff change={change} className="max-h-56" />
+        </div>
+      )}
+      <details className="group text-xs text-[var(--text-muted)]">
+        <summary aria-label="Ver detalles de la acción" className="flex w-fit cursor-pointer list-none items-center gap-1 transition-colors hover:text-[var(--text-secondary)]">
+          <ChevronRight size={12} className="transition-transform duration-200 group-open:rotate-90" />
+          Detalles
+        </summary>
+        <p className="mt-1.5 leading-snug text-[var(--text-secondary)]">
+          {action ? 'Confirma la acción en la parte inferior de Antares.' : 'Revisa los detalles antes de permitir esta acción.'}
+          {' '}Rechazar la omite e informa al agente.
+        </p>
+        <code className="mt-1 block text-xs">{approval.method}</code>
+        {draft && <MailDraftContent draft={draft} />}
+        {Object.keys(params).length > 0 && (
+          <pre className="agent-terminal mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-lg p-2 text-xs text-[var(--text-secondary)]">
+            {JSON.stringify(params, null, 2)}
+          </pre>
+        )}
+      </details>
+    </>
+  );
 }
 
 export function ApprovalCard({
@@ -1378,10 +1378,9 @@ export function ApprovalCard({
   onDecide: (id: string, ok: boolean, opts?: Parameters<typeof agentApi.agentApprove>[1]) => void;
   onRule?: (channel: AgentChannel, rule: AgentDecisionRule, reason?: string) => void;
 }) {
-  const { params, context } = approval;
-  const sendingMail = approval.method === 'mail_send';
-  const sending = sendingMail || approval.method === 'slack_post';
-  const grouped = !!approval.batch?.length;
+  const model = approvalPresentation(approval, !!onRule);
+  const { sendingMail, sending, grouped, shell, draft, alwaysDomain, appGrant, action, ruleChannel,
+    channel, fileWrite, ruleButtons, temporary, allowRule, hint, confirm } = model;
   const [selected, setSelected] = useState(() => [approval.call_id, ...(approval.batch ?? []).map(item => item.call_id)]);
   const [reason, setReason] = useState('');
   const form = useRef<HTMLFormElement>(null);
@@ -1397,24 +1396,9 @@ export function ApprovalCard({
     else if (options) onDecide(approval.id, ok, options);
     else onDecide(approval.id, ok);
   }
-  const shell = approval.method === 'shell_run' || approval.method === 'shell_job_start';
-  const draft = sendingMail ? context?.mail_draft : undefined;
   const [remember, setRemember] = useState(false);
-  const alwaysDomain = !approval.manual_only && approval.method.startsWith('web_') && context?.policy_blocked === false
-    && typeof context?.domain === 'string' && context.domain ? context.domain : null;
-  const appGrant = !approval.manual_only && typeof context?.computer?.app === 'string' ? context.computer.app : null;
-  const action = approvalActionLabel(approval);
-  const ruleChannel = approvalChannelForRules(approval);
-  const channel = channelLabel(approval.channel);
-  const fileWrite = ruleChannel === 'files' && (approval.method === 'fs_write' || approval.method === 'fs_edit');
-  const facts = approvalFacts(approval, fileWrite, !!draft);
   const Icon = shell ? Terminal
     : Object.prototype.hasOwnProperty.call(TOOL_ICONS, approval.method) ? TOOL_ICONS[approval.method] : ShieldCheck;
-  const ruleButtons = !sending && !grouped && !!(onRule && ruleChannel && channel);
-  const writeDiff = context?.write_diff;
-  const change = ['fs_write', 'skill_create'].includes(approval.method) && writeDiff && !writeDiff.unchanged
-    ? parseUnifiedDiff(writeDiff)
-    : fileChange(approval.method, params);
   return (
     <div role="group" aria-label="Confirmación de acción" className="agent-approval agent-trace-in">
       <div className="w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
@@ -1431,86 +1415,18 @@ export function ApprovalCard({
               </p>
             </div>
           </div>
-          {shell && <p className="flex gap-2 text-sm leading-normal text-[var(--text-secondary)]">
-            <TriangleAlert size={14} aria-hidden="true" className="mt-[3px] shrink-0 text-[var(--accent-yellow)]" />
-            <span>
-              Este comando puede acceder al equipo completo con tus permisos, fuera de las carpetas adjuntas.
-            </span>
-          </p>}
-          {typeof params.command === 'string' && DESTRUCTIVE_COMMAND.test(params.command) && <p className="flex gap-2 text-sm leading-normal text-[var(--accent-red)]">
-            <TriangleAlert size={14} aria-hidden="true" className="mt-[3px] shrink-0" />
-            <span>Este comando elimina o descarta archivos y Antares no puede deshacerlo. Comprueba las rutas antes de permitirlo.</span>
-          </p>}
-          <p className="break-words text-sm text-[var(--text-secondary)]">
-            {approval.rule_label && <>{approval.rule_label} · </>}
-            {grouped ? 'Revisa cada archivo antes de confirmar.' : approval.undo_possible ? approvalCopy.undo : approvalCopy.noUndo}
-            {!grouped && !approval.risk && ' ' + approvalCopy.unknownRisk}
-          </p>
-          {Array.isArray(params.values) && <ToolCode label="Valores que se escribirán">{JSON.stringify(params.values, null, 2)}</ToolCode>}
-          {typeof params.json_body === 'string' && <ToolCode label="Contenido de la solicitud">{params.json_body}</ToolCode>}
-          {approval.method === 'skill_create' && <p>Se guardará en la biblioteca local de habilidades de Antares.</p>}
-          {!grouped && approval.risk && (
-            <p className={`text-sm leading-normal ${approval.risk === 'low' ? 'text-[var(--text-secondary)]' : approval.risk === 'high' ? 'text-[var(--accent-red)]' : 'text-[var(--accent-yellow)]'}`}>
-              Riesgo {approvalCopy.risk[approval.risk]}{approval.risk_reason && ' · ' + approval.risk_reason}
-            </p>
-          )}
-          {approval.security_review?.reason && approval.security_review.verdict !== 'ok' && (
-            <p
-              className={`text-sm leading-normal ${approval.security_review.verdict === 'block' ? 'text-[var(--accent-red)]' : 'text-[var(--accent-yellow)]'}`}
-            >
-              Revisor de seguridad · {approval.security_review.reason}
-            </p>
-          )}
-          {!grouped && !sending && (typeof params.command === 'string' || facts.length > 0) && (
-            <ul className="space-y-0.5 rounded-lg bg-[var(--bg-base)] px-3 py-2 font-mono text-xs leading-relaxed text-[var(--text-secondary)]">
-              {typeof params.command === 'string' && (
-                <li className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-[var(--text-primary)]"><span aria-hidden="true" className="select-none text-[var(--text-muted)]">$ </span><span>{params.command}</span></li>
-              )}
-              {facts.map((fact) => <li key={fact} className="break-all">{fact}</li>)}
-            </ul>
-          )}
+          <ApprovalEvidence approval={approval} model={model} />
           {sending && (!sendingMail || draft) && (
             <form ref={form} onSubmit={event => event.preventDefault()}>
               <MessageFields approval={approval} />
             </form>
           )}
           {grouped && <FileSelection approval={approval} selected={selected} setSelected={setSelected} />}
-          {approval.method === 'skill_create' && typeof params.content === 'string' && (
-            <div className="space-y-1">
-              <p className="text-xs leading-normal text-[var(--text-muted)]">Instrucciones que se guardarán (visibles completas antes de aprobar)</p>
-              <ToolCode label="Instrucciones de la skill">{params.content}</ToolCode>
-            </div>
-          )}
-          {!grouped && change && (
-            <div className="space-y-1">
-              <p className="flex items-center gap-2 text-xs leading-normal text-[var(--text-muted)]">
-                {change.whole ? 'Contenido que se escribirá' : 'Cambios que se aplicarán'}
-                <DiffStats change={change} />
-              </p>
-              <FileDiff change={change} className="max-h-56" />
-            </div>
-          )}
-          <details className="group text-xs text-[var(--text-muted)]">
-            <summary aria-label="Ver detalles de la acción" className="flex w-fit cursor-pointer list-none items-center gap-1 transition-colors hover:text-[var(--text-secondary)]">
-              <ChevronRight size={12} className="transition-transform duration-200 group-open:rotate-90" />
-              Detalles
-            </summary>
-            <p className="mt-1.5 leading-snug text-[var(--text-secondary)]">
-              {action ? 'Confirma la acción en la parte inferior de Antares.' : 'Revisa los detalles antes de permitir esta acción.'}
-              {' '}Rechazar la omite e informa al agente.
-            </p>
-            <code className="mt-1 block text-xs">{approval.method}</code>
-            {draft && <MailDraftContent draft={draft} />}
-            {Object.keys(params).length > 0 && (
-              <pre className="agent-terminal mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-lg p-2 text-xs text-[var(--text-secondary)]">
-                {JSON.stringify(params, null, 2)}
-              </pre>
-            )}
-          </details>
+          <ApprovalDetails approval={approval} model={model} />
           <input className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 py-2 text-sm"
             aria-label="Qué hacer en su lugar" placeholder={approvalCopy.alternative}
             value={reason} disabled={busy} maxLength={1000} onChange={event => setReason(event.target.value)} />
-          {approval.temporary_scope && !approval.manual_only && !approval.security_review && !grouped && !sending && (
+          {temporary && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => submit(true, { temporary: true })}>
                 {approvalCopy.temporary}
@@ -1523,7 +1439,7 @@ export function ApprovalCard({
           <div className="mr-auto flex min-w-0 flex-wrap items-center gap-1 text-[var(--text-muted)]">
             {ruleButtons && ruleChannel && (
               <>
-                {!approval.manual_only && ruleChannel !== 'terminal' && ruleChannel !== 'other' && ruleChannel !== 'mensajes' && (
+                {allowRule && (
                   <Button size="sm" variant="ghost" className="!text-xs !text-[var(--text-muted)] hover:!text-[var(--text-primary)]"
                     aria-label={fileWrite ? undefined : `Permitir siempre este canal en esta conversación: ${channel}`}
                     disabled={busy || !!decision} onClick={() => onRule?.(ruleChannel, 'allow')}>
@@ -1544,7 +1460,7 @@ export function ApprovalCard({
                 Permitir siempre en {alwaysDomain}
               </label>
             ) : !ruleButtons && (
-              <span className="px-1 text-xs leading-relaxed">{approvalHint(approval, appGrant)}</span>
+              <span className="px-1 text-xs leading-relaxed">{hint}</span>
             )}
           </div>
           <div className="ml-auto flex items-center gap-1.5">
@@ -1562,7 +1478,7 @@ export function ApprovalCard({
             <Button size="sm" aria-label={shell ? 'Revisar comando de PowerShell' : undefined} disabled={busy || (sendingMail && !draft) || (grouped && !selected.length)}
               onClick={() => submit(true, alwaysDomain ? { remember } : undefined)}>
               {decision === 'approve' && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-              {shell ? 'Revisar comando' : sending ? 'Enviar' : grouped ? 'Revisar selección' : fileWrite ? 'Revisar cambios' : 'Revisar y confirmar'}
+              {confirm}
             </Button>
           </div>
         </div>
