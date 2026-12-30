@@ -59,6 +59,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Canvas separa el contenido de cada tipo de capa del cálculo de estilos durante el desplazamiento y el arrastre.
+- El flujo de PDF del agente prepara los datos de cada plantilla por separado y reutiliza las imágenes ya validadas en los informes v2.
 
 - Antares activa Pi Durable 1.12.0 para las conversaciones y tareas existentes. Antes de migrarlas, guarda una copia local de la base de datos de Agent.
 - En Memoria, «Consolidaciones» permite filtrar las decisiones pendientes y comparar el dato guardado con la propuesta. «Cambios» muestra las versiones en orden cronológico inverso y permite buscar por título o autor.
