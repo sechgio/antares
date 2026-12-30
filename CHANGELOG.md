@@ -16,6 +16,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - El empaquetado de Windows prepara y verifica el controlador de automatización, su licencia y el manifiesto antes de generar los instaladores.
 - Canvas vuelve a mostrar a los colaboradores cuando el servicio de presencia añade una referencia de conexión.
 - Abrir el origen de un entregable tiene prioridad sobre la precarga de mensajes. Se respeta el último destino elegido.
+- El tema y la caché de ubicaciones conservan los archivos de formatos incompatibles. La caché descarta coordenadas fuera de rango.
 
 ## [0.12.2] — 2026-12-29
 

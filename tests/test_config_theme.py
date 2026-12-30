@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 import backend.core.config_theme as config_theme
 from backend.core.config_theme import (
     DEFAULT_THEME,
@@ -8,6 +10,7 @@ from backend.core.config_theme import (
     reset_theme,
     save_theme,
 )
+from backend.core.exceptions import DatabaseError
 from tests.conftest import BACKEND_ROOT as REPO_ROOT
 
 
@@ -41,6 +44,33 @@ def test_load_theme_corrupt_file_returns_default(tmp_path, monkeypatch) -> None:
     bad.write_text("{not valid json", encoding="utf-8")
     monkeypatch.setattr(config_theme, "_CONFIG_PATH", bad)
     assert load_theme() == DEFAULT_THEME
+    with pytest.raises(DatabaseError):
+        reset_theme()
+    assert bad.read_text(encoding="utf-8") == "{not valid json"
+
+
+@pytest.mark.parametrize("payload", [
+    {"version": 99, "colors": {"bg": "#112233"}},
+    {"version": "99", "bg": "#112233"},
+    {"bg": 42},
+    {"bg": "#112233", "accent": []},
+])
+def test_incompatible_theme_survives_load_save_and_reset(tmp_path, monkeypatch, payload) -> None:
+    path = tmp_path / "theme_config.json"
+    monkeypatch.setattr(config_theme, "_CONFIG_PATH", path)
+    original = json.dumps(payload, indent=2).encode()
+    path.write_bytes(original)
+    with pytest.raises(DatabaseError):
+        load_theme()
+    with pytest.raises(DatabaseError):
+        save_theme(DEFAULT_THEME)
+    with pytest.raises(DatabaseError):
+        reset_theme()
+    assert path.read_bytes() == original
+
+    path.write_text('{"bg":"#112233"}', encoding="utf-8")
+    assert load_theme()["bg"] == "#112233"
+    assert reset_theme() == load_theme() == DEFAULT_THEME
 
 
 def test_load_theme_merges_partial_file_over_defaults(tmp_path, monkeypatch) -> None:

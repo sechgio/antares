@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from backend.core.config_store import JsonConfigStore
+from backend.core.exceptions import DatabaseError
 from backend.utils.paths import cached_config_path, resource_path
 
 logger = logging.getLogger(__name__)
@@ -88,20 +90,34 @@ def _config_file() -> Path:
 
 
 def _parse_theme_payload(data: Any) -> dict[str, str] | None:
-    if isinstance(data, dict) and "bg" in data:
-        theme = dict(DEFAULT_THEME)
-        theme.update(data)
-        return theme
-    return None
+    if not isinstance(data, dict) or not _is_flat_theme(data):
+        return None
+    return {**DEFAULT_THEME, **data}
 
 
-_store: JsonConfigStore[dict[str, str]] = JsonConfigStore(
+def _is_flat_theme(data: Mapping[str, object]) -> bool:
+    return "bg" in data and not {"v", "version"}.intersection(data) and all(isinstance(v, str) for v in data.values())
+
+
+class _ThemeStore(JsonConfigStore[dict[str, str]]):
+    def load(self) -> dict[str, str]:
+        try:
+            return super().load()
+        except DatabaseError as exc:
+            if not isinstance(exc.__cause__, json.JSONDecodeError):
+                raise
+            logger.warning("JSON del tema dañado. Se usa el tema predeterminado sin sobrescribir el archivo.")
+            return dict(DEFAULT_THEME)
+
+
+_store = _ThemeStore(
     lambda: _config_file(),
     default=lambda: dict(DEFAULT_THEME),
     parse=_parse_theme_payload,
     serialize=lambda theme: theme,
     label="configuración de tema",
     cached=False,
+    strict=True,
 )
 
 
@@ -110,12 +126,9 @@ def load_theme() -> dict[str, str]:
 
 
 def save_theme(theme: dict[str, Any]) -> dict[str, str]:
-    validated: dict[str, str] = {}
-    for k, v in theme.items():
-        if isinstance(v, str) and v.startswith("#"):
-            validated[k] = v
-        else:
-            validated[k] = str(v)
+    validated = {k: str(v) for k, v in theme.items()}
+    if not _is_flat_theme(validated):
+        raise ValueError("Formato incompatible de configuración de tema")
     _store.save(validated)
     return validated
 
