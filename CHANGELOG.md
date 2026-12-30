@@ -88,6 +88,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Actualizamos `js-yaml`, `ws` y `tar` para corregir cuatro alertas de seguridad de gravedad alta en la aplicación y las herramientas de empaquetado.
+
 - Canvas libera las vistas previas de las plantillas al cerrar el explorador con el buscador enfocado.
 
 - «Acceso completo» ejecuta los scripts de solo lectura sin pedir aprobación. Si una acción necesita confirmación individual, Antares la bloquea, explica el motivo y continúa con el resto del encargo.
