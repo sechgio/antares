@@ -4,6 +4,7 @@ const { shared, bridge, ctx, commitSessions, conversation, providerCallId, obser
 const { pendingUserApprovals } = require('./agent-tool-approval');
 
 const timing = require('./agent-reasoning-timing');
+const { projectCall, textOf } = require('./agent-call-projection');
 
 const NOTICE_KIND = shared.NOTICE_KIND;
 const INTERRUPTED_RESULT = shared.INTERRUPTED_RESULT;
@@ -458,27 +459,9 @@ function projectPartial(convId) {
   };
 }
 
-function textOf(message) {
-  if (!message) return '';
-  if (typeof message.content === 'string') return message.content;
-  return (message.content || [])
-    .filter((block) => block && block.type === 'text')
-    .map((block) => block.text || '')
-    .join('');
-}
-
 function projectsAssistant(entry, message) {
   return entry.kind === 'pi.assistant' && message &&
     (message.content?.length || message.errorMessage || Array.isArray(entry.data?.tool_calls));
-}
-
-function toolResultText(name, message) {
-  const card = { profile_propose: '{"profile_proposal":', connection_request: '{"connection_request":' }[name];
-  if (card && !message.isError && Array.isArray(message.content)) {
-    const proposal = message.content.find((block) => block?.type === 'text' && block.text?.startsWith(card));
-    if (proposal) return proposal.text;
-  }
-  return textOf(message);
 }
 
 function userTextOf(message) {
@@ -758,6 +741,106 @@ function closeSegments(messages) {
   }
 }
 
+function projectAssistant(entry, msg, entryId, convId, callsById, attachments) {
+  const content = textOf(msg);
+  const unansweredError = msg.stopReason === 'error' && !content.trim();
+  const calls = (msg.content || []).filter((block) => block && block.type === 'toolCall');
+  const legacy = Array.isArray(entry.data?.tool_calls) ? entry.data.tool_calls : null;
+  let paths;
+  const tool_calls = stableEntries(calls).map((call) => {
+    const projected = projectCall({
+      call, spec: shared.toolSpecs.get(call.name),
+      result: callsById.resultByCall.get(`${entry.id}:${call.id}`),
+      pending: callsById.pendingByCall.get(call.id),
+      slot: callsById.slotByCall.get(call.id),
+      candidate: callsById.effectByCall.get(call.id),
+      live: entry.id === callsById.liveRound,
+      legacy: legacy?.find(item => item?.id === call.id),
+      interrupted: INTERRUPTED_RESULT,
+    });
+    if (call.name === 'fs_read' && String(call.arguments?.path).startsWith('adj:')) {
+      paths ??= attachmentReadPaths(attachments);
+      const path = paths?.get(call.arguments.path);
+      if (path) projected.params = { ...projected.params, path };
+    }
+    return projected;
+  });
+  const reasoning = timing.reasoningOf(msg);
+  const reasoningMs = timing.partialReasoningMs(convId, reasoning);
+  return {
+    role: 'assistant',
+    ...entryId(entry),
+    content: unansweredError ? providerFailureNotice(msg.errorMessage) : content,
+    ...(msg.missing_file && { missing_file: true }),
+    ...(msg.response_language ? { response_language: msg.response_language } : {}),
+    ...(msg.outcome ? { outcome: msg.outcome, summary: msg.summary } : {}),
+    ...(unansweredError ? { notice: true } : {}),
+    ...(reasoning ? { reasoning } : {}),
+    ...(reasoningMs !== undefined ? { reasoning_ms: reasoningMs } : {}),
+    ...(tool_calls.length ? { tool_calls } : {}),
+    ...(legacy ? { tool_calls: mergeLegacyCalls(legacy, tool_calls) } : {}),
+    ts: entryTs(entry, msg),
+  };
+}
+
+function projectNotice(entry, msg, entryId, handoffTasks) {
+  const handoff = entry.data?.handoff;
+  const task = handoff && handoffTasks?.[handoff.task_id];
+  return {
+    role: 'assistant',
+    ...entryId(entry),
+    content: String((entry.data && entry.data.text) || ''),
+    ...(entry.data?.outcome ? { outcome: entry.data.outcome, summary: entry.data.summary } : {}),
+    notice: true,
+    ...(entry.data?.sheet_connection_error ? { tool_calls: [{
+      id: `sheet:${entry.id}`, name: 'gsheets_read', params: {}, gated: false,
+      channel: 'cloud', status: 'failed', result: entry.data.sheet_connection_error,
+    }] } : {}),
+    ...(handoff ? { handoff: { ...handoff, ...(task ? { status: task.status } : {}) } } : {}),
+    ts: entryTs(entry, msg),
+  };
+}
+
+function appendCompaction(messages, usage, session, entry, msg, entryId) {
+  const { unwrapCompactionSummary, isEmergencySummary } = require('./agent-compaction');
+  const raw = textOf(msg);
+  const metrics = session.compaction_metrics?.[entry.id];
+  if (metrics) {
+    usage.context = metrics.tokens_after;
+    messages.push({
+      role: 'assistant', ...entryId(entry), notice: true, compaction: metrics, ts: entryTs(entry, msg),
+      content: `Contexto compactado · ≈ ${metrics.tokens_before} → ${metrics.tokens_after} tokens`,
+    });
+  }
+  if (isEmergencySummary(unwrapCompactionSummary(raw) || raw.trim())) {
+    const reason = COMPACTION_REASONS[entry.data && entry.data.reason] || 'contexto comprimido';
+    messages.push({
+      role: 'assistant',
+      ...entryId(entry),
+      content:
+        `⚠ Contexto compactado con un resumen de emergencia — ${reason}. ` +
+        'El modelo no pudo resumir y se conservó un extracto mecánico; puede faltar detalle de lo anterior.',
+      notice: true,
+      ts: entryTs(entry, msg),
+    });
+  }
+}
+
+function finishUsage(usage, lastUsageMessage, session) {
+  if (lastUsageMessage) {
+    const turn = lastUsageMessage.usage;
+    usage.turn = {
+      input: Number(turn.input) || 0,
+      output: Number(turn.output) || 0,
+      cached: Number(turn.cacheRead) || 0,
+      cost: Number(turn.cost && turn.cost.total) || 0,
+    };
+  }
+  const ref = lastUsageMessage || session;
+  const model = ref.provider && ref.model ? shared.state.models.getModel(ref.provider, ref.model) : null;
+  if (model && Number(model.contextWindow) > 0) usage.window = Number(model.workingWindow || model.contextWindow);
+}
+
 async function projectMessages(conv, session, entriesOverride, historical = false) {
   const convId = session.conversationId;
   const live = historical ? {} : liveFor(convId);
@@ -781,6 +864,7 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
   const slotByCall = new Map((live.tools || []).map((slot) => [slot.callId, slot]));
   const lastAssistant = entries.findLast((entry) => entry.kind === 'pi.assistant');
   const liveRound = live.run && lastAssistant ? lastAssistant.id : null;
+  const callsById = { resultByCall, pendingByCall, slotByCall, effectByCall, liveRound };
 
   const messages = [];
   const usage = {
@@ -816,46 +900,11 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
       continue;
     }
     if (entry.kind === NOTICE_KIND) {
-      const handoff = entry.data?.handoff;
-      const task = handoff && handoffTasks?.[handoff.task_id];
-      messages.push({
-        role: 'assistant',
-        ...entryId(entry),
-        content: String((entry.data && entry.data.text) || ''),
-        ...(entry.data?.outcome ? { outcome: entry.data.outcome, summary: entry.data.summary } : {}),
-        notice: true,
-        ...(entry.data?.sheet_connection_error ? { tool_calls: [{
-          id: `sheet:${entry.id}`, name: 'gsheets_read', params: {}, gated: false,
-          channel: 'cloud', status: 'failed', result: entry.data.sheet_connection_error,
-        }] } : {}),
-        ...(handoff ? { handoff: { ...handoff, ...(task ? { status: task.status } : {}) } } : {}),
-        ts: entryTs(entry, msg),
-      });
+      messages.push(projectNotice(entry, msg, entryId, handoffTasks));
       continue;
     }
     if (entry.kind === 'pi.compaction') {
-      const { unwrapCompactionSummary, isEmergencySummary } = require('./agent-compaction');
-      const raw = textOf(msg);
-      const metrics = session.compaction_metrics?.[entry.id];
-      if (metrics) {
-        usage.context = metrics.tokens_after;
-        messages.push({
-          role: 'assistant', ...entryId(entry), notice: true, compaction: metrics, ts: entryTs(entry, msg),
-          content: `Contexto compactado · ≈ ${metrics.tokens_before} → ${metrics.tokens_after} tokens`,
-        });
-      }
-      if (isEmergencySummary(unwrapCompactionSummary(raw) || raw.trim())) {
-        const reason = COMPACTION_REASONS[entry.data && entry.data.reason] || 'contexto comprimido';
-        messages.push({
-          role: 'assistant',
-          ...entryId(entry),
-          content:
-            `⚠ Contexto compactado con un resumen de emergencia — ${reason}. ` +
-            'El modelo no pudo resumir y se conservó un extracto mecánico; puede faltar detalle de lo anterior.',
-          notice: true,
-          ts: entryTs(entry, msg),
-        });
-      }
+      appendCompaction(messages, usage, session, entry, msg, entryId);
       continue;
     }
     if (entry.kind === 'pi.tool-result' && msg) {
@@ -871,49 +920,10 @@ async function projectMessages(conv, session, entriesOverride, historical = fals
       continue;
     }
     if (projectsAssistant(entry, msg)) {
-      const content = textOf(msg);
-      const unansweredError = msg.stopReason === 'error' && !content.trim();
-      const calls = (msg.content || []).filter((block) => block && block.type === 'toolCall');
-      const tool_calls = stableEntries(calls).map((call) => {
-        const projected = projectCall(call, resultByCall, slotByCall, pendingByCall, effectByCall, entry, entry.id === liveRound);
-        if (call.name === 'fs_read' && String(call.arguments?.path).startsWith('adj:')) {
-          const path = attachmentReadPaths(attachments)?.get(call.arguments.path);
-          if (path) projected.params = { ...projected.params, path };
-        }
-        return projected;
-      });
-      const legacy = Array.isArray(entry.data && entry.data.tool_calls) ? entry.data.tool_calls : null;
-      const reasoning = timing.reasoningOf(msg);
-      const reasoningMs = timing.partialReasoningMs(convId, reasoning);
-      messages.push({
-        role: 'assistant',
-        ...entryId(entry),
-        content: unansweredError ? providerFailureNotice(msg.errorMessage) : content,
-        ...(msg.missing_file && { missing_file: true }),
-        ...(msg.response_language ? { response_language: msg.response_language } : {}),
-        ...(msg.outcome ? { outcome: msg.outcome, summary: msg.summary } : {}),
-        ...(unansweredError ? { notice: true } : {}),
-        ...(reasoning ? { reasoning } : {}),
-        ...(reasoningMs !== undefined ? { reasoning_ms: reasoningMs } : {}),
-        ...(tool_calls.length ? { tool_calls } : {}),
-        ...(legacy ? { tool_calls: mergeLegacyCalls(legacy, tool_calls) } : {}),
-        ts: entryTs(entry, msg),
-      });
-      continue;
+      messages.push(projectAssistant(entry, msg, entryId, convId, callsById, attachments));
     }
   }
-  if (lastUsageMessage) {
-    const turn = lastUsageMessage.usage;
-    usage.turn = {
-      input: Number(turn.input) || 0,
-      output: Number(turn.output) || 0,
-      cached: Number(turn.cacheRead) || 0,
-      cost: Number(turn.cost && turn.cost.total) || 0,
-    };
-  }
-  const ref = lastUsageMessage || session;
-  const model = ref.provider && ref.model ? shared.state.models.getModel(ref.provider, ref.model) : null;
-  if (model && Number(model.contextWindow) > 0) usage.window = Number(model.workingWindow || model.contextWindow);
+  finishUsage(usage, lastUsageMessage, session);
   closeSegments(messages);
   return { messages, pending, usage: usage.input + usage.output > 0 ? usage : null };
 }
@@ -928,104 +938,6 @@ function providerFailureNotice(error) {
 function mergeLegacyCalls(legacy, projected) {
   const byId = new Map(projected.map((c) => [c.id, c]));
   return legacy.map((call) => ({ ...call, ...(byId.get(call.id) || {}) }));
-}
-
-function sanitizeUndo(undo) {
-  if (!undo || typeof undo !== 'object') return null;
-  return {
-    available: undo.available === true,
-    ...(undo.kind === 'delete' || undo.kind === 'restore' ? { kind: undo.kind } : {}),
-    ...(typeof undo.reason === 'string' && undo.reason ? { reason: undo.reason } : {}),
-    ...(typeof undo.undone_at === 'number' ? { undone_at: undo.undone_at } : {}),
-  };
-}
-
-function projectCall(call, resultByCall, slotByCall, pendingByCall, effectByCall, assistantEntry, inLiveRound = false) {
-  const spec = shared.toolSpecs.get(call.name);
-  const pending = pendingByCall.get(call.id);
-  const result = resultByCall.get(`${assistantEntry.id}:${call.id}`);
-  const candidate = effectByCall.get(call.id);
-  const recovered = !!(
-    candidate &&
-    candidate.recovered === true &&
-    candidate.status === 'succeeded' &&
-    /interrump|inciert/i.test(result ? textOf(result.msg) : '')
-  );
-  const effect =
-    result &&
-    candidate &&
-    candidate.method === call.name &&
-    (recovered
-      ? true
-      : result.msg.isError
-        ? candidate.status === 'failed' || candidate.status === 'uncertain'
-        : candidate.status === 'succeeded' || candidate.status === 'submitted')
-      ? candidate
-      : null;
-  const undo = sanitizeUndo(effect && effect.undo);
-  const base = {
-    id: call.id,
-    name: call.name,
-    params: call.arguments || {},
-    gated: !!(spec && spec.gated),
-    dispatch_id: (effect && effect.call_id) || null,
-    channel: (pending && pending.channel) || (effect && effect.channel) || (spec && spec.channel) || null,
-    approval_source:
-      effect && effect.approval_source && effect.approval_source !== 'none' ? effect.approval_source : null,
-    ...recoveryBadge(effect),
-    ...(undo ? { undo } : {}),
-    result: null,
-    status: 'queued',
-  };
-  const legacy = Array.isArray(assistantEntry.data && assistantEntry.data.tool_calls)
-    ? assistantEntry.data.tool_calls.find((c) => c && c.id === call.id)
-    : null;
-  if (legacy && legacy.gated !== undefined) base.gated = !!legacy.gated;
-
-  if (result) {
-    if (effect && effect.recovered) {
-      base.result = JSON.stringify({ recovered: true, detail: 'La escritura terminó antes de cerrar la aplicación' });
-      base.status = 'done';
-      return base;
-    }
-    base.result = toolResultText(call.name, result.msg);
-    const diagnostics = (result.entry.data && result.entry.data.diagnostics) || [];
-    const blocked =
-      result.msg.isError && diagnostics.some((d) => d && (d.code === 'blocked' || d.code === 'tool_unavailable'));
-    if (blocked && spec?.kind === 'native' && spec.module === 'connections') {
-      const prefix = 'Tool call blocked: ';
-      const diagnostic = diagnostics.find((d) =>
-        d?.code === 'blocked' && typeof d.message === 'string' && d.message.startsWith(`${prefix}{"error":`));
-      if (diagnostic) base.result = diagnostic.message.slice(prefix.length);
-    }
-    const aborted = result.msg.isError && diagnostics.some((d) => d && d.code === 'aborted');
-    if (aborted) base.result = base.result.replace(/\n?<harness>\n[\s\S]*?\n<\/harness>\s*$/, '') || INTERRUPTED_RESULT;
-    base.status = !result.msg.isError ? 'done' : blocked ? 'denied' : aborted ? 'interrupted' : 'failed';
-    try {
-      const receipt = JSON.parse(base.result);
-      if (receipt.queued === true || receipt.submitted === true) base.status = 'submitted';
-      else if (receipt.uncertain === true || receipt.interrupted === true) base.status = 'interrupted';
-    } catch {}
-    return base;
-  }
-  if (pending) {
-    base.status = 'pending';
-    return base;
-  }
-  const slot = slotByCall.get(call.id);
-  if ((slot && slot.status !== 'done') || (!slot && inLiveRound)) {
-    base.status = slot && slot.status === 'running' ? 'running' : 'queued';
-    if (slot && slot.output) base.output = slot.output;
-    if (slot && slot.status === 'running' && slot.startedAt) base.started_at = slot.startedAt;
-    return base;
-  }
-  base.status = 'interrupted';
-  base.result = INTERRUPTED_RESULT;
-  return base;
-}
-
-function recoveryBadge(effect) {
-  return effect?.recovered || effect?.retried ? { recovered: true } : {};
 }
 
 module.exports = {

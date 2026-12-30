@@ -191,6 +191,28 @@ async function testEffectReads() {
   }
 }
 
+async function testProjectionPrecedence() {
+  const session = { id: 'live-history', conversationId: 'live-history' };
+  const entries = [{ kind: 'pi.assistant', id: 10, model: [{ content: [{ type: 'toolCall', id: 'same', name: 'test' }] }] }];
+  const current = async (historical = false) =>
+    (await projectMessages({}, session, entries, historical)).messages[0].tool_calls[0];
+  shared.live.set(session.conversationId, { run: true, tools: [{ callId: 'same', status: 'running', output: 'avance', startedAt: 42 }] });
+  try {
+    const live = await current();
+    assert(live.status === 'running' && live.output === 'avance' && live.started_at === 42, 'proyecta progreso en vivo');
+    const past = await current(true);
+    assert(past.status === 'interrupted' && !past.output && !past.started_at, 'el historial no hereda el progreso');
+    entries.push({ id: 11, kind: 'pi.tool-result', model: [{ toolCallId: 'same', isError: true, content: 'detenido' }],
+      data: { diagnostics: [{ code: 'aborted' }] } });
+    const aborted = await current();
+    assert(aborted.status === 'interrupted' && aborted.result === 'detenido' && !aborted.output, 'el resultado gana al progreso');
+    entries.push({ id: 12, seq: 2, kind: 'pi.tool-result', model: [{ toolCallId: 'same', content: '{"submitted":true}' }] });
+    assert((await current()).status === 'submitted' && (await current(true)).status === 'submitted', 'no presenta una entrega sin confirmar como terminada');
+  } finally {
+    shared.live.delete(session.conversationId);
+  }
+}
+
 async function testProgressReconnection() {
   const { applyEvent, partialText, liveFor } = require('../electron/agent-projection');
   const session = { id: 'progress', conversationId: 'progress' };
@@ -237,6 +259,7 @@ async function main() {
   await testProgressReconnection();
   await testProfileReads();
   await testEffectReads();
+  await testProjectionPrecedence();
   const manifest = 'Archivos adjuntos por el usuario:\n- C:\\datos\\Informe (archivo).xlsx (archivo)\n- C:\\fotos (carpeta)';
   const attachments = [{ path: 'C:\\datos\\Informe (archivo).xlsx', folder: false }, { path: 'C:\\fotos', folder: true }];
   const context = (text, files = []) => ({ type: 'text', text: `${shared.CONTEXT_MARKER}\n${text}\n\n${shared.ATTACHMENTS_MARKER}\n${JSON.stringify(files)}` });

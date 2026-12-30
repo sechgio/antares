@@ -94,6 +94,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Abrir el origen de un entregable tiene prioridad sobre la precarga de mensajes. Se respeta el último destino elegido.
 - El tema y la caché de ubicaciones conservan los archivos de formatos incompatibles. La caché descarta coordenadas fuera de rango.
 - La radio ignora búsquedas canceladas y oculta el enlace del artista anterior mientras resuelve el perfil actual.
+- Las llamadas del agente muestran el resultado confirmado antes que el progreso en vivo y conservan los estados de interrupción al revisar el historial.
 - Canvas comprueba que la versión del esquema coincide con la que puede leer antes de abrir o crear documentos.
 - Canvas mantiene las etiquetas propias de fotos, logos y cuadrículas sin mostrar títulos sobre las formas.
 - Canvas procesa una sola vez cada solicitud de apertura del agente y deja de escuchar al cerrar la vista.
