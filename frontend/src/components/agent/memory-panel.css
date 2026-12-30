@@ -1,17 +1,24 @@
+.memory-trigger,
+.memory-panel-close {
+  transition: none;
+}
 .memory-panel {
   container-type: inline-size;
   overflow-wrap: anywhere;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .memory-trigger svg {
+    transition: transform 120ms var(--ease-out);
+  }
+  .memory-trigger:active:not(:focus-visible) svg {
+    transform: scale(0.94);
+  }
   .memory-panel {
-    transition:
-      opacity 130ms var(--ease-out),
-      transform 170ms var(--ease-out);
+    transition: opacity 160ms var(--ease-out);
   }
   .memory-panel[inert] {
     opacity: 0;
-    transform: scale(0.98);
-    transition-duration: 100ms, 120ms;
+    transition: opacity 110ms ease-out;
   }
 }
 .memory-panel-tabs {
@@ -225,7 +232,7 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .memory-panel button:enabled:active:not(:focus-visible) {
+  .memory-panel button:enabled:active:not(:focus-visible, .memory-panel-close) {
     transform: scale(0.97);
     transition: transform 120ms var(--ease-out);
   }

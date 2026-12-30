@@ -27,7 +27,13 @@ export function MemoryPanel({
     <>
       <div className="flex shrink-0 items-center justify-between pl-4 pr-2.5 pt-2.5">
         <span className="text-md font-semibold tracking-tight">Memoria del agente</span>
-        <Button variant="ghost" size="none" aria-label="Cerrar memoria" className="size-8 rounded-lg" onClick={close}>
+        <Button
+          variant="ghost"
+          size="none"
+          aria-label="Cerrar memoria"
+          className="memory-panel-close size-8 rounded-lg"
+          onClick={close}
+        >
           <X size={16} aria-hidden="true" />
         </Button>
       </div>

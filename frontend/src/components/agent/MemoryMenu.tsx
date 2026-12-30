@@ -1,17 +1,15 @@
 import { Fragment, useRef, useState } from 'react';
-import { Brain, ChevronDown, Flag, Pin, Search, Trash2 } from 'lucide-react';
+import { ChevronDown, Flag, Pin, Search, Trash2 } from 'lucide-react';
 import { agentApi, type AgentMemoryItem, type AgentProfile } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
-import { PANEL_HEIGHT, useMemoryPopover } from './useMemoryPopover';
 import { useDialog } from '../../hooks/useDialog';
-import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
-import { WithHoverTooltip } from '../ui/HoverTooltip';
 import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
 import { METHOD_LABELS } from './methodLabels';
 import { memoryCorrection, memoryText } from './memoryCorrection';
+import MemoryPopover from './MemoryPopover';
 import MemoryChanges from './MemoryChanges';
 import { MemoryPanel, MemoryResults } from './MemoryPanel';
 import MemoryConsolidations from './MemoryConsolidations';
@@ -84,7 +82,6 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
   const { addToast } = useToast();
   const { confirm } = useDialog();
   const [view, setView] = useState(0);
-  const activeTab = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<AgentMemoryItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -107,9 +104,6 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
   const [savingShare, setSavingShare] = useState(false);
   const [trial, setTrial] = useState<{ id: string; sample: string } | null>(null);
   const [startingTrial, setStartingTrial] = useState(false);
-  const menu = useMemoryPopover();
-  const visible = menu.isOpen && Boolean(menu.position);
-  useFocusTrap(menu.popupRef, visible, activeTab);
 
   const load = async () => {
     setLoading(true);
@@ -123,13 +117,10 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
     }
   };
 
-  const toggle = () => {
-    if (!menu.mounted) {
-      setItems([]);
-      setEditing(null);
-      void load();
-    }
-    menu.toggle();
+  const openPanel = () => {
+    setItems([]);
+    setEditing(null);
+    void load();
   };
 
   const apply = async (params: Parameters<typeof agentApi.agentMemoryUpdate>[0]) => {
@@ -171,7 +162,7 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
     }
   };
 
-  const queueTrial = async (item: AgentMemoryItem, sample: string) => {
+  const queueTrial = async (item: AgentMemoryItem, sample: string, close: () => void) => {
     if (!sessionId || !sample.trim()) return;
     setStartingTrial(true);
     try {
@@ -179,7 +170,7 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
         session_id: sessionId, kind: 'queue', procedure_id: item.id, procedure_version: item.version, content: sample.trim(),
       });
       setTrial(null);
-      menu.close();
+      close();
       onTrialQueued?.();
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudo iniciar la prueba'), type: 'error' });
@@ -189,40 +180,11 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
   };
 
   return (
-    <>
-      <WithHoverTooltip label="Ver y editar recuerdos" placement="top">
-        <Button
-          ref={menu.triggerRef}
-          variant="none"
-          size="none"
-          aria-label="Memoria del agente"
-          aria-haspopup="dialog"
-          aria-expanded={menu.isOpen}
-          onClick={toggle}
-          className="flex size-10 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] aria-expanded:bg-[var(--bg-input)] aria-expanded:text-[var(--text-primary)]"
-        >
-          <Brain size={18} aria-hidden="true" />
-        </Button>
-      </WithHoverTooltip>
-      {menu.mounted && (
-        <div
-          ref={menu.popupRef}
-          role="dialog"
-          inert={!visible}
-          aria-label="Memoria del agente"
-          className="memory-panel custom-scrollbar fixed z-menu-raised flex flex-col overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-lg"
-          style={{
-            top: menu.position?.top ?? -9999,
-            left: menu.position?.left ?? -9999,
-            width: menu.position?.width ?? 432,
-            height: PANEL_HEIGHT,
-            maxHeight: menu.position?.maxHeight,
-            visibility: menu.position ? 'visible' : 'hidden',
-          }}
-        >
-          <MemoryPanel view={view} onView={setView} activeTab={activeTab} close={menu.close}
-            error={loadError} retry={load}>
-          {view === 2 ? <MemoryChanges items={items} close={menu.close}
+    <MemoryPopover onOpen={openPanel}>
+      {(close, activeTab) => (
+        <MemoryPanel view={view} onView={setView} activeTab={activeTab} close={close}
+          error={loadError} retry={load}>
+          {view === 2 ? <MemoryChanges items={items} close={close}
             restore={(id, version) => apply({ id, action: 'revert', version })} /> :
           view === 1 ? <MemoryConsolidations profiles={profiles} refresh={load} /> : <>
           <div className="memory-panel-filters">
@@ -374,7 +336,7 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
                   </p>}
                   <details className="memory-panel-origin">
                     <summary className="cursor-pointer py-1 text-xs text-[var(--text-secondary)]">Origen y uso</summary>
-                    <MemoryProvenance close={menu.close} item={item} profiles={profiles} />
+                    <MemoryProvenance close={close} item={item} profiles={profiles} />
                   </details>
                   {shared.length > 0 && <p className="text-2xs text-[var(--text-secondary)]">
                     Compartido con {shared.map((id) => profiles.find((profile) => profile.id === id)?.name ?? 'perfil no disponible').join(', ')}
@@ -394,7 +356,7 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
                         placeholder="Ejemplo con el que quieres probar el procedimiento"
                         onChange={(event) => setTrial({ id: item.id, sample: event.target.value })} />
                       <Button size="sm" variant="secondary" disabled={startingTrial || !trial.sample.trim()}
-                        onClick={() => void queueTrial(item, trial.sample)}>Probar con lecturas</Button>
+                        onClick={() => void queueTrial(item, trial.sample, close)}>Probar con lecturas</Button>
                       <Button size="sm" variant="ghost" disabled={startingTrial} onClick={() => setTrial(null)}>Cancelar</Button>
                     </div>
                   )}
@@ -477,9 +439,8 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
             })}
           </ul>
           </>}
-          </MemoryPanel>
-        </div>
+        </MemoryPanel>
       )}
-    </>
+    </MemoryPopover>
   );
 }
