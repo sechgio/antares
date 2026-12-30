@@ -34,14 +34,26 @@ export function useIcecastMetadata(
   return data;
 }
 
+function remember<T>(cache: Map<string, T>, key: string, value: T, limit: number) {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > limit) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
+  }
+}
+
+const MAX_ARTISTS = 256;
 const artistCache = new Map<string, string | null>();
 
 export function useArtistUrl(artist: string, enabled: boolean): string | null {
   const [profile, setProfile] = useState(() => ({ artist, url: artistCache.get(artist) ?? null }));
   useEffect(() => {
     if (!enabled || !artist) return;
-    if (artistCache.has(artist)) {
-      setProfile({ artist, url: artistCache.get(artist) ?? null });
+    const cached = artistCache.get(artist);
+    if (cached !== undefined) {
+      remember(artistCache, artist, cached, MAX_ARTISTS);
+      setProfile({ artist, url: cached });
       return;
     }
     const ctrl = new AbortController();
@@ -50,7 +62,7 @@ export function useArtistUrl(artist: string, enabled: boolean): string | null {
       try {
         const href = await resolveArtist(artist, ctrl.signal);
         if (!cancelled) {
-          artistCache.set(artist, href);
+          remember(artistCache, artist, href, MAX_ARTISTS);
           setProfile({ artist, url: href });
         }
       } catch {
@@ -70,6 +82,7 @@ export function useArtistUrl(artist: string, enabled: boolean): string | null {
   return profile.artist === artist ? profile.url : null;
 }
 
+const MAX_SEARCHES = 32;
 const searchCache = new Map<string, { at: number; data: Station[] }>();
 
 export function useStationSearch(query: string, enabled: boolean) {
@@ -85,6 +98,7 @@ export function useStationSearch(query: string, enabled: boolean) {
     }
     const hit = searchCache.get(query);
     if (hit && Date.now() - hit.at < 300000) {
+      remember(searchCache, query, hit, MAX_SEARCHES);
       setState({ data: hit.data, isFetching: false, isError: false });
       return;
     }
@@ -94,7 +108,7 @@ export function useStationSearch(query: string, enabled: boolean) {
       try {
         const data = await searchStations(query, ctrl.signal);
         if (ctrl.signal.aborted) return;
-        searchCache.set(query, { at: Date.now(), data });
+        remember(searchCache, query, { at: Date.now(), data }, MAX_SEARCHES);
         setState({ data, isFetching: false, isError: false });
       } catch {
         if (!ctrl.signal.aborted) setState({ data: [], isFetching: false, isError: true });

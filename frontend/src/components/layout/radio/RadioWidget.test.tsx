@@ -33,6 +33,29 @@ afterEach(() => {
 describe('radio queries', () => {
   const station = { id: 'b', name: 'B', url: 'https://b.test/stream' };
 
+  it('keeps the 32 most recently used searches and revalidates stale results in place', async () => {
+    const search = vi.spyOn(core, 'searchStations').mockResolvedValue([station]);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const { result, rerender } = renderHook(q => useStationSearch(q, true), { initialProps: 'station-0' });
+    await act(async () => {});
+    for (let i = 1; i < 32; i++) {
+      await act(async () => rerender('station-' + i));
+    }
+    rerender('station-0');
+    expect(search).toHaveBeenCalledTimes(32);
+    await act(async () => rerender('station-32'));
+    rerender('station-0');
+    expect(search).toHaveBeenCalledTimes(33);
+    await act(async () => rerender('station-1'));
+    expect(search).toHaveBeenCalledTimes(34);
+    clock.mockReturnValue(301000);
+    search.mockResolvedValueOnce([]);
+    rerender('station-0');
+    expect(result.current).toEqual({ data: [station], isFetching: true, isError: false });
+    await act(async () => {});
+    expect(result.current.data).toEqual([]);
+  });
+
   it.each(['reject', 'resolve'])('ignores late %s after a newer search succeeds', async (outcome) => {
     let finish!: () => void;
     const search = vi.spyOn(core, 'searchStations')
@@ -61,6 +84,22 @@ describe('radio queries', () => {
     expect(result.current).toEqual({ data: [], isFetching: false, isError: true });
     rerender(false);
     expect(result.current).toEqual({ data: [], isFetching: false, isError: false });
+  });
+
+  it('keeps the 256 most recently used artist lookups, including missing profiles', async () => {
+    const resolve = vi.spyOn(artists, 'resolveArtist').mockResolvedValue(null);
+    const { rerender } = renderHook(name => useArtistUrl(name, true), { initialProps: 'profile-0' });
+    await act(async () => {});
+    for (let i = 1; i < 256; i++) {
+      await act(async () => rerender('profile-' + i));
+    }
+    rerender('profile-0');
+    expect(resolve).toHaveBeenCalledTimes(256);
+    await act(async () => rerender('profile-256'));
+    rerender('profile-0');
+    expect(resolve).toHaveBeenCalledTimes(257);
+    await act(async () => rerender('profile-1'));
+    expect(resolve).toHaveBeenCalledTimes(258);
   });
 
   it('hides the previous artist until the new profile resolves and reuses cached profiles', async () => {
