@@ -98,7 +98,8 @@ module.exports = {
   buildElectronVendor,
   bundledSpecifiers,
   // @external(electron-builder) electron-builder ejecuta el export default como hook beforePack.
-  default: async () => {
+  default: async ({ electronPlatformName }) => {
+    if (electronPlatformName === 'win32') await require('./prepare-cua-driver').prepare();
     await buildElectronVendor();
   },
 };

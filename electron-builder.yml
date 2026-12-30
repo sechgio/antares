@@ -5,6 +5,7 @@ directories:
   output: dist-electron
   buildResources: assets
 beforePack: scripts/build-electron-vendor.js
+afterPack: scripts/prepare-cua-driver.js
 compression: maximum
 files:
   - "!frontend/src/**/*"
