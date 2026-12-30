@@ -379,8 +379,7 @@ def _file_info(params: JsonObject) -> JsonObject:
     resources = params["resources"]
     if not isinstance(resources, list) or len(resources) > _FILE_INFO_LIMIT or not all(isinstance(v, str) and v for v in resources):
         raise ValidationError(f"Indica hasta {_FILE_INFO_LIMIT} rutas de archivo")
-    registered = {Path(file["path"]): (item["id"], file.get("sha256", "")) for item in store.artifacts_for(session_id)
-                  for file in item.get("files", []) if file.get("path")}
+    batch = draft_revisions.MetadataBatch(store, session_id)
     files: list[JsonObject] = []
     for value in resources:
         try:
@@ -393,7 +392,7 @@ def _file_info(params: JsonObject) -> JsonObject:
             continue
         files.append({"resource": value, "exists": True, "name": target.name, "size": stat.st_size,
                       "mtime_ms": stat.st_mtime_ns // 1_000_000,
-                      **draft_revisions.metadata(store, session_id, target, registered)})
+                      **batch.lookup(target, stat)})
     return {"files": files}
 
 

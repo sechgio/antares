@@ -176,6 +176,19 @@ def record(base: Path, session_id: str, artifact: dict, drafts_dir: Path, proven
         return {"revision": revision, "parent_revision": created["parent_revision"], "at": created["at"]}
 
 
+def draft_heads(base: Path, session_id: str) -> dict[str, tuple[int, str]]:
+    with _lock:
+        heads = {}
+        for key, entry in _read_index(base).get(session_id, {}).items():
+            if not key.startswith("draft-") or not entry["revisions"]:
+                continue
+            latest = entry["revisions"][-1]
+            files = latest["files"]
+            if len(files) == 1 and files[0]["available"]:
+                heads[key] = (latest["revision"], files[0]["sha256"])
+        return heads
+
+
 def versions(base: Path, session_id: str, artifact_id: str) -> dict:
     with _lock:
         entry = (_read_index(base).get(session_id) or {}).get(_safe(artifact_id))

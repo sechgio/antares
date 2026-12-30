@@ -521,15 +521,23 @@ class AgentStore:
                     return
             raise ValueError("Artefacto no encontrado")
 
+    def artifact_files_for(self, session_id: str) -> dict[Path, tuple[str, str]]:
+        with self._lock:
+            items = (self._artifacts.get(session_id) or {}).get("items", [])
+            return {Path(file["path"]): (item["id"], file.get("sha256", ""))
+                    for item in items for file in item.get("files", []) if file.get("path")}
+
     def artifacts_for(self, session_id: str) -> list[JsonObject]:
         with self._lock:
             items = [dict(item) for item in (self._artifacts.get(session_id) or {}).get("items", [])]
+            if not items:
+                return items
+            receipts: dict[str | None, JsonObject] = {}
+            for record in self._dispatches.values():
+                if record.get("session_id") == session_id:
+                    receipts.setdefault(record.get("artifact_id"), record)
             for item in items:
-                match = next(
-                    (record for record in self._dispatches.values()
-                     if record.get("session_id") == session_id and record.get("artifact_id") == item.get("id")),
-                    None,
-                )
+                match = receipts.get(item.get("id"))
                 if match is not None:
                     item["receipt"] = {
                         "channel": match.get("channel"),

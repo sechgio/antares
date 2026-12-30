@@ -117,6 +117,123 @@ def test_draft_restore_history_failure_keeps_current_bytes_for_retry(tmp_path, m
     assert path.read_bytes() == b"B"
 
 
+def test_file_info_skips_receipts_and_matches_the_last_registered_file(tmp_path, monkeypatch):
+    import hashlib
+    from unittest.mock import Mock
+
+    store = agent.AgentStore(tmp_path)
+    monkeypatch.setattr(agent, "get_agent_store", lambda: store)
+    info = agent_internal.HANDLERS["agent_internal_file_info"]
+    path = store.drafts_dir("s") / "data.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"A")
+    digest = hashlib.sha256(b"A").hexdigest()
+    for session, name in [("s", "first"), ("s", "last"), ("other", "foreign")]:
+        store.add_artifact(session, {"id": name, "files": [{"path": str(path), "sha256": digest}]})
+    dispatches = Mock(wraps=store._dispatches)
+    monkeypatch.setattr(store, "_dispatches", dispatches)
+    missing = info({"session_id": "s", "resources": ["missing.txt"]})
+    assert missing["files"] == [{"resource": "missing.txt", "exists": False}]
+    dispatches.values.assert_not_called()
+    request = {"session_id": "s", "resources": [path.name, str(path)]}
+    relative, absolute = info(request)["files"]
+    assert absolute["artifact_id"] == relative["artifact_id"] == "last"
+    assert absolute["sha256"] == relative["sha256"] == digest
+    dispatches.values.assert_not_called()
+    path.write_bytes(b"B")
+    changed = info(request)["files"][0]
+    assert "artifact_id" not in changed and changed["revision"] == 1
+    assert changed["sha256"] == hashlib.sha256(b"B").hexdigest()
+
+
+def test_artifact_receipts_keep_first_dispatch_in_session_with_one_scan(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    store = agent.AgentStore(tmp_path)
+    for name in ("one", "two", "three"):
+        store.add_artifact("s", {"id": name, "files": []})
+    dispatches = Mock(wraps={
+        "a": {"session_id": "other", "artifact_id": "one", "status": "foreign"},
+        "b": {"session_id": "s", "artifact_id": "one", "status": "first"},
+        "c": {"session_id": "s", "artifact_id": "one", "status": "later"},
+        "d": {"session_id": "s", "artifact_id": "two", "status": "second"},
+    })
+    monkeypatch.setattr(store, "_dispatches", dispatches)
+    one, two, three = store.artifacts_for("s")
+    assert one["receipt"]["status"] == "first" and two["receipt"]["status"] == "second"
+    assert "receipt" not in three
+    dispatches.values.assert_called_once()
+
+
+def test_file_info_reuses_draft_metadata_and_index_only_within_request(tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    from backend.core.agent import artifact_versions, draft_revisions
+
+    store = agent.AgentStore(tmp_path)
+    monkeypatch.setattr(agent, "get_agent_store", lambda: store)
+    info = agent_internal.HANDLERS["agent_internal_file_info"]
+    root = store.drafts_dir("s")
+    root.mkdir(parents=True, exist_ok=True)
+    a, b = root / "a.txt", root / "b.txt"
+    a.write_bytes(b"A")
+    b.write_bytes(b"B")
+    names = [a.name, str(a), b.name, str(b)] * 5
+    request = {"session_id": "s", "resources": names}
+    first = info(request)["files"]
+    with patch.object(artifact_versions, "_read_index", wraps=artifact_versions._read_index) as reads, \
+            patch.object(draft_revisions, "_digest", wraps=draft_revisions._digest) as digests:
+        again = info(request)["files"]
+    assert first == again and [entry["resource"] for entry in again] == names
+    assert len({entry["file_id"] for entry in again}) == 2
+    assert all(entry["revision"] == 1 for entry in again)
+    assert digests.call_count == 2
+    assert reads.call_count == 1
+    a.write_bytes(b"C")
+    changed = info(request)["files"]
+    assert [entry["revision"] for entry in changed] == [2, 2, 1, 1] * 5
+
+
+def test_file_info_updates_metadata_if_bytes_change_between_aliases(tmp_path, monkeypatch):
+    store = agent.AgentStore(tmp_path / "agent")
+    monkeypatch.setattr(agent, "get_agent_store", lambda: store)
+    path = store.drafts_dir("s") / "data.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"A")
+    resolve = agent_internal._resource_target
+
+    def change_on_absolute(*args):
+        if args[-1] == str(path):
+            path.write_bytes(b"BB")
+        return resolve(*args)
+
+    monkeypatch.setattr(agent_internal, "_resource_target", change_on_absolute)
+    info = agent_internal.HANDLERS["agent_internal_file_info"]
+    files = info({"session_id": "s", "resources": [path.name, str(path), path.name]})["files"]
+    assert [file["size"] for file in files] == [1, 2, 2]
+    assert [file["revision"] for file in files] == [1, 2, 2]
+    assert files[0]["sha256"] != files[1]["sha256"] == files[2]["sha256"]
+
+
+def test_file_info_rechecks_access_for_every_alias(tmp_path, monkeypatch):
+    store = agent.AgentStore(tmp_path / "agent")
+    monkeypatch.setattr(agent, "get_agent_store", lambda: store)
+    path = tmp_path / "private.txt"
+    path.write_bytes(b"A")
+    store.add_grants("s", [resource_grants.grant_record(str(path), None)])
+    resolve = agent_internal._resource_target
+
+    def resolve_then_revoke(*args):
+        target = resolve(*args)
+        store.revoke_grant("s", str(path))
+        return target
+
+    monkeypatch.setattr(agent_internal, "_resource_target", resolve_then_revoke)
+    info = agent_internal.HANDLERS["agent_internal_file_info"]
+    first, second = info({"session_id": "s", "resources": [str(path)] * 2})["files"]
+    assert first["exists"] and second == {"resource": str(path), "exists": False}
+
+
 def test_read_only_grant_is_not_a_versioned_draft(tmp_path: Path, monkeypatch):
     store = agent.AgentStore(tmp_path / "agent")
     monkeypatch.setattr(agent, "get_agent_store", lambda: store)

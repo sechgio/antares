@@ -98,6 +98,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 - Canvas mantiene las etiquetas propias de fotos, logos y cuadrículas sin mostrar títulos sobre las formas.
 - Canvas procesa una sola vez cada solicitud de apertura del agente y deja de escuchar al cerrar la vista.
 - La preparación de PDF consolidados comprueba las filas y las imágenes por separado antes de aplicar la plantilla.
+- Consultar los archivos de una conversación evita recorrer los despachos y reutiliza los metadatos de cada borrador dentro de la consulta.
 - Si falla el historial al restaurar un borrador, se conserva la versión anterior para que puedas reintentar la restauración.
 - Guardar o rechazar una preferencia conserva la decisión si falla la retirada de la propuesta. Reintentar no duplica el recuerdo.
 - La revisión de habilidades distingue la apertura de detalles de la confirmación protegida y permite reintentar si esta falla.

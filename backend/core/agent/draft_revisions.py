@@ -4,6 +4,7 @@ import hashlib
 import os
 import tempfile
 import threading
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,19 +28,49 @@ def _digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _remember(store: AgentStore, session: str, path: Path, history_id: str) -> JsonObject:
+class MetadataBatch:
+    def __init__(self, store: AgentStore, session: str) -> None:
+        self.store = store
+        self.session = session
+        self._files: dict[Path, tuple[tuple[int, ...], JsonObject]] = {}
+
+    @cached_property
+    def registered(self) -> dict[Path, tuple[str, str]]:
+        return self.store.artifact_files_for(self.session)
+
+    @cached_property
+    def heads(self) -> dict[str, tuple[int, str]]:
+        return artifact_versions.draft_heads(self.store.base_dir, self.session)
+
+    def lookup(self, path: Path, stat: os.stat_result) -> JsonObject:
+        stamp = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        cached = self._files.get(path)
+        if cached and cached[0] == stamp:
+            return cached[1]
+        result = metadata(self.store, self.session, path, self.registered, batch=self)
+        self._files[path] = stamp, result
+        return result
+
+
+def _remember(store: AgentStore, session: str, path: Path, history_id: str,
+              batch: MetadataBatch | None = None) -> JsonObject:
     digest = _digest(path)
-    history = artifact_versions.versions(store.base_dir, session, history_id)["revisions"]
-    head = history[-1] if history else None
-    if not head or head["files"][0]["sha256"] != digest or not head["files"][0]["available"]:
+    heads = batch.heads if batch else artifact_versions.draft_heads(store.base_dir, session)
+    previous = heads.get(history_id)
+    if previous and previous[1] == digest:
+        revision = previous[0]
+    else:
         data = {"id": history_id, "files": [{"name": path.name, "path": str(path), "sha256": digest}]}
         head = artifact_versions.record(store.base_dir, session, data, store.drafts_dir(session))
         if not head or _digest(path) != digest:
             raise ValueError("El archivo cambió mientras se guardaba la versión")
-    return {"history_id": history_id, "revision": head["revision"], "sha256": digest}
+        revision = head["revision"]
+        heads[history_id] = (revision, digest)
+    return {"history_id": history_id, "revision": revision, "sha256": digest}
 
 
-def metadata(store: AgentStore, session: str, path: Path, registered: dict[Path, tuple[str, str]]) -> JsonObject:
+def metadata(store: AgentStore, session: str, path: Path, registered: dict[Path, tuple[str, str]], *,
+             batch: MetadataBatch | None = None) -> JsonObject:
     key = _key(session, path)
     if path in registered and path.stat().st_size <= artifact_versions.MAX_FILE_BYTES:
         artifact_id, expected = registered[path]
@@ -49,7 +80,7 @@ def metadata(store: AgentStore, session: str, path: Path, registered: dict[Path,
             or drafts.inside(store.drafts_dir(session), str(path)) is None):
         return {"file_id": key}
     with _lock:
-        return {"file_id": key, **_remember(store, session, path, "draft-" + key[:58])}
+        return {"file_id": key, **_remember(store, session, path, "draft-" + key[:58], batch)}
 
 
 def after_write(store: AgentStore, session: str, name: str, result: JsonObject) -> JsonObject:
