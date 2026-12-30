@@ -198,7 +198,9 @@ it('conserva el contexto de la búsqueda al abrir los archivos y acepta una fras
   expect(row()).toHaveTextContent('Comparando las existencias');
 });
 
-it('mantiene el objetivo durante las lecturas, cambia de fase y no lo arrastra al siguiente turno', async () => {
+it('mantiene el objetivo durante las lecturas, cambia de fase y no lo arrastra al siguiente turno', ({ onTestFinished }) => {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
   const phase = (status: string): AgentMessage => ({
     role: 'assistant', ts: 1, content: '',
     tool_calls: [{ id: status, name: 'status_set', params: { status }, status: 'done', gated: false }],
@@ -214,15 +216,20 @@ it('mantiene el objetivo durante las lecturas, cambia de fase y no lo arrastra a
   const write: AgentMessage = { role: 'assistant', ts: 3, content: '',
     tool_calls: [{ id: 'w', name: 'fs_write', params: {}, status: 'running', gated: false }] };
   rerender(<Transcript working messages={[...start, write]} />);
-  await waitFor(() => expect(row()).toHaveTextContent('Actualizando el archivo'));
+  expect(row()).toHaveTextContent('Comparando las ventas de marzo');
+  act(() => { vi.advanceTimersByTime(800); });
+  expect(row()).toHaveTextContent('Actualizando el archivo');
   const next = [...start, phase('preparando el resumen mensual'), write];
   rerender(<Transcript working messages={next} />);
-  await waitFor(() => expect(row()).toHaveTextContent('Preparando el resumen mensual'));
+  act(() => { vi.advanceTimersByTime(800); });
+  expect(row()).toHaveTextContent('Preparando el resumen mensual');
   rerender(<Transcript working messages={[...next, { role: 'user', ts: 4, content: 'Otro encargo' }]} />);
   expect(row()).toHaveTextContent('Trabajando en ello');
 });
 
-it('actualiza una sola línea de progreso durante varias llamadas y la retira al terminar', async () => {
+it('actualiza una sola línea de progreso durante varias llamadas y la retira al terminar', ({ onTestFinished }) => {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
   const request: AgentMessage = { id: 1, role: 'user', content: 'Prepara el informe', ts: 1 };
   const read = (id: number, status: 'done' | 'running' | 'failed'): AgentMessage => ({
     id, role: 'assistant', content: '', ts: id,
@@ -237,7 +244,8 @@ it('actualiza una sola línea de progreso durante varias llamadas y la retira al
   expect(rows()[0]).toHaveTextContent('Leyendo el archivo');
 
   rerender(<Transcript working messages={[request, ...completed]} />);
-  await waitFor(() => expect(rows()[0]).toHaveTextContent('Completó 3 lecturas'), { timeout: 2000 });
+  act(() => { vi.advanceTimersByTime(800); });
+  expect(rows()[0]).toHaveTextContent('Completó 3 lecturas');
   expect(rows()).toHaveLength(1);
   expect(screen.queryByText('fuente-privada.txt')).not.toBeInTheDocument();
 
@@ -246,9 +254,11 @@ it('actualiza una sola línea de progreso durante varias llamadas y la retira al
     tool_calls: [{ id: 'list', name: 'fs_list', params: {}, status: 'done', gated: false }],
   };
   rerender(<Transcript working messages={[request, ...completed, listed]} />);
-  await waitFor(() => expect(rows()[0]).toHaveTextContent('Completó 1 listado y 3 lecturas'), { timeout: 2000 });
+  act(() => { vi.advanceTimersByTime(800); });
+  expect(rows()[0]).toHaveTextContent('Completó 1 listado y 3 lecturas');
   rerender(<Transcript working messages={[request, ...completed, listed, read(9, 'running')]} />);
-  await waitFor(() => expect(rows()[0]).toHaveTextContent('Leyendo el archivo'), { timeout: 2000 });
+  act(() => { vi.advanceTimersByTime(800); });
+  expect(rows()[0]).toHaveTextContent('Leyendo el archivo');
   expect(rows()).toHaveLength(1);
 
   rerender(<Transcript messages={[

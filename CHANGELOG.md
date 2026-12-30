@@ -58,6 +58,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- La CI de Windows distribuye las pruebas de Electron y Python según su duración, reduce esperas en las pruebas de perfiles y de progreso y avisa cuando un comando supera su presupuesto mientras sigue en ejecución.
+
 - Agent carga el lector de borradores de Gmail al revisarlos y ahorra memoria al abrir el chat.
 
 - Canvas separa el contenido de cada tipo de capa del cálculo de estilos durante el desplazamiento y el arrastre.

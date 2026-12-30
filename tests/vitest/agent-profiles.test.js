@@ -481,6 +481,7 @@ describe('integración con el arranque del agente', () => {
         dir: home,
         bridge,
         skipImport: true,
+        batchWindowMs: 1,
       });
       await require('../../electron/agent-tasks').stop();
     };

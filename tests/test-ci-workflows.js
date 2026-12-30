@@ -446,6 +446,17 @@ function run() {
     );
   }
   const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const heavy = ['runtime', 'recovery', 'tasks', 'events'].map((name) => `test-agent-${name}.js`);
+  const inputs = [...files, ...heavy, ...Array.from({ length: 200 }, (_, i) => `new-${i}.js`)];
+  const groups = [1, 2, 3, 4].map((index) => selectShard(inputs, `${index}/4`));
+  assert(
+    groups.flat().sort().join() === [...inputs].sort().join() &&
+      groups[0][0] === heavy[0] && groups[1][0] === heavy[1] &&
+      groups[2].length > 0 && groups[2].length < groups[3].length &&
+      groups[3].length < groups[0].length &&
+      groups.every((group, i) => group.join() === selectShard([...inputs].reverse(), `${i + 1}/4`).join()),
+    'Slow Electron files start first and leave room for evaluation and turns regardless of discovery order',
+  );
   const partition = [1, 2, 3, 4].flatMap((index) => selectShard(files, `${index}/4`));
   assert(
     selectShard(files) === files && partition.sort().join() === files.join(),
@@ -603,6 +614,18 @@ function run() {
   assert(
     (ciJobs.match(/with-budget\.js/g) || []).length >= 10,
     'Every measured step enforces a hard wall-clock budget instead of relying on job timeouts',
+  );
+  const budget = (seconds, script) =>
+    spawnSync(process.execPath, ['scripts/with-budget.js', seconds, '--', process.execPath, '-e', script], {
+      cwd: ROOT, encoding: 'utf8',
+    });
+  const fast = budget('10', 'console.log("finished")');
+  const slow = budget('0.05', 'setTimeout(() => console.error("finished"), 200)');
+  assert(
+    fast.status === 0 && !fast.stderr && slow.status === 1 &&
+      /still running[\s\S]*finished[\s\S]*exceeded/.test(slow.stderr) &&
+      budget('10', 'process.exit(7)').status === 7,
+    'Budget warnings precede completion without suppressing diagnostics or child failures',
   );
   assert(
     (ciJobs.match(/timeout-minutes: [23]/g) || []).length >= selectedJobs.length,
@@ -947,11 +970,26 @@ function run() {
     'setup-ci installs the pinned Bun release verified by SHA-256',
   );
   const windowsZipHelper = fs.readFileSync(path.join(path.dirname(SETUP_CI_PATH), 'expand-windows-zip.sh'), 'utf8');
+  const setupSteps = parseYaml(setupCi).runs.steps;
+  const cacheKey = (id) => setupSteps.find((step) => step.id === id).with.key;
+  assert(
+    cacheKey('cache-tools').includes('inputs.python') &&
+      cacheKey('cache-tools').includes("hashFiles('.github/actions/setup-ci/action.yml')") &&
+      cacheKey('cache-root-modules').includes("hashFiles('.node-version', 'scripts/postinstall.js')") &&
+      ['cache-root-modules', 'cache-frontend-modules'].every((id) => cacheKey(id).includes('steps.install-bun.outputs.version')),
+    'Tool archives and installed dependencies follow their pinned versions and native build inputs',
+  );
   for (const name of ['Install Bun', 'Install uv']) {
-    const step = parseYaml(setupCi).runs.steps.find((candidate) => candidate.name === name);
+    const step = setupSteps.find((candidate) => candidate.name === name);
     const expectedHash = name === 'Install Bun' ? 'BUN_WIN_SHA256' : 'UV_WIN_SHA256';
     const checksum = step.run.indexOf(expectedHash);
     const extraction = step.run.indexOf('expand-windows-zip.sh');
+    const download = step.run.indexOf('if [[ ! -f "$archive" ]]');
+    assert(
+      download > step.run.indexOf('archive="$RUNNER_TEMP/antares-ci-tools/') &&
+        download >= 0 && step.run.slice(download, checksum).includes('\n  fi\n'),
+      `${name} skips only the download on a Windows cache hit and always checks the archive`,
+    );
     assert(
       checksum >= 0 && extraction > checksum && step.run.slice(checksum, extraction).includes('sha256sum -c'),
       `${name} verifies the Windows ZIP before extracting it through the shared helper`,
