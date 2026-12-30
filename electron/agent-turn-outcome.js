@@ -101,21 +101,64 @@ function observeMessageDelivery(turn, name, args, result, failed) {
     turn.unsent?.delete(result.draft_id ?? args.draft_id);
 }
 
-function observeTool(turn, spec, args, result, failed) {
-  const { name } = spec;
-  turn.usedTools = true;
-  if (!failed && name === 'skills_read') skillResult.observeSkill(turn, result);
-  if (!failed && name === 'work_item' && result?.item?.done_means && ['add', 'set', 'done'].includes(args.action))
+function observeSuccessfulAction(turn, name, args, result) {
+  if (name === 'skills_read') skillResult.observeSkill(turn, result);
+  if (name === 'work_item' && result?.item?.done_means && ['add', 'set', 'done'].includes(args.action))
     turn.doneMeans = result.item.done_means;
-  if (!failed && name === 'skill_create' && result?.updated) {
+  if (name === 'skill_create' && result?.updated) {
     turn.skillFormats?.delete(result.id);
     turn.skillCriteria?.delete(result.id);
   }
+  if (name === 'connection_request' && result?.connection_request) turn.connectionRequested = true;
+  if (name === 'profile_propose' && result?.profile_proposal) turn.pendingProposal = true;
+  if (name === 'task_report') turn.report = result?.kind;
+}
+
+function hasIncompletePages(result) {
+  if (result?.kind !== 'pdf') return false;
+  const pages = result.content;
+  return !Array.isArray(pages) || pages.length !== result.pages ||
+    !pages.some(page => typeof page?.text === 'string' && page.text.trim());
+}
+
+function observeDocument(turn, files) {
+  if (Array.isArray(files) && files.length && files.every(file => file?.sha256 && file.pages > 0)) turn.observed = true;
+  else turn.uncertain = true;
+}
+
+function observeEvidence(turn, spec, args, result) {
+  const { name } = spec;
+  if (RANGES.has(name) || name === 'excel_read_range' || name === 'gsheets_read') {
+    checkRange(turn, name, args, result);
+    if (RANGES.has(name)) return;
+  }
+  if (name === 'shell_run') return observeCommand(turn, args, result);
+  if (name === 'fs_list') observeDirectory(turn, result);
+  if (hasIncompletePages(result)) {
+    turn.uncertain = true;
+    return;
+  }
+  switch (name) {
+    case 'script_run':
+      if (result?.incomplete_calls || result?.saved_error) turn.uncertain = true;
+      return;
+    case 'mail_draft':
+      if (result?.mail_draft?.sha256) turn.observed = true;
+      return;
+    case 'document_generate':
+      return observeDocument(turn, result?.artifact?.files);
+    default:
+      observeOutputFile(turn, spec, args, result);
+      if (countsAsObservation(spec) || (spec.kind === 'native' && isReadOnlyTool(spec))) turn.observed = true;
+  }
+}
+
+function observeTool(turn, spec, args, result, failed) {
+  const { name } = spec;
+  turn.usedTools = true;
+  if (!failed) observeSuccessfulAction(turn, name, args, result);
   require('./agent-source-status').observeSource(turn, name, args, result, failed);
   observeMessageDelivery(turn, name, args, result, failed);
-  if (name === 'connection_request' && result?.connection_request && !failed) turn.connectionRequested = true;
-  if (name === 'profile_propose' && result?.profile_proposal && !failed) turn.pendingProposal = true;
-  if (name === 'task_report' && !failed) turn.report = result?.kind;
   if (result?.uncertain || result?.submitted || result?.queued || (name === 'mail_draft' && !result?.mail_draft?.sha256))
     turn.uncertain = true;
   if (failed) {
@@ -127,33 +170,7 @@ function observeTool(turn, spec, args, result, failed) {
     turn.uncertain = true;
     return;
   }
-  if (RANGES.has(name) || name === 'excel_read_range' || name === 'gsheets_read') {
-    checkRange(turn, name, args, result);
-    if (RANGES.has(name)) return;
-  }
-  if (name === 'shell_run') return observeCommand(turn, args, result);
-  if (name === 'fs_list') observeDirectory(turn, result);
-  if (result?.kind === 'pdf' && (!Array.isArray(result.content) || result.content.length !== result.pages ||
-      !result.content.some((page) => typeof page?.text === 'string' && page.text.trim()))) {
-    turn.uncertain = true;
-    return;
-  }
-  if (name === 'script_run') {
-    if (result?.incomplete_calls || result?.saved_error) turn.uncertain = true;
-    return;
-  }
-  if (name === 'mail_draft') {
-    if (result?.mail_draft?.sha256) turn.observed = true;
-    return;
-  }
-  if (name === 'document_generate') {
-    const files = result?.artifact?.files;
-    if (Array.isArray(files) && files.length && files.every((file) => file?.sha256 && file.pages > 0)) turn.observed = true;
-    else turn.uncertain = true;
-    return;
-  }
-  observeOutputFile(turn, spec, args, result);
-  if (countsAsObservation(spec) || (spec.kind === 'native' && isReadOnlyTool(spec))) turn.observed = true;
+  observeEvidence(turn, spec, args, result);
 }
 
 function cancellationOutcome(live, turn) {

@@ -80,7 +80,35 @@ function skillOutcomes() {
   }
 }
 
+function evidenceOutcomes() {
+  const { observeTool } = require('../electron/agent-turn-outcome');
+  const send = { name: 'mail_send', kind: 'backend' };
+  const args = { draft_id: 'draft' };
+  const turn = {};
+  observeTool(turn, send, args, {}, true);
+  assert.equal(turn.unconfirmedSends.size, 1);
+  observeTool(turn, send, args, { uncertain: true }, false);
+  assert.equal(turn.unconfirmedSends.size, 1);
+  assert.equal(turn.uncertain, true);
+  observeTool(turn, send, args, {}, false);
+  assert.equal(turn.unconfirmedSends.size, 0);
+  const generate = { name: 'document_generate' };
+  const file = { sha256: 'digest', pages: 1 };
+  const partial = {};
+  observeTool(partial, generate, {}, { artifact: { files: [file, { pages: 0 }] } }, false);
+  assert.equal(partial.uncertain, true);
+  assert.equal(partial.observed, undefined);
+  const complete = {};
+  observeTool(complete, generate, {}, { artifact: { files: [file] } }, false);
+  assert.equal(complete.observed, true);
+  const truncated = {};
+  observeTool(truncated, generate, {}, { artifact: { files: [file] }, truncated: true }, false);
+  assert.equal(truncated.uncertain, true);
+  assert.equal(truncated.observed, undefined);
+}
+
 async function main() {
+  evidenceOutcomes();
   skillOutcomes();
   const { fauxProvider, fauxToolCall, fauxAssistantMessage } = await import('@earendil-works/pi-ai');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-outcomes-'));
