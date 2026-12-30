@@ -187,6 +187,15 @@ async function applyToolDecision(admitted, policy, context, turn, current) {
   return { block: 'La aprobación expiró; vuelve a pedírselo al agente' };
 }
 
+function deniedToolResult(turn, call, approval, result) {
+  if (result.source === 'full') return reportFullBlock(turn, call, result.reason);
+  if (result.source === 'manual') {
+    (turn.rejected ??= new Set()).add(callSignature(call.name, call.arguments));
+    return { block: rejected(approval) };
+  }
+  return { block: 'El revisor de seguridad bloqueó esta acción: ' + (result.detail || result.reason) };
+}
+
 async function resolveToolApproval(deps, admitted, policy, api, context) {
   const { callKey, waitForDecision, scopedDenyBlock } = deps;
   const { call, spec, sessionId } = admitted;
@@ -250,14 +259,7 @@ async function resolveToolApproval(deps, admitted, policy, api, context) {
           source: result.source || 'reviewer',
           ...(result.decision === 'deny' && result.source === 'full' && { reason: result.reason }),
         }));
-        if (result.decision === 'deny' && result.source === 'full') return reportFullBlock(turn, call, result.reason);
-        if (result.decision === 'deny' && result.source === 'manual') {
-          (turn.rejected ??= new Set()).add(callSignature(call.name, call.arguments));
-          return { block: rejected(approval) };
-        }
-        if (result.decision === 'deny') {
-          return { block: 'El revisor de seguridad bloqueó esta acción: ' + (result.detail || result.reason) };
-        }
+        if (result.decision === 'deny') return deniedToolResult(turn, call, approval, result);
       }
     }
   } catch (err) {
