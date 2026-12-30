@@ -94,12 +94,11 @@ def _require_current(path: Path, expected: str) -> None:
 
 
 def _restore(store: AgentStore, session: str, path: Path, history_id: str, content: bytes, expected: str) -> JsonObject:
-    def stage(temp: Path) -> None:
-        temp.write_bytes(content)
-        _require_current(path, expected)
+    def check_current(target: Path) -> None:
+        _require_current(target, expected)
 
-    with _lock:
-        computer_files._atomic_write(path, stage)
+    staged = [(path, content, path.name)]
+    with _lock, artifact_versions._restored_files(path.parent, staged, check_current=check_current):
         return {"restored": 1, **_remember(store, session, path, history_id)}
 
 

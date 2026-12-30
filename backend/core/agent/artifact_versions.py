@@ -171,7 +171,8 @@ def record(base: Path, session_id: str, artifact: dict, drafts_dir: Path, proven
         dropped = revisions[:-MAX_REVISIONS]
         entry["revisions"] = revisions[-MAX_REVISIONS:]
         _write_index(base, index)
-        _prune_revisions(base, artifact_id, dropped)
+        with report_secondary_failure("No se pudieron retirar los archivos de revisiones antiguas."):
+            _prune_revisions(base, artifact_id, dropped)
         return {"revision": revision, "parent_revision": created["parent_revision"], "at": created["at"]}
 
 
@@ -230,11 +231,12 @@ def read_file(base: Path, session_id: str, artifact_id: str, digest: str, limit:
 
 
 @contextmanager
-def _restored_files(drafts_dir: Path, staged: list[tuple[Path, bytes, str]]) -> Iterator[None]:
+def _restored_files(drafts_dir: Path, staged: list[tuple[Path, bytes, str]], *,
+                    check_current: Callable[[Path], None] | None = None) -> Iterator[None]:
     drafts_dir.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".restore-", dir=drafts_dir))
     prepared: list[tuple[Path, Path, Path | None]] = []
-    published: list[tuple[Path, Path | None]] = []
+    published: list[tuple[Path, Path | None, bytes]] = []
     failures: list[OSError] = []
     try:
         for i, (target, content, _) in enumerate(staged):
@@ -245,14 +247,20 @@ def _restored_files(drafts_dir: Path, staged: list[tuple[Path, bytes, str]]) -> 
             backup = work / f"{i}.old" if target.exists() else None
             if backup is not None:
                 shutil.copy2(target, backup)
+                if check_current:
+                    check_current(backup)
             prepared.append((target, replacement, backup))
-        for target, replacement, backup in prepared:
+        for i, (target, replacement, backup) in enumerate(prepared):
+            if check_current:
+                check_current(target)
             replacement.replace(target)
-            published.append((target, backup))
+            published.append((target, backup, staged[i][1]))
         yield
     except BaseException:
-        for target, backup in reversed(published):
+        for target, backup, content in reversed(published):
             try:
+                if check_current and (target.stat().st_size != len(content) or target.read_bytes() != content):
+                    raise OSError("El borrador cambió durante la restauración")
                 if backup is None:
                     target.unlink(missing_ok=True)
                 else:
