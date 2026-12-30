@@ -68,6 +68,51 @@ def test_update_keeps_identity_and_data_and_rejects_stale_revision(store):
         payload(store, first)
 
 
+def test_concurrent_page_edits_keep_catalog_and_history_in_order(store, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor, wait
+    from threading import Event
+
+    from backend.core.agent import artifact_versions
+
+    first = create(store, title="A")["artifact"]
+    recording, resume, editing = Event(), Event(), Event()
+    record = artifact_versions.record
+
+    def pause_history(base, session, artifact, *args, **kwargs):
+        if artifact["title"] == "B":
+            recording.set()
+            assert resume.wait(10)
+        return record(base, session, artifact, *args, **kwargs)
+
+    def edit(previous, title):
+        if title == "C":
+            editing.set()
+        return create(store, title=title, artifact_id=first["id"],
+                      expected_revision=previous["template_revision"])["artifact"]
+
+    monkeypatch.setattr(artifact_versions, "record", pause_history)
+    with ThreadPoolExecutor(3) as pool:
+        second = pool.submit(edit, first, "B")
+        try:
+            assert recording.wait(5)
+            current = store.artifacts_for("s1")[0]
+            assert current["title"] == "B"
+            third = pool.submit(edit, current, "C")
+            assert editing.wait(5)
+            other = pool.submit(create, store, title="Independiente")
+            assert other.result(timeout=5)["artifact"]["id"] != first["id"]
+            wait([third], timeout=0.3)
+        finally:
+            resume.set()
+        expected = [page["template_revision"] for page in (first, second.result(), third.result())]
+
+    reopened = agent.AgentStore(store.base_dir)
+    latest = next(item for item in reopened.artifacts_for("s1") if item["id"] == first["id"])
+    history = artifact_versions.versions(store.base_dir, "s1", first["id"])["revisions"]
+    assert [entry["files"][0]["sha256"] for entry in history] == expected
+    assert latest["template_revision"] == expected[-1]
+
+
 def test_page_ownership_hash_and_pdf_operations(store):
     artifact = create(store)["artifact"]
     params = {"artifact_id": artifact["id"], "action": "file"}

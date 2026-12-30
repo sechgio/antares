@@ -14,6 +14,7 @@ from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import date
 from pathlib import Path
 from typing import cast
+from weakref import WeakValueDictionary
 
 from backend.core.agent import agent_tools, artifact_versions, drafts, leases, resource_grants, subagent
 from backend.core.agent import progress as agent_progress
@@ -167,6 +168,7 @@ class AgentStore:
         self._grants: dict[str, JsonObject] = self._read(self._grants_path)
         self._approvals_dirty = False
         self._grants_dirty = False
+        self._publication_locks: WeakValueDictionary[tuple[str, str], threading.Lock] = WeakValueDictionary()
         self._artifacts_path = base / "artifacts.json"
         self._artifacts: dict[str, JsonObject] = self._read(self._artifacts_path)
         self._questions_path = base / "questions.json"
@@ -385,8 +387,14 @@ class AgentStore:
             return len(removed or {})
 
     def add_artifact(self, session_id: str, artifact: JsonObject, *, expected_revision: str | None = None) -> JsonObject:
+        key = (session_id, artifact["id"])
+        with self._lock:
+            publication = self._publication_locks.setdefault(key, threading.Lock())
+        with publication:
+            return self._publish_artifact(session_id, artifact, expected_revision)
+
+    def _publish_artifact(self, session_id: str, artifact: JsonObject, expected_revision: str | None) -> JsonObject:
         record = {**artifact, "session_id": session_id, "created_at": _now_ms()}
-        is_new_version = False
         with self._lock:
             entry = self._artifacts.get(session_id, {"items": []})
             existing = next((item for item in entry["items"] if item["id"] == record["id"]), None)
@@ -395,18 +403,13 @@ class AgentStore:
                     raise ValueError("La página cambió; lee artifacts_list antes de actualizarla")
                 record["created_at"] = existing["created_at"]
                 updated = {**entry, "items": [record if item is existing else item for item in entry["items"]]}
-                atomic_write_json(self._artifacts_path, {**self._artifacts, session_id: updated})
-                self._artifacts[session_id] = updated
-                is_new_version = True
             elif existing is not None:
                 return dict(existing)
             else:
                 updated = {**entry, "items": [*entry["items"], record]}
-                atomic_write_json(self._artifacts_path, {**self._artifacts, session_id: updated})
-                self._artifacts[session_id] = updated
-                is_new_version = True
-        if is_new_version:
-            self._record_artifact_revision(session_id, record)
+            atomic_write_json(self._artifacts_path, {**self._artifacts, session_id: updated})
+            self._artifacts[session_id] = updated
+        self._record_artifact_revision(session_id, record)
         return dict(record)
 
     def _record_artifact_revision(self, session_id: str, record: JsonObject) -> None:
