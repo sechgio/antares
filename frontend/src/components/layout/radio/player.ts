@@ -73,6 +73,21 @@ export function createPlayer(): RadioPlayer {
     return true;
   }
 
+  function connectMeter(element: HTMLAudioElement) {
+    audioContext ??= new AudioContext();
+    if (!analyser) {
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = waveformData.length;
+    }
+    source = audioContext.createMediaElementSource(element);
+    output = audioContext.createGain();
+    output.gain.value = volume.get() / 100;
+    source.connect(analyser);
+    analyser.connect(output);
+    output.connect(audioContext.destination);
+    return audioContext.resume();
+  }
+
   function stop(nextStatus: PlayerStatus = 'paused') {
     generation++;
     window.clearTimeout(timeout);
@@ -81,7 +96,6 @@ export function createPlayer(): RadioPlayer {
     output?.disconnect();
     output = null;
     source = null;
-    analyser = null;
     if (audioContext?.state === 'running') void audioContext.suspend();
     audio = releaseAudioElement(audio);
     status.set(nextStatus);
@@ -139,16 +153,7 @@ export function createPlayer(): RadioPlayer {
     element.src = next.url;
     try {
       if (metered) {
-        audioContext ??= new AudioContext();
-        analyser = audioContext.createAnalyser();
-        analyser.fftSize = waveformData.length;
-        source = audioContext.createMediaElementSource(element);
-        output = audioContext.createGain();
-        output.gain.value = volume.get() / 100;
-        source.connect(analyser);
-        analyser.connect(output);
-        output.connect(audioContext.destination);
-        await audioContext.resume();
+        await connectMeter(element);
         if (!current()) return;
       }
       await element.play();
@@ -196,11 +201,11 @@ export function createPlayer(): RadioPlayer {
   };
 
   function waveform(columns: number): number[] {
-    if (!analyser || !audioContext || status.get() !== 'live') {
+    if (!source || !analyser || status.get() !== 'live') {
       return new Array(columns).fill(0);
     }
     analyser.getFloatTimeDomainData(waveformData);
-    const span = Math.floor(audioContext.sampleRate * 0.004);
+    const span = Math.floor(analyser.context.sampleRate * 0.004);
     let start = 0;
     for (let i = 1; i < waveformData.length - span; i++) {
       if (waveformData[i - 1] < 0 && waveformData[i] >= 0) {
@@ -222,6 +227,7 @@ export function createPlayer(): RadioPlayer {
     stop();
     plainStreams.clear();
     bus.close();
+    analyser = null;
     if (audioContext) void audioContext.close();
   }
 

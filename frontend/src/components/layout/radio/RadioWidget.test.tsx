@@ -226,6 +226,81 @@ describe('RadioWidget player lifecycle', () => {
     vi.stubGlobal('AudioContext', undefined);
   }
 
+  function mockMeter() {
+    mockAudio();
+    const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+    const createAnalyser = vi.fn(() => ({
+      ...node(),
+      context: { sampleRate: 48000 },
+      getFloatTimeDomainData: (data: Float32Array) => data.fill(0.25),
+    }));
+    const createSource = vi.fn(node);
+    const createGain = vi.fn(() => ({ ...node(), gain: { value: 0 } }));
+    const close = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('AudioContext', class {
+      state = 'running';
+      createAnalyser = createAnalyser;
+      createMediaElementSource = createSource;
+      createGain = createGain;
+      resume = vi.fn().mockResolvedValue(undefined);
+      suspend = vi.fn().mockResolvedValue(undefined);
+      close = close;
+    });
+    return { createAnalyser, createSource, createGain, close };
+  }
+
+  it('reuses the analyser across stops while restoring the waveform and volume', async () => {
+    const { createAnalyser, createGain, close } = mockMeter();
+    const player = createPlayer();
+    try {
+      player.setVolume(37);
+      await player.play();
+      document.querySelector('audio')!.dispatchEvent(new Event('playing'));
+      expect(player.waveform(3)).toEqual([0.5, 0.5, 0.5]);
+      player.stop();
+      player.stop();
+      const analyser = createAnalyser.mock.results[0].value;
+      expect(analyser.disconnect).toHaveBeenCalled();
+      expect(player.waveform(3)).toEqual([0, 0, 0]);
+      await player.play();
+      document.querySelector('audio')!.dispatchEvent(new Event('playing'));
+      expect(createAnalyser).toHaveBeenCalledTimes(1);
+      expect(analyser.connect).toHaveBeenCalledTimes(2);
+      expect(createGain.mock.results[1].value.gain.value).toBe(0.37);
+      expect(player.waveform(3)).toEqual([0.5, 0.5, 0.5]);
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      player.dispose();
+    }
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('isolates station sources and leaves the analyser inactive during plain playback', async () => {
+    const { createSource, createAnalyser } = mockMeter();
+    const player = createPlayer();
+    try {
+      const pending = player.play({ id: 'a', name: 'A', url: 'https://a.test/stream' });
+      const previous = document.querySelector('audio')!;
+      await player.play({ id: 'b', name: 'B', url: 'https://b.test/stream' });
+      await pending;
+      previous.dispatchEvent(new Event('error'));
+      expect(createSource.mock.results[0].value.disconnect).toHaveBeenCalledTimes(1);
+      expect(createSource.mock.results[1].value.disconnect).not.toHaveBeenCalled();
+      expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+      document.querySelector('audio')!.dispatchEvent(new Event('error'));
+      expect(createSource.mock.results[1].value.disconnect).toHaveBeenCalledTimes(1);
+      expect(player.meterMode.get()).toBe('activity');
+      const plain = document.querySelector('audio')!;
+      plain.dispatchEvent(new Event('playing'));
+      expect(plain.src).toBe('https://b.test/stream');
+      expect(player.status.get()).toBe('live');
+      expect(player.waveform(3)).toEqual([0, 0, 0]);
+      expect(createAnalyser).toHaveBeenCalledTimes(1);
+    } finally {
+      player.dispose();
+    }
+  });
+
   async function startLiveStream() {
     mockAudio();
     const player = createPlayer();
