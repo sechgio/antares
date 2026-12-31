@@ -111,7 +111,7 @@ async function main() {
   evidenceOutcomes();
   skillOutcomes();
   const { fauxProvider, fauxToolCall, fauxAssistantMessage } = await import('@earendil-works/pi-ai');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-outcomes-'));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'antares-outcomes-')));
   const provider = fauxProvider();
   runtime._internal._providerOverrides.set('faux', provider.provider);
   const tools = ['file_read', 'fs_list', 'shell_run', 'excel_update_range', 'excel_read_range'].map((name) => {

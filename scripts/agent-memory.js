@@ -143,7 +143,7 @@ async function main() {
   };
   const base = args.compare ? JSON.parse(fs.readFileSync(args.compare, 'utf8')) : undefined;
   if (base !== undefined) compare(meta, ids, [], base);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-eval-memory-'));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'antares-eval-memory-')));
   const env = await environment(dir);
   try {
     const rows = [];

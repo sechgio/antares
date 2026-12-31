@@ -39,6 +39,8 @@ import CopyButton from './CopyButton';
 import SubagentTrace from './SubagentTrace';
 import { mcpServer, methodLabel } from './methodLabels';
 import { ToolCode, SkillOutput, errorText, prettyJson } from './ToolOutput';
+import { parseToolResult } from './toolResult';
+
 const CALL_STATUS_LABEL: Record<string, string> = {
   queued: 'en cola',
   pending: 'esperando aprobación',
@@ -107,13 +109,9 @@ export const TOOL_ICONS: Readonly<Record<string, LucideIcon>> = {
 
 export function skillName(call: AgentToolCall): string | null {
   const fallback = typeof call.params.skill_id === 'string' ? call.params.skill_id : null;
-  try {
-    const data: unknown = call.result ? JSON.parse(call.result) : null;
-    if (data && typeof data === 'object' && 'name' in data && typeof data.name === 'string' && data.name)
-      return data.name;
-  } catch {
-    return fallback;
-  }
+  const data = call.result ? parseToolResult(call.result) : null;
+  if (data && typeof data === 'object' && 'name' in data && typeof data.name === 'string' && data.name)
+    return data.name;
   return fallback;
 }
 
@@ -339,27 +337,25 @@ const MEMORY_WRITE_KIND: Record<string, string> = {
 
 function memoryWriteItem(call: AgentToolCall): { kind: string; title: string; essential: boolean } | null {
   if (call.status !== 'done' || !call.result) return null;
-  try {
-    const parsed = JSON.parse(call.result) as {
-      remembered?: { kind?: string; title?: string; essential?: boolean };
-      learned?: { kind?: string; title?: string };
-    };
-    const item = parsed.remembered ?? parsed.learned;
-    if (!item || typeof item.title !== 'string' || !item.title) return null;
-    const kind =
-      typeof item.kind === 'string' && MEMORY_WRITE_KIND[item.kind]
-        ? item.kind
-        : call.name === 'procedure_learn'
-          ? 'procedure'
-          : 'fact';
-    return {
-      kind,
-      title: item.title,
-      essential: (parsed.remembered as { essential?: boolean } | undefined)?.essential === true,
-    };
-  } catch {
-    return null;
-  }
+  const data = parseToolResult(call.result);
+  if (!data || typeof data !== 'object') return null;
+  const parsed = data as {
+    remembered?: { kind?: string; title?: string; essential?: boolean };
+    learned?: { kind?: string; title?: string };
+  };
+  const item = parsed.remembered ?? parsed.learned;
+  if (!item || typeof item.title !== 'string' || !item.title) return null;
+  const kind =
+    typeof item.kind === 'string' && MEMORY_WRITE_KIND[item.kind]
+      ? item.kind
+      : call.name === 'procedure_learn'
+        ? 'procedure'
+        : 'fact';
+  return {
+    kind,
+    title: item.title,
+    essential: parsed.remembered?.essential === true,
+  };
 }
 
 function MemoryChangeStep({

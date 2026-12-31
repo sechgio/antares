@@ -8,6 +8,7 @@ import { thinkingPhrase } from './statusPhrase';
 import { FilePreviewContext } from './filePreviewContext';
 import { MentionablesContext } from './agentMentions';
 import { LivingHost } from './LivingUiCard';
+import { skillName } from './ToolCallStep';
 
 it('advierte del secreto en el chat y oculta su valor', () => {
   const { container, rerender } = render(<MessageRow msg={{ role: 'user', ts: 1, content: 'Guarda mi contraseña 1234' }} />);
@@ -123,6 +124,24 @@ it('muestra el descubrimiento y la lectura de skills en la traza', () => {
   expect(screen.getByText('Buscar skills disponibles')).toBeInTheDocument();
   fireEvent.click(screen.getByText('Leer una skill'));
   expect(screen.getByText(/Revisa las firmas/)).toBeInTheDocument();
+});
+
+it('conserva el texto de una skill sin JSON y propaga los fallos inesperados del lector', () => {
+  const call = {
+    id: 'read', name: 'skills_read', params: { skill_id: 'pdf-review' }, status: 'done' as const, gated: false,
+    result: 'Salida sin estructura',
+  };
+  expect(skillName(call)).toBe('pdf-review');
+  render(<MessageRow msg={{ role: 'assistant', content: '', ts: 1, tool_calls: [call] }} />);
+  fireEvent.click(screen.getByText('Leer una skill'));
+  expect(screen.getByText(call.result)).toBeVisible();
+
+  const parse = vi.spyOn(JSON, 'parse').mockImplementationOnce(() => { throw new RangeError('Límite excedido'); });
+  try {
+    expect(() => skillName(call)).toThrow(RangeError);
+  } finally {
+    parse.mockRestore();
+  }
 });
 
 it('presenta el catálogo de skills con procedencia, límites y advertencias', () => {

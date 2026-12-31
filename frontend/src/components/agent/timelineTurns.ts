@@ -1,4 +1,6 @@
 import type { AgentArtifact, AgentMessage, AgentPanel, AgentToolCall } from '../../api/agentApi';
+import { parseToolResult } from './toolResult';
+
 export type TimelineTurn =
   | { key: number; role: 'user'; message: AgentMessage }
   | { key: number; role: 'assistant'; messages: AgentMessage[]; startedAt?: number; closedAt?: number };
@@ -45,21 +47,17 @@ export function groupTurns(messages: AgentMessage[]): TimelineTurn[] {
 
 function parseArtifactId(result?: string | null): string | null {
   if (!result) return null;
-  try {
-    const data: unknown = JSON.parse(result);
-    if (
-      data &&
-      typeof data === 'object' &&
-      'artifact' in data &&
-      data.artifact &&
-      typeof data.artifact === 'object' &&
-      'id' in data.artifact &&
-      typeof data.artifact.id === 'string'
-    )
-      return data.artifact.id;
-  } catch {
-    return null;
-  }
+  const data = parseToolResult(result);
+  if (
+    data &&
+    typeof data === 'object' &&
+    'artifact' in data &&
+    data.artifact &&
+    typeof data.artifact === 'object' &&
+    'id' in data.artifact &&
+    typeof data.artifact.id === 'string'
+  )
+    return data.artifact.id;
   return null;
 }
 

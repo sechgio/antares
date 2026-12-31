@@ -1,28 +1,25 @@
 import type { MailDraftPreview } from '../../api/agentApi';
 import CopyButton from './CopyButton';
+import { parseToolResult } from './toolResult';
+
 export function prettyJson(text: string): string {
-  try {
-    const value: unknown = JSON.parse(text);
-    if (typeof value === 'string') return value;
-    return JSON.stringify(value, null, 2).replace(/(?<!\\)((?:\\\\)*)\\n/g, '$1\n');
-  } catch {
-    return text;
-  }
+  return formatResult(parseToolResult(text));
+}
+
+function formatResult(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value, null, 2).replace(/(?<!\\)((?:\\\\)*)\\n/g, '$1\n');
 }
 
 export function errorText(text: string): string {
-  try {
-    const value: unknown = JSON.parse(text);
-    if (value && typeof value === 'object' && 'error' in value && typeof value.error === 'string') {
-      const details = Object.entries(value)
-        .filter(([key]) => key !== 'error')
-        .map(([key, item]) => `${key}: ${typeof item === 'string' ? item : JSON.stringify(item)}`);
-      return [value.error, details.join('\n')].filter(Boolean).join('\n\n');
-    }
-  } catch {
-    return text;
+  const value = parseToolResult(text);
+  if (value && typeof value === 'object' && 'error' in value && typeof value.error === 'string') {
+    const details = Object.entries(value)
+      .filter(([key]) => key !== 'error')
+      .map(([key, item]) => `${key}: ${typeof item === 'string' ? item : JSON.stringify(item)}`);
+    return [value.error, details.join('\n')].filter(Boolean).join('\n\n');
   }
-  return prettyJson(text);
+  return formatResult(value);
 }
 
 export function ToolCode({ label, children, tone }: { label: string; children: string; tone?: 'error' }) {
@@ -46,13 +43,8 @@ export function ToolCode({ label, children, tone }: { label: string; children: s
 }
 
 export function SkillOutput({ method, result }: { method: string; result: string }) {
-  const fallback = <ToolCode label="Salida">{prettyJson(result)}</ToolCode>;
-  let data: unknown;
-  try {
-    data = JSON.parse(result);
-  } catch {
-    return fallback;
-  }
+  const data = parseToolResult(result);
+  const fallback = <ToolCode label="Salida">{formatResult(data)}</ToolCode>;
   if (!data || typeof data !== 'object' || 'error' in data) return fallback;
   const original = (
     <details>
@@ -160,50 +152,47 @@ export function SkillOutput({ method, result }: { method: string; result: string
 
 export function mailDraft(result?: string | null): MailDraftPreview | undefined {
   if (!result) return undefined;
-  try {
-    const data: { mail_draft?: Partial<MailDraftPreview> } = JSON.parse(result);
-    const draft = data?.mail_draft;
-    if (
-      !draft ||
-      typeof draft.draft_id !== 'string' ||
-      (draft.provider !== 'gmail' && draft.provider !== 'outlook') ||
-      typeof draft.account !== 'string' ||
-      typeof draft.subject !== 'string' ||
-      typeof draft.body !== 'string' ||
-      (draft.body_type !== 'text' && draft.body_type !== 'html') ||
-      typeof draft.sha256 !== 'string' ||
-      !Array.isArray(draft.to) ||
-      !Array.isArray(draft.cc) ||
-      !Array.isArray(draft.bcc) ||
-      ![...draft.to, ...draft.cc, ...draft.bcc].every((address) => typeof address === 'string') ||
-      !Array.isArray(draft.attachments) ||
-      !draft.attachments.every(
-        (file) =>
-          file &&
-          typeof file.name === 'string' &&
-          typeof file.type === 'string' &&
-          typeof file.size === 'number' &&
-          typeof file.sha256 === 'string',
-      )
+  const data = parseToolResult(result);
+  if (!data || typeof data !== 'object' || !('mail_draft' in data)) return undefined;
+  const draft = data.mail_draft as Partial<MailDraftPreview> | null;
+  if (
+    !draft ||
+    typeof draft.draft_id !== 'string' ||
+    (draft.provider !== 'gmail' && draft.provider !== 'outlook') ||
+    typeof draft.account !== 'string' ||
+    typeof draft.subject !== 'string' ||
+    typeof draft.body !== 'string' ||
+    (draft.body_type !== 'text' && draft.body_type !== 'html') ||
+    typeof draft.sha256 !== 'string' ||
+    !Array.isArray(draft.to) ||
+    !Array.isArray(draft.cc) ||
+    !Array.isArray(draft.bcc) ||
+    ![...draft.to, ...draft.cc, ...draft.bcc].every((address) => typeof address === 'string') ||
+    !Array.isArray(draft.attachments) ||
+    !draft.attachments.every(
+      (file) =>
+        file &&
+        typeof file.name === 'string' &&
+        typeof file.type === 'string' &&
+        typeof file.size === 'number' &&
+        typeof file.sha256 === 'string',
     )
-      return undefined;
-    return {
-      ...draft,
-      draft_id: draft.draft_id,
-      provider: draft.provider,
-      account: draft.account,
-      to: draft.to,
-      cc: draft.cc,
-      bcc: draft.bcc,
-      subject: draft.subject,
-      body: draft.body,
-      body_type: draft.body_type,
-      attachments: draft.attachments,
-      sha256: draft.sha256,
-    };
-  } catch {
+  )
     return undefined;
-  }
+  return {
+    ...draft,
+    draft_id: draft.draft_id,
+    provider: draft.provider,
+    account: draft.account,
+    to: draft.to,
+    cc: draft.cc,
+    bcc: draft.bcc,
+    subject: draft.subject,
+    body: draft.body,
+    body_type: draft.body_type,
+    attachments: draft.attachments,
+    sha256: draft.sha256,
+  };
 }
 
 export function MailDraftContent({ draft }: { draft: MailDraftPreview }) {

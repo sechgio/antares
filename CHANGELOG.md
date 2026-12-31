@@ -88,6 +88,8 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- La evaluación de memoria vuelve a encontrar las habilidades cuando Windows usa una ruta abreviada para la carpeta temporal.
+
 - Actualizamos `js-yaml`, `ws` y `tar` para corregir cuatro alertas de seguridad de gravedad alta en la aplicación y las herramientas de empaquetado.
 
 - Canvas libera las vistas previas de las plantillas al cerrar el explorador con el buscador enfocado.
