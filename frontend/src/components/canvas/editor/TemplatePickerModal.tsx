@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BadgeCheck,
   ClipboardList,
@@ -47,7 +47,7 @@ interface TemplatePickerModalProps {
 
 export default function TemplatePickerModal({
   isOpen,
-  onClose,
+  onClose: closePicker,
   onApplyPreset,
   onNewFromPreset,
   onNewBlank,
@@ -61,6 +61,12 @@ export default function TemplatePickerModal({
   const [inspectId, setInspectId] = useState<string | null>(null);
 
   useFocusTrap(dialogRef, isOpen, searchRef);
+
+  const onClose = useCallback(() => {
+    // @external(React) El plugin de selección conserva el último campo enfocado hasta recibir focusout.
+    searchRef.current?.blur();
+    closePicker();
+  }, [closePicker]);
 
   useEffect(() => {
     if (!isOpen) return;

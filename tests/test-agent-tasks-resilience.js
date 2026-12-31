@@ -112,11 +112,11 @@ async function main() {
   const { openNodeSqliteStorage } = await import('@earendil-works/pi-durable/storage/sqlite/node');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-resilience-'));
   const dbPath = path.join(dir, 'agent.sqlite');
+  const canvasList = { name: 'canvas_list', kind: 'backend', module: 'documents', gated: false, replay_safe: true, inputSchema: { type: 'object' } };
   const bridge = async (method, params) => {
-    if (method === 'agent_internal_tools') return { tools: [] };
-    if (method === 'agent_internal_approval_ensure' && params.method === 'task_report') {
+    if (method === 'agent_internal_tools') return { tools: [canvasList] };
+    if (method === 'agent_internal_approval_ensure' && params.method === 'task_report')
       return require('./helpers/manual-approval')(params);
-    }
     if (method.startsWith('agent_internal_approval') && method !== 'agent_internal_approvals_pending') {
       return { approval: { id: 'ap-1', session_id: params.session_id, call_id: params.call_id, status: 'pending' } };
     }
@@ -271,6 +271,7 @@ async function main() {
       due_at: soon,
     });
     faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' }),
       fauxAssistantMessage([fauxToolCall('task_report', { status: 'noop' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Repasé el panel; no hay nada nuevo.'),
     ]);
@@ -313,6 +314,7 @@ async function main() {
       every_minutes: 5,
     });
     faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' }),
       fauxAssistantMessage([fauxToolCall('task_report', { status: 'noop' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Sin novedad.'),
     ]);
@@ -327,15 +329,12 @@ async function main() {
     await runtime.handlers.agent_tasks_cancel({ id: routine.id });
 
     const { scheduled: fragile } = await runtime.handlers.agent_tasks_save({
-      session_id: session.id,
-      content: 'Rutina frágil',
-      due_at: new Date(Date.now() + 1200).toISOString(),
-      every_minutes: 5,
+      session_id: session.id, content: 'Rutina frágil', cron: '0 8 * * 1',
     });
     const internal = runtime._internal.state();
     await internal.harness.commit(async (tx) => {
-      const doc = await tx.doc(internal.TasksDoc);
-      const current = doc.tasks[fragile.id];
+      const current = (await tx.doc(internal.TasksDoc)).tasks[fragile.id];
+      current.due_at = Date.now() + 1200;
       const at = Date.now() - 60000;
       current.runs = [
         { at: at - 5000, due_at: at - 5000, status: 'uncertain', error: 'caída previa' },
@@ -356,6 +355,8 @@ async function main() {
       providerRegistry.ensureProvider = ensureProvider;
     }
     const halted = await taskOf(fragile.id);
+    assert.equal(halted.timezone, 'America/Lima');
+    assert.equal(halted.paused, true);
     assert.equal(halted.status, 'blocked', 'tres fallos consecutivos detienen la rutina');
     assert.match(
       halted.last_error,
@@ -373,6 +374,7 @@ async function main() {
     );
     assert.equal(halted.runs.at(-1).status, 'failed', 'el proveedor caído se registra como fallo de arranque');
     const { scheduled: rerun } = await runtime.handlers.agent_tasks_run({ id: fragile.id });
+    assert.ok(!rerun.paused);
     assert.equal(rerun.status, 'pending', 'el usuario puede reanudar la rutina detenida');
     await runtime.handlers.agent_tasks_cancel({ id: fragile.id });
 
@@ -430,6 +432,7 @@ async function main() {
     const run = async (status) => {
       const previous = (await taskOf(source.id)).runs.at(-1)?.id;
       faux.setResponses([
+        fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' }),
         fauxAssistantMessage([fauxToolCall('task_report', { status })], { stopReason: 'toolUse' }),
         fauxAssistantMessage('Resultado de la corrida'),
       ]);

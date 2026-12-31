@@ -20,9 +20,7 @@ async function handleAutoimgCall(method, params = {}) {
 
       case 'autoimg_oauth_config_save': {
         const clientId = typeof params.client_id === 'string' ? params.client_id : '';
-        const { dialog } = require('electron');
-        const win = getMainWindow();
-        const confirm = await dialog.showMessageBox(win || undefined, {
+        const confirm = await require('./confirmation-bar').confirmInApp(getMainWindow(), {
           type: 'warning',
           buttons: ['Cancelar', 'Guardar'],
           defaultId: 0,

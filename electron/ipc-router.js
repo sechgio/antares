@@ -749,14 +749,14 @@ let _lastDbClearAttemptAt = 0;
 let _lastMcpStdioConfirmAttemptAt = 0;
 
 async function _maybeConfirmDbClear(method) {
-  if (method !== 'db_clear' || typeof dialog?.showMessageBox !== 'function') return;
+  if (method !== 'db_clear') return;
   const now = Date.now();
   if (now - _lastDbClearAttemptAt < DB_CLEAR_MIN_INTERVAL_MS) {
     throw new Error('db_clear no puede repetirse con tanta rapidez; espera unos segundos');
   }
   _lastDbClearAttemptAt = now;
   const { getMainWindow } = require('./window-manager');
-  const { response } = await dialog.showMessageBox(getMainWindow(), {
+  const { response } = await require('./confirmation-bar').confirmInApp(getMainWindow(), {
     type: 'warning',
     buttons: ['Borrar todo', 'Cancelar'],
     defaultId: 1,
@@ -778,7 +778,7 @@ async function _maybeConfirmMcpStdio(method, params) {
     registering ? { command: params.command, args: params.args } : { server: params.server },
   );
   if (!approval && !registering) return;
-  if (!approval || typeof dialog?.showMessageBox !== 'function') {
+  if (!approval) {
     throw new Error('No se pudo confirmar la ejecución del servidor MCP stdio');
   }
   const now = Date.now();
@@ -790,7 +790,7 @@ async function _maybeConfirmMcpStdio(method, params) {
   const serverName = String(name || params.name || 'servidor MCP').trim().slice(0, 120);
   const commandPreview = [approval.files[0].path, ...approval.args].map((arg) => JSON.stringify(arg)).join(' ');
   const files = approval.files.map(({ path, sha256 }) => `${path}\nSHA-256 ${sha256}`).join('\n\n');
-  const { response } = await dialog.showMessageBox(getMainWindow(), {
+  const { response } = await require('./confirmation-bar').confirmInApp(getMainWindow(), {
     type: 'warning',
     buttons: [approval.shell ? 'Autorizar intérprete de comandos' : 'Aprobar comando', 'Cancelar'],
     defaultId: 1,
@@ -807,13 +807,21 @@ async function _maybeConfirmMcpStdio(method, params) {
   return approval.receipt;
 }
 
+function agentReadRetryDelay(method, err) {
+  if (method !== 'agent_internal_approval_status' && method !== 'agent_internal_provider') return 0;
+  if (err?.category !== 'MEMORY_PRESSURE' || err.details?.reason !== 'memory_pressure') return 0;
+  const delay = err.details.retry_after_ms;
+  return Number.isSafeInteger(delay) && delay > 0 && delay <= 5000 ? delay : 0;
+}
+
+async function ensureBackendReady() {
+  if (isReady()) return;
+  if (getState() === STATE.FATAL || !(await waitForReady(STARTUP_WAIT_MS))) throw _buildUnavailableError();
+}
+
 async function _callBackend(method, params) {
   await _maybeConfirmDbClear(method);
-  if (!isReady()) {
-    if (getState() === STATE.FATAL) throw _buildUnavailableError();
-    const ready = await waitForReady(STARTUP_WAIT_MS);
-    if (!ready) throw _buildUnavailableError();
-  }
+  await ensureBackendReady();
 
   if (method === 'mcp_server_add' || method === 'mcp_server_tools') {
     const approval = await _maybeConfirmMcpStdio(method, params);
@@ -827,6 +835,11 @@ async function _callBackend(method, params) {
       return await _sendRequest(method, params);
     } catch (err) {
       lastErr = err;
+      const delay = attempt === 0 && agentReadRetryDelay(method, err);
+      if (delay) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        continue;
+      }
       if (!_transientBackendErrors.has(err) || !_isIdempotentMethod(method) || attempt === MID_FLIGHT_RETRIES) {
         throw err;
       }
@@ -936,6 +949,22 @@ function _tagValidationError(err, method) {
   _logSecurityRejection('file_policy', method, err && err.message ? err.message : undefined);
 }
 
+function _validateNativePaths(method, params) {
+  const { _assertNoRawAbsolutePaths } = require('./file-capabilities');
+  const catalog = _ipcCatalog();
+  const entry = catalog.METHODS[method];
+  const revokesAgentGrant = method === 'agent_context_remove_file';
+  if (entry.validateNativeInput || revokesAgentGrant) {
+    require('./ipc-native-input').assertNativeInput(entry.inputSchema, params);
+  }
+  const fileParams = revokesAgentGrant ? { ...params, path: undefined } : params;
+  _assertNoRawAbsolutePaths(fileParams, {
+    allowRegisteredReadPaths: true,
+    allowRawAbsolutePathKeys: catalog.RAW_OUTPUT_PATH_METHODS.has(method) ? new Set(['path']) : undefined,
+    writePathKeys: catalog.METHOD_OUTPUT_PATH_KEYS.get(method),
+  });
+}
+
 function registerIpcHandlers() {
   if (!_isPackaged()) reloadIpcMethods();
 
@@ -948,20 +977,8 @@ function registerIpcHandlers() {
         const startedAt = Date.now();
         const requestBytes = _estimatePayloadBytes(params);
         try {
-          const { _assertNoRawAbsolutePaths } = require('./file-capabilities');
-          const catalog = _ipcCatalog();
-          const entry = catalog.METHODS[method];
-          const revokesAgentGrant = method === 'agent_context_remove_file';
-          if (entry.validateNativeInput || revokesAgentGrant) {
-            require('./ipc-native-input').assertNativeInput(entry.inputSchema, params);
-          }
-          const fileParams = revokesAgentGrant ? { ...nativeParams, path: undefined } : nativeParams;
-          _assertNoRawAbsolutePaths(fileParams, {
-            allowRegisteredReadPaths: true,
-            allowRawAbsolutePathKeys: catalog.RAW_OUTPUT_PATH_METHODS.has(method) ? new Set(['path']) : undefined,
-            writePathKeys: catalog.METHOD_OUTPUT_PATH_KEYS.get(method),
-          });
-          nativeParams = _validateAndResolveWriteParams(nativeParams, win, method);
+          _validateNativePaths(method, params);
+          nativeParams = await _validateAndResolveWriteParams(nativeParams, win, method);
         } catch (err) {
           _tagValidationError(err, method);
           _logIpcTelemetry({
@@ -1008,7 +1025,7 @@ function registerIpcHandlers() {
     let backendParams;
     try {
       backendParams = _maybeResolveFileTokens(params, win, method);
-      backendParams = _validateAndResolveWriteParams(backendParams, win, method);
+      backendParams = await _validateAndResolveWriteParams(backendParams, win, method);
     } catch (err) {
       _tagValidationError(err, method);
       _logIpcTelemetry({
@@ -1028,7 +1045,9 @@ function registerIpcHandlers() {
     }
 
     try {
-      const result = await _callBackend(method, backendParams);
+      const result = method.startsWith('agent_skill_') || method === 'agent_skills_list'
+        ? await require('./agent-action-review').reviewAction(method, backendParams, input => _callBackend(method, input))
+        : await _callBackend(method, backendParams);
       return _maybeTokenizeResultPaths(method, result, win);
     } catch (err) {
       throw _toRendererIpcError(err);
@@ -1099,7 +1118,7 @@ function registerIpcHandlers() {
     _lastBackendRestartAt = now;
     try {
       const win = getMainWindow();
-      const { response } = await dialog.showMessageBox(win, {
+      const { response } = await require('./confirmation-bar').confirmInApp(win, {
         type: 'question',
         buttons: ['Reiniciar', 'Cancelar'],
         defaultId: 1,

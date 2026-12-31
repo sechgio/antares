@@ -216,3 +216,68 @@ def test_skill_create_allows_a_symlinked_ancestor(tmp_path):
     created = skills.create(linked / "skills", "ancestro-enlazado", "Revisa", "Pasos")
     assert created["name"] == "ancestro-enlazado"
     assert (real / "skills" / "ancestro-enlazado" / "SKILL.md").is_file()
+
+
+def test_edit_requires_approval_and_rejects_stale_revision(store, monkeypatch):
+    from backend.handlers import agent_internal
+
+    monkeypatch.setattr(agent_internal, "_store", lambda: store)
+    monkeypatch.setattr(agent_internal._agent, "get_agent_runner", lambda: agent.AgentRunner(store, lambda _: None))
+    call = agent_internal.HANDLERS
+    original = run(store, "skill_create", name="informe", description="Informe", content="Texto antiguo")
+    page = run(store, "skills_read", skill_id=original["id"])
+    params = {"name": "informe", "description": "Informe", "content": "Texto nuevo",
+              "expected_revision_id": page["revision_id"]}
+    request = {"session_id": "skills-session", "call_id": "edit", "params": params}
+    denied = call["agent_internal_dispatch"]({**request, "name": "skill_create"})["result"]
+    assert "aprobación" in json.loads(denied)["error"]
+    approval = call["agent_internal_approval_ensure"]({**request, "method": "skill_create"})["approval"]
+    diff = approval["context"]["write_diff"]["preview"]
+    assert "-Texto antiguo" in diff and "+Texto nuevo" in diff
+    assert "Texto antiguo" in run(store, "skills_read", skill_id=original["id"])["content"]
+    call["agent_internal_approval_decide"]({"approval_id": approval["id"], "approve": True})
+    call["agent_internal_dispatch"]({**request, "name": "skill_create", "approval_id": approval["id"]})
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        result = call["agent_internal_dispatch_result"]({"session_id": "skills-session", "call_id": "edit"})["result"]
+        if result is not None:
+            break
+        time.sleep(0.02)
+    assert json.loads(result)["updated"]
+    with pytest.raises(ValueError, match="cambió"):
+        run(store, "skill_create", **{**params, "content": "Versión simultánea"})
+    current = run(store, "skills_read", skill_id=original["id"])
+    assert current["revision_id"] != page["revision_id"] and "Texto nuevo" in current["content"]
+
+
+def test_simultaneous_approved_edits_only_publish_one_version(store):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    original = run(store, "skill_create", name="registro", description="Registro", content="Inicial")
+    page = run(store, "skills_read", skill_id=original["id"])
+    start = Barrier(2)
+
+    def submit(content):
+        start.wait(timeout=5)
+        try:
+            run(store, "skill_create", name="registro", description="Registro", content=content,
+                expected_revision_id=page["revision_id"])
+        except ValueError as err:
+            assert "cambió" in str(err)
+            return None
+        return content
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        published = list(filter(None, pool.map(submit, ["Primera", "Segunda"])))
+    assert len(published) == 1
+    assert published[0] in run(store, "skills_read", skill_id=original["id"])["content"]
+
+
+def test_only_the_positive_trigger_selects_between_similar_skills(store):
+    run(store, "skill_create", name="analisis", description="Usa cuando piden un informe. No uses cuando piden cifras rápidas.",
+        content="Analiza las fuentes.")
+    quick = run(store, "skill_create", name="consulta", description="Usa cuando piden cifras rápidas. No uses cuando piden un informe.",
+                content="Calcula y responde.")
+    result = run(store, "skills_list", query="cifras rápidas", limit=1)
+    assert result["total"] == 1 and result["skills"][0]["id"] == quick["id"]

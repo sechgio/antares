@@ -34,10 +34,11 @@ TOOL_SPECS: list[JsonObject] = [
         "gated": True,
         "module": "computer",
         "description": (
-            "Equipo · shell_run (efecto: requiere aprobación del usuario): ejecuta un comando de PowerShell en el "
+            "Equipo · shell_run (efecto: requiere aprobación salvo en Acceso completo): ejecuta un comando de PowerShell en el "
             "espacio de trabajo de la conversación o en una carpeta autorizada y devuelve su salida y código. "
             "El proceso puede acceder al equipo completo con los permisos del usuario, fuera de los grants de archivos. "
-            "Cada comando requiere aprobación salvo en Acceso completo. "
+            "Para listar o leer archivos usa fs_list o fs_read. Para tareas largas usa shell_job_start. "
+            "Cada llamada abre otro proceso. Conserva cwd, usa -LiteralPath y comprueba $LASTEXITCODE tras ejecutables nativos. "
             "Devuelve output_id para recuperar con shell_output la salida completa si el resumen se recorta. "
             "Si supera timeout_s no se pierde: sigue en segundo plano y devuelve job_id para shell_job_status"
         ),
@@ -53,8 +54,8 @@ TOOL_SPECS: list[JsonObject] = [
     },
     {
         "name": "shell_output", "gated": False, "module": "computer",
-        "description": "Equipo · shell_output (solo lectura): recupera la salida completa de un comando de esta conversación, "
-                       "incluso tras reiniciar Antares. offset y next_offset son posiciones de caracteres, empezando en cero.",
+        "description": "Equipo · shell_output (solo lectura): lee por partes un resultado o comando de esta conversación con output_id, "
+                       "sin repetir la operación. Para comandos elige stdout o stderr. offset y next_offset son posiciones de caracteres, empezando en cero.",
         "inputSchema": {"type": "object", "properties": {
             "output_id": {"type": "string"}, "stream": {"type": "string", "enum": ["stdout", "stderr"]},
             "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 2400},
@@ -66,18 +67,24 @@ TOOL_SPECS: list[JsonObject] = [
 def read_output(params: JsonObject, root: Path) -> JsonObject:
     output_id = params.get("output_id")
     stream = params.get("stream", "stdout")
-    offset, limit = params.get("offset", 0), params.get("limit", 2400)
     if not isinstance(output_id, str) or not re.fullmatch(r"[a-f0-9]{32}", output_id) or stream not in {"stdout", "stderr"}:
         raise ValueError("Identificador o canal de salida inválido")
-    if (not isinstance(offset, int) or isinstance(offset, bool) or offset < 0
-            or not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 2400):
-        raise ValueError("Indica una posición y un tamaño de página válidos")
     with _OUTPUT_IO_LOCK:
         path = computer_files.resolve(f"shell-{output_id}.json", {}, root)
         if not path.is_file():
             raise ValueError("La salida no existe en esta conversación")
         snapshot = path.read_text(encoding="utf-8")
     content = json.loads(snapshot)[stream]
+    return output_page(params, content)
+
+
+def output_page(params: JsonObject, content: str) -> JsonObject:
+    output_id = params["output_id"]
+    stream = params.get("stream", "stdout")
+    offset, limit = params.get("offset", 0), params.get("limit", 2400)
+    if (not isinstance(offset, int) or isinstance(offset, bool) or offset < 0
+            or not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 2400):
+        raise ValueError("Indica una posición y un tamaño de página válidos")
     page = computer_files.fit({"output_id": output_id, "stream": stream, "offset": offset,
                                "total_chars": len(content), "content": content[offset:offset + limit]}, 5400)
     following = offset + len(page["content"])

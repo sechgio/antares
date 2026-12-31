@@ -1,7 +1,7 @@
-import { assertSupportedCanvasVersion } from './versionGate';
+import { assertSupportedCanvasVersion, CANVAS_DOCUMENT_VERSION } from './versionGate';
 import schema from '../../../../shared/canvas-schema.json';
 
-export const DOCUMENT_VERSION = schema.documentVersion as unknown as 2;
+export const DOCUMENT_VERSION = CANVAS_DOCUMENT_VERSION;
 
 const A4_WIDTH_MM = schema.a4.widthMm as number;
 const A4_HEIGHT_MM = schema.a4.heightMm as number;

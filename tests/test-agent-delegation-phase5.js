@@ -55,6 +55,8 @@ async function main() {
   const respond = async (context) => {
     const input = lastUser(context);
     if (input.includes('FASE5: informe estructurado')) {
+      if (callCount(context, 'canvas_list') < 1)
+        return fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' });
       if (callCount(context, 'task_report') < 1) {
         return fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' });
       }
@@ -114,21 +116,21 @@ async function main() {
     const { session: parent } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const done = await tasks.delegate(
       profile,
-      { agent: profile.id, task: 'FASE5: informe estructurado' },
+      { agent: profile.id, task: 'FASE5: informe estructurado', done_when: 'Informe con evidencia' },
       parent.id,
       apiFor('fase5-turno-done', 'call-done'),
       {},
     );
     const blocked = await tasks.delegate(
       profile,
-      { agent: profile.id, task: 'FASE5: bloqueo estructurado' },
+      { agent: profile.id, task: 'FASE5: bloqueo estructurado', done_when: 'Informe con evidencia' },
       parent.id,
       apiFor('fase5-turno-blocked', 'call-blocked'),
       {},
     );
     const question = await tasks.delegate(
       profile,
-      { agent: profile.id, task: 'FASE5: pregunta estructurada' },
+      { agent: profile.id, task: 'FASE5: pregunta estructurada', done_when: 'Informe con evidencia' },
       parent.id,
       apiFor('fase5-turno-question', 'call-question'),
       {},
@@ -252,7 +254,7 @@ async function main() {
 
     await tasks.stop();
     const batch = await Promise.all(['A', 'B'].map((name) => tasks.delegate(
-      profile, { task: `FASE5: lote ${name}` }, parent.id, apiFor(`fase5-lote-${name}`, `call-${name}`), {},
+      profile, { task: `FASE5: lote ${name}`, done_when: 'Informe con evidencia' }, parent.id, apiFor(`fase5-lote-${name}`, `call-${name}`), {},
     )));
     const { collectDelegations } = require('../electron/agent-delegation-delivery');
     const { requireSession } = require('../electron/agent-shared');

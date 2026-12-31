@@ -72,7 +72,7 @@ async function main() {
     }
     const { session: parent } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const delegate = (name, task, taskId) => tasks.delegate(saved[name],
-      { agent: saved[name].id, task }, parent.id,
+      { agent: saved[name].id, task, done_when: 'Conclusión registrada en sala' }, parent.id,
       { taskId, agent: async () => ({ tools: [{ name: 'canvas_list' }] }) }, {});
     const a = await delegate('Sala A', 'SALA_POST_A: revisa el contrato', 'room-a');
     const b = await delegate('Sala B', 'SALA_POST_B: revisa el anexo', 'room-b');

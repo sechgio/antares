@@ -237,7 +237,7 @@ export default function AgentFilePreview({ sessionId, target, initialPage = 0, o
   return <div ref={panelRef} style={{ '--preview-width': `${width ?? 0}px` } as CSSProperties}
     className={`absolute inset-0 z-30 flex md:relative md:inset-auto md:min-w-[320px] md:shrink-0 ${width === null ? 'md:w-1/2 md:max-w-[760px]' : 'md:w-[var(--preview-width)] md:max-w-[calc(100%-360px)]'}`}>
     <PreviewResizer panelRef={panelRef} width={width} setWidth={setWidth} />
-  <aside aria-label="Vista previa de archivo" onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}
+  <aside data-quote-preview aria-label="Vista previa de archivo" onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}
     className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)]">
     <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] p-2">
       <FileText size={16} className="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />

@@ -1,6 +1,7 @@
 'use strict';
-const { shared, ctx, sessions } = require('./agent-shared');
-const { eligible, detect, corrections } = require('./agent-skill-candidates');
+const { bridge, ctx, sessions } = require('./agent-shared');
+const { hash } = require('node:crypto');
+const { eligible, detect, reviewSignals } = require('./agent-skill-candidates');
 const limits = require('../shared/agent-context.json').skillCrystallize;
 const { verifiedTrial } = require('./agent-task-review');
 
@@ -12,7 +13,10 @@ async function receipt(state, session, task, run) {
 
 function measured(entries, receipt) {
   const range = entries.filter((entry) => entry.id >= receipt.entry && entry.id <= receipt.answer);
-  if (!range.some((e) => e.id === receipt.answer && e.kind === 'pi.assistant')) return;
+  const answer = range.find((e) => e.id === receipt.answer && e.kind === 'pi.assistant');
+  if (!answer) return;
+  const assessments = answer.model?.[0]?.assessments;
+  if (assessments?.some(check => check.verdict === 'no cumple')) return;
   const tools = [];
   let tokens = 0;
   for (const entry of range) {
@@ -20,7 +24,7 @@ function measured(entries, receipt) {
     if (entry.kind === 'pi.tool-result' && !m?.isError && m?.toolName) tools.push(m.toolName);
     if (entry.kind === 'pi.assistant') tokens += Number(m?.usage?.totalTokens) || 0;
   }
-  return { tools, tokens, message_id: receipt.answer };
+  return { tools, tokens, message_id: receipt.answer, assessments };
 }
 
 async function taskRuns(state, task, session, load, signal) {
@@ -61,7 +65,8 @@ async function revisions(links, known, sources, load, signal) {
     for (const session of sources) {
       signal.throwIfAborted();
       if (session.updated_at < link.approved_at) continue;
-      notes.push(...corrections(await load(session), link, session.id));
+      const entries = await load(session);
+      notes.push(...reviewSignals(entries, link, session.id));
     }
     const old = new Set(previous?.corrections || []);
     const recent = notes.filter((n) => !old.has(n.id));
@@ -78,6 +83,66 @@ async function revisions(links, known, sources, load, signal) {
     });
   }
   return updates;
+}
+
+async function userRevisions(state, profile, links, known, sources, load, signal) {
+  if (!state.SkillUsageDoc) return [];
+  const usage = await state.harness.snapshot(state.SkillUsageDoc, ctx());
+  if (!usage?.sessions) return [];
+  const groups = new Map();
+  const uses = new Map();
+  for (const session of sources) {
+    if (!usage.sessions[session.id]) continue;
+    signal.throwIfAborted();
+    const entries = await load(session);
+    for (const entry of entries) {
+      for (const used of entry.model?.[0]?.skillUses || []) {
+        const ref = [used.id, used.number, used.hash].join(':');
+        if (!uses.has(ref)) uses.set(ref, []);
+        uses.get(ref).push('usage:' + session.id + ':' + entry.id);
+      }
+    }
+    const notes = reviewSignals(entries, { approved_at: 0 }, session.id);
+    for (const note of notes) {
+      const id = note.skill;
+      if (!/^[a-f0-9]{24}$/.test(id) || links.some(l => l.id === id) ||
+          (profile.skill_ids && !profile.skill_ids.includes(id))) continue;
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(note);
+    }
+  }
+  const updates = [];
+  for (const [id, notes] of groups) {
+    signal.throwIfAborted();
+    if (notes.length < limits.corrections) continue;
+    const review = await reviewForRevision(id);
+    if (!review) continue;
+    const current = review.versions?.at(-1);
+    if (!review.editable || !current) continue;
+    const ref = [id, current.number, review.hash].join(':');
+    const runs = uses.get(ref);
+    if (!runs?.length || !usage.stats[ref]) continue;
+    const key = hash('sha256', [profile.id, id, current.number, review.hash].join(':'));
+    const previous = known.find(row => row.key === key);
+    if (previous?.status === 'pending') continue;
+    const recent = notes.filter(n => n.at >= current.approved_at && !previous?.corrections?.includes(n.id));
+    if (recent.length < limits.corrections) continue;
+    const portable = await reviewForRevision(id, true);
+    if (portable?.hash !== review.hash || !portable.portable_body) continue;
+    const sessions = [...new Set(recent.map(n => n.session_id))];
+    const item = { key, profile: profile.id, version: current.number, sessions, frequency: sessions.length,
+      last: Math.max(...recent.map(n => n.at)), runs, corrections: notes.filter(n => n.at >= current.approved_at).map(n => n.id) };
+    updates.push({ item, notes: recent, link: { id, name: review.skill.name, content: portable.portable_body } });
+  }
+  return updates;
+}
+
+async function reviewForRevision(skill_id, portable = false) {
+  try {
+    return (await bridge('agent_skill_review', { skill_id, portable })).review;
+  } catch (error) {
+    console.warn('No se pudo consultar la versión de la habilidad para revisarla.', error?.name);
+  }
 }
 
 function proceduresFor(profile, learned = []) {
@@ -117,7 +182,11 @@ async function collect(state, profile, data, signal) {
   const { skill_history: known = [], skill_links: links = [] } = data;
   const procedures = proceduresFor(profile, data.procedures);
   const updates = await revisions(links, known, sources, load, signal);
-  const items = detect({ profile: profile.id, sessions: sources, procedures, runs, known });
+  updates.push(...await userRevisions(state, profile, links, known, sources, load, signal));
+  const items = detect({
+    profile: profile.id, sessions: sources, procedures, runs, known,
+    skipped: fields => require('./agent-cache-telemetry').emit('agent.skill_skipped', fields),
+  });
   for (const item of items) {
     if (updates.some((u) => u.item.key === item.key)) continue;
     updates.push({ item, notes: [], link: links.find((l) => l.key === item.key) });
@@ -126,7 +195,7 @@ async function collect(state, profile, data, signal) {
     const matches = runs.filter((r) => item.runs.includes(r.id));
     const baseline = matches.length
       ? Math.round(matches.reduce((sum, r) => sum + r.tokens, 0) / matches.length)
-      : link?.baseline;
+      : link?.baseline ?? undefined;
     const procedure = procedures.find((p) => p.id === item.procedure);
     const { status, ...evidence } = item;
     return { evidence: { ...evidence, baseline }, link, procedure, quotes: [...matches.slice(-4), ...notes.slice(-4)] };

@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { Brain, ChevronRight } from 'lucide-react';
 import MessageMarkdown from './MessageMarkdown';
-import { thinkingPhrase } from './statusPhrase';
+import { ConversationLanguage, progressText, thinkingPhrase } from './statusPhrase';
 import ActivityLabel from './ActivityLabel';
 
 function thoughtDuration(ms?: number): string {
@@ -35,8 +35,10 @@ export default function Reasoning({ text, streaming, ms, label, defaultOpen = fa
   const [openOverride, setOpenOverride] = useState<boolean | null>(null);
   const bodyId = useId();
   const bodyRef = useRef<HTMLDivElement>(null);
-  const open = openOverride ?? (streaming || defaultOpen);
+  const open = openOverride ?? defaultOpen;
+  const language = useContext(ConversationLanguage);
   const [verb, duration] = thoughtLabel(ms, label);
+  const elapsed = language === 'es' ? duration : duration.replace(' durante ', ' ').replace(' menos de ', ' <');
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -53,9 +55,9 @@ export default function Reasoning({ text, streaming, ms, label, defaultOpen = fa
         aria-controls={bodyId}
       >
         <Brain size={14} aria-hidden="true" className={`shrink-0 ${streaming ? 'text-[var(--text-secondary)]' : ''}`} />
-        {streaming ? <span className="agent-activity-label shrink-0">Pensando…</span> : (
+        {streaming ? <span className="agent-activity-label shrink-0">{progressText('Pensando…', language)}</span> : (
           <span className="shrink-0 tabular-nums">
-            <span className="text-[var(--text-secondary)]">{verb}</span>{duration}
+            <span className="text-[var(--text-secondary)]">{progressText(verb, language)}</span>{elapsed}
           </span>
         )}
         <ChevronRight

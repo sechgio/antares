@@ -47,7 +47,7 @@ async function run() {
   try {
     let docsRawError = null;
     try {
-      router._validateAndResolveWriteParams({ outputDir: path.join(docsDir, 'salidas') }, null);
+      await router._validateAndResolveWriteParams({ outputDir: path.join(docsDir, 'salidas') }, null);
     } catch (e) {
       docsRawError = e.message;
     }
@@ -56,7 +56,7 @@ async function run() {
 
     let dlRawError = null;
     try {
-      router._validateAndResolveWriteParams({ outputDir: path.join(dlDir, 'x') }, null);
+      await router._validateAndResolveWriteParams({ outputDir: path.join(dlDir, 'x') }, null);
     } catch (e) {
       dlRawError = e.message;
     }
@@ -65,7 +65,7 @@ async function run() {
 
     let docFormatError = null;
     try {
-      router._validateAndResolveWriteParams({ outputPath: path.join(docsDir, 'volantes.xlsx') }, null);
+      await router._validateAndResolveWriteParams({ outputPath: path.join(docsDir, 'volantes.xlsx') }, null);
     } catch (e) {
       docFormatError = e.message;
     }
@@ -83,7 +83,7 @@ async function run() {
     ]) {
       let message = null;
       try {
-        router._validateAndResolveWriteParams({ outputPath: path.join(dlDir, leaf) }, null);
+        await router._validateAndResolveWriteParams({ outputPath: path.join(dlDir, leaf) }, null);
       } catch (e) {
         message = e.message;
       }
@@ -92,7 +92,7 @@ async function run() {
 
     let threw = false;
     try {
-      router._validateAndResolveWriteParams({ outputDir: path.join(arbitraryDir, 'salidas') }, null);
+      await router._validateAndResolveWriteParams({ outputDir: path.join(arbitraryDir, 'salidas') }, null);
     } catch (e) {
       threw = /no está permitida/.test(e.message);
     }
@@ -109,25 +109,25 @@ async function run() {
       },
     };
     await handleDialogCall('dialog_folder', { pickOnly: true }, dialog, { id: 1 });
-    const p4 = router._validateAndResolveWriteParams({ outputDir: path.join(customDir, 'salidas') }, null);
+    const p4 = await router._validateAndResolveWriteParams({ outputDir: path.join(customDir, 'salidas') }, null);
     assert(p4.outputDir === path.join(customDir, 'salidas'), 'outputDir elegido por diálogo se acepta');
 
     const cap = createFileCapability({ filePath: customDir, mode: 'write', webContentsId: null });
-    const p5 = router._validateAndResolveWriteParams({ outputDir: cap.token }, null);
+    const p5 = await router._validateAndResolveWriteParams({ outputDir: cap.token }, null);
     assert(p5.outputDir === customDir, 'outputDir con token se resuelve a la ruta real');
     assert(p5._write_token === cap.token, 'outputDir con token conserva _write_token');
 
     const outFile = path.join(customDir, 'reporte.pdf');
     await fs.promises.writeFile(outFile, 'x');
     const cap2 = createFileCapability({ filePath: outFile, mode: 'write', webContentsId: null });
-    const p6 = router._validateAndResolveWriteParams({ output_path: cap2.token }, null);
+    const p6 = await router._validateAndResolveWriteParams({ output_path: cap2.token }, null);
     assert(p6._resolved_output_path === outFile, 'output_path con token sigue resolviéndose a _resolved_output_path');
     assert(p6.output_path === cap2.token, 'output_path con token no muta el campo original');
 
-    const p7 = router._validateAndResolveWriteParams({ zoom: 18, formato: 'vertical' }, null);
+    const p7 = await router._validateAndResolveWriteParams({ zoom: 18, formato: 'vertical' }, null);
     assert(p7.zoom === 18 && p7._resolved_output_path === undefined, 'payload sin salida no se procesa');
 
-    const forged = router._validateAndResolveWriteParams(
+    const forged = await router._validateAndResolveWriteParams(
       { outputPath: path.join(customDir, 'ok.pdf'), _resolved_output_path: path.join(arbitraryDir, 'evil.pdf') },
       null,
     );
@@ -136,7 +136,7 @@ async function run() {
       'renderer no puede forjar _resolved_output_path para saltar la validación',
     );
 
-    const forgedNoWrite = router._validateAndResolveWriteParams(
+    const forgedNoWrite = await router._validateAndResolveWriteParams(
       { _resolved_output_path: path.join(arbitraryDir, 'evil.pdf'), _write_token: 'antares-write_falso' },
       null,
     );
@@ -147,7 +147,7 @@ async function run() {
 
     let notTokenError = '';
     try {
-      router._validateAndResolveWriteParams(
+      await router._validateAndResolveWriteParams(
         { outputDir: path.join(arbitraryDir, 'antares-write-notes') },
         null,
       );
@@ -172,14 +172,14 @@ async function run() {
     const router2 = loadRouter({ documentsDir: docsDir, downloadsDir: dlDir, userDataDir });
     let rejectedPersistedRoot = false;
     try {
-      router2._validateAndResolveWriteParams({ outputDir: path.join(persistedRoot, 'salidas') }, null);
+      await router2._validateAndResolveWriteParams({ outputDir: path.join(persistedRoot, 'salidas') }, null);
     } catch (e) {
       rejectedPersistedRoot = /no está permitida/.test(e.message);
     }
     assert(rejectedPersistedRoot, 'una raíz persistida de una sesión anterior ya no concede escritura');
     let rejectedOutsideRoot = false;
     try {
-      router2._validateAndResolveWriteParams({ outputDir: path.join(arbitraryDir, 'otra') }, null);
+      await router2._validateAndResolveWriteParams({ outputDir: path.join(arbitraryDir, 'otra') }, null);
     } catch (e) {
       rejectedOutsideRoot = /no está permitida/.test(e.message);
     }
@@ -204,7 +204,7 @@ async function run() {
       !persisted.includes(path.resolve(path.join(tmpRoot, 'nueva-raiz'))),
       'dialog_folder no convierte la raíz de escritura en consentimiento persistente',
     );
-    const sameSession = router2._validateAndResolveWriteParams(
+    const sameSession = await router2._validateAndResolveWriteParams(
       { outputDir: path.join(tmpRoot, 'nueva-raiz', 'salidas') },
       null,
     );
@@ -228,7 +228,7 @@ async function run() {
     assert(isAllowedReadPath(readOnlyInput), 'dialog_files sigue registrando la ruta para lectura');
     let readOnlyDirRejected = false;
     try {
-      router2._validateAndResolveWriteParams({ outputDir: path.join(readOnlyDir, 'salida') }, null);
+      await router2._validateAndResolveWriteParams({ outputDir: path.join(readOnlyDir, 'salida') }, null);
     } catch (e) {
       readOnlyDirRejected = /no está permitida/.test(e.message);
     }
@@ -388,7 +388,7 @@ async function run() {
         winHandle,
         'process_start',
       );
-      router2._validateAndResolveWriteParams(params, winHandle, 'process_start');
+      await router2._validateAndResolveWriteParams(params, winHandle, 'process_start');
     } catch (e) {
       destinoRejected = /no está permitida|ruta de salida/i.test(e.message);
     }
@@ -402,7 +402,7 @@ async function run() {
         winHandle,
         'process_start',
       );
-      router2._validateAndResolveWriteParams(docsParams, winHandle, 'process_start');
+      await router2._validateAndResolveWriteParams(docsParams, winHandle, 'process_start');
     } catch (e) {
       destinoDocsRejected = /no está permitida|ruta de salida/i.test(e.message);
     }
@@ -412,7 +412,7 @@ async function run() {
     );
 
     const destinoCustom = path.join(tmpRoot, 'nueva-raiz', 'salida');
-    const customResolved = router2._validateAndResolveWriteParams(
+    const customResolved = await router2._validateAndResolveWriteParams(
       router2._maybeResolveFileTokens(
         { files: [registeredInput], destino: destinoCustom },
         winHandle,
@@ -429,7 +429,7 @@ async function run() {
     const wDir = path.join(tmpRoot, 'nueva-raiz', 'destino-token');
     await fs.promises.mkdir(wDir, { recursive: true });
     const wCap = createFileCapability({ filePath: wDir, mode: 'write', webContentsId: 1 });
-    const tokenResolved = router2._validateAndResolveWriteParams(
+    const tokenResolved = await router2._validateAndResolveWriteParams(
       router2._maybeResolveFileTokens(
         { files: [registeredInput], destino: wCap.token },
         winHandle,
@@ -450,7 +450,7 @@ async function run() {
         winHandle,
         'process_start',
       );
-      router2._validateAndResolveWriteParams(traversalParams, winHandle, 'process_start');
+      await router2._validateAndResolveWriteParams(traversalParams, winHandle, 'process_start');
     } catch (e) {
       destinoTraversal = /traversal|no está permitida|ruta de salida/i.test(e.message);
     }
@@ -467,7 +467,7 @@ async function run() {
         winHandle,
         'process_start',
       );
-      router2._validateAndResolveWriteParams(shadowed, winHandle, 'process_start');
+      await router2._validateAndResolveWriteParams(shadowed, winHandle, 'process_start');
     } catch (e) {
       shadowedDestinoRejected = /no está permitida|ruta de salida/i.test(e.message);
     }
@@ -487,7 +487,7 @@ async function run() {
         winHandle,
         'process_start',
       );
-      router2._validateAndResolveWriteParams(shadowedGeneric, winHandle, 'process_start');
+      await router2._validateAndResolveWriteParams(shadowedGeneric, winHandle, 'process_start');
     } catch (e) {
       shadowedGenericRejected = /no está permitida|ruta de salida/i.test(e.message);
     }
@@ -496,7 +496,7 @@ async function run() {
       'process_start rechaza output_path no autorizado aunque destino sea válido',
     );
 
-    const bothAllowed = router2._validateAndResolveWriteParams(
+    const bothAllowed = await router2._validateAndResolveWriteParams(
       router2._maybeResolveFileTokens(
         {
           files: [registeredInput],

@@ -159,6 +159,19 @@ function routeEntries(doc, target, now, outcome) {
   return visible;
 }
 
+function dailyActivity(task, now) {
+  const label = require('./agent-task-utils').quoted(task.content, 140);
+  const lines = [];
+  if (['blocked', 'uncertain', 'needs_input'].includes(task.status) || (task.paused && task.last_error))
+    lines.push('Espera tu decisión · ' + label);
+  const recent = (task.runs ?? []).filter((run) => run.at <= now.at && run.at > now.at - 86400000);
+  if (!recent.length) return lines;
+  const done = recent.filter((run) => run.status === 'delivered' && !run.noop && run.evidence?.status !== 'unverified');
+  lines.push((recent.length === 1 ? 'Una ejecución' : recent.length + ' ejecuciones') + ' · ' + label);
+  if (done.length && task.status !== 'to_verify') lines.push('Terminó · ' + label);
+  return lines;
+}
+
 function summarize(tasks, now, timezone, includeToday) {
   const { quoted } = require('./agent-task-utils');
   const { promotable } = require('./agent-compaction');
@@ -171,12 +184,17 @@ function summarize(tasks, now, timezone, includeToday) {
         sanitizeProviderError(task.content) === task.content,
     )
     .flatMap((task) => {
-      if (task.status === 'to_verify') return [`Por verificar: ${quoted(task.content, 180)}`];
-      if (task.status !== 'pending' || !task.due_at) return [];
-      if (task.due_at > now.at && (!includeToday || localTime(task.due_at, timezone).day !== now.day)) return [];
-      return [`${task.due_at <= now.at ? 'Vencido' : 'Programado para hoy'}: ${quoted(task.content, 180)}`];
+      if (includeToday) return dailyActivity(task, now).concat(agenda(task));
+      return agenda(task);
     })
-    .slice(0, 8);
+    .slice(0, 12);
+
+  function agenda(task) {
+    if (task.status === 'to_verify') return [`Por verificar: ${quoted(task.content, 180)}`];
+    if (task.status !== 'pending' || !task.due_at || task.paused) return [];
+    if (task.due_at > now.at && (!includeToday || localTime(task.due_at, timezone).day !== now.day)) return [];
+    return [`${task.due_at <= now.at ? 'Vencido' : 'Programado para hoy'}: ${quoted(task.content, 180)}`];
+  }
 }
 
 function targetsFor(sessions, profiles, doc, now, timezone) {

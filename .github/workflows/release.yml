@@ -128,6 +128,18 @@ jobs:
             *) exit 1 ;;
           esac
 
+      - name: Require general agent benchmarks
+        if: matrix.suite == 'electron'
+        run: bun run eval:agent
+
+      - name: Upload general agent benchmarks
+        if: always() && matrix.suite == 'electron'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: agent-general-release
+          path: benchmarks/agent-eval/general-*.json
+          if-no-files-found: error
+
   build:
     name: Build release artifacts
     permissions:

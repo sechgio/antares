@@ -121,9 +121,10 @@ export function AgentConnectionRequestCard({
   }
   const connected = spec?.connected === true && (!request.reauthorize || renewed);
   const waiting = spec?.state === 'connecting';
+  const message = `Ya conecté ${label}. Continúa con la tarea.`;
   const continueTask = () => {
     setContinued(true);
-    onContinue?.(`Ya conecté ${label}. Continúa con la tarea.`);
+    onContinue?.(message);
   };
 
   return (
@@ -141,6 +142,21 @@ export function AgentConnectionRequestCard({
             ? 'El agente ya puede usar sus herramientas.'
             : request.reason || `El agente necesita acceso a ${label} para seguir con la tarea.`}
         </p>
+        {!connected && spec && (
+          <div className="mt-2 space-y-1 break-words text-sm text-[var(--text-secondary)]">
+            <p>{spec.description || 'Consulta las herramientas disponibles en Complementos.'}</p>
+            <p>Permisos solicitados · {spec.scopes.length ? spec.scopes.join(', ') : 'El proveedor los indica al autorizar.'}</p>
+            {!!spec.missing_scopes?.length && <p>Faltan permisos · {spec.missing_scopes.join(', ')}</p>}
+            {spec.agent_tools === 'none' && <p>Este conector aún no ofrece herramientas al agente.</p>}
+            <p>Acceso limitado a tu cuenta y a los permisos que concedas. Puedes desconectar la app en Complementos.</p>
+            {!!spec.mail_scopes?.length && <p>El envío de correo requiere activar Correo y aprobar cada mensaje.</p>}
+            {spec.id === 'slack' && <p>Solo se puede publicar en canales públicos. Cada mensaje requiere tu aprobación.</p>}
+            {spec.status_message && <p>{spec.status_message}</p>}
+          </div>
+        )}
+        {(connected || (request.reauthorize && spec?.connected)) && !continued && (
+          <p className="mt-2 break-words text-sm">{message}</p>
+        )}
       </div>
       {connected ? (
         <button
@@ -168,7 +184,7 @@ export function AgentConnectionRequestCard({
           )}
           <button
             type="button"
-            disabled={!onOpen}
+            disabled={!onOpen || !spec || waiting}
             onClick={() => onOpen?.(request.provider)}
             className={`${CATALOG_PILL} ${PILL_SOLID}`}
           >

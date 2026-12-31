@@ -23,6 +23,7 @@ export const METHOD_LABELS: Record<string, string> = {
   fs_search: 'Buscar en archivos',
   fs_write: 'Escribir un archivo',
   fs_edit: 'Editar un archivo',
+  script_run: 'Ejecutar un script de solo lectura',
   shell_run: 'Ejecutar un comando de PowerShell',
   shell_job_start: 'Iniciar un comando en segundo plano',
   shell_job_status: 'Consultar un comando en segundo plano',

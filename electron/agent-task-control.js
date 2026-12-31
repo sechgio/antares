@@ -7,6 +7,71 @@ const { isRecurring, nextOccurrence } = require('./agent-schedule');
 
 const admitting = new Map();
 const stopping = new Map();
+const turnStops = new Map();
+
+function stoppingTurn(id) {
+  return turnStops.has(id);
+}
+
+function trackStop(sessionId, completion) {
+  for (const request of turnStops.values()) {
+    if (request.sessionId === sessionId) request.dispatches.push(completion);
+  }
+}
+
+async function confirmStop(stop) {
+  const failures = (await Promise.all(stop.dispatches)).filter(Boolean);
+  if (failures.length) throw new Error('El turno se detuvo pero no pude confirmar el cierre de todas sus operaciones.', { cause: failures[0] });
+}
+
+async function stopAtBoundary(id, signal) {
+  const request = turnStops.get(id);
+  if (!request) return;
+  request.boundary.resolve();
+  if (!signal || signal.aborted) return;
+  const stopped = Promise.withResolvers();
+  signal.addEventListener('abort', stopped.resolve, { once: true });
+  try {
+    await Promise.race([stopped.promise, request.finished.promise]);
+  } finally {
+    signal.removeEventListener('abort', stopped.resolve);
+  }
+}
+
+function stopTurn(session, mode = 'hard', cancel) {
+  if (!['graceful', 'hard'].includes(mode)) throw validation('Modo de cancelación desconocido');
+  const id = session.conversationId;
+  const previous = turnStops.get(id);
+  if (previous) {
+    if (mode === 'hard') {
+      previous.mode = mode;
+      previous.boundary.resolve();
+    }
+    return previous.result;
+  }
+  const stop = { sessionId: session.id, mode, boundary: Promise.withResolvers(), finished: Promise.withResolvers(), dispatches: [] };
+  turnStops.set(id, stop);
+  stop.result = cancel(session, stop).finally(() => {
+    turnStops.delete(id);
+    stop.finished.resolve();
+  });
+  return stop.result;
+}
+
+async function waitForStep(stop, live, pending, conv) {
+  if (stop.mode !== 'graceful' || pending.length) return;
+  const active = live.tools?.some(slot => slot.status === 'running' && !['ask_user', 'wait_event'].includes(slot.name));
+  if (active) await Promise.race([stop.boundary.promise, conv.waitForIdle(ctx())]);
+}
+
+function stoppedSummary(turn, mode) {
+  const steps = turn?.currentPlan?.steps.filter(step => step.status === 'done' && step.evidence) ?? [];
+  const done = steps.map(step => shared.neutralizePlanText(step.title)).join(', ').slice(0, 360);
+  const count = [...(turn?.toolCallIds?.values() ?? [])].filter(Boolean).length;
+  const completed = count ? `${count} paso${count === 1 ? '' : 's'} con resultado comprobado.` : 'Sin pasos comprobados.';
+  const summary = done ? 'Completado: ' + done + '.' : completed;
+  return mode === 'hard' ? summary + ' Comprueba las acciones interrumpidas antes de repetirlas.' : summary;
+}
 
 function taskRequestId(task) {
   return task.current_request_id || (task.kind === 'queue' ? `queue:${task.id}` : `schedule:${task.id}:${task.due_at}`);
@@ -95,6 +160,7 @@ async function cancelOrphanedRoutines(state, tx) {
 function summarizeTask({ sheet_rows, sheet_cursor, sheet_next_poll_at, sheet_connection_error, ...task }) {
   const summary = { ...task, runs: Array.isArray(task.runs) ? task.runs.slice(-MAX_RUNS) : [] };
   delete summary.trigger_output;
+  delete summary.event_failures;
   delete summary.source_run;
   delete summary.admitting_request_id;
   if (task.status === 'delivering') summary.active_run_id = activeRunId(task);
@@ -137,16 +203,31 @@ async function submitTaskInput(state, id, conv, draft, runId) {
   }
 }
 
+function resumeRoutine(task) {
+  if (task.status === 'blocked' && task.paused && isRecurring(task)) {
+    task.due_at = nextOccurrence(task, task.due_at, Date.now());
+    transition(task, 'pending', 'Reanudado por el usuario');
+    delete task.retry_at;
+  }
+  delete task.paused;
+  delete task.event_failures;
+  if (task.trigger || task.status === 'pending') delete task.last_error;
+}
+
 async function setTaskPaused({ id, paused }) {
   const { harness, TasksDoc } = shared.state;
   return harness.commit(async (tx) => {
     const task = (await tx.doc(TasksDoc)).tasks[id];
-    if (!task || task.kind === 'queue' || !isActiveTask(task))
+    const halted = !paused && task?.paused && task.status === 'blocked' && isRecurring(task);
+    if (!task || task.kind === 'queue' || (!halted && !isActiveTask(task)))
       throw validation('El encargo ya no tiene corridas programadas');
     if (paused) task.paused = true;
-    else delete task.paused;
-    return { id, paused };
-  }, ctx());
+    else resumeRoutine(task);
+    return { id, paused, watch: task.trigger?.type === 'file_changed' };
+  }, ctx()).then(async ({ watch, ...result }) => {
+    if (watch) await require('./agent-file-watcher').syncWatchers();
+    return result;
+  });
 }
 
 function stopTaskRun({ id, run_id: runId }) {
@@ -253,6 +334,13 @@ async function appliedEffects(tx, conversationId, entry, uncertain) {
 }
 
 module.exports = {
+  trackStop,
+  confirmStop,
+  stopTurn,
+  stoppingTurn,
+  waitForStep,
+  stopAtBoundary,
+  stoppedSummary,
   beginTaskRun,
   canClaimQueueTask,
   cancelOrphanedRoutines,

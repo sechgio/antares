@@ -64,11 +64,11 @@ describe('FichasTecnicasApp', () => {
     const input = container.querySelector('input[type="file"][accept=".csv,.xlsx"]');
     expect(input).not.toBeNull();
     fireEvent.change(input!, { target: { files: [new File(['cliente\nAna'], 'fichas.csv')] } });
-    const dialog = await screen.findByRole('alertdialog');
+    const dialog = await screen.findByRole('region', { name: 'Vista previa de importación' });
     expect(dialog).toHaveTextContent('1 registro válido y 2 filas descartadas');
     expect(dialog).toHaveTextContent('3 registros');
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Vista previa de importación' })).toBeNull());
     expect(fichasTecnicasApi.importFile).not.toHaveBeenCalled();
   });
 

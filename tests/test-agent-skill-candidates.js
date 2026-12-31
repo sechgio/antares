@@ -56,6 +56,18 @@ test('un resultado verificado de otro proceso en la misma sesión no cuenta como
   assert.deepEqual(detect({ ...data, runs: [run(1), run(2, { tools: ['mail_send'] })] }), []);
 });
 
+test('diagnostica sesiones, verificación y similitud sin registrar referencias', () => {
+  const events = [];
+  const skipped = event => events.push(event);
+  detect({ ...input, runs: [], skipped });
+  assert.deepEqual(events.pop(), { source: 'procedure', sessions: 3, verified: 0, reasons: ['sin_verificacion'] });
+  detect({ ...input, procedures: [], skipped });
+  assert.deepEqual(events.pop().reasons, ['pocas_sesiones']);
+  detect({ ...input, procedures: [], runs: [...input.runs, run(3, { types: ['pdf'] })], skipped });
+  assert.deepEqual(events[0].reasons, ['parecido_insuficiente']);
+  assert.equal(events[0].similarity, 0.5);
+});
+
 test('dos pruebas de la misma versión, sin mezclar versiones ni pruebas de rutina', () => {
   const trial = { id: 'abc', version: 2 };
   const check = (extra) =>
@@ -115,6 +127,9 @@ test('vincula solo correcciones posteriores a una lectura exitosa de esa habilid
   const result = corrections(entries, link, 's1');
   assert.equal(result.length, 2);
   assert.equal(result[0].message_id, 5);
+  const repeated = entries.concat(message(7, 'user', 'Solo hoy usa rojo'), message(8, 'user', 'En vez de azul usa verde'));
+  const linked = corrections(repeated, { approved_at: 0 }, 's1');
+  assert.deepEqual(linked.map(row => [row.message_id, row.skill]), [[5, link.id], [6, link.id], [8, link.id]]);
   entries[2].model[0].isError = true;
   assert.deepEqual(corrections(entries, link, 's1'), []);
 });

@@ -22,6 +22,7 @@ const { procedureFor, verifiedTrial, verifyTask } = require('./agent-task-review
 const { enqueueTrial } = require('./agent-schedule-trials');
 const { assertWorkflowTrial } = require('./agent-workflow-template');
 
+const { normalizeRoutine, minimumMinutes, userWebhook, setCondition, prepareManualRun } = require('./agent-routine-input');
 const TOOL = {
   name: 'task_schedule',
   kind: 'meta',
@@ -33,7 +34,8 @@ const TOOL = {
     'Cambios con aprobación, sin permisos nuevos. ' +
     'create: content y uno de trigger, due_at ISO 8601 con zona (every_minutes repite), ' +
     'at_local_time HH:MM (days_of_week 0-6, diario por defecto) o cron de 5 campos. ' +
-    'Calendario: zona IANA, sin due_at/every_minutes. window_minutes limita el retraso. ' +
+    'Zona America/Lima por defecto. Intervalo desde un minuto. condition se comprueba al activarse. ' +
+    'file_changed: path es la carpeta, pattern el nombre exacto del Excel o un glob. webhook: path local como /pedidos, HMAC obligatorio. ' +
     'sheet_row_added: spreadsheet_id, range, key_column absoluta. ' +
     'task_result_new omite «sin novedad». enqueue FIFO; pause/resume cola; cancel por id. agent: id/nombre único. ' +
     'El agente usa sus permisos. apps: notepad, calc, mspaint, explorer, cmd, powershell, control o taskmgr (máx. 8 apps/25 efectos). ' +
@@ -43,6 +45,7 @@ const TOOL = {
     properties: {
       action: { type: 'string', enum: ['create', 'list', 'cancel', 'enqueue', 'pause', 'resume'] },
       content: { type: 'string', minLength: 1, maxLength: 12000 },
+      condition: { type: 'string', minLength: 1, maxLength: 2000 },
       due_at: { type: 'string' },
       every_minutes: { type: 'integer', minimum: 1, maximum: 525600 },
       at_local_time: { type: 'string' },
@@ -55,7 +58,7 @@ const TOOL = {
       trigger: {
         type: 'object',
         properties: {
-          type: { type: 'string', enum: ['file_changed', 'task_result_new', 'task_result_verified'] },
+          type: { type: 'string', enum: ['file_changed', 'task_result_new', 'task_result_verified', 'webhook'] },
           path: { type: 'string', maxLength: 500 },
           pattern: { type: 'string', maxLength: 200 },
           task_id: { type: 'string', maxLength: 100 },
@@ -72,7 +75,8 @@ const TOOL = {
   },
 };
 
-async function schedule(args, sessionId, api) {
+async function schedule(raw, sessionId, api) {
+  const args = normalizeRoutine(raw);
   const session = await requireSession(sessionId);
   const state = shared.state;
   if (args.action === 'enqueue') {
@@ -170,7 +174,7 @@ async function schedule(args, sessionId, api) {
   const externalTriggers = require('./agent-external-triggers');
   const external = await externalTriggers.prepareTrigger(
     trigger,
-    api?.byUser && args.action === 'create' && !executor.incognito,
+    userWebhook(trigger, api) && args.action === 'create' && !executor.incognito,
   );
   const profileId = executor.profile && !executor.profile.portable ? executor.profile.id : null;
   return state.harness
@@ -181,7 +185,7 @@ async function schedule(args, sessionId, api) {
       if (interval || trigger || calendar) {
         const { profiles } = await tx.doc(state.ProfilesDoc);
         profile = profileId ? profiles[profileId] : null;
-        minMinutes = profile?.routine_min_minutes ?? DEFAULT_ROUTINE_MIN_MINUTES;
+        minMinutes = minimumMinutes(profile, api);
         if (profileId && interval && !api?.byUser && interval < minMinutes) {
           throw validation(`Un agente no puede programarse rutinas cada menos de ${minMinutes} minutos`);
         }
@@ -234,7 +238,7 @@ async function schedule(args, sessionId, api) {
         if (hasInterval) await checkRoutines(task.id);
         await assertWorkflowTrial(tx, doc, executor, args, task);
         if (task.trial_id && task.content !== content) delete task.trial_id;
-        task.content = content;
+        setCondition(task, args, content);
         if (!task.trigger && !task.calendar) task.due_at = scheduledDueAt;
         if (hasInterval) task.interval_ms = (interval || 0) * 60000;
         if (!isRecurring(task)) delete task.window_minutes;
@@ -276,13 +280,12 @@ async function schedule(args, sessionId, api) {
         ...(api?.byUser && args.trial_id ? { trial_id: args.trial_id } : {}),
         ...fieldReportSetup(api),
       };
+      setCondition(task, args, content);
       doc.tasks[id] = task;
       return { scheduled: task };
     }, ctx())
     .then(async (result) => {
-      const watching = require('./agent-file-watcher').syncWatchers();
-      if (api?.fieldReport) await watching;
-      else void watching.catch(() => console.error('No se pudo activar la vigilancia de archivos del encargo.'));
+      result = await require('./agent-file-watcher').activateSchedule(result);
       if (external) externalTriggers.poll();
       if (trigger?.type === 'sheet_row_added')
         require('./agent-sheet-watcher')
@@ -397,7 +400,7 @@ async function runTaskNow(params = {}) {
     if (task.status === 'cancelled') throw validation('El encargo está cancelado');
     if (task.status === 'delivered') throw validation('El encargo ya se entregó');
     assertManualRun(task);
-    if (task.paused) throw validation('Reanuda el encargo antes de ejecutarlo');
+    prepareManualRun(task);
     if (task.status === 'delivering')
       throw validation('El encargo ya se está entregando; espera a que termine o cancélalo');
     transition(task, 'pending', 'Ejecutar ahora');

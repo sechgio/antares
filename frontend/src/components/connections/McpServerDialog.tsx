@@ -1,7 +1,6 @@
 import { useMemo, useState, type ClipboardEvent } from 'react';
 import { AlertTriangle, ArrowLeft, FileJson, Globe, Plug, Terminal, X } from 'lucide-react';
 import { mcpApi } from '../../api/mcpApi';
-import { useDialog } from '../../hooks/useDialog';
 import { useToast } from '../../hooks/useToast';
 import { errorMessage } from '../../utils/errors';
 import Button from '../ui/Button';
@@ -193,7 +192,6 @@ function ConnectorForm({
 
 export default function McpServerDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
   const { addToast } = useToast();
-  const { confirm } = useDialog();
   const [view, setView] = useState<'form' | 'import'>('form');
   const [source, setSource] = useState('');
   const [found, setFound] = useState<McpServerDraft[]>([]);
@@ -284,17 +282,6 @@ export default function McpServerDialog({ onClose, onAdded }: { onClose: () => v
       return;
     }
     if (shownError || (!importing && formError)) return;
-    if (local) {
-      const ok = await confirm({
-        title: 'Ejecución nativa en tu equipo',
-        description:
-          'Un servidor MCP stdio ejecuta el comando que declare como proceso nativo con tus permisos de usuario, ' +
-          'fuera del sandbox de Antares. Sus herramientas solo se ejecutarán tras tu aprobación en cada conversación. ¿Registrar este servidor?',
-        confirmLabel: targets.length > 1 ? 'Registrar servidores' : 'Registrar servidor stdio',
-        type: 'confirm',
-      });
-      if (!ok) return;
-    }
     setSaving(true);
     let added = 0;
     try {

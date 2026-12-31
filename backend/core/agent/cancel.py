@@ -17,6 +17,7 @@ _MAX_PROGRESS_CHARS = 64_000
 class _CancelEvent:
     def __init__(self) -> None:
         self._event = threading.Event()
+        self._requested = threading.Event()
         self._progress_lock = threading.Lock()
         self.progress = ""
 
@@ -24,8 +25,23 @@ class _CancelEvent:
         with self._progress_lock:
             self.progress = (self.progress + text)[:_MAX_PROGRESS_CHARS]
 
-    def cancel(self) -> None:
-        self._event.set()
+    def cancel(self, mode: str = "hard") -> None:
+        self._request(mode)
+
+    def _request(self, mode: str) -> None:
+        if mode not in {"graceful", "hard"}:
+            raise ValueError("Modo de cancelación desconocido")
+        self._requested.set()
+        if mode == "hard":
+            self._event.set()
+
+    def finish_step(self) -> None:
+        if self.stopping:
+            self._event.set()
+
+    @property
+    def stopping(self) -> bool:
+        return self._requested.is_set()
 
     def wait(self, timeout: float) -> bool:
         return self._event.wait(timeout)

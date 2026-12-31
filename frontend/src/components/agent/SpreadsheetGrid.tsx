@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { MessageReplyContext } from './messageReply';
 import type { AgentCellStyle, AgentSheetPage } from '../../api/agentApi';
 import Button from '../ui/Button';
 import './agent.css';
@@ -86,6 +87,17 @@ export default function SpreadsheetGrid({
   useEffect(loadMore);
 
   const rows = useMemo(() => pages.flatMap(toRows), [pages]);
+  const [range, select] = useState<[number, number, number, number]>();
+  const reply = useContext(MessageReplyContext);
+  const pending = useMemo(() => new Set(pages.flatMap(p => (p.uncalculated ?? []).map(pair => pair.join(':')))), [pages]);
+  const inside = (r: number, c: number) => range && r >= Math.min(range[0], range[2]) && r <= Math.max(range[0], range[2])
+    && c >= Math.min(range[1], range[3]) && c <= Math.max(range[1], range[3]);
+  function selectedCells(separator: string, newline: string) {
+    if (!range) return '';
+    return rows.filter(row => inside(row.number, range[1])).map(row =>
+      row.cells.filter((_, c) => inside(row.number, c)).map(cell => cell.text).join(separator)).join(newline);
+  }
+
   const columns = first.columns?.length ?? Math.max(0, ...first.rows.map((row) => row.length));
   const widths = useMemo(() => first.columns ?? fittedWidths(rows, columns), [first.columns, rows, columns]);
   const { anchors, covered } = useMemo(() => mergeSpans(pages, columns), [pages, columns]);
@@ -108,7 +120,17 @@ export default function SpreadsheetGrid({
       onScroll={loadMore}
       className="agent-spreadsheet custom-scrollbar min-h-0 flex-1 overflow-auto bg-[var(--agent-sheet-paper)]"
     >
+      {pending.size > 0 && <p role="status" className="p-2 text-xs text-[var(--agent-sheet-ink)]">Las fórmulas subrayadas aún no tienen valor calculado.</p>}
+      {range && reply && <div className="sticky left-0 top-0 z-30 flex h-0 justify-end pr-2">
+        <Button size="sm" className="mt-1 self-start"
+          onClick={() => { reply(selectedCells(' | ', ' / '), 'preview'); select(undefined); }}>Citar</Button>
+      </div>}
       <table
+        onCopy={event => {
+          if (!range) return;
+          event.clipboardData.setData('text/plain', selectedCells('\t', '\n'));
+          event.preventDefault();
+        }}
         aria-label="Hoja de cálculo"
         className="text-[var(--agent-sheet-ink)]"
         style={{
@@ -202,7 +224,23 @@ export default function SpreadsheetGrid({
                   colSpan={colSpan > 1 ? colSpan : undefined}
                   rowSpan={rowSpan > 1 ? rowSpan : undefined}
                   title={!hidden && text.length > 24 ? text : undefined}
-                  style={css}
+                  tabIndex={0}
+                  onFocus={() => select([row.number, col, row.number, col])}
+                  onMouseDown={event => {
+                    if (event.shiftKey && range) {
+                      event.preventDefault();
+                      select([range[0], range[1], row.number, col]);
+                    } else {
+                      event.currentTarget.focus();
+                      select([row.number, col, row.number, col]);
+                    }
+                  }}
+                  onMouseEnter={event => {
+                    if (event.buttons === 1 && range) select([range[0], range[1], row.number, col]);
+                  }}
+                  style={{ ...css, userSelect: 'none',
+                    ...(pending.has(row.number + ':' + col) && { textDecoration: 'underline dotted' }),
+                    ...(inside(row.number, col) && { boxShadow: 'inset 0 0 0 2px var(--accent-primary)' }) }}
                 >
                   {hidden ? '' : text}
                 </td>,

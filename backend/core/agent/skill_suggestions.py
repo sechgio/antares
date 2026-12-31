@@ -50,8 +50,8 @@ def validate(content: str) -> JsonObject:
     if _PRIVATE.search(description) or memory._SECRET_RE.search(description):
         raise ValueError("La descripción contiene información sensible")
     sections = re.split(r"^## (.+?)\r?$", content[header.end():], flags=re.M)
-    if sections[0].strip() or tuple(sections[1::2]) != _SECTIONS or not all(s.strip() for s in sections[2::2]):
-        raise ValueError("Completa las siete secciones de la habilidad en el orden indicado")
+    if sections[0].strip() or tuple(sections[1::2]) not in (_SECTIONS, (*_SECTIONS, "Resultado")) or not all(s.strip() for s in sections[2::2]):
+        raise ValueError("Completa las secciones en orden y deja Resultado al final")
     return {"name": name, "description": description.strip()}
 
 _lock = threading.RLock()
@@ -99,6 +99,18 @@ def known(library: Path, profile: str) -> list[JsonObject]:
                 if row["evidence"]["profile"] == profile]
 
 
+def approval_source(library: Path, skill_id: str, digest: str) -> JsonObject:
+    with _lock:
+        for row in _load(library)["items"].values():
+            link = row.get("link")
+            if link and link["id"] == skill_id and link["hash"] == digest:
+                if link.get("evidence_ids"):
+                    return {key: link[key] for key in ("source_layer", "evidence_ids")}
+                if row["status"] == "approved":
+                    return _promotion(row["evidence"])
+    return {}
+
+
 def links(library: Path, profile: str, *, include_content: bool = False) -> list[JsonObject]:
     with _lock:
         result = []
@@ -108,15 +120,23 @@ def links(library: Path, profile: str, *, include_content: bool = False) -> list
                 continue
             content = _approved_text(library, link)
             if content is not None:
-                result.append({**link, **({"content": content} if include_content else {})})
+                result.append({"layer": memory.LAYERS["skill"], **link, **({"content": content} if include_content else {})})
         return result
+
+
+def _promotion(evidence: JsonObject) -> JsonObject:
+    procedure = evidence.get("procedure")
+    ids = ([procedure] if procedure else []) + evidence["runs"] + evidence.get("corrections", [])
+    return {"source_layer": memory.LAYERS["procedure" if procedure else "journal"],
+            "evidence_ids": list(dict.fromkeys(ids))}
 
 
 def _public(row: JsonObject) -> JsonObject:
     evidence = row["evidence"]
-    return {**validate(row["content"]), "content": row["content"], "key": evidence["key"],
+    return {**_promotion(evidence), **validate(row["content"]), "content": row["content"], "key": evidence["key"],
             "hash": row["hash"], "frequency": evidence["frequency"], "last": evidence["last"],
-            "sessions": len(evidence["sessions"]), "verified": len(evidence["runs"]), "diff": row["diff"]}
+            "sessions": len(evidence["sessions"]), "verified": 0 if row.get("base") else len(evidence["runs"]),
+            "diff": row["diff"]}
 
 
 def pending(library: Path) -> list[JsonObject]:
@@ -126,6 +146,8 @@ def pending(library: Path) -> list[JsonObject]:
 
 def _digest(row: JsonObject) -> str:
     payload = [row["content"], row["evidence"], row.get("link")]
+    if row.get("base"):
+        payload.append(row["base"])
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
@@ -150,6 +172,29 @@ def _check_evidence(evidence: JsonObject) -> None:
         raise ValueError("Las métricas de verificación no son válidas")
 
 
+def _manual_base(library: Path, name: str, evidence: JsonObject, data: JsonObject) -> JsonObject:
+    from backend.core.agent import skill_versions
+
+    skill_id = skills._skill_id(_target(library, name))
+    record = skills._read_review(library, skill_id)
+    if not record or len(set(evidence["corrections"])) < 2 or len(record["entries"]) != 1:
+        raise ValueError("Falta la versión aprobada o la evidencia de revisión")
+    number = len(skill_versions.approvals(library, skill_id, record))
+    ref = f"{evidence['profile']}:{skill_id}:{number}:{record['hash']}"
+    if hashlib.sha256(ref.encode()).hexdigest() != evidence["key"]:
+        raise ValueError("La habilidad cambió desde la ejecución")
+    for row in data["items"].values():
+        if (row.get("link") or row.get("base") or {}).get("id") == skill_id:
+            raise ValueError("La habilidad ya tiene una sugerencia asociada")
+    text = record["files"]["SKILL.md"]
+    header = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.S)
+    meta = skills._load_frontmatter(header[1]) if header else None
+    if not isinstance(meta, dict) or set(meta) != {"name", "description"} or (
+            _PRIVATE.search(text) or memory._SECRET_RE.search(text)):
+        raise ValueError("La habilidad requiere edición manual")
+    return {"id": skill_id, "name": name, "hash": record["hash"], "number": number}
+
+
 def propose(library: Path, evidence: JsonObject, content: str) -> JsonObject:
     _check_evidence(evidence)
     meta = validate(content)
@@ -157,15 +202,25 @@ def propose(library: Path, evidence: JsonObject, content: str) -> JsonObject:
     with _lock:
         data = _load(library)
         old = data["items"].get(key, {})
+        if old and not (old.get("link") and len(set(evidence.get("corrections", []))) >= 2) and all(
+                run.startswith("chat:") for run in evidence["runs"]):
+            return {"skipped": True}
         if old.get("status") == "pending":
             raise ValueError("Ya hay una revisión pendiente")
         link = old.get("link")
+        base = None
+        if not link and evidence.get("corrections"):
+            base = _manual_base(library, meta["name"], evidence, data)
         diff = ""
-        if link:
-            previous = _approved_text(library, link)
-            if meta["name"] != link["name"] or previous is None:
+        target = link or base
+        if target:
+            previous = _approved_text(library, target)
+            if meta["name"] != target["name"] or previous is None:
                 raise ValueError("La habilidad cambió desde la aprobación")
-            validate(previous)
+            if link:
+                validate(previous)
+            if evidence.get("corrections") and _corrections(previous) == _corrections(content):
+                raise ValueError("Añade la corrección a Errores conocidos y correcciones")
             diff = skills._diff_preview(previous, content)["preview"]
             if not diff:
                 raise ValueError("La propuesta no contiene cambios")
@@ -173,10 +228,17 @@ def propose(library: Path, evidence: JsonObject, content: str) -> JsonObject:
             skills.create_target(meta["name"], library)
         row: JsonObject = {"status": "pending", "evidence": evidence, "content": content,
                            "link": link, "diff": diff}
+        if base:
+            row["base"] = base
         row["hash"] = _digest(row)
         data["items"][key] = row
         atomic_write_json(_path(library), data)
         return _public(row)
+
+
+def _corrections(content: str) -> str:
+    section = re.split(r"^## Errores conocidos y correcciones\r?$", content, maxsplit=1, flags=re.M)
+    return section[1].split("\n## ", 1)[0].strip() if len(section) > 1 else ""
 
 
 def _replace(target: Path, original: bytes, updated: bytes) -> None:
@@ -211,13 +273,18 @@ def _publish(library: Path, row: JsonObject, content: str) -> Iterator[JsonObjec
     target = _target(library, meta["name"])
     skill_id = skills._skill_id(target)
     review = skills._read_review(library, skill_id)
-    link = row.get("link")
+    link = row.get("link") or row.get("base")
     updated = content.encode("utf-8")
     original = None
     if link:
         previous = _approved_text(library, link)
         if meta["name"] != link["name"] or previous is None:
             raise ValueError("La habilidad cambió desde que se propuso la revisión")
+        if row.get("base") and review:
+            from backend.core.agent import skill_versions
+
+            if len(skill_versions.approvals(library, skill_id, review)) != link["number"]:
+                raise ValueError("La versión aprobada cambió desde la propuesta")
         original = previous.encode("utf-8")
         expected = skills._snapshot_tree(target.parent, content)["hash"]
         _replace(target, original, updated)
@@ -231,11 +298,15 @@ def _publish(library: Path, row: JsonObject, content: str) -> Iterator[JsonObjec
         if len(snapshot["entries"]) != 1 or snapshot["files"].get("SKILL.md") != content:
             raise ValueError("La habilidad cambió durante la revisión")
         expected = expected or snapshot["hash"]
-        result = skills.approve(skill_id, expected, {}, library)
         evidence = row["evidence"]
-        row["link"] = {**meta, "id": skill_id, "hash": expected, "approved_at": int(time.time() * 1000),
+        origin = "corrections" if evidence.get("corrections") else "repetition"
+        result = skills.approve(skill_id, expected, {}, library, source={"origin": origin, **_promotion(evidence)})
+        row["link"] = {**meta, **_promotion(evidence), "layer": memory.LAYERS["skill"], "id": skill_id, "hash": expected, "approved_at": int(time.time() * 1000),
                        **{k: evidence.get(k) for k in
                           ("key", "procedure", "version", "profile", "last", "baseline", "corrections")}}
+        result["skill"].update(_promotion(evidence))
+        if row.get("base"):
+            row["link"] = None
         yield result
     except Exception:
         _restore(library, target, original, updated, review, expected)
@@ -244,6 +315,7 @@ def _publish(library: Path, row: JsonObject, content: str) -> Iterator[JsonObjec
 
 def _finish(library: Path, data: JsonObject, row: JsonObject, status: str) -> None:
     row["status"] = status
+    row.pop("base", None)
     del row["content"], row["diff"]
     atomic_write_json(_path(library), data)
 

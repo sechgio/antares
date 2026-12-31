@@ -1,6 +1,6 @@
 const { EventEmitter } = require('events');
 
-const { assert, finish, waitFor } = require('./helpers/harness');
+const { assert, finish, waitFor, stubModule } = require('./helpers/harness');
 const { loadIpcRouter } = require('./helpers/ipc-router');
 
 function makeProc(pid) {
@@ -72,6 +72,9 @@ async function run() {
     const event = { sender, senderFrame: frame };
     const fileDialogs = [];
     const restartDialogs = [];
+    stubModule('electron/confirmation-bar', {
+      confirmInApp: () => new Promise((resolve) => { restartDialogs.push(resolve); }),
+    });
     const backgrounds = [];
     const mainWindow = { webContents: sender, destroyed: false, isDestroyed() { return this.destroyed; }, setBackgroundColor: (color) => backgrounds.push(color) };
     const router = loadIpcRouter({
@@ -79,7 +82,6 @@ async function run() {
         ipcMain: { handle: (name, listener) => handlers.set(name, listener) },
         dialog: {
           showOpenDialog: () => new Promise((resolve) => { fileDialogs.push(resolve); }),
-          showMessageBox: () => new Promise((resolve) => { restartDialogs.push(resolve); }),
         },
       },
       windowManager: { getMainWindow: () => mainWindow, getIsDev: () => false },

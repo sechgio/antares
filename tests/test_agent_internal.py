@@ -108,6 +108,31 @@ def _wait_result(call_id, timeout=10, session_id="s1"):
     raise AssertionError(f"dispatch {call_id} no terminó")
 
 
+def test_ask_user_omission_is_not_an_answer_or_permission(store, monkeypatch):
+    runner = agent.AgentRunner(store, lambda _: None)
+    monkeypatch.setattr(agent, "get_agent_runner", lambda: runner)
+    request = {"session_id": "s1", "name": "ask_user", "context": {"turn": 12}, "params": {"questions": [
+        {"id": "day", "prompt": "¿Qué fecha corresponde a 03/04?"},
+        {"id": "format", "kind": "format", "prompt": "¿Qué formato?", "assumption": "PDF"},
+    ]}}
+    _dispatch(call_id="ask", **request)
+    deadline = time.monotonic() + 3
+    while not store.questions_for("s1") and time.monotonic() < deadline:
+        time.sleep(0.02)
+    [question] = store.questions_for("s1")
+    agent_internal.HANDLERS["agent_question_answer"]({
+        "session_id": "s1", "question_id": question["id"], "answers": {"day": "", "format": ""},
+    })
+    expected = {"answers": {}, "omitted": ["day", "format"], "assumptions": {"format": "PDF"}}
+    assert json.loads(_wait_result("ask")["result"]) == expected
+    _dispatch(call_id="retry", **request)
+    assert json.loads(_wait_result("retry")["result"]) == expected
+    assert not store.questions_for("s1")
+    blocked = _dispatch(session_id="s1", call_id="schedule", name="task_schedule", meta=True,
+                        params={"action": "create"}, gated=True)
+    assert "aprobación" in blocked["result"]
+
+
 @pytest.mark.parametrize("legacy", [False, True])
 def test_subagent_uses_the_durable_runtime_route(store, monkeypatch, legacy):
     routes = []
@@ -196,6 +221,13 @@ def test_private_dispatch_scopes_skills_by_profile_across_sessions(store, monkey
         assert f"Origen: {profile_id or '_shared'}" in page["content"]
         assert store.grants_for(session_id) == {}
     assert found_ids[0] == found_ids[1]
+    restricted = {"profile_id": profile_id, "skill_ids": []}
+    _dispatch(session_id="restricted", call_id="list", name="skills_list",
+              params={"skill_ids": found_ids}, context=restricted)
+    assert json.loads(_wait_result("list", session_id="restricted")["result"])["skills"] == []
+    _dispatch(session_id="restricted", call_id="read", name="skills_read",
+              params={"skill_id": found_ids[0]}, context=restricted)
+    assert "habilitada" in _wait_result("read", session_id="restricted")["result"]
 
 
 @pytest.mark.parametrize("profile_id", [None, "reader"])
@@ -1132,3 +1164,90 @@ def test_approval_queda_done_tras_consumir_el_dispatch(store):
     assert outcome == "new"
     store.dispatch_finish("s1", "c-done", str(record["op_id"]), "succeeded", "{}")
     assert store.get_approval(str(approval["id"]))["status"] == "done"
+
+
+def test_scoped_grant_expires_and_revokes_without_granting_files(store, monkeypatch):
+    now = 10000
+    monkeypatch.setattr(agent, "_now_ms", lambda: now)
+    request = {"session_id": "s1", "method": "fs_write", "channel": "files",
+               "params": {"path": "demo.txt", "content": "uno"}}
+    def ask(i):
+        return agent_internal._approval_ensure({**request, "call_id": str(i)})["approval"]
+
+    first = ask(1)
+    accept = agent_internal._approval_decide
+    accept({"approval_id": first["id"], "approve": True, "temporary": True})
+    assert store.grants_for("s1") == {}
+    second = ask(2)
+    assert store.temporary_grants("s1")[0]["expires_at"] == now + 900000
+    assert accept({"approval_id": second["id"], "approve": True, "source": "temporary"})
+    now += 900000
+    assert not store.temporary_grants("s1")
+    with pytest.raises(ValidationError):
+        accept({"approval_id": ask(3)["id"], "approve": True, "source": "temporary"})
+    accept({"approval_id": ask(4)["id"], "approve": True, "temporary": True})
+    store.revoke_temporary("s1", store.temporary_grants("s1")[0]["key"])
+    assert not store.temporary_grants("s1")
+
+
+def test_denial_with_reason_is_final_and_batch_rechecks_each_fingerprint(store):
+    base = {"session_id": "s1", "method": "fs_write", "channel": "files"}
+    calls = [{"id": str(i), "arguments": {"path": f"sample{i}.txt", "content": "one"}} for i in range(3)]
+    ensure = agent_internal._approval_ensure
+    first = ensure({**base, "call_id": "0", "params": calls[0]["arguments"], "batch": calls[1:]})["approval"]
+    assert len(first["batch"]) == 2
+    assert all(item["risk"] == "low" and item["undo_possible"] for item in first["batch"])
+    with pytest.raises(ValidationError):
+        agent_internal._approval_decide({"approval_id": first["id"], "approve": True, "selected": ["0", "another"]})
+    accept = agent_internal._approval_decide
+    denied = accept({"approval_id": first["id"], "approve": False, "reason": "Solo resume"})["approval"]
+    assert denied["reason"] == "Solo resume"
+    with pytest.raises(ValidationError):
+        accept({"approval_id": first["id"], "approve": True})
+    for item in first["batch"]:
+        params = item["params"]
+        current = ensure({**base, "call_id": item["call_id"], "params": params})["approval"]
+        assert item["fingerprint"] == current["fingerprint"]
+        accept({"approval_id": current["id"], "approve": True})
+        stale = agent_internal._dispatch({"session_id": "s1", "name": "fs_write", "call_id": item["call_id"],
+                                          "approval_id": current["id"], "params": {**params, "content": "two"}})
+        assert stale["approval_changed"] and "vuelve a pedir" in stale["result"]
+        changed = ensure({**base, "call_id": item["call_id"], "params": {**params, "content": "two"}})["approval"]
+        assert changed["status"] == "pending" and changed["fingerprint"] != current["fingerprint"]
+        assert store.get_approval(current["id"])["status"] == "expired"
+
+
+def test_temporary_site_grants_do_not_cross_tool_origin_chat_or_manual_rule(store):
+    def ask(i, host="one.test", method="web_click", session="s1", manual=False):
+        return agent_internal._approval_ensure({
+            "session_id": session, "call_id": str(i), "method": method, "channel": "desktop",
+            "manual_only": manual, "params": {"ref": "item"},
+            "context": {"tool_version": "v1", "page_url": f"https://{host}/a", "domain": host, "policy_blocked": False},
+        })
+
+    first = ask(1)["approval"]
+    agent_internal._approval_decide({"approval_id": first["id"], "approve": True, "temporary": True})
+    assert ask(2)["temporary_active"]
+    assert not ask(3, host="two.test")["temporary_active"]
+    assert not ask(4, session="s2")["temporary_active"]
+    assert not ask(5, method="web_hover")["temporary_active"]
+    manual = ask(6, manual=True)["approval"]
+    assert "temporary_scope" not in manual
+    with pytest.raises(ValidationError):
+        agent_internal._approval_decide({"approval_id": manual["id"], "approve": True, "temporary": True})
+    assert not agent.AgentStore(store.base_dir).temporary_grants("s1")
+
+
+def test_edited_message_binds_new_revision_and_rejects_old_content(store):
+    request = {"session_id": "s1", "call_id": "mail", "method": "mail_send", "name": "mail_send",
+               "params": {"draft_id": "gmail:abc"}, "native": True, "gated": True,
+               "context": {"tool_version": "v1", "mail_draft": {"sha256": "original"}}}
+    original = agent_internal._approval_ensure(request)["approval"]
+    revision = {"params": {"draft_id": "gmail:abc", "reviewed_message": {"body": "nuevo"}},
+                "context": {"tool_version": "v1", "mail_draft": {"sha256": "edited"}}}
+    decided = agent_internal._approval_decide({"approval_id": original["id"], "approve": True, "revision": revision})["approval"]
+    assert original["fingerprint"] != decided["fingerprint"]
+    assert "vuelve a pedir" in agent_internal._dispatch({**request, "approval_id": original["id"]})["result"]
+    claimed = agent_internal._dispatch({**request, **revision, "approval_id": original["id"]})
+    assert claimed["execute"] == "native"
+    agent_internal._dispatch_finish({**request, "op_id": claimed["dispatch"]["op_id"], "result": '{"submitted":true}'})

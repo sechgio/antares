@@ -112,6 +112,72 @@ function openChat() {
   return renderHook(() => useAgentTranscript({ sessionId: 's1', addToast }));
 }
 
+it('una página tardía no reemplaza el salto más reciente ni reinicia la navegación', async () => {
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(settled);
+  vi.spyOn(agentApi, 'agentRoomsList').mockResolvedValue({ rooms: [] });
+  const first = deferred<Awaited<ReturnType<typeof agentApi.agentMessagesAround>>>();
+  const second = deferred<Awaited<ReturnType<typeof agentApi.agentMessagesAround>>>();
+  const around = vi.spyOn(agentApi, 'agentMessagesAround')
+    .mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const { result } = openChat();
+  act(() => { void result.current.visitHistory(11); });
+  act(() => { void result.current.visitHistory(22); });
+  expect(around.mock.calls).toEqual([['s1', 11], ['s1', 22]]);
+  await act(async () => first.resolve({ before: null, messages: [{ ...settled.messages[0], id: 11 }] }));
+  expect(result.current.earlier).toBeNull();
+  expect(result.current.historyBusy).toBe(true);
+  await act(async () => second.resolve({ before: null, messages: [{ ...settled.messages[0], id: 22 }] }));
+  expect(result.current.earlier?.messages[0].id).toBe(22);
+  expect(result.current.historyBusy).toBe(false);
+});
+
+it('prioriza el último salto aunque los orígenes lleguen en orden inverso', async () => {
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(settled);
+  vi.spyOn(agentApi, 'agentRoomsList').mockResolvedValue({ rooms: [] });
+  const first = deferred<{ id: number }>();
+  vi.spyOn(agentApi, 'agentMessageOrigin').mockReturnValueOnce(first.promise).mockResolvedValueOnce({ id: 22 });
+  const around = vi.spyOn(agentApi, 'agentMessagesAround').mockImplementation(async (_, id) => ({
+    before: null, messages: [{ ...settled.messages[0], id }],
+  }));
+  const { result } = openChat();
+  await act(async () => {
+    const pending = result.current.jumpToOrigin('artifact', 'a');
+    await result.current.jumpToOrigin('artifact', 'b');
+    first.resolve({ id: 11 });
+    await pending;
+  });
+  expect(around.mock.calls).toEqual([['s1', 22]]);
+  expect(result.current.earlier?.messages[0].id).toBe(22);
+  act(() => result.current.jumpToEnd());
+  expect(result.current.earlier).toBeNull();
+  expect(result.current.historyBusy).toBe(false);
+});
+
+it.each(['volver', 'cambiar de chat'])('invalida un origen pendiente al %s', async (action) => {
+  vi.spyOn(agentApi, 'agentMessagesList').mockResolvedValue(settled);
+  vi.spyOn(agentApi, 'agentRoomsList').mockResolvedValue({ rooms: [] });
+  const origin = deferred<{ id: number }>();
+  vi.spyOn(agentApi, 'agentMessageOrigin').mockReturnValue(origin.promise);
+  const around = vi.spyOn(agentApi, 'agentMessagesAround').mockResolvedValue({ before: null, messages: [] });
+  const addToast = vi.fn();
+  const { result, rerender } = renderHook((sessionId) => useAgentTranscript({ sessionId, addToast }), { initialProps: 's1' });
+  let pending!: Promise<void>;
+  act(() => { pending = result.current.jumpToOrigin('artifact', 'a'); });
+  if (action === 'volver') act(() => result.current.jumpToEnd());
+  else {
+    rerender('s2');
+    rerender('s1');
+  }
+  await act(async () => {
+    origin.resolve({ id: 12 });
+    await pending;
+  });
+  expect(around).not.toHaveBeenCalled();
+  expect(result.current.earlier).toBeNull();
+  expect(result.current.historyBusy).toBe(false);
+  expect(addToast).not.toHaveBeenCalled();
+});
+
 it('la primera carga de otra cuenta recibe solo los mensajes nuevos', async () => {
   const pending = deferred<typeof settled>();
   vi.spyOn(agentApi, 'agentMessagesList').mockReturnValue(pending.promise);

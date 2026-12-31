@@ -7,9 +7,140 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Puedes elegir el alcance de memoria por conversación y revisar los recuerdos consultados desde «Memoria usada» en cada respuesta. Memoria muestra los orígenes y los cambios, permite restaurar versiones o borrar un recuerdo definitivamente y avisa si detecta credenciales en el chat.
+
+- Si activas la consolidación nocturna, Antares muestra cada semana cuántos recuerdos aprendió o actualizó, cuántas propuestas hizo y cuántas descartó. El aviso abre Cambios de memoria.
+
+- `bun run eval:agent:memory` compara escenarios locales con memoria vacía, entrenada y habilidades revisadas. Guarda un informe por ejecución y permite compararlo con el de otra versión.
+
+- Las habilidades guardan cada aprobación con su origen y evidencia. Desde el historial puedes revisar una versión anterior y aprobar su restauración. Antares compara el éxito tras tres usos por versión, muestra correcciones y tokens medios, y propone revisar errores recurrentes.
+
+- En los ajustes de Memoria puedes activar la búsqueda semántica con un proveedor local o remoto. El agente busca en recuerdos y chats autorizados, reconoce fechas y trabajos anteriores, y muestra citas con fecha local y resúmenes de sesión disponibles.
+
+- Puedes ajustar el umbral de compactación de cada conversación y ver cuántos tokens se ahorraron. El agente limita el contexto añadido por turno, reutiliza la memoria estable y conserva las correcciones y preferencias al resumir.
+
+- El agente registra en el diario qué falló o qué corregiste y revisa los criterios de entrega. En Memoria puedes confirmar o descartar lecciones respaldadas por tus palabras o por operaciones verificadas. La consolidación nocturna destaca las que se repiten en varias tareas.
+
+- Memoria muestra las consolidaciones, sus evidencias y las acciones que se pueden revertir. Permite decidir entre datos contradictorios, fusionar duplicados y archivar recuerdos para liberar espacio. Los hechos y preferencias inferidos renuevan su vigencia con el uso.
+
+- El chat distingue las correcciones del encargo de las preferencias duraderas. Puedes guardarlas para próximas conversaciones, rechazar la propuesta o deshacer el cambio. Antares también sugiere revisar habilidades y procedimientos tras dos correcciones iguales y pide confirmar los formatos repetidos en tres entregas.
+
+- Memoria distingue episodios, conocimientos y procedimientos. El agente consulta un índice breve, busca los detalles cuando los necesita y conserva resúmenes de sesión en el diario. Puedes filtrar por capa, revisar la evidencia y clasificar entidades como organizaciones, proyectos, clientes, lugares, herramientas u otros.
+
+- Puedes probar habilidades sin enviar el mensaje, revisar sus instrucciones y aprobar cambios de versión. Antares incluye seis habilidades desactivables, avisa al importar instrucciones para otras aplicaciones o solicitudes de permisos y comprueba los formatos de entrega compatibles.
+- El editor de agentes ofrece una plantilla opcional de seis secciones que puedes adaptar en las indicaciones.
+
+- En el chat puedes ramificar una conversación desde un mensaje, editar y reenviar tras revisar las acciones realizadas, consultar un chat lateral de solo lectura y citar texto de respuestas, tablas y vistas previas.
+
+- El agente muestra qué cambiará, qué regla pide confirmación y qué queda pendiente. Puedes excluir archivos, indicar una alternativa al rechazar, revisar mensajes y revocar permisos de 15 minutos.
+
+- Antares reúne las dudas pendientes en una tarjeta, recuerda las respuestas del chat y permite omitir preguntas. Puedes activar una espera de 30 segundos para continuar con el formato, orden o presentación propuestos.
+
+- El chat permite filtrar y exportar tablas, descargar gráficos, comparar versiones y editar documentos Markdown. La vista previa de Excel identifica las fórmulas pendientes de cálculo. El panel lateral reúne el plan, los archivos y los cambios del turno.
+
+- Puedes compactar el contexto desde el menú del chat o el indicador de uso. El agente conserva los pendientes, el formato y las restricciones del encargo, busca herramientas por sinónimos en español e inglés y recupera resultados largos por partes.
+
+- Los planes admiten criterios, restricciones y cambios por paso. Antares verifica los resultados, conserva avances si falta una fuente y distingue entre detener ahora o al terminar el paso. Puedes pedir una simulación sin cambios y corregir la entrega durante la ejecución.
+- Antares adapta las respuestas y los avances al idioma de la conversación. Puedes ajustar la extensión y el trato, valorar respuestas en este equipo y guardar una preferencia solo si la aceptas. Los procedimientos conservan las fórmulas y el código dentro de cada paso.
+- Evalúa siete tareas con `bun run eval:agent`, compara tiempo, costo y aciertos con otra versión y guarda casos de fallo con tu autorización. Una regresión bloquea la publicación.
+- Encuentra comandos, skills, adjuntos y contactos desde el compositor. Revisa la tarjeta final, los entregables y el costo por sesión, configura topes de gasto y comparte flujos revisados desde la galería.
+- Programa rutinas desde el chat en hora de Lima, por archivo, condición o webhook firmado. «Pendiente de ti» reúne preguntas, aprobaciones y resultados que necesitan revisión. Windows avisa al surgir una decisión.
+
+- La memoria local genera notas Markdown por tema. Puedes buscar recuerdos por origen, comparar versiones y restaurarlas. Las tareas repetidas y verificadas pueden generar una propuesta de skill para revisar.
+- Puedes revisar las skills y los permisos de un agente propuesto en el chat antes de guardarlo. El editor permite autorizar carpetas y definir pasos de inicio y cierre.
+- El asistente personal se conserva al actualizar. Puedes configurar agentes con instrucciones de hasta 16 000 caracteres, elegir su modelo y usar plantillas de oficina, investigación web, organización de archivos, redacción y análisis de datos.
+
+- El chat guarda el resultado de cada turno con herramientas y señala qué falta verificar. Puedes corregir el encargo mientras avanza o dejar otro para después.
+- El agente puede procesar lotes con Python aislado y las herramientas de lectura que hayas habilitado.
+- Al pasar el cursor o enfocar un enlace del agente, la vista previa aparece en 120 ms y se amplía al cargar el contenido. Al retirar el cursor, se desvanece suavemente y vuelve a mostrarse si regresas.
+
 ### Changed
 
+- La CI de Windows distribuye las pruebas de Electron y Python según su duración, reduce esperas en las pruebas de perfiles y de progreso y avisa cuando un comando supera su presupuesto mientras sigue en ejecución.
+
+- Agent carga el lector de borradores de Gmail al revisarlos y ahorra memoria al abrir el chat.
+
+- Canvas separa el contenido de cada tipo de capa del cálculo de estilos durante el desplazamiento y el arrastre.
+- El flujo de PDF del agente prepara los datos de cada plantilla por separado y reutiliza las imágenes ya validadas en los informes v2.
+- El historial del agente agrupa archivos y paneles por turno sin copiar la lista completa por cada elemento añadido.
+- Canvas calcula las capas bajo el cursor en la página activa sin recorrer todo el documento por cada coincidencia.
+
 - Antares activa Pi Durable 1.12.0 para las conversaciones y tareas existentes. Antes de migrarlas, guarda una copia local de la base de datos de Agent.
+- En Memoria, «Consolidaciones» permite filtrar las decisiones pendientes y comparar el dato guardado con la propuesta. «Cambios» muestra las versiones en orden cronológico inverso y permite buscar por título o autor.
+
+- «Pendiente de ti» muestra el total de avisos y reúne las acciones en una lista más compacta. El acceso a todas las tareas queda visible al desplazarte.
+
+- En el panel derecho, el selector de Memoria destaca el modo activo, explica cada opción y se abre sin desplazarse. Pulsa el icono contiguo para buscar, filtrar y editar recuerdos. El panel se abre y se cierra con una transición breve, mantiene su altura mientras carga y respeta la preferencia de movimiento reducido.
+
+- La barra lateral muestra los bots arriba y agrupa «Flujos» y «Pendiente de ti» en una sola fila al pie de la lista. «Entregables» y «Productividad» siguen disponibles con los comandos `/entregables` y `/productividad` del chat.
+
+- En Contexto, el umbral de compactación se muestra una sola vez junto a su origen. Pulsa el lápiz para editarlo, Intro para guardar o Escape para cancelar.
+
+- La vista Normal del chat oculta el historial de herramientas. En Detallado puedes revisar los pasos y su duración.
+
+- En el chat, un solo botón alterna entre Enviar y Detener. Si escribes durante una respuesta, puedes enviar otra indicación o detener el turno desde «+» sin perder el borrador.
+
+- El aviso genérico de verificación pendiente se consulta en «Pendiente de ti» y deja de repetirse en el chat. Las solicitudes de aprobación y los avisos con pasos concretos siguen visibles.
+
+- En el menú «+» del chat, Modelo, Permisos, Razonamiento y Contexto se abren a la derecha cuando hay espacio. Puedes abrirlos con la flecha derecha y volver con Escape. El desglose y los ajustes de compactación se consultan desde Contexto.
+
+### Fixed
+
+- La evaluación de memoria vuelve a encontrar las habilidades cuando Windows usa una ruta abreviada para la carpeta temporal.
+
+- Actualizamos `js-yaml`, `ws` y `tar` para corregir seis alertas de seguridad de gravedad alta en la aplicación y las herramientas de empaquetado.
+
+- Canvas libera las vistas previas de las plantillas al cerrar el explorador con el buscador enfocado.
+
+- «Acceso completo» ejecuta los scripts de solo lectura sin pedir aprobación. Si una acción necesita confirmación individual, Antares la bloquea, explica el motivo y continúa con el resto del encargo.
+
+- El navegador del agente conserva su ancho al abrirlo desde el chat y mantiene visible la barra de direcciones.
+
+- Canvas vuelve a indicar que estás viendo el documento al guardar y descarta errores de presencia de documentos cerrados.
+- Radio limita la memoria que ocupan las búsquedas de emisoras y los perfiles de artistas durante sesiones largas.
+- Radio recuerda las 32 emisoras usadas más recientemente que necesitan reproducirse sin el analizador de audio.
+- Radio reutiliza el analizador de audio para reducir el consumo de memoria al cambiar de emisora o reanudar la reproducción.
+- El agente permite consultar por partes las salidas muy grandes sin conservar todo el texto en la memoria de Electron.
+- Las páginas, imágenes y PDF ya guardados siguen disponibles si falla el registro de su historial de versiones.
+- Al restaurar una versión, Antares conserva los archivos ajenos y revierte los reemplazos si falla otro archivo o el guardado del catálogo.
+- Las ediciones simultáneas de una página se guardan en el historial en el mismo orden que en el catálogo.
+- Las vistas previas de escritura y revisión de habilidades muestran y cuentan las líneas que comienzan con dos signos más o menos.
+- El empaquetado de Windows prepara y verifica el controlador de automatización, su licencia y el manifiesto antes de generar los instaladores.
+- Canvas vuelve a mostrar a los colaboradores cuando el servicio de presencia añade una referencia de conexión.
+- Abrir el origen de un entregable tiene prioridad sobre la precarga de mensajes. Se respeta el último destino elegido.
+- El tema y la caché de ubicaciones conservan los archivos de formatos incompatibles. La caché descarta coordenadas fuera de rango.
+- La radio ignora búsquedas canceladas y oculta el enlace del artista anterior mientras resuelve el perfil actual.
+- Las llamadas del agente muestran el resultado confirmado antes que el progreso en vivo y conservan los estados de interrupción al revisar el historial.
+- El agente distingue los documentos parciales, las entregas inciertas y los reintentos al comprobar el resultado de un turno.
+- El editor de entregables avisa si falta el historial y comprueba los datos necesarios para restaurar o guardar una revisión.
+- Las confirmaciones del agente agrupan el riesgo, los datos de la acción y las opciones disponibles según el tipo de solicitud.
+- La respuesta a un encargo conserva el borrador durante la espera y lo limpia al enviarlo en ambas vistas.
+- El chat ofrece guardar las preferencias explícitas de respuesta solo con confirmación y fuera de conversaciones privadas.
+- Canvas comprueba que la versión del esquema coincide con la que puede leer antes de abrir o crear documentos.
+- Canvas mantiene las etiquetas propias de fotos, logos y cuadrículas sin mostrar títulos sobre las formas.
+- Canvas procesa una sola vez cada solicitud de apertura del agente y deja de escuchar al cerrar la vista.
+- La preparación de PDF consolidados comprueba las filas y las imágenes por separado antes de aplicar la plantilla.
+- La galería comprueba todas las habilidades y rutinas antes de importar. Si el guardado falla, indica qué habilidades se crearon para poder reintentar.
+- Consultar los archivos de una conversación evita recorrer los despachos y reutiliza los metadatos de cada borrador dentro de la consulta.
+- Al cambiar de conversación, una respuesta tardía de Memoria ya no oculta ni bloquea las propuestas del chat abierto.
+- Si falla el historial al restaurar un borrador, se conserva la versión anterior para que puedas reintentar la restauración.
+- Guardar o rechazar una preferencia conserva la decisión si falla la retirada de la propuesta. Reintentar no duplica el recuerdo.
+- La revisión de habilidades distingue la apertura de detalles de la confirmación protegida y permite reintentar si esta falla.
+- Al cerrar Antares mientras se reanuda una rutina, el índice de conversaciones se cierra después de los turnos pendientes y libera su archivo SQLite en Windows.
+- En Windows, al editar una habilidad en una ruta larga, Antares puede guardar la revisión anterior aunque el nombre temporal completo supere el límite de la ruta.
+- La confirmación para copiar un flujo aparece dentro de la galería y permite cancelar sin perder la revisión ni cambiar el portapapeles.
+- El agente vuelve a cargar el catálogo de herramientas con las nuevas opciones de revisión de habilidades, preguntas y recuperación de errores. Se conserva la comprobación de permisos antes de ejecutar cada acción aprobada.
+- Al rellenar plantillas de texto, el agente puede distinguir si el archivo termina con un salto de línea. La evaluación de Excel admite consultar las celdas de origen y la de PDF comprueba los importes aunque sus etiquetas estén en negrita.
+- La vista previa de enlaces del agente respeta el tamaño de texto configurado en la aplicación.
+- En «Acceso completo», el agente ejecuta comandos de PowerShell en primer y segundo plano sin pedir confirmación en cada paso. Se siguen aplicando las reglas explícitas de la conversación.
+- En «Aprobar por mí» y «Acceso completo», el agente puede consultar el catálogo de herramientas, esperar tareas locales y leer el estado y la salida de comandos ya autorizados sin volver a pedir permiso. También puede contar archivos y recorrer carpetas grandes sin usar PowerShell.
+- Al detener al agente, el chat ya no muestra el aviso de «Turno detenido por el usuario», incluso en conversaciones anteriores.
+- Las confirmaciones del agente, PowerShell, Chrome, MCP y otras operaciones sensibles aparecen dentro de Antares, sin abrir ventanas de Windows. Las revisiones de envíos al agente se muestran en su propia sección.
+- Al revisar una habilidad pendiente, puedes aprobarla con un solo clic en «Aprobar habilidad». El diálogo centrado mantiene los botones visibles mientras lees los cambios.
+- La regla de preguntar antes de modificar archivos ya no interrumpe al agente al listar, buscar o leer dentro de las ubicaciones autorizadas. Si falta memoria, Antares reintenta una vez la consulta del proveedor o del estado de una aprobación.
+- El agente ya no pide aprobación por defecto para buscar o leer skills locales. Se mantienen las reglas explícitas y la confirmación para crear una skill.
 
 ## [0.12.2] — 2026-12-29
 
@@ -25,6 +156,7 @@ y este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Se separó la lógica de búsqueda, consolidación de memoria y controles del chat para simplificar su mantenimiento.
 - La consolidación de memoria calcula el espacio que ocupan los procedimientos a partir de la misma lista de procedimientos activos del perfil que recibe el agente.
 - El agente resume el chat al 60 % de la ventana de trabajo y conserva el 7 % más reciente. OpenAI, Azure OpenAI y OpenRouter reciben una clave de caché estable por sesión cuando la caché está activa.
 - La barra de Bots alinea cada historial con el nombre del bot y muestra los mensajes sin marcas de negrita ni direcciones de enlaces. El contador de hilos sin leer aparece junto al avatar y los tres puntos ocupan el lugar de la hora al pasar el cursor o usar el teclado.

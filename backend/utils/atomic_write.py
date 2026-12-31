@@ -168,12 +168,21 @@ def atomic_output_file(
         raise
 
 
+def _temporary_text_path(destination: Path) -> Path:
+    suffix = f"{uuid.uuid4().hex}.tmp"
+    named = destination.with_name(f"{destination.name}.{suffix}")
+    # @external(Win32) MAX_PATH incluye el terminador y cuenta unidades UTF-16.
+    if os.name == "nt" and len(str(named.absolute()).encode("utf-16-le", "surrogatepass")) >= 260 * 2:
+        return destination.with_name(suffix)
+    return named
+
+
 def atomic_write_text(path: str | Path, content: str) -> None:
     destination = Path(path)
     _assert_output_location_safe(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     _assert_output_location_safe(destination)
-    tmp_path = destination.with_name(f"{destination.name}.{uuid.uuid4().hex}.tmp")
+    tmp_path = _temporary_text_path(destination)
     fd = _open_exclusive_tmp(tmp_path)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:

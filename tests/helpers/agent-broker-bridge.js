@@ -29,17 +29,17 @@ function makeBridge() {
               module: 'computer',
               inputSchema: {
                 type: 'object',
-                properties: { path: { type: 'string' }, content: { type: 'string' }, overwrite: { type: 'boolean' } },
+                properties: { path: { type: 'string' }, content: { type: 'string' }, overwrite: { type: 'boolean', description: 'Permite reemplazar el archivo' } },
               },
             },
-            {
-              name: 'shell_run',
+            ...['shell_run', 'shell_job_start'].map((name) => ({
+              name,
               description: 'Ejecuta un comando',
               gated: true,
               kind: 'backend',
               module: 'computer',
-              inputSchema: { type: 'object', properties: { command: { type: 'string' } } },
-            },
+              inputSchema: { type: 'object', properties: { command: { type: 'string', description: 'Comando de PowerShell' } } },
+            })),
           ],
         };
       case 'agent_internal_provider':
@@ -57,6 +57,9 @@ function makeBridge() {
         if (!found) {
           found = {
             id: `ap-${++state.seq}`,
+            fingerprint: JSON.stringify(params.params),
+            batch: params.batch?.map(item => ({ call_id: item.id, params: item.arguments,
+              fingerprint: JSON.stringify(item.arguments), resources: [{ path: item.arguments.path }] })),
             session_id: params.session_id,
             call_id: params.call_id,
             method: params.method,
@@ -70,7 +73,7 @@ function makeBridge() {
           };
           state.approvals.set(found.id, found);
         }
-        return { approval: { ...found } };
+        return { approval: { ...found }, temporary_active: !!state.temporary && params.temporary_eligible === true };
       }
       case 'agent_internal_approval_status': {
         const approval = state.approvals.get(params.approval_id);
@@ -81,6 +84,8 @@ function makeBridge() {
         if (!approval || approval.status !== 'pending') throw new Error('Aprobación inexistente o ya decidida');
         approval.status = params.approve ? 'approved' : 'denied';
         approval.source = params.source || 'manual';
+        approval.selected = params.selected;
+        approval.reason = params.reason;
         approval.decided_at = Date.now();
         return { approval: { ...approval } };
       }

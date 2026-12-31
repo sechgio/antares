@@ -28,14 +28,14 @@ async function waitIdle(sessionId, timeoutMs = 15000) {
 }
 
 function makeBridge() {
-  const state = { dispatches: [], approvals: [], seq: 0, workspace: null };
+  const state = { dispatches: [], approvals: [], reflections: [], seq: 0, workspace: null };
   const bridge = async (method, params) => {
     switch (method) {
       case 'agent_internal_tools':
         return {
           tools: [
-            { name: 'canvas_list', description: 'Lista documentos de Canvas', gated: false, kind: 'backend', inputSchema: { type: 'object', properties: {} } },
-            { name: 'task_plan', description: 'Declara el plan del turno', gated: false, kind: 'backend', inputSchema: { type: 'object', properties: {} } },
+            { name: 'canvas_list', description: 'Lista documentos de Canvas', gated: false, kind: 'backend', inputSchema: require('./helpers/agent-tool-schema').probeSchema({ paso: 'integer' }) },
+            { name: 'task_plan', description: 'Declara el plan del turno', gated: false, kind: 'backend', inputSchema: require('./helpers/agent-tool-schema').backendSchema('task_plan') },
             { name: 'shell_run', description: 'Ejecuta un comando', gated: true, kind: 'backend', inputSchema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } },
           ],
         };
@@ -51,6 +51,8 @@ function makeBridge() {
         state.dispatches.push(record);
         return { result: record.result, dispatch: record };
       }
+      case 'agent_internal_effects':
+        return { dispatches: state.dispatches };
       case 'agent_internal_dispatch_result':
         return { result: null };
       case 'agent_internal_dispatch_cancel':
@@ -91,6 +93,9 @@ function makeBridge() {
         return { modules: [], unknown: [], ambiguous: [] };
       case 'agent_internal_memory_context':
         return { context: '', items: [] };
+      case 'agent_internal_memory_capture':
+        if (params.reflection) state.reflections.push(params.reflection);
+        return { saved: 1 };
       case 'agent_internal_artifacts':
         return { artifacts: [], questions: [], context: { workspace: state.workspace } };
       case 'agent_internal_activity':
@@ -137,6 +142,9 @@ async function main() {
     assert(entry.session_id === session.id, 'la entrada lleva el session_id de la conversación');
     assert(entry.agent === 'faux/faux-1', 'la entrada lleva proveedor/modelo como agent');
     assert(entry.turn_id.startsWith('turn_'), 'cada entrada tiene turn_id');
+    assert(await waitFor(() => state.reflections.some(row => row.turn_id === entry.turn_id &&
+      row.outcome === 'requiere_accion' && row.tools.includes('canvas_list'))),
+    'el cierre sin verificar guarda la reflexión junto al turno con las herramientas usadas');
     assert(entry.input_summary === 'Lista documentos de Canvas', 'input_summary toma el texto del usuario');
     assert(!entry.input_summary.includes(state.workspace), 'el resumen del usuario excluye el contexto de la carpeta de trabajo');
     state.workspace = null;
@@ -178,7 +186,7 @@ async function main() {
     const before = loggedTurns().length;
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     faux.setResponses([
-      fauxAssistantMessage([fauxToolCall('task_plan', { pasos: ['único'] })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([fauxToolCall('task_plan', { goal: 'Completa el encargo', steps: [{ title: 'Único paso', status: 'pending' }] })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('cierro sin verificar el plan'),
       fauxAssistantMessage('Falta verificar el resultado.'),
     ]);
@@ -211,6 +219,8 @@ async function main() {
     const paused = turns[before];
     assert(paused.status === 'failed', 'el turno pausado por presupuesto se registra como failed');
     assert(paused.tool_calls.length === 40, 'la entrada conserva las llamadas acumuladas del turno');
+    const chat = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(chat.messages.at(-1).outcome === 'requiere_accion', 'el chat identifica la pausa como pendiente');
     assert(paused.input_summary === 'agota el presupuesto', 'la entrada pausada es del turno interrumpido');
 
     faux.setResponses([fauxAssistantMessage('reanudado y listo')]);

@@ -244,7 +244,7 @@ async function main() {
         try {
           const { profile } = await runtime.handlers.agent_profile_save({ name: 'Auditor', instructions: 'Revisa el encargo', tools: null });
           f.faux.setResponses([
-            fauxAssistantMessage([fauxToolCall('agent_delegate', { agent: profile.id, task: 'Comprueba los datos' })], { stopReason: 'toolUse' }),
+            fauxAssistantMessage([fauxToolCall('agent_delegate', { agent: profile.id, task: 'Comprueba los datos', done_when: 'Informe con evidencia' })], { stopReason: 'toolUse' }),
             fauxAssistantMessage('Delegado'),
           ]);
           await f.send('Delega la comprobación');

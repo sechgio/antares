@@ -34,7 +34,7 @@ function validateRules(raw) {
     if (channel === 'mensajes' && value === 'allow') throw new Error('El envío de correo siempre requiere aprobación');
     if ((channel === 'terminal' || channel === 'other') && value === 'allow') {
       throw new Error(channel === 'terminal'
-        ? 'El terminal siempre requiere aprobación'
+        ? 'Para ejecutar PowerShell sin preguntar, usa Acceso completo en esta conversación'
         : '«Otros» no se puede permitir en bloque; revisa sus acciones una a una');
     }
     rules[channel] = value;

@@ -1,0 +1,12 @@
+{
+  "fs_write": "Escribir un archivo",
+  "fs_edit": "Editar un archivo",
+  "undo": "Podrás deshacer si se guarda la copia y el archivo no cambia.",
+  "noUndo": "Antares no ofrece deshacer para esta acción.",
+  "unknownRisk": "Riesgo sin clasificar",
+  "risk": { "low": "bajo", "medium": "medio", "high": "alto" },
+  "temporary": "Permitir durante 15 minutos",
+  "alternative": "Al rechazar, indica qué hacer en su lugar (opcional)",
+  "mail_send": "No se envió el correo. Revisa el borrador y elige Enviar o Descartar.",
+  "slack_post": "El mensaje sigue sin publicar. Revisa el canal y el contenido."
+}

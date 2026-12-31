@@ -1,8 +1,22 @@
 import { createContext } from 'react';
 
 export type MessageReply = { author: string; excerpt: string };
-export type ReplyToMessage = (text: string, side: 'user' | 'assistant') => void;
+export type ReplyToMessage = (text: string, side: 'user' | 'assistant' | 'preview') => void;
 export const MessageReplyContext = createContext<ReplyToMessage | null>(null);
+
+export function selectedExcerpt(range: Range): string {
+  const common = range.commonAncestorContainer;
+  const element = common instanceof Element ? common : common.parentElement;
+  if (!element?.closest('table') && !element?.querySelector('table')) return range.toString().trim();
+  const fragment = range.cloneContents();
+  const rows = Array.from(fragment.querySelectorAll('tr'));
+  const cells = (row: ParentNode) => Array.from(row.querySelectorAll('th, td'), cell => cell.textContent.trim()).join(' | ');
+  if (rows.length) {
+    rows.forEach((row, i) => row.replaceWith((i ? ' / ' : ' ') + cells(row) + ' '));
+    return fragment.textContent.trim();
+  }
+  return cells(fragment) || range.toString().trim();
+}
 
 const QUOTE_START = '\n\n> En respuesta a ';
 const QUOTE_ONLY = QUOTE_START.trimStart();

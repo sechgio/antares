@@ -59,7 +59,7 @@ describe("VolantesView persistence controls", () => {
     expect(await screen.findByDisplayValue("R-UI")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Limpiar", exact: true }));
-    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "¿Limpiar el borrador de volantes?" })).toBeInTheDocument();
 
     const clearButtons = screen.getAllByRole("button", { name: "Limpiar", exact: true });
     fireEvent.click(clearButtons[clearButtons.length - 1]);

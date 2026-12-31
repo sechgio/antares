@@ -3,8 +3,9 @@ import { agentApi, type SkillSuggestion } from '../../api/agentApi';
 import { useToast } from '../../hooks/useToast';
 import { errorMessage } from '../../utils/errors';
 import Button from '../ui/Button';
-import { DialogSurface } from '../ui/Dialog';
+import { InlineReview } from '../ui/Dialog';
 import Textarea from '../ui/Textarea';
+import { SkillEvidence } from './SkillDetail';
 import { CATALOG_ROW, SectionHeading } from './catalogParts';
 
 type Props = { rows: SkillSuggestion[]; refresh: () => Promise<void> };
@@ -38,18 +39,17 @@ function Preview({ row, close, refresh }: { row: SkillSuggestion; close: () => v
     }
   }
   return (
-    <DialogSurface
-      portal
+    <InlineReview
       labelledBy="suggestion-title"
       onClose={() => {
         if (!busy) close();
       }}
-      className="max-w-[44rem] p-5"
     >
       <h3 id="suggestion-title" className="break-words text-md font-semibold text-[var(--text-primary)]">
         {row.name}
       </h3>
       <p className="mt-1 text-sm text-[var(--text-muted)]">{evidence(row)}</p>
+      <SkillEvidence source={row} />
       <p className="my-3 text-sm text-[var(--text-secondary)]">
         Revisa el contenido antes de compartirlo con los agentes de la biblioteca. La habilidad no concede permisos.
       </p>
@@ -103,7 +103,7 @@ function Preview({ row, close, refresh }: { row: SkillSuggestion; close: () => v
           {edit ? 'Guardar y aprobar' : 'Aprobar'}
         </Button>
       </div>
-    </DialogSurface>
+    </InlineReview>
   );
 }
 
@@ -128,7 +128,7 @@ export default function SkillSuggestions({ rows, refresh }: Props) {
           <span className="shrink-0 text-sm text-[var(--accent-primary)]">{row.diff ? 'Ver cambios' : 'Revisar'}</span>
         </Button>
       ))}
-      {selected && <Preview row={selected} close={() => setSelected(null)} refresh={refresh} />}
+      {selected && <Preview key={selected.key} row={selected} close={() => setSelected(null)} refresh={refresh} />}
     </section>
   );
 }

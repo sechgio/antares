@@ -548,6 +548,46 @@ describe('useCanvasSync conflict handling', () => {
     expect(realtimeMock.subscribeCanvasDocument).toHaveBeenCalledTimes(1);
   });
 
+  function renderPresence() {
+    const doc = createEmptyDocument('Local');
+    return renderHook(({ id, dirty }) => useCanvasSync({
+      historyDocRef: useRef(doc),
+      isOpenDirty: () => dirty,
+      refreshList: vi.fn(),
+      replaceDocument: vi.fn(),
+      documentId: id,
+    }), { initialProps: { id: 'doc-1', dirty: false } });
+  }
+
+  it('ignores a failed presence update from a document that has already closed', async () => {
+    let finish!: (updated: boolean) => void;
+    realtimeMock.subscription.updatePresence.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const { rerender, result } = renderPresence();
+    await waitFor(() => expect(result.current.realtimeStatus).toBe('live'));
+    rerender({ id: 'doc-1', dirty: true });
+    expect(realtimeMock.subscription.updatePresence).toHaveBeenCalledOnce();
+    rerender({ id: 'doc-2', dirty: false });
+    await waitFor(() => expect(result.current.realtimeStatus).toBe('live'));
+    expect(realtimeMock.subscription.close).toHaveBeenCalledOnce();
+    await act(async () => finish(false));
+    expect(result.current.realtimeStatus).toBe('live');
+  });
+
+  it('keeps the presence error through a successful pull until the mode is retried', async () => {
+    vi.useFakeTimers();
+    realtimeMock.subscription.updatePresence.mockResolvedValueOnce(false);
+    const { rerender, result } = renderPresence();
+    await act(async () => {});
+    rerender({ id: 'doc-1', dirty: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(pullCanvasDocument).toHaveBeenCalledOnce();
+    expect(result.current.realtimeStatus).toBe('error');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(realtimeMock.subscription.updatePresence).toHaveBeenCalledTimes(2);
+    expect(realtimeMock.subscription.updatePresence).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'editing' }));
+    expect(result.current.realtimeStatus).toBe('live');
+  });
+
   it('pulls once after the initial guarded bootstrap sees a live channel', async () => {
     vi.useFakeTimers();
     const localDoc = createEmptyDocument('Local');

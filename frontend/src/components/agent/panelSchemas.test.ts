@@ -126,10 +126,13 @@ describe('panelSchemas', () => {
     expect(parseQuestionResult({ answers: invalid })).toBeNull();
   });
 
-  it('valida preguntas entre 1 y 3 con id y prompt texto', () => {
+  it('valida de 1 a 8 preguntas con identificadores únicos', () => {
     expect(parseQuestionItems([{ id: 'a', prompt: 'p' }])).toEqual([{ id: 'a', prompt: 'p' }]);
     expect(parseQuestionItems([])).toBeNull();
     expect(parseQuestionItems(Array(4).fill({ id: 'a', prompt: 'p' }))).toBeNull();
+    const items = Array.from({ length: 9 }, (_, i) => ({ id: String(i), prompt: 'Pregunta ' + i }));
+    expect(parseQuestionItems(items.slice(0, 8))).toHaveLength(8);
+    expect(parseQuestionItems(items)).toBeNull();
     expect(parseQuestionItems([{ id: 'a' }])).toBeNull();
   });
 

@@ -37,6 +37,49 @@ function fixtureSpecs({ extraCore = [] } = {}) {
 }
 
 const cases = {
+  'valida contratos propios anidados y rechaza parámetros extra': async () => {
+    const tools = require('./helpers/agent-tool-schema').backendTools();
+    shared.deps = { bridge: async () => ({ tools }), chord: { BACKGROUND_CONTEXT: {} } };
+    shared.state = { harness: { snapshot: async () => ({ profiles: { a: { id: 'a', name: 'Editor' } } }) } };
+    try {
+      const specs = await toolRegistry.allToolSpecs();
+      for (const spec of specs) toolRegistry.validateToolSchema(spec);
+      for (const query of ['localizar ficheros', 'locate documents'])
+        assert.equal(toolRegistry.rankTools(specs, { query }, new Set())[0]?.name, 'fs_search');
+      const { describe } = require('../electron/agent-tool-schema');
+      for (const spec of [...toolRegistry.nativeTools().nativeToolSpecs(), ...require('../electron/agent-mcp-proxy').SPECS]) {
+        toolRegistry.validateToolSchema({ ...spec, inputSchema: describe(spec.inputSchema) });
+      }
+      assert.match(specs.find((tool) => tool.name === 'cua_window_state').description, /element_token.*suspected_noop/);
+      const delegate = specs.find(({ name }) => name === 'agent_delegate');
+      const validate = require('../electron/agent-mcp-proxy').validate;
+      const args = { agent: 'a', task: 'Lee el informe', done_when: 'Cita el total' };
+      assert.equal(validate(delegate.inputSchema, args), null);
+      assert.match(validate(delegate.inputSchema, { ...args, typo: true }), /typo/);
+      assert.match(validate(delegate.inputSchema, { ...args, task: 'a'.repeat(4001) }), /4000/);
+      for (const property of [
+        { type: 'string' }, { description: 'texto' }, { type: [], description: 'vacío' },
+        { type: 'string', description: 'modo', enum: [1] },
+        { type: 'object', description: 'abierto', properties: {} },
+        { type: 'integer', description: 'n', minimum: 9, maximum: 1 },
+      ]) {
+        assert.throws(() => toolRegistry.validateToolSchema({ ...delegate, inputSchema: {
+          type: 'object', additionalProperties: false, properties: { invalid: property },
+        } }), /invalid/);
+      }
+    } finally {
+      shared.deps = null;
+      shared.state = null;
+    }
+  },
+  'encuentra por sinónimos y devuelve la primera frase sin cortar rutas ni extensiones': () => {
+    const catalog = [TOOL('fs_write', 'computer', 'Escribe texto.'), TOOL('fs_search', 'computer', 'Busca en archivos.')];
+    for (const query of ['locate documents', 'localizar ficheros']) {
+      assert.equal(toolRegistry.rankTools(catalog, { query }, new Set())[0]?.name, 'fs_search');
+    }
+    const sentence = 'Busca en datos.txt ' + 'por nombre '.repeat(16) + 'y devuelve coincidencias.';
+    assert.equal(toolRegistry.firstSentence('Equipo · fs_search (solo lectura): ' + sentence + ' Usa fs_read.'), sentence);
+  },
   'el indicador se actualiza tras obtener datos solo si sigue disponible y queda trabajo': async () => {
     const { statusReminder } = require('../electron/agent-turn-notices');
     const tool = { name: 'status_set' };
@@ -270,6 +313,10 @@ const cases = {
     assert.equal(deliveryHint('Dime el total del archivo', tools), '');
     assert.match(deliveryHint('Enumera los archivos de la carpeta', tools), /Usa fs_list directamente/);
     assert.match(deliveryHint('Lista los archivos', tools), /path="\." para la carpeta activa.*si se truncó/);
+    assert.match(deliveryHint('Lista los archivos', tools), /file_count.*offset=next_offset/);
+    assert.match(deliveryHint('¿Cuántos archivos hay en la carpeta?', tools), /fs_list.*file_count/);
+    assert.doesNotMatch(deliveryHint('Cuenta las filas de datos.csv en la carpeta', tools), /file_count/);
+    assert.equal(deliveryHint('Cuenta los archivos con PowerShell', tools), '');
     assert.match(deliveryHint('Lee datos.txt e identifica el campo que falta', tools), /cita la evidencia literal sin especular/);
     assert.match(deliveryHint('Lista las fotos y lee datos.txt', tools), /misma ronda.*nombres exactos.*sin abrir el archivo de nuevo/);
     assert.match(deliveryHint('Cruza las fotos con datos.txt', tools), /misma ronda.*una sola vez.*extensión/);

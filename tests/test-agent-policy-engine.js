@@ -203,6 +203,11 @@ try {
     targets,
   );
   assert(askForces.decision === 'ask', 'ask fuerza revisión manual sobre allow');
+  const askRemove = [{ scope: 'command', value: 'Remove-Item', decision: 'ask' }];
+  assert(engine.evaluateScoped(askRemove, { command: 'Get-ChildItem; Remove-Item archivo' })?.decision === 'ask',
+    'una regla de preguntar se aplica aunque solo un segmento del comando coincida');
+  assert(!engine.evaluateScoped(askRemove, { command: 'Get-ChildItem' }),
+    'la regla de preguntar no afecta a una consulta independiente');
   const askSensitive = engine.evaluateScoped(
     [
       { scope: 'command', value: 'git', decision: 'ask' },
@@ -283,9 +288,9 @@ try {
       ['web_open', ['ask', 'allow', 'allow']],
       ['web_click', ['ask', 'ask', 'allow']],
       ['fs_write', ['ask', 'ask', 'allow']],
-      ['shell_run', ['ask', 'ask', 'ask']],
+      ['shell_run', ['ask', 'ask', 'allow']],
       ['terminal_denied', ['block', 'block', 'block']],
-      ...[...NEVER_AUTO_APPROVE].map((action) => [action, ['ask', 'ask', 'ask']]),
+      ...[...NEVER_AUTO_APPROVE].map((action) => [action, ['ask', 'ask', 'block']]),
     ]);
     for (const [index, mode] of ['ask', 'auto', 'full'].entries()) {
       const rows = await handleAgentCall('agent_policy_preview', { mode });
@@ -293,7 +298,7 @@ try {
       assert(new Set(rows.map(({ action }) => action)).size === cases.size, `${mode}: cada acción aparece una vez`);
       for (const { action, label, decision, alwaysAsk } of rows) {
         assert(label && decision === cases.get(action)?.[index], `${mode}: ${action} coincide con la puerta de aprobación`);
-        assert(alwaysAsk === NEVER_AUTO_APPROVE.has(action), `${mode}: ${action} indica si siempre pregunta`);
+        assert(alwaysAsk === (mode !== 'full' && NEVER_AUTO_APPROVE.has(action)), `${mode}: ${action} indica si siempre pregunta`);
       }
     }
     const selected = await handleAgentCall('agent_policy_preview', {

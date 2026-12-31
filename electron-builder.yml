@@ -5,6 +5,7 @@ directories:
   output: dist-electron
   buildResources: assets
 beforePack: scripts/build-electron-vendor.js
+afterPack: scripts/prepare-cua-driver.js
 compression: maximum
 files:
   - "!frontend/src/**/*"
@@ -158,6 +159,10 @@ asarUnpack:
   - "**/*.node"
   # @external(Electron) worker_threads no carga entradas desde app.asar.
   - "electron/agent-script-worker.js"
+  - "node_modules/@pydantic/monty/**/*"
+  - "node_modules/@bytecodealliance/preview2-shim/**/*"
+  - "node_modules/@opentelemetry/api/**/*"
+  - "node_modules/@opentelemetry/api-logs/**/*"
   - "electron/session-search-worker.js"
 electronLanguages:
   - es

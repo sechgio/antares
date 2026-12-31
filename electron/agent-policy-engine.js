@@ -278,8 +278,7 @@ function mcpServerIs(targets, server) {
 function specificity(rule, targets) {
   if (rule.scope === 'command') {
     if (!targets.command) return 0;
-    const strict = rule.decision !== 'deny';
-    return commandMatches(rule.value, targets.command, strict, rule.decision === 'allow')
+    return commandMatches(rule.value, targets.command, rule.decision === 'allow')
       ? tokensOf(rule.value).length
       : 0;
   }

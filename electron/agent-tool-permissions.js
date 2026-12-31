@@ -22,8 +22,8 @@ const DESKTOP_ACTION_TOOLS = new Set([
   'desktop_launch',
   'desktop_focus',
 ]);
+const POWERSHELL_COMMANDS = new Set(['shell_run', 'shell_job_start']);
 const NEVER_AUTO_APPROVE = new Set([
-  'shell_run',
   'computer_use_action',
   'mail_send',
   'slack_post',
@@ -82,31 +82,82 @@ function sensitiveArgs(args, depth = 0) {
   );
 }
 
-function requiresManual(spec, channel, args) {
-  if (NEVER_AUTO_APPROVE.has(spec.name)) return true;
+function isRoutineQuery(spec, channel, args, mode) {
+  if (spec.gated !== false || !['auto', 'full'].includes(mode)) return false;
+  if (channel === 'terminal' && spec.kind === 'backend' && spec.module === 'computer') {
+    return spec.name === 'shell_job_status' || spec.name === 'shell_output';
+  }
+  if (channel !== 'other' || spec.kind !== 'meta' || spec.module !== 'agent') return false;
+  if (spec.name === 'wait_event') return ['time', 'file', 'shell_job', 'autoimg_operation'].includes(args?.kind);
+  return spec.name === 'tools_load' || spec.name === 'mcp_search';
+}
+
+function requiresManualChannel(spec, channel, args, mode) {
+  if (mode === 'full' && channel === 'other' && spec.name === 'script_run' &&
+      spec.kind === 'native' && spec.module === 'agent' && spec.gated === false &&
+      !spec.mcp_server_id && !spec.mcp_server && !spec.mcp_tool) return false;
+  if (POWERSHELL_COMMANDS.has(spec.name)) {
+    return mode !== 'full' || channel !== 'terminal' || spec.kind !== 'backend' ||
+      spec.module !== 'computer' || spec.gated !== true || Boolean(spec.mcp_server_id || spec.mcp_server || spec.mcp_tool);
+  }
   const internalPlan =
     channel === 'other' && spec.module === 'plan' && !spec.gated && INTERNAL_PLAN_TOOLS.has(spec.name);
-  if (MANUAL_CHANNELS.has(channel) && !internalPlan) return true;
+  const skillRead =
+    channel === 'other' && spec.kind === 'backend' && spec.module === 'agent' && spec.gated === false &&
+    (spec.name === 'skills_list' || spec.name === 'skills_read');
+  return MANUAL_CHANNELS.has(channel) && !internalPlan && !skillRead && !isRoutineQuery(spec, channel, args, mode);
+}
+
+function requiresManual(spec, channel, args, mode) {
+  if (spec.name === 'task_schedule' && args?.action === 'create') return true;
+  if (NEVER_AUTO_APPROVE.has(spec.name) || requiresManualChannel(spec, channel, args, mode)) return true;
   return sensitiveName(spec.name) || sensitiveName(spec.mcp_tool) || sensitiveArgs(args);
+}
+
+function channelRule(spec, channel, session, globalRules) {
+  const local = session.approval_rules?.[channel];
+  const global = globalRules[channel];
+  if (channel === 'files' && spec.kind === 'backend' && spec.module === 'computer' && spec.gated === false &&
+      ['fs_list', 'fs_read', 'fs_search'].includes(spec.name)) {
+    return [local, global].find((rule) => rule && rule !== 'ask');
+  }
+  return local ?? global;
 }
 
 function resolvePermission(spec, session, globalRules = {}, args, sessionOpen = false) {
   const { name, gated } = spec;
   const mode = session.permission_mode || 'auto';
   const channel = spec.channel || channelFor(name, spec.module);
-  const rule = session.approval_rules?.[channel] ?? globalRules[channel];
+  const global = globalRules[channel];
+  const local = channelRule(spec, channel, session, globalRules);
+  const globalRule = global === 'deny' || global === 'ask' ? global : undefined;
+  const rule = local === 'deny' ? 'deny' : globalRule ?? local;
   const group = permissionGroup(spec);
   const overrides = session.tool_rules ?? [];
   const tool = overrides.find((item) => item.scope === 'tool' && item.target === name);
   const moduleRule = overrides.find((item) => item.scope === 'module' && item.target === group);
   const reading = name === 'task_schedule' && args?.action === 'list';
   const direct = approvalGate({ name, gated, mode, rule, sessionOpen, reading }) === 'allow';
-  const source = tool?.scope ?? moduleRule?.scope ?? (rule ? 'channel' : 'mode');
+  const restricted = globalRule && (globalRule === 'deny' || (tool ?? moduleRule)?.level !== 'blocked');
+  const source = restricted ? 'channel' : tool?.scope ?? moduleRule?.scope ?? (rule ? 'channel' : 'mode');
   const base = CHANNEL_LEVEL[rule] ?? (direct || mode === 'full' ? 'always_allow' : 'needs_approval');
-  const manual = requiresManual(spec, channel, args);
-  const requested = tool?.level ?? moduleRule?.level ?? base;
+  const manual = requiresManual(spec, channel, args, mode);
+  const requested = restricted ? base : tool?.level ?? moduleRule?.level ?? base;
   const level = manual && requested !== 'blocked' ? 'needs_approval' : requested;
-  return { level, source, group, channel, manual, mode, direct, base, rule };
+  return { level, source, ...(globalRule ? { globalRule } : {}), group, channel, manual, mode, direct, base, rule };
+}
+
+function permissionLabel(policy, scoped) {
+  if (scoped?.decision === 'ask') return 'Regla de alcance · preguntar';
+  if (policy.globalRule && policy.source === 'channel') return 'Regla global del canal · preguntar';
+  if (policy.manual) return 'Confirmación individual obligatoria';
+  return { tool: 'Regla de la herramienta', module: 'Regla del módulo', channel: 'Regla del canal',
+    mode: 'Modo de permisos del chat' }[policy.source];
+}
+
+function temporaryAllowed(policy, scoped) {
+  return !policy.manual && policy.mode !== 'ask' && policy.source === 'mode' && !scoped &&
+    policy.level === 'needs_approval' && ['files', 'desktop'].includes(policy.channel);
 }
 
 function reviewRisk(call, { granted, resources, risk }) {
@@ -134,7 +185,7 @@ function reviewRisk(call, { granted, resources, risk }) {
 }
 
 module.exports = {
-  reviewRisk,
+  permissionLabel, temporaryAllowed, reviewRisk,
   validateToolRules,
   resolvePermission,
   NEVER_AUTO_APPROVE,

@@ -1,10 +1,9 @@
 import { CalendarClock, Globe, Package, PanelRight, Paperclip, Wrench } from 'lucide-react';
-import { type AgentProfile, type AgentSession } from '../../api/agentApi';
+import type { AgentSession } from '../../api/agentApi';
 import { useToast } from '../../hooks/useToast';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import Button from '../ui/Button';
 import { WithHoverTooltip } from '../ui/HoverTooltip';
-import MemoryMenu from './MemoryMenu';
 import ConversationMenu from './ConversationMenu';
 import { copyToast } from './CopyButton';
 import type { useAgentTranscript } from './useAgentTranscript';
@@ -21,13 +20,10 @@ export function AgentConversationHeader({
   transcript,
   agentTools,
   session: selectedSession,
-  sessionId,
   contextMenu,
   setTasksOpen,
   browserOpen,
   setBrowserOpen,
-  profiles,
-  sections,
   renameSession,
   removeSession,
   addToast,
@@ -39,13 +35,10 @@ export function AgentConversationHeader({
   transcript: ReturnType<typeof useAgentTranscript>;
   agentTools: ReturnType<typeof useAgentTools>;
   session: AgentSession | null;
-  sessionId: string;
   contextMenu: ReturnType<typeof useAnchoredPopover<HTMLButtonElement, HTMLDivElement>>;
   setTasksOpen: (open: boolean) => void;
   browserOpen: boolean;
   setBrowserOpen: Dispatch<SetStateAction<boolean>>;
-  profiles: AgentProfile[];
-  sections: Record<string, string>;
   renameSession: (id: string, title: string) => Promise<void>;
   removeSession: (id: string) => Promise<void>;
   addToast: ReturnType<typeof useToast>['addToast'];
@@ -55,11 +48,10 @@ export function AgentConversationHeader({
   showActions?: boolean;
 }) {
   const session = visibleSession(selectedSession, showActions);
+  if (!session) return null;
   const { context, messages, transcriptView, setTranscriptView, setHistorySearchOpen, setCredentialsOpen, hasArtifacts, setArtifactShelfOpen } = transcript;
   const { toolsMenu, setToolsQuery, setToolsFilter, toolCount } = agentTools;
   return (
-    <>
-      {session && (
         <header className="flex min-h-11 shrink-0 items-center gap-x-2 px-3 pb-2 pt-2 max-sm:flex-wrap md:px-4 md:py-0">
           <div className="flex h-8 min-w-0 flex-1 items-center max-sm:basis-full md:pl-8">
             <span title={session.title} className="truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">
@@ -106,7 +98,6 @@ export function AgentConversationHeader({
               </button>
             </WithHoverTooltip>
             <BrowserToggle open={browserOpen} setOpen={setBrowserOpen} />
-            <MemoryMenu profiles={profiles} sections={sections} sessionId={sessionId} onTrialQueued={() => setTasksOpen(true)} />
             <WithHoverTooltip label="Herramientas del agente">
               <Button
                 ref={toolsMenu.triggerRef}
@@ -136,6 +127,8 @@ export function AgentConversationHeader({
               view={transcriptView}
               hideReasoning
               onView={setTranscriptView}
+              onCompact={transcript.compactContext}
+              compacting={transcript.compacting}
               onRename={(title) => renameSession(session.id, title)}
               onDelete={() => void removeSession(session.id)}
               onCopied={(success) => addToast(copyToast(success, 'Conversación copiada'))}
@@ -147,8 +140,6 @@ export function AgentConversationHeader({
             <BotPanelToggle controls={botPanel} />
           </div>
         </header>
-      )}
-    </>
   );
 }
 

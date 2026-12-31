@@ -31,7 +31,7 @@ test('la prueba por evento no escribe, no se encadena y no consume el evento rea
     if (method === 'agent_internal_tools')
       return {
         tools: [
-          { name: 'fs_write', kind: 'backend', module: 'computer', gated: true, inputSchema: { type: 'object' } },
+          { name: 'fs_write', kind: 'backend', module: 'computer', gated: true, inputSchema: require('./helpers/agent-tool-schema').backendSchema('fs_write') },
           {
             name: 'file_read',
             kind: 'backend',
@@ -39,7 +39,7 @@ test('la prueba por evento no escribe, no se encadena y no consume el evento rea
             gated: false,
             delegable: true,
             replay_safe: true,
-            inputSchema: { type: 'object' },
+            inputSchema: require('./helpers/agent-tool-schema').backendSchema('file_read'),
           },
         ],
       };

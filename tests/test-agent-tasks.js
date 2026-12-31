@@ -32,10 +32,16 @@ async function main() {
       return require('./helpers/manual-approval')(params);
     }
     if (method === 'agent_internal_tools') return { tools: [
-      { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object', properties: {} } },
-      { name: 'fs_write', kind: 'backend', gated: true, inputSchema: { type: 'object', properties: {} } },
+      { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: require('./helpers/agent-tool-schema').probeSchema({ page: 'integer' }) },
+      { name: 'fs_write', kind: 'backend', gated: true, inputSchema: require('./helpers/agent-tool-schema').backendSchema('fs_write') },
     ] };
     if (method === 'agent_internal_approval_ensure') {
+      if (params.method === 'task_schedule' && params.params.action === 'create') {
+        assert.equal(params.manual_only, true);
+        assert.equal(params.channel, 'agenda');
+        return { approval: { id: `ap-${++approvalSeq}`, session_id: params.session_id, call_id: params.call_id,
+          method: params.method, status: 'approved', source: 'manual', manual_only: true } };
+      }
       return { approval: { id: `ap-${++approvalSeq}`, session_id: params.session_id, call_id: params.call_id,
         method: params.method, params: params.params, status: 'pending', channel: params.channel || null } };
     }
@@ -152,6 +158,10 @@ async function main() {
     );
     await assert.rejects(tasksModule.delegate(reviewerProfile, { task: 'Revisa', done_when: 'x'.repeat(1001) },
       initialSession.id, delegateApi, {}), /done_when debe ser un texto/);
+    for (const done_when of [undefined, '  ']) {
+      await assert.rejects(tasksModule.delegate(reviewerProfile, { task: 'Revisa', done_when },
+        initialSession.id, delegateApi, {}), /done_when/);
+    }
     const report = tasksModule._internal;
     const toolResult = (toolName, text, isError = false) => ({ kind: 'pi.tool-result', model: [{ toolName, isError, content: [{ type: 'text', text }] }] });
     const entry = (kind) => (text) => ({ kind, model: [{ content: [{ type: 'text', text }] }] });
@@ -181,7 +191,7 @@ async function main() {
     const aborted = new AbortController();
     aborted.abort();
     await assert.rejects(
-      tasksModule.delegate(reviewerProfile, { task: 'Revisa el comprobante', exclude_tools: ['canvas_list'] },
+      tasksModule.delegate(reviewerProfile, { task: 'Revisa el comprobante', done_when: 'Informe con evidencia', exclude_tools: ['canvas_list'] },
         initialSession.id, delegateApi, { abortSignal: aborted.signal }),
       /cancelado/,
     );
@@ -196,7 +206,7 @@ async function main() {
       name: 'Bloqueado', instructions: 'Revisa sin Canvas', tools: null, tools_deny: ['canvas_list'],
     });
     await assert.rejects(
-      tasksModule.delegate(blockedProfile, { task: 'Revisa sin Canvas' }, initialSession.id,
+      tasksModule.delegate(blockedProfile, { task: 'Revisa sin Canvas', done_when: 'Informe con evidencia' }, initialSession.id,
         { ...delegateApi, taskId: 'deny-v2' }, { abortSignal: aborted.signal }),
       /cancelado/,
     );
@@ -210,7 +220,7 @@ async function main() {
       /profundidad máxima/,
     );
     faux.setResponses([
-      fauxAssistantMessage([fauxToolCall('agent_delegate', { agent: initialProfile.id, task: 'Comprueba el arranque vacío' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([fauxToolCall('agent_delegate', { agent: initialProfile.id, task: 'Comprueba el arranque vacío', done_when: 'Informe con evidencia' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Delegado'),
     ]);
     await runtime.handlers.agent_message_send({ session_id: initialSession.id, content: 'Delega la comprobación', request_id: 'empty-delegate' });
@@ -304,6 +314,7 @@ async function main() {
     const { scheduled: calendarRoutine } = await tasks.schedule({
       action: 'create', content: 'Cierre diario', at_local_time: '07:30', timezone: 'America/Lima',
     }, session.id, { taskId: 'missed-calendar' });
+    await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['canvas_list', 'task_report', 'tools_load'] });
     const missedDue = calendarRoutine.due_at - 4 * 86400000;
     await internal.harness.commit(async (tx) => {
       (await tx.doc(internal.TasksDoc)).tasks[calendarRoutine.id].due_at = missedDue;
@@ -311,6 +322,7 @@ async function main() {
     await runtime.shutdown();
     faux = await open();
     faux.setResponses([
+      fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' }),
       fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Recuperado calendario'),
     ]);
@@ -483,8 +495,8 @@ async function main() {
     const { session: isolatedParent } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     faux.setResponses([
       fauxAssistantMessage([
-        fauxToolCall('agent_delegate', { agent: profile.id, task: 'Primer encargo: proveedor no disponible' }),
-        fauxToolCall('agent_delegate', { agent: profile.id, task: 'Segundo encargo: consulta Canvas' }),
+        fauxToolCall('agent_delegate', { agent: profile.id, task: 'Primer encargo: proveedor no disponible', done_when: 'Informe con evidencia' }),
+        fauxToolCall('agent_delegate', { agent: profile.id, task: 'Segundo encargo: consulta Canvas', done_when: 'Informe con evidencia' }),
       ], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Encargos delegados'),
     ]);
@@ -535,7 +547,7 @@ async function main() {
     await require('../electron/agent-tasks').stop();
     const { session: longParent } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     faux.setResponses([
-      fauxAssistantMessage([fauxToolCall('agent_delegate', { agent: profile.id, task: 'Investiga todos los documentos' })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage([fauxToolCall('agent_delegate', { agent: profile.id, task: 'Investiga todos los documentos', done_when: 'Informe con evidencia' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Encargo largo delegado'),
     ]);
     await runtime.handlers.agent_message_send({ session_id: longParent.id, content: 'Delega una investigación larga', request_id: 'long-parent' });
@@ -594,8 +606,8 @@ async function main() {
       if (source.includes('Resultado del agente')) { looseTurns += 1; return fauxAssistantMessage('Resultado suelto'); }
       if (source.includes('"toolName":"agent_delegate"')) return fauxAssistantMessage('Encargos repartidos');
       return fauxAssistantMessage([
-        fauxToolCall('agent_delegate', { agent: profile.id, task: 'Audita los documentos' }),
-        fauxToolCall('agent_delegate', { agent: analyst.id, task: 'Analiza los documentos' }),
+        fauxToolCall('agent_delegate', { agent: profile.id, task: 'Audita los documentos', done_when: 'Informe con evidencia' }),
+        fauxToolCall('agent_delegate', { agent: analyst.id, task: 'Analiza los documentos', done_when: 'Informe con evidencia' }),
       ], { stopReason: 'toolUse' });
     };
     faux.setResponses(Array.from({ length: 12 }, () => fanout));
@@ -801,6 +813,23 @@ async function triggerChain() {
       1,
       'el txt ignorado y las ráfagas no duplican el encargo',
     );
+    const changed = path2.join(watched, 'ventas.xlsx');
+    const { size, mtimeMs } = fs2.statSync(changed);
+    const replay = { type: 'file_changed', path: changed, version: `${size}:${Math.trunc(mtimeMs)}` };
+    assert.equal((await require('../electron/agent-tasks').fireEvent(replay)).fired, 0);
+    const activation = firedListing.tasks.find((task) => task.origin_task_id === fileTask.scheduled.id);
+    const store = runtime._internal.state();
+    const snapshot = await store.harness.snapshot(store.TasksDoc, store.ctx);
+    assert.match(snapshot.tasks[activation.id].trigger_output, /ventas\.xlsx/);
+    assert.equal(activation.trigger_output, undefined);
+    const missing = await runtime.handlers.agent_tasks_save({
+      session_id: session.id, content: 'Revisa la carpeta', trigger: { type: 'file_changed', path: path2.join(watched, 'falta') },
+    });
+    assert.equal(missing.scheduled.paused, true);
+    await require('../electron/agent-file-watcher').syncWatchers();
+    const paused = (await runtime.handlers.agent_tasks_list({ session_id: session.id })).tasks.find((t) => t.id === missing.scheduled.id);
+    assert.equal(paused.paused, true);
+    assert.match(paused.last_error, /carpeta/);
     console.log('[PASS] Trigger file_changed: watcher real, patrón glob y dedupe de ráfagas.');
   } finally {
     await runtime.shutdown().catch(() => {});
@@ -858,6 +887,10 @@ async function dreamingRoutine() {
       return { promoted: 1, updated: 0, deduplicated: 0, rejected: 0, insufficient: 0, obsoleted: 0, archived: 1, superseded: 0 };
     }
     if (method === 'agent_internal_memory_capture_input') return { since_ts: 0, memories: [] };
+    if (method === 'agent_internal_memory_flush') {
+      calls.push({ method, params });
+      return { saved: 1, rejected: 0 };
+    }
     if (method === 'agent_internal_memory_capture') {
       captures.push(params);
       assert.ok(Number.isInteger(params.up_to_ts), `up_to_ts debe ser entero: ${params.up_to_ts}`);
@@ -981,6 +1014,7 @@ async function dreamingRoutine() {
     assert.equal(dreamReads().length, 4, 'desactivarla detiene hasta la lectura del diario');
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1', profile_id: profile.id });
     replies.push('Conservo la preferencia.', 'JSON incompleto', JSON.stringify({
+      episode: { goal: 'Definir formato', result: 'Preferencia anotada', deliverables: '', corrections: 'PDF' },
       facts: [{ title: 'Conservación', content: 'Inventado', evidence: 'Conservo la preferencia.' }],
       preferences: [
         { title: 'Formato', content: 'PDF', evidence: 'Prefiero los informes en PDF' },
@@ -1004,6 +1038,10 @@ async function dreamingRoutine() {
     assert.equal(captures.length, 0, 'un fallo no repite el gasto cada minuto');
     await tasks._internal.captureTick(runtime._internal.state(), captureAt + 5 * 60_000);
     assert.equal(captures.length, 1);
+    const episodes = calls.filter(call => call.method === 'agent_internal_memory_flush');
+    assert.equal(episodes.length, 1);
+    assert.equal(episodes[0].params.session_id, session.id);
+    assert.match(episodes[0].params.entries[0].content, /Objetivo: Definir formato.*Resultado: Preferencia anotada.*Correcciones: PDF/s);
     assert.deepEqual(captures[0].facts, []);
     assert.deepEqual(captures[0].preferences.map((entry) => entry.content), ['Prefiero los informes en PDF']);
     assert.ok(captures[0].preferences[0].message_id);
@@ -1023,8 +1061,8 @@ async function routedEncargos() {
   const granted = [];
   const bridge = async (method, params) => {
     if (method === 'agent_internal_tools') return { tools: [
-      { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object', properties: {} } },
-      { name: 'fs_write', kind: 'backend', gated: true, inputSchema: { type: 'object', properties: {} } },
+      { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: require('./helpers/agent-tool-schema').probeSchema({ page: 'integer' }) },
+      { name: 'fs_write', kind: 'backend', gated: true, inputSchema: require('./helpers/agent-tool-schema').backendSchema('fs_write') },
     ] };
     if (method === 'agent_internal_approval_ensure') {
       return { approval: { id: `ap-${params.call_id}`, session_id: params.session_id, call_id: params.call_id,

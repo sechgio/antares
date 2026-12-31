@@ -14,8 +14,19 @@ from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import date
 from pathlib import Path
 from typing import cast
+from urllib.parse import urlsplit
+from weakref import WeakValueDictionary
 
-from backend.core.agent import agent_tools, artifact_versions, drafts, leases, resource_grants, subagent
+from backend.core.agent import (
+    agent_tools,
+    artifact_versions,
+    drafts,
+    leases,
+    questions,
+    resource_grants,
+    subagent,
+    tool_failure,
+)
 from backend.core.agent import progress as agent_progress
 from backend.core.agent import undo as undo_journal
 from backend.core.agent.agent_chat import replay_safe, result_failed, scrub_secrets, tool_specs
@@ -112,17 +123,59 @@ def _requires_manual_approval(approval: JsonObject) -> bool:
     return bool(approval.get("manual_only")) or approval.get("method") in {"mail_send", "slack_post"}
 
 
+def _describe_change(method: str, approval: JsonObject) -> None:
+    target = undo_journal.undo_target(str(method), approval["resources"])
+    approval["undo_possible"] = bool(target and target.get("size", 0) <= undo_journal.MAX_SNAPSHOT_BYTES)
+    if method in {"fs_edit", "fs_write"} and target:
+        creating = target.get("exists") is False
+        approval.update(risk="low" if creating else "medium",
+                        risk_reason="Se creará un archivo" if creating else "Se modificará un archivo existente")
+    if method in {"mail_send", "slack_post"}:
+        approval.update(risk="high", risk_reason="Otras personas recibirán el contenido")
+
+
+def temporary_scope(approval: JsonObject) -> str | None:
+    if _requires_manual_approval(approval) or approval.get("risk") == "high":
+        return None
+    method = approval.get("method")
+    resources = approval.get("resources") or []
+    if method in {"fs_write", "fs_edit"} and len(resources) == 1:
+        path = Path(str(resources[0].get("path", "")))
+        if path.is_absolute():
+            return str(path.parent)
+    context = approval.get("context") or {}
+    if method in {"web_click", "web_hover", "web_scroll", "web_read", "web_find"} and context.get("policy_blocked") is False:
+        url = urlsplit(str(context.get("page_url") or ""))
+        if url.scheme == "https" and url.hostname == context.get("domain") and not url.username and not url.password:
+            return "https://" + url.netloc.lower()
+    return None
+
+
 def dispatch_key(session_id: str, call_id: str) -> str:
     """El ``call_id`` del proveedor solo es único dentro de su conversación."""
     return f"{session_id}:{call_id}"
 
 
-def summarize_result(full: str) -> str:
+def _approved_call(approval: JsonObject, session_id: str, call_id: str, method: str) -> bool:
+    return (approval.get("status") == "approved" and approval.get("session_id") == session_id
+            and approval.get("call_id") == call_id and approval.get("method") == method)
+
+
+def summarize_result(full: str, op_id: str) -> str:
     if len(full) <= _MAX_TOOL_RESULT_CHARS:
         return full
-    preview = full[: _MAX_TOOL_RESULT_CHARS - 200]
-    return json.dumps({"truncated": True, "total_chars": len(full), "preview": preview,
-                       **({"isError": True} if result_failed(full) else {})}, ensure_ascii=False)
+    return _result_preview(full, op_id, result_failed(full))
+
+
+def _result_preview(full: str, op_id: str, failed: bool) -> str:
+    side = 2800
+    while True:
+        preview = json.dumps({"truncated": True, "total_chars": len(full), "preview": full[:side],
+                              "tail": full[-side:], "output_id": f"result:{op_id}", "read_with": "shell_output",
+                              **({"isError": True} if failed else {})}, ensure_ascii=False)
+        if len(preview) <= _MAX_TOOL_RESULT_CHARS:
+            return preview
+        side //= 2
 
 
 def _corrupt_store_error(path: Path, reason: str) -> DatabaseError:
@@ -155,6 +208,7 @@ class AgentStore:
         self.usage = ProfileUsage(base / "agent.sqlite")
         self._sessions_path = base / "sessions.json"
         self._approvals_path = base / "approvals.json"
+        self._temporary: dict[str, dict[str, JsonObject]] = {}
         self._grants_path = base / "grants.json"
         self._drafts_root = base / "drafts"
         self._undo = undo_journal.UndoJournal(base)
@@ -167,6 +221,7 @@ class AgentStore:
         self._grants: dict[str, JsonObject] = self._read(self._grants_path)
         self._approvals_dirty = False
         self._grants_dirty = False
+        self._publication_locks: WeakValueDictionary[tuple[str, str], threading.Lock] = WeakValueDictionary()
         self._artifacts_path = base / "artifacts.json"
         self._artifacts: dict[str, JsonObject] = self._read(self._artifacts_path)
         self._questions_path = base / "questions.json"
@@ -287,11 +342,40 @@ class AgentStore:
             self._write_sessions()
         return marked
 
-    def add_grants(self, session_id: str, records: list[JsonObject]) -> None:
+    def temporary_grants(self, session_id: str) -> list[JsonObject]:
+        with self._lock:
+            now = _now_ms()
+            live = {k: v for k, v in self._temporary.get(session_id, {}).items() if v["expires_at"] > now}
+            self._temporary[session_id] = live
+            return [dict(v) for v in live.values()]
+
+    def revoke_temporary(self, session_id: str, key: str) -> bool:
+        with self._lock:
+            return self._temporary.get(session_id, {}).pop(key, None) is not None
+
+    def _add_temporary_grants(self, session_id: str, records: list[JsonObject]) -> None:
+        with self._lock:
+            for item in records:
+                scope = temporary_scope(item)
+                if not scope or item.get("session_id") != session_id or item.get("status") != "approved" or item.get("source") != "manual":
+                    raise ValueError("La acción no admite un permiso temporal")
+                key = fingerprint(item["method"], {"scope": scope})
+                self._temporary.setdefault(session_id, {})[key] = {
+                    "key": key, "method": item["method"], "scope": scope, "expires_at": _now_ms() + 900_000,
+                }
+
+    @staticmethod
+    def _grant_key(record: JsonObject) -> str:
+        return str(record["key"]) if record.get("key") else resource_grants.grant_key(record)
+
+    def add_grants(self, session_id: str, records: list[JsonObject], *, temporary: bool = False) -> None:
+        if temporary:
+            self._add_temporary_grants(session_id, records)
+            return
         with self._lock:
             session_grants = dict(self._grants.get(session_id, {}))
             for record in records:
-                key = str(record["key"]) if record.get("key") else resource_grants.grant_key(record)
+                key = self._grant_key(record)
                 if record.get("kind") == "computer_app" and not isinstance(record.get("max_uses"), int):
                     record = {**record, "uses": 0, "max_uses": COMPUTER_APP_GRANT_MAX_USES}
                 session_grants[key] = record
@@ -380,13 +464,20 @@ class AgentStore:
 
     def revoke_grants(self, session_id: str) -> int:
         with self._lock:
+            self._temporary.pop(session_id, None)
             removed = self._grants.pop(session_id, None)
             self._flush_revocations(removed is not None)
             return len(removed or {})
 
     def add_artifact(self, session_id: str, artifact: JsonObject, *, expected_revision: str | None = None) -> JsonObject:
+        key = (session_id, artifact["id"])
+        with self._lock:
+            publication = self._publication_locks.setdefault(key, threading.Lock())
+        with publication:
+            return self._publish_artifact(session_id, artifact, expected_revision)
+
+    def _publish_artifact(self, session_id: str, artifact: JsonObject, expected_revision: str | None) -> JsonObject:
         record = {**artifact, "session_id": session_id, "created_at": _now_ms()}
-        is_new_version = False
         with self._lock:
             entry = self._artifacts.get(session_id, {"items": []})
             existing = next((item for item in entry["items"] if item["id"] == record["id"]), None)
@@ -395,18 +486,13 @@ class AgentStore:
                     raise ValueError("La página cambió; lee artifacts_list antes de actualizarla")
                 record["created_at"] = existing["created_at"]
                 updated = {**entry, "items": [record if item is existing else item for item in entry["items"]]}
-                atomic_write_json(self._artifacts_path, {**self._artifacts, session_id: updated})
-                self._artifacts[session_id] = updated
-                is_new_version = True
             elif existing is not None:
                 return dict(existing)
             else:
                 updated = {**entry, "items": [*entry["items"], record]}
-                atomic_write_json(self._artifacts_path, {**self._artifacts, session_id: updated})
-                self._artifacts[session_id] = updated
-                is_new_version = True
-        if is_new_version:
-            self._record_artifact_revision(session_id, record)
+            atomic_write_json(self._artifacts_path, {**self._artifacts, session_id: updated})
+            self._artifacts[session_id] = updated
+        self._record_artifact_revision(session_id, record)
         return dict(record)
 
     def _record_artifact_revision(self, session_id: str, record: JsonObject) -> None:
@@ -414,30 +500,44 @@ class AgentStore:
             artifact_versions.record(
                 self.base_dir, session_id, record, self.drafts_dir(session_id), {"session_id": session_id},
             )
-        except (OSError, ValueError) as exc:
-            raise DatabaseError("El artefacto se guardó, pero no se pudo completar su historial de revisiones.") from exc
+        except Exception as exc:
+            raise artifact_versions.PublishedArtifactHistoryError(
+                "El artefacto se guardó, pero no se pudo completar su historial de revisiones."
+            ) from exc
 
     def update_artifact_file_hashes(self, session_id: str, artifact_id: str, hashes: dict[int, str]) -> None:
         """Apunta los archivos del artefacto a los bytes restaurados en borradores."""
         with self._lock:
-            for item in (self._artifacts.get(session_id) or {}).get("items", []):
+            entry = self._artifacts.get(session_id, {})
+            for position, item in enumerate(entry.get("items", [])):
                 if item["id"] == artifact_id:
-                    for index, digest in hashes.items():
-                        if 0 <= index < len(item.get("files", [])):
-                            item["files"][index]["sha256"] = digest
-                    atomic_write_json(self._artifacts_path, self._artifacts)
+                    files = [{**file, "sha256": hashes[i]} if i in hashes else file
+                             for i, file in enumerate(item.get("files", []))]
+                    items = list(entry["items"])
+                    items[position] = {**item, "files": files}
+                    bucket = {**entry, "items": items}
+                    atomic_write_json(self._artifacts_path, {**self._artifacts, session_id: bucket})
+                    self._artifacts[session_id] = bucket
                     return
             raise ValueError("Artefacto no encontrado")
+
+    def artifact_files_for(self, session_id: str) -> dict[Path, tuple[str, str]]:
+        with self._lock:
+            items = (self._artifacts.get(session_id) or {}).get("items", [])
+            return {Path(file["path"]): (item["id"], file.get("sha256", ""))
+                    for item in items for file in item.get("files", []) if file.get("path")}
 
     def artifacts_for(self, session_id: str) -> list[JsonObject]:
         with self._lock:
             items = [dict(item) for item in (self._artifacts.get(session_id) or {}).get("items", [])]
+            if not items:
+                return items
+            receipts: dict[str | None, JsonObject] = {}
+            for record in self._dispatches.values():
+                if record.get("session_id") == session_id:
+                    receipts.setdefault(record.get("artifact_id"), record)
             for item in items:
-                match = next(
-                    (record for record in self._dispatches.values()
-                     if record.get("session_id") == session_id and record.get("artifact_id") == item.get("id")),
-                    None,
-                )
+                match = receipts.get(item.get("id"))
                 if match is not None:
                     item["receipt"] = {
                         "channel": match.get("channel"),
@@ -471,45 +571,46 @@ class AgentStore:
                        if isinstance(usage := record.get("subagent_usage"), dict)
                        and usage.get("profile_id") == profile_id)
 
-    def add_question(self, session_id: str, op_id: str, params: JsonObject) -> JsonObject:
-        from backend.core.agent.questions import validate
-
-        items = validate(params)
+    def add_question(self, session_id: str, op_id: str, params: JsonObject, context: JsonObject | None = None) -> JsonObject:
+        items = questions.validate(params)
         with self._lock:
-            question = {"id": op_id, "session_id": session_id, "questions": items, "status": "pending", "answers": {}}
+            question = questions.prepare(session_id, op_id, items, context, reversed(self._questions.values()))
             self._questions[op_id] = question
             atomic_write_json(self._questions_path, self._questions)
             return dict(question)
 
     def questions_for(self, session_id: str) -> list[JsonObject]:
         with self._lock:
-            return [dict(item) for item in self._questions.values() if item.get("session_id") == session_id and item.get("status") == "pending"]
+            return [{**item, "questions": questions.pending(item)} for item in self._questions.values()
+                    if item.get("session_id") == session_id and item.get("status") == "pending"]
 
     def answer_question(self, session_id: str, question_id: str, answers: JsonObject) -> JsonObject:
         with self._lock:
             item = self._questions.get(question_id)
             if item is None or item.get("session_id") != session_id or item.get("status") != "pending":
                 raise ValueError("La pregunta ya no está activa en esta conversación")
-            keys = {question["id"] for question in item["questions"]}
-            if not isinstance(answers, dict) or set(answers) != keys or any(not isinstance(value, str) or not value.strip() or len(value) > 12000 for value in answers.values()):
-                raise ValueError("Responde todos los datos solicitados")
-            item.update({"answers": answers, "status": "answered"})
+            questions.answer(item, answers)
             atomic_write_json(self._questions_path, self._questions)
             return dict(item)
 
     def add_panel(self, session_id: str, op_id: str, call_id: str, panel: JsonObject) -> JsonObject:
-        from backend.core.agent.panels import validate
+        from backend.core.agent.panels import revise, validate
 
         item = {"id": op_id, "session_id": session_id, "call_id": call_id, **validate(panel),
                 "status": "open", "response": None, "created_at": _now_ms()}
         with self._lock:
-            self._panels[op_id] = item
-            atomic_write_json(self._panels_path, self._panels)
-            return dict(item)
+            item = revise(self._panels, item)
+            return self._save_panel(item["id"], item)
 
     def panels_for(self, session_id: str) -> list[JsonObject]:
         with self._lock:
-            return [dict(item) for item in self._panels.values() if item.get("session_id") == session_id]
+            return [self._public_panel(item) for item in self._panels.values() if item.get("session_id") == session_id]
+
+    @staticmethod
+    def _public_panel(item: JsonObject) -> JsonObject:
+        view = dict(item)
+        view.pop("history", None)
+        return view
 
     def respond_panel(self, session_id: str, panel_id: str, response: object, *, deliver: bool = False) -> tuple[JsonObject, str]:
         from backend.core.agent.panels import is_dismissal, response_message
@@ -565,9 +666,10 @@ class AgentStore:
             states.update({str(item["session_id"]): "waiting_input" for item in self._questions.values() if item["status"] == "pending"})
             return states
 
-    def create_approval(self, session_id: str, call: JsonObject) -> JsonObject:
+    @staticmethod
+    def _pending_approval(session_id: str, call: JsonObject) -> JsonObject:
         params = call.get("params") or {}
-        approval = {
+        return {
             "id": uuid.uuid4().hex[:12],
             "session_id": session_id,
             "call_id": call["id"],
@@ -580,9 +682,20 @@ class AgentStore:
             "channel": call.get("channel") or None,
             "context": call.get("context") or {},
             "resources": call.get("resources") or [],
+            **({"batch": call["batch"]} if call.get("batch") else {}),
+            **({"rule_label": call["rule_label"]} if call.get("rule_label") else {}),
             **({"manual_only": True} if call.get("manual_only") else {}),
         }
+
+    def create_approval(self, session_id: str, call: JsonObject) -> JsonObject:
+        approval = self._pending_approval(session_id, call)
         with self._lock:
+            _describe_change(call["name"], approval)
+            for item in approval.get("batch", []):
+                _describe_change(call["name"], item)
+            scope = temporary_scope(approval)
+            if scope and call.get("temporary_eligible") is not False:
+                approval["temporary_scope"] = scope
             self._commit_approval(approval)
         return approval
 
@@ -616,17 +729,50 @@ class AgentStore:
             approval = self._approvals.get(approval_id)
             return dict(approval) if isinstance(approval, dict) else None
 
-    def decide_approval(self, approval_id: str, approved: bool, source: str = "manual") -> JsonObject | None:
+    def _approval_decision(self, approval: JsonObject, approved: bool, source: str, reason: str,
+                           temporary: bool, selected: list[str] | None, revision: JsonObject | None) -> JsonObject | None:
+        if approved and source != "manual" and _requires_manual_approval(approval):
+            return None
+        session = approval["session_id"]
+        scope = temporary_scope(approval)
+        if temporary and (not approved or source != "manual" or not scope or scope != approval.get("temporary_scope")):
+            return None
+        if source == "temporary" and (not scope or approval.get("temporary_scope") != scope):
+            return None
+        if source == "temporary" and not self._has_temporary_grant(session, approval):
+            return None
+        if revision:
+            if not approved or source != "manual" or approval["method"] not in {"mail_send", "slack_post"}:
+                return None
+            approval = {**approval, "params": revision["params"], "context": revision["context"],
+                        "original_params": approval["params"], "fingerprint": fingerprint(approval["method"], revision)}
+        decision = {**approval, "status": "approved" if approved else "denied",
+                    "source": source, "decided_at": _now_ms()}
+        if selected is not None:
+            if not approval.get("batch") or source != "manual" or approved != (approval["call_id"] in selected):
+                return None
+            ids = {approval["call_id"], *(item["call_id"] for item in approval["batch"])}
+            if not selected or len(selected) != len(set(selected)) or not ids.issuperset(selected):
+                return None
+            decision["selected"] = selected
+        if not approved and reason:
+            decision["reason"] = reason
+        return decision
+
+    def decide_approval(self, approval_id: str, approved: bool, source: str = "manual", *,
+                        reason: str = "", temporary: bool = False, selected: list[str] | None = None,
+                        revision: JsonObject | None = None) -> JsonObject | None:
         self._expire_stale_approvals()
         with self._lock:
             approval = self._approvals.get(approval_id)
             if approval is None or approval.get("status") != "pending":
                 return None
-            if approved and source != "manual" and _requires_manual_approval(approval):
+            decision = self._approval_decision(approval, approved, source, reason, temporary, selected, revision)
+            if decision is None:
                 return None
-            decision = {**approval, "status": "approved" if approved else "denied",
-                        "source": source, "decided_at": _now_ms()}
             self._commit_approval(decision)
+            if temporary:
+                self.add_grants(approval["session_id"], [decision], temporary=True)
             return dict(decision)
 
     def note_approval_risk(self, approval_id: str, risk: str, reason: str) -> None:
@@ -649,26 +795,35 @@ class AgentStore:
             latest = None
             for approval in self._approvals.values():
                 if approval.get("session_id") == session_id and approval.get("call_id") == call_id:
-                    if approval.get("method") != "mail_send":
-                        return dict(approval)
                     latest = approval
             return dict(latest) if latest is not None else None
+
+    def _renew_mail_approval(self, session_id: str, call_id: str, call: JsonObject, replaces: str) -> JsonObject:
+        previous = self._approvals.get(replaces)
+        if (previous and previous.get("session_id") == session_id and previous.get("call_id") == call_id
+                and previous.get("method") == "mail_send" and previous.get("status") == "approved"
+                and not previous.get("consumed_by") and previous.get("params") == call["params"]
+                and previous.get("fingerprint") != call["fingerprint"]
+                and self.get_dispatch(session_id, call_id) is None):
+            previous["status"] = "expired"
+            previous["decided_at"] = _now_ms()
+            return self.create_approval(session_id, call)
+        raise ValueError("La aprobación anterior ya no se puede renovar")
 
     def ensure_approval(self, session_id: str, call: JsonObject, replaces: str | None = None) -> JsonObject:
         with self._lock:
             call_id = str(call["id"])
             if replaces is not None and call["name"] == "mail_send":
-                previous = self._approvals.get(replaces)
-                if (previous and previous.get("session_id") == session_id and previous.get("call_id") == call_id
-                        and previous.get("method") == "mail_send" and previous.get("status") == "approved"
-                        and not previous.get("consumed_by") and previous.get("params") == call["params"]
-                        and previous.get("fingerprint") != call["fingerprint"]
-                        and self.get_dispatch(session_id, call_id) is None):
-                    previous["status"] = "expired"
-                    previous["decided_at"] = _now_ms()
-                    return self.create_approval(session_id, call)
-                raise ValueError("La aprobación anterior ya no se puede renovar")
-            return self.approval_for_call(session_id, call_id) or self.create_approval(session_id, call)
+                return self._renew_mail_approval(session_id, call_id, call, replaces)
+            current = self.approval_for_call(session_id, call_id)
+            if (current and current["method"] == call["name"] and call["name"] in {"fs_write", "fs_edit"}
+                    and current["status"] == "approved" and not current.get("consumed_by")
+                    and current["fingerprint"] != call.get("fingerprint", current["fingerprint"])
+                    and self.get_dispatch(session_id, call_id) is None):
+                self._commit_approval({**current, "status": "expired", "decided_at": _now_ms()})
+                call = {**call, "manual_only": True, "batch": [], "rule_label": "El archivo o los parámetros cambiaron"}
+                current = None
+            return current or self.create_approval(session_id, call)
 
     def expire_approval(self, approval_id: str) -> None:
         with self._lock:
@@ -770,6 +925,10 @@ class AgentStore:
             record = self._dispatches.get(dispatch_key(session_id, call_id))
             return dict(record) if isinstance(record, dict) else None
 
+    def _has_temporary_grant(self, session_id: str, approval: JsonObject) -> bool:
+        scope = temporary_scope(approval)
+        return any(g["scope"] == scope and g["method"] == approval["method"] for g in self.temporary_grants(session_id))
+
     def dispatch_claim(
         self, session_id: str, call_id: str, method: str, params: JsonObject, approval_id: str | None,
         *, channel: str | None = None, approval_source: str | None = None,
@@ -787,13 +946,14 @@ class AgentStore:
                 self._expire_stale_approvals()
                 approval = self._approvals.get(approval_id)
                 error = None
-                if (approval is None or approval.get("status") != "approved"
-                        or approval.get("session_id") != session_id or approval.get("call_id") != call_id
-                        or approval.get("method") != method):
+                if approval is None or not _approved_call(approval, session_id, call_id, method):
                     error = "La herramienta requiere una aprobación aprobada para esta llamada"
                 elif (approval.get("fingerprint")
                       or fingerprint(str(approval.get("method")), approval.get("params") or {})) != intent:
-                    error = "Los parámetros no coinciden con los aprobados; vuelve a pedir aprobación"
+                    return "rejected", {"error": "Los parámetros no coinciden con los aprobados; vuelve a pedir aprobación",
+                                        "changed": True}
+                elif approval.get("source") == "temporary" and not self._has_temporary_grant(session_id, approval):
+                    error = "El permiso temporal expiró o se revocó. Vuelve a pedir aprobación"
                 elif method in {"mail_send", "slack_post"} and approval.get("source") != "manual":
                     error = {
                         "mail_send": "El envío de correo requiere aprobación individual",
@@ -826,6 +986,20 @@ class AgentStore:
                 self._write_approvals()
             return "new", dict(record)
 
+    def result_output(self, session_id: str, op_id: str) -> str:
+        with self._lock:
+            record = next((item for item in self._dispatches.values()
+                           if item.get("session_id") == session_id and item.get("op_id") == op_id), None)
+            if not record or not record.get("summary"):
+                raise ValueError("La salida no existe en esta conversación")
+            result = record["result"]
+            if record.get("result_ref"):
+                receipt = self._dispatches_path.parent / "receipts" / f"{op_id}.json"
+                result = json.loads(receipt.read_text(encoding="utf-8"))["result"]
+            if not isinstance(result, str) or len(result) <= _MAX_TOOL_RESULT_CHARS:
+                raise ValueError("El resultado no tiene una salida extensa")
+            return result
+
     def dispatch_finish(self, session_id: str, call_id: str, op_id: str, status: str, result: str) -> None:
         with self._lock:
             record = self._dispatches.get(dispatch_key(session_id, call_id))
@@ -836,10 +1010,10 @@ class AgentStore:
                 receipt = self._dispatches_path.parent / "receipts" / f"{op_id}.json"
                 atomic_write_json(receipt, {"result": result})
                 record["result_ref"] = str(receipt)
-                record["result"] = summarize_result(result)
+                record["result"] = summarize_result(result, op_id)
             else:
                 record["result"] = result
-            record["summary"] = result if record.get("method") == "mail_draft" and len(result) <= 50_000 else summarize_result(result)
+            record["summary"] = result if record.get("method") == "mail_draft" and len(result) <= 50_000 else summarize_result(result, op_id)
             record["finished_at"] = _now_ms()
             approval_id = record.get("approval_id")
             approval = self._approvals.get(approval_id) if isinstance(approval_id, str) else None
@@ -941,7 +1115,7 @@ class AgentRunner:
         if status == "approved":
             return None
         if status == "denied":
-            return json.dumps({"error": "El usuario rechazó esta acción del subagente"}, ensure_ascii=False)
+            return self._tool_failure(PermissionError("El usuario rechazó esta acción del subagente"))
         return json.dumps({"error": "La aprobación del subagente expiró; vuelve a intentarlo"}, ensure_ascii=False)
 
     def _run_subagent(self, call: JsonObject, token: _CancelEvent | None = None) -> str:
@@ -1068,30 +1242,56 @@ class AgentRunner:
         return json.dumps(scrub_secrets(receipt), ensure_ascii=False)
 
     @staticmethod
-    def _tool_failure(err: Exception) -> str:
-        failure: JsonObject = {"error": str(err)[:500]}
-        if isinstance(err, agent_tools.computer_desktop.DesktopUncertain):
-            failure["uncertain"] = True
-            if err.active_window_id:
-                failure["active_window_id"] = err.active_window_id
-            return json.dumps(scrub_secrets(failure), ensure_ascii=False)
-        return json.dumps(failure, ensure_ascii=False)
+    def _tool_failure(err: Exception, *, writes: bool = False) -> str:
+        desktop = agent_tools.computer_desktop.DesktopUncertain
+        failure = tool_failure.describe(err, writes=writes, uncertain=isinstance(err, desktop))
+        if isinstance(err, desktop) and err.active_window_id:
+            failure["active_window_id"] = err.active_window_id
+        return json.dumps(scrub_secrets(failure), ensure_ascii=False)
 
     def _execute(self, call: JsonObject, token: _CancelEvent | None = None) -> str:
+        if replay_safe(str(call.get("name") or "")):
+            return tool_failure.read_once_more(lambda: self._execute_once(call, token), token)
+        return self._execute_once(call, token)
+
+    def _execute_mcp(self, server: str, name: str, call: JsonObject, token: _CancelEvent | None) -> str:
+        params = call.get("params")
+        try:
+            options = {"approved_context": call["approved_context"]} if "approved_context" in call else {}
+            if token:
+                options["cancelled"] = lambda: token.cancelled
+            result = mcp_servers.call_tool(server, name, params if isinstance(params, dict) else {}, advertised=True,
+                                           **options)
+            return json.dumps(scrub_secrets(result), ensure_ascii=False, default=str)
+        except (mcp_servers.mcp_client.McpCancelled, mcp_servers.mcp_client.McpUncertain):
+            raise RunCancelled() from None
+        except Exception as err:
+            return self._tool_failure(err, writes=True)
+
+    def _store_panel(self, session_id: str, call: JsonObject, result: JsonObject) -> None:
+        panel = self._store.add_panel(session_id, str(call.get("op_id") or uuid.uuid4().hex),
+                                      str(call.get("id") or ""), result["panel"])
+        result["panel"] = {"id": panel["id"], "type": panel["type"]}
+        if panel["type"] == "table" or panel["revision"] > 1:
+            result["panel"]["revision"] = panel["revision"]
+
+    def _execute_once(self, call: JsonObject, token: _CancelEvent | None = None) -> str:
         if token is not None and token.cancelled:
             raise RunCancelled()
         name = str(call.get("name") or "")
         if name == subagent.TOOL_NAME:
             return self._run_subagent(call, token)
         if name == "ask_user":
-            question = self._store.add_question(str(call["session_id"]), str(call["op_id"]), call["params"])
+            question = self._store.add_question(str(call["session_id"]), str(call["op_id"]), call["params"],
+                                                call.get("approved_context"))
             while True:
                 with self._store._lock:
                     current = dict(self._store._questions.get(question["id"]) or {"status": "cancelled"})
                 if current["status"] == "cancelled":
                     raise RunCancelled()
                 if current["status"] == "answered":
-                    return json.dumps({"answers": current["answers"]}, ensure_ascii=False)
+                    return json.dumps({key: current[key] for key in ("answers", "omitted", "assumptions", "resolved")
+                                       if key == "answers" or current.get(key)}, ensure_ascii=False)
                 if token and token.wait(0.1):
                     with self._store._lock:
                         if question["id"] in self._store._questions:
@@ -1113,18 +1313,7 @@ class AgentRunner:
                 raise
         mcp_ref = mcp_servers.parse_agent_tool(name)
         if mcp_ref is not None:
-            params = call.get("params")
-            try:
-                options = {"approved_context": call["approved_context"]} if "approved_context" in call else {}
-                if token:
-                    options["cancelled"] = lambda: token.cancelled
-                result = mcp_servers.call_tool(mcp_ref[0], name, params if isinstance(params, dict) else {}, advertised=True,
-                                               **options)
-                return json.dumps(scrub_secrets(result), ensure_ascii=False, default=str)
-            except (mcp_servers.mcp_client.McpCancelled, mcp_servers.mcp_client.McpUncertain):
-                raise RunCancelled() from None
-            except Exception as err:
-                return json.dumps({"error": str(err)[:500]}, ensure_ascii=False)
+            return self._execute_mcp(mcp_ref[0], name, call, token)
         session_id = call.get("session_id")
         if name in agent_tools.SPECS:
             try:
@@ -1134,21 +1323,21 @@ class AgentRunner:
                 tool_args: JsonObject = dict(raw_params) if isinstance(raw_params, dict) else {}
                 result = agent_tools.run(name, tool_args, self._store, str(session_id), token,
                                          profile_id=call.get("profile_id"), memory_scope=call.get("memory_scope"),
+                                         skill_ids=call.get("skill_ids"),
                                          profile_skills=call.get("profile_skills"),
-                                         memory_message_id=call.get("approved_context", {}).get("memory_message_id"))
+                                         memory_message_id=call.get("approved_context", {}).get("memory_message_id"),
+                                         reflection_context=call.get("approved_context", {}).get("reflection"))
                 if isinstance(result.get("panel"), dict):
-                    panel = self._store.add_panel(str(session_id), str(call.get("op_id") or uuid.uuid4().hex),
-                                                  str(call.get("id") or ""), result["panel"])
-                    result["panel"] = {"id": panel["id"], "type": panel["type"]}
+                    self._store_panel(str(session_id), call, result)
                 return json.dumps(scrub_secrets(result), ensure_ascii=False, default=str).encode(
                     "utf-8", errors="backslashreplace").decode("utf-8")
             except RunCancelled:
                 raise
             except Exception as err:
-                return self._tool_failure(err)
+                return self._tool_failure(err, writes=name in agent_tools.EFFECT_TOOLS)
         fn = self._handler_getter(name)
         if fn is None:
-            return json.dumps({"error": f"Método desconocido: {name}"})
+            return self._tool_failure(ValueError(f"Método desconocido: {name}"))
         params = call.get("params")
         try:
             args = dict(params) if isinstance(params, dict) else {}
@@ -1188,7 +1377,8 @@ class AgentRunner:
                     raise
                 except FutureTimeoutError:
                     future.cancel()
-                    raise ValueError("La herramienta excedió su tiempo; puede seguir ejecutándose, comprueba el resultado antes de repetirla") from None
+                    error = ValueError("La herramienta excedió su tiempo; puede seguir ejecutándose, comprueba el resultado antes de repetirla")
+                    return json.dumps(tool_failure.describe(error, writes=not replay_safe(name), uncertain=True), ensure_ascii=False)
             if session_id and isinstance(result, dict):
                 from backend.core.agent.artifacts import backend_pdf
 
@@ -1197,7 +1387,7 @@ class AgentRunner:
         except RunCancelled:
             raise
         except Exception as err:
-            return json.dumps({"error": str(err)[:500]}, ensure_ascii=False)
+            return self._tool_failure(err, writes=not replay_safe(name))
 
 _store_lock = threading.RLock()
 _store_singleton: AgentStore | None = None

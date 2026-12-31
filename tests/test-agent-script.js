@@ -260,6 +260,20 @@ async function main() {
     assert(timeout.timed_out === true && timeout.error && Date.now() - started < 5000,
       'el worker se termina cuando el script agota su tiempo');
 
+    const python = {
+      dir, language: 'python', tools: [{ name: 'fs_read' }],
+      callTool: async (name, args) => ({ name, value: args.path.toUpperCase() }),
+    };
+    const batch = await script.runScript({
+      ...python,
+      code: "rows = []\nfor path in ['a', 'b']:\n    rows.append(await call_tool('fs_read', {'path': path}))\nprint(len(rows))\nrows",
+    });
+    assert(batch.calls === 2 && batch.output.trim() === '2' && batch.result[1].value === 'B',
+      batch.error || 'Python procesa varios archivos con el puente de herramientas');
+    for (const code of ["await call_tool('fs_write', {})", "open('archivo.txt', 'w')"]) {
+      const denied = await script.runScript({ ...python, code });
+      assert(denied.error, 'Python no puede escribir ni salir del catálogo autorizado');
+    }
     const specs = native.nativeToolSpecs();
     const spec = specs.find((item) => item.name === 'script_run');
     assert(spec && spec.kind === 'native' && spec.gated === false && spec.module === 'agent',

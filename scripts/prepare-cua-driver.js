@@ -22,60 +22,29 @@ function sha256(file) {
   return hash.digest('hex');
 }
 
-function verify() {
-  const manifest = loadManifest();
-  let ok = true;
-  const license = path.join(DRIVER_DIR, manifest.build.licenseFile);
-  if (!fs.existsSync(license) || sha256(license) !== manifest.build.licenseSha256) {
-    console.error(`LICENCIA AUSENTE O DISTINTA ${manifest.build.licenseFile}`);
-    ok = false;
+function verifyFile(file, expectedHash, expectedSize) {
+  const name = path.basename(file);
+  if (!fs.existsSync(file)) throw new Error(`FALTA ${name}`);
+  if (sha256(file) !== expectedHash) throw new Error(`HASH DISTINTO ${name}`);
+  if (expectedSize !== undefined && fs.statSync(file).size !== expectedSize) {
+    throw new Error(`TAMAÑO DISTINTO ${name}`);
   }
-  for (const bin of manifest.binaries) {
-    const file = path.join(DRIVER_DIR, bin.path);
-    if (!fs.existsSync(file)) {
-      console.error(`FALTA ${bin.path}`);
-      ok = false;
-      continue;
-    }
-    const digest = sha256(file);
-    const size = fs.statSync(file).size;
-    if (digest !== bin.sha256) {
-      console.error(`HASH DISTINTO ${bin.path}: ${digest} != ${bin.sha256}`);
-      ok = false;
-    } else if (size !== bin.byteSize) {
-      console.error(`TAMAÑO DISTINTO ${bin.path}: ${size} != ${bin.byteSize}`);
-      ok = false;
-    } else {
-      console.log(`OK ${bin.path} (${(size / 1048576).toFixed(1)} MB)`);
-    }
+}
+
+function verify(directory = DRIVER_DIR) {
+  const { build, binaries } = loadManifest();
+  if (directory !== DRIVER_DIR) verifyFile(path.join(directory, 'manifest.json'), sha256(MANIFEST));
+  verifyFile(path.join(directory, build.licenseFile), build.licenseSha256);
+  for (const bin of binaries) {
+    verifyFile(path.join(directory, bin.path), bin.sha256, bin.byteSize);
   }
-  if (!ok) {
-    console.error('\ncua-driver/ no coincide con el manifest. Descarga el zip oficial y reinstala con:');
-    console.error(`  ${manifest.build.assetUrl}`);
-    console.error('  node scripts/prepare-cua-driver.js install <zip>');
-    process.exit(1);
-  }
-  console.log('\ncua-driver verificado contra cua-driver/manifest.json.');
-  return manifest;
+  console.log('cua-driver verificado contra cua-driver/manifest.json.');
 }
 
 function install(zipPath) {
-  if (!zipPath) {
-    console.error('Uso: node scripts/prepare-cua-driver.js install <zip>');
-    process.exit(2);
-  }
   const manifest = loadManifest();
-  if (!fs.existsSync(zipPath)) {
-    console.error(`No existe ${zipPath}`);
-    process.exit(1);
-  }
-  const zipDigest = sha256(zipPath);
-  if (zipDigest !== manifest.build.assetSha256) {
-    console.error(`HASH DISTINTO ${path.basename(zipPath)}: ${zipDigest} != ${manifest.build.assetSha256}`);
-    process.exit(1);
-  }
+  verifyFile(zipPath, manifest.build.assetSha256, manifest.build.assetByteSize);
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-cua-'));
-  const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
   try {
     execFileSync(
       'powershell.exe',
@@ -83,17 +52,14 @@ function install(zipPath) {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        `Expand-Archive -LiteralPath ${quote(zipPath)} -DestinationPath ${quote(staging)} -Force`,
+        "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
+          '[System.IO.Compression.ZipFile]::ExtractToDirectory($env:CUA_ARCHIVE, $env:CUA_STAGE)',
       ],
-      { stdio: 'inherit' },
+      { stdio: 'inherit', env: { ...process.env, CUA_ARCHIVE: path.resolve(zipPath), CUA_STAGE: staging } },
     );
     for (const bin of manifest.binaries) {
       const src = path.join(staging, bin.path);
-      const digest = fs.existsSync(src) ? sha256(src) : 'ausente';
-      if (digest !== bin.sha256) {
-        console.error(`HASH DISTINTO ${bin.path}: ${digest} != ${bin.sha256}`);
-        process.exit(1);
-      }
+      verifyFile(src, bin.sha256, bin.byteSize);
       fs.copyFileSync(src, path.join(DRIVER_DIR, bin.path));
       console.log(`Instalado ${bin.path} verificado por SHA-256.`);
     }
@@ -103,12 +69,42 @@ function install(zipPath) {
   verify();
 }
 
-const mode = process.argv[2] || 'verify';
-if (mode === 'verify') {
-  verify();
-} else if (mode === 'install') {
-  install(process.argv[3]);
-} else {
-  console.error(`Modo desconocido: ${mode}`);
-  process.exit(2);
+async function prepare(download = fetch) {
+  const { build, binaries } = loadManifest();
+  if (binaries.every((bin) => fs.existsSync(path.join(DRIVER_DIR, bin.path)))) {
+    verify();
+    return;
+  }
+  const response = await download(build.assetUrl, { signal: AbortSignal.timeout(120_000) });
+  if (!response.ok) throw new Error(`No se pudo descargar cua-driver (HTTP ${response.status})`);
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-cua-download-'));
+  try {
+    const zip = path.join(temp, build.asset);
+    fs.writeFileSync(zip, new Uint8Array(await response.arrayBuffer()));
+    install(zip);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+module.exports = {
+  prepare,
+  default: async ({ appOutDir, electronPlatformName }) => {
+    if (electronPlatformName === 'win32') verify(path.join(appOutDir, 'resources', 'cua-driver'));
+  },
+};
+
+if (require.main === module) {
+  const mode = process.argv[2] || 'verify';
+  try {
+    if (mode === 'verify') verify();
+    else if (mode === 'install' && process.argv[3]) install(process.argv[3]);
+    else {
+      console.error('Uso: node scripts/prepare-cua-driver.js verify | install <zip>');
+      process.exitCode = 2;
+    }
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

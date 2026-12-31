@@ -209,14 +209,32 @@ async function assign(parent, params) {
   return { accepted: true };
 }
 
+function pendingReview(completion, outcome) {
+  if (outcome.requiresAction && completion.kind === 'done')
+    return { ...completion, kind: 'blocked', outcome: 'failed', requiresAction: true };
+  return completion;
+}
+
+function canReview(completion) {
+  return completion?.outcome === 'succeeded' || completion?.requiresAction === true;
+}
+
+function confirmReview(current) {
+  if (!current.handoff.review || !canReview(current.completion)) throw validation('El resultado ya no está disponible.');
+  if (current.completion.requiresAction) {
+    delete current.completion.requiresAction;
+    current.completion.kind = 'done';
+    current.completion.outcome = 'succeeded';
+  }
+  current.handoff.reviewed = true;
+}
+
 async function respond(child, params) {
   const job = child.delegation;
   if (job.status === 'cancelled') throw validation('El encargo fue cancelado.');
   if (await stale(child)) throw validation('Comprueba las fuentes y el expediente antes de continuar.');
-  if (params.confirm === true && job.completion?.outcome === 'succeeded' && job.handoff.review) {
-    await edit(child, (current) => {
-      current.handoff.reviewed = true;
-    });
+  if (params.confirm === true && canReview(job.completion) && job.handoff.review) {
+    await edit(child, confirmReview);
   } else if (
     job.awaiting_user &&
     params.round === (Number(job.round) || 0) &&
@@ -409,12 +427,12 @@ async function cards(sessionId) {
           : {
               ...(job.awaiting_user && job.awaiting_question ? { question: clean(job.awaiting_question, 500) } : {}),
               ...(completion?.output ? { result: clean(completion.output, 4000) } : {}),
-              ...(completion?.outcome === 'failed' && !job.awaiting_user
+              ...(completion?.outcome === 'failed' && !completion.requiresAction && !job.awaiting_user
                 ? { problem: clean(completion.reason || completion.error || 'El Bot no acreditó un resultado.', 400) }
                 : {}),
               ...(handoff.evidence ? { evidence: clean(handoff.evidence, 500) } : {}),
               ...(progress ? { progress: clean(progress, 500) } : {}),
-              ...(completion?.outcome === 'succeeded' && handoff.review
+              ...(canReview(completion) && handoff.review
                 ? { review: handoff.reviewed ? 'reviewed' : 'pending' }
                 : {}),
             }),
@@ -466,6 +484,7 @@ module.exports = {
   contextFor,
   deliver,
   passiveMention,
+  pendingReview,
   PASSIVE_MENTION,
   planConflict,
   readPdf,

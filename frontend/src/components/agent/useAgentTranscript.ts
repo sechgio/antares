@@ -15,7 +15,8 @@ import {
   type AgentUsage,
 } from '../../api/agentApi';
 import { onNotify } from '../../api/core';
-import { revealTurn } from './revealTurn';
+import { transcriptReplies } from './transcriptReplies';
+import { firstVisibleMessage, revealTurn } from './revealTurn';
 import type { AgentHandoff } from '../../api/agentHandoff';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
@@ -27,11 +28,13 @@ import { transcriptHasPendingHandoff, useTranscriptPolling } from './useTranscri
 import { useOptimisticMessages } from './useOptimisticMessages';
 import { useAgentProgress } from './useAgentProgress';
 import { useFollowBottom } from './useFollowBottom';
+import { useHistoryNavigation } from './useHistoryNavigation';
 import {
   beginTranscriptRead,
   cachedTranscript,
   fetchTranscript,
   loadTranscriptRooms,
+  shouldLoadMessages,
   storeTranscript,
   transcriptDetails,
   type TranscriptSnapshot,
@@ -49,29 +52,6 @@ function rememberSession(sessionId: string, remember: boolean | undefined) {
   if (sessionId && remember !== false) localStorage.setItem(SESSION_KEY, sessionId);
 }
 
-function shouldLoadMessages(optimisticCount: number, changing: boolean, missing: boolean, stale: boolean) {
-  return !optimisticCount && (changing || (missing && !stale));
-}
-
-function firstVisibleMessage(list: HTMLElement | null) {
-  if (!list) return null;
-  const top = list.getBoundingClientRect().top;
-  return Array.from(list.querySelectorAll<HTMLElement>('[data-entry-ids]')).find(
-    (row) => row.getBoundingClientRect().bottom > top,
-  );
-}
-
-function pendingPanelReplies(panels: AgentPanel[], placed: ReturnType<typeof placePanels>, viewingHistory: boolean) {
-  const pending = panels.filter((panel) => panel.delivery_pending);
-  const unplaced = viewingHistory ? [] : pending.filter((panel) =>
-    !Array.from(placed.values()).some((items) => items.includes(panel)));
-  return { pendingPanel: pending[0], unplacedPanelReplies: unplaced };
-}
-
-function requiresUserInput(questions: AgentQuestion[], openPanel: AgentPanel | undefined, pendingPanel: AgentPanel | undefined) {
-  return questions.length > 0 || openPanel !== undefined || pendingPanel !== undefined;
-}
-
 export function useAgentTranscript({
   sessionId,
   addToast,
@@ -86,8 +66,7 @@ export function useAgentTranscript({
     useOptimisticMessages(sessionId, storedMessages);
   const [earlier, setEarlier] = useState<AgentMessagePage | null>(null);
   const [before, setBefore] = useState<number | null>(null);
-  const [historyBusy, setHistoryBusy] = useState(false);
-  const [historyTarget, setHistoryTarget] = useState<number | null>(null);
+  const { historyBusy, historyTarget, setHistoryTarget, resetHistory, beginHistory, isLoading } = useHistoryNavigation();
   const [historySearchOpen, setHistorySearchOpen] = useState(false);
   const [credentialsOpen, setCredentialsOpen] = useState(false);
   const [artifactShelfOpen, setArtifactShelfOpen] = useState(false);
@@ -95,7 +74,6 @@ export function useAgentTranscript({
     { session: string; id: string; kind: 'task' | 'decision' } |
     { session: string; id: number; kind: 'message' }
   ) | null>(null);
-  const historyRequest = useRef(0);
   const loadedEarlier = useRef(false);
   const prependAnchor = useRef<{ node: HTMLElement; top: number } | null>(null);
   const transcriptRevision = useRef<number | null>(null);
@@ -115,8 +93,10 @@ export function useAgentTranscript({
   const [contextWindow, setContextWindow] = useState<number | null>(null);
   const [compactionThresholds, setCompactionThresholds] = useState<CompactionThresholds | null>(null);
   const [compacting, setCompacting] = useState(false);
+  const [compactingSession, setCompactingSession] = useState('');
   const [pending, setPending] = useState<AgentApproval[]>([]);
   const [running, setRunning] = useState(false);
+  const [stoppingId, setStoppingId] = useState('');
   const [delegations, setDelegations] = useState<AgentDelegation[]>([]);
   const [handoffs, setHandoffs] = useState<AgentHandoff[]>([]);
   const [rooms, setRooms] = useState<AgentRoom[]>([]);
@@ -151,23 +131,8 @@ export function useAgentTranscript({
     [turns, artifacts, panels, before, earlier],
   );
   const turnPanels = useMemo(() => placePanels(turns, panels, !earlier), [turns, panels, earlier]);
-  const [lastTurn] = turns.filter((turn) => turn.role !== 'user' || !turn.message.received).slice(-1);
-  const questionTurn =
-    questions.length &&
-    lastTurn?.role === 'assistant' &&
-    lastTurn.messages.some((message) =>
-      message.tool_calls?.some((call) => call.name === 'ask_user' && ['running', 'queued'].includes(call.status)),
-    )
-      ? lastTurn.key
-      : null;
-  const openPanel =
-    lastTurn?.role === 'assistant'
-      ? turnPanels
-          .get(lastTurn.key)
-          ?.find((panel) => panel.status === 'open' && (panel.type === 'choice' || panel.type === 'form'))
-      : undefined;
-  const { pendingPanel, unplacedPanelReplies } = pendingPanelReplies(panels, turnPanels, Boolean(earlier));
-  const awaitingResponse = requiresUserInput(questions, openPanel, pendingPanel);
+  const { questionTurn, openPanel, unplacedPanelReplies, awaitingResponse } =
+    transcriptReplies(turns, turnPanels, questions, panels, Boolean(earlier));
 
   const compactTranscript = transcriptView === 'normal';
   const { attention, attentionKey, announcement } = useConversationAttention({
@@ -179,7 +144,7 @@ export function useAgentTranscript({
     running,
     messages,
     compactTranscript,
-    openPanel: pendingPanel ?? openPanel,
+    openPanel,
   });
 
   const applyTranscript = useCallback((res: TranscriptSnapshot) => {
@@ -237,6 +202,7 @@ export function useAgentTranscript({
           });
           setPending(res.pending_approvals);
           setRunning(Boolean(replay) || res.running);
+          setStoppingId(res.stopping && res.running ? id : '');
           clearAdmitted(id, res.messages, Boolean(replay) || res.running);
         }
       } catch (err) {
@@ -254,9 +220,42 @@ export function useAgentTranscript({
     [addToast, applyTranscript, clearAdmitted],
   );
 
-  const reloadVisibleMessages = useCallback(() => {
-    if (sessionId) void loadMessages(sessionId, false);
+  const reloadVisibleMessages = useCallback(async () => {
+    if (sessionId) await loadMessages(sessionId, false);
   }, [sessionId, loadMessages]);
+
+  const changeThreshold = async (tokens: number | null) => {
+    if (!sessionId) return;
+    try {
+      const value = await agentApi.agentSessionThresholdSet(sessionId, tokens);
+      if (sessionIdRef.current !== sessionId) return;
+      setCompactionThresholds(value);
+      await reloadVisibleMessages();
+    } catch (error) {
+      if (sessionIdRef.current === sessionId)
+        addToast({ message: errorMessage(error, 'No se pudo guardar el umbral.'), type: 'error' });
+    }
+  };
+
+  const compactContext = async () => {
+    if (!sessionId || compacting || compactingSession === sessionId) return;
+    setCompactingSession(sessionId);
+    try {
+      const { status } = await agentApi.agentCompact(sessionId);
+      if (sessionIdRef.current !== sessionId) return;
+      const messages = {
+        applied: 'Contexto compactado.',
+        queued: 'Compactación en cola.',
+        not_needed: 'El contexto aún no necesita compactación.',
+      };
+      addToast({ message: messages[status], type: status === 'applied' ? 'success' : 'info' });
+      await reloadVisibleMessages();
+    } catch (error) {
+      if (sessionIdRef.current === sessionId) addToast({ message: errorMessage(error, 'No se pudo compactar el contexto.'), type: 'error' });
+    } finally {
+      setCompactingSession((current) => current === sessionId ? '' : current);
+    }
+  };
 
   const {
     items: progress,
@@ -268,15 +267,13 @@ export function useAgentTranscript({
     sessionIdRef.current = sessionId;
     atBottomRef.current = true;
     setShowJump(false);
-    historyRequest.current += 1;
+    resetHistory();
     loadedEarlier.current = false;
     transcriptRevision.current = null;
     lastLiveUpdate.current = 0;
     const cached = cachedTranscript(sessionId) ?? EMPTY_TRANSCRIPT;
     setEarlier(null);
     setBefore(cached.before ?? null);
-    setHistoryBusy(false);
-    setHistoryTarget(null);
     setArtifactShelfOpen(false);
     setCredentialsOpen(false);
     rememberSession(sessionId, remember);
@@ -288,7 +285,7 @@ export function useAgentTranscript({
     setMessagesStale(false);
     if (sessionId) void loadMessages(sessionId, false);
     else setRunning(false);
-  }, [sessionId, loadMessages, applyTranscript]);
+  }, [sessionId, loadMessages, applyTranscript, resetHistory]);
 
   useEffect(() => {
     if (!sessionId) return undefined;
@@ -335,6 +332,7 @@ export function useAgentTranscript({
   };
 
   const jumpToEnd = () => {
+    resetHistory();
     if (earlier) setEarlier(null);
     atBottomRef.current = true;
     setShowJump(false);
@@ -359,19 +357,20 @@ export function useAgentTranscript({
 
   const visitHistory = async (target?: number) => {
     const cursor = target ?? (earlier ? earlier.before : before);
-    if (historyBusy || cursor === null || !sessionId) return true;
-    if (target !== undefined) atBottomRef.current = false;
-    if (target !== undefined && (earlier?.messages ?? messages).some((message) => message.id === target)) {
-      setHistoryTarget(target);
-      return true;
-    }
-    const request = ++historyRequest.current;
-    setHistoryBusy(true);
+    if (cursor === null || !sessionId || (target === undefined && isLoading())) return true;
+    const request = beginHistory();
     try {
+      if (target !== undefined) {
+        atBottomRef.current = false;
+        if ((earlier?.messages ?? messages).some((message) => message.id === target)) {
+          setHistoryTarget(target);
+          return true;
+        }
+      }
       const page = await (target === undefined
         ? agentApi.agentMessagesBefore(sessionId, cursor)
         : agentApi.agentMessagesAround(sessionId, target));
-      if (request !== historyRequest.current || sessionId !== sessionIdRef.current) return true;
+      if (!request.isCurrent()) return true;
       if (target !== undefined) {
         if (!page.messages.some((message) => message.id === target))
           throw new Error('El mensaje ya no está disponible');
@@ -393,18 +392,19 @@ export function useAgentTranscript({
       }
       return true;
     } catch (error) {
-      if (request === historyRequest.current)
-        addToast({ message: errorMessage(error, 'No se pudo cargar el historial'), type: 'error' });
+      if (!request.isCurrent()) return true;
+      addToast({ message: errorMessage(error, 'No se pudo cargar el historial'), type: 'error' });
       return false;
     } finally {
-      if (request === historyRequest.current) setHistoryBusy(false);
+      request.finish();
     }
   };
 
   const jumpToOrigin = async (kind: Parameters<typeof agentApi.agentMessageOrigin>[1], ref: string) => {
+    const request = beginHistory();
     try {
       const { id } = await agentApi.agentMessageOrigin(sessionId, kind, ref);
-      if (sessionId !== sessionIdRef.current) return;
+      if (!request.isCurrent()) return;
       if (id !== null) await visitHistory(id);
       else if (kind === 'artifact') {
         const card = document.getElementById(`agent-artifact-${ref}`);
@@ -412,8 +412,10 @@ export function useAgentTranscript({
         else addToast({ message: 'No se encontró el turno de este entregable', type: 'warning' });
       }
     } catch (error) {
-      if (sessionId === sessionIdRef.current)
+      if (request.isCurrent())
         addToast({ message: errorMessage(error, 'No se pudo abrir el origen'), type: 'error' });
+    } finally {
+      request.finish();
     }
   };
 
@@ -449,10 +451,13 @@ export function useAgentTranscript({
     usage,
     contextWindow,
     compactionThresholds,
-    compacting,
+    compacting: compacting || (!!sessionId && compactingSession === sessionId),
+    compactContext,
+    changeThreshold,
     pending,
     awaitingResponse,
     running,
+    stoppingId,
     setRunning,
     delegations,
     handoffs,

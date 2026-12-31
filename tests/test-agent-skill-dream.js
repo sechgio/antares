@@ -222,6 +222,26 @@ test('una habilidad aprobada se usa en otra sesión, con pista final y ahorro me
     saved: 200,
   });
 });
+test('la ejecución conserva la versión leída y no reparte tokens entre habilidades', () => {
+  const usage = require('../electron/agent-skill-usage');
+  const turn = {};
+  const page = { file_path: 'SKILL.md', id: 'a'.repeat(24), revision_id: 'a'.repeat(64), approval_number: 3 };
+  usage.answer(turn, { usage: { totalTokens: 50 } });
+  usage.read(turn, page.id, page);
+  usage.read(turn, page.id, { ...page, offset: 100 });
+  usage.answer(turn, { usage: { totalTokens: 75 } });
+  const single = { outcome: 'fallo' };
+  usage.annotate(turn, single);
+  assert.equal(single.skillTokens, 125);
+  assert.deepEqual(single.skillUses, [{ id: page.id, number: 3, hash: page.revision_id }]);
+  const other = 'b'.repeat(24);
+  usage.read(turn, other, { ...page, id: other, approval_number: 1 });
+  const mixed = { outcome: 'exito' };
+  usage.annotate(turn, mixed);
+  assert.equal(mixed.skillTokens, undefined);
+  assert.equal(mixed.skillUses.length, 2);
+});
+
 test('una actualización tras dos correcciones pasa por el mismo flujo de revisión', async (t) => {
   const { state, entries, data, tick, writes, calls, notices } = setup(t);
   const evidence = {
@@ -268,6 +288,73 @@ test('una actualización tras dos correcciones pasa por el mismo flujo de revisi
     notices.map((n) => n.skill_suggestions),
     [1, 2],
   );
+});
+
+test('los criterios incumplidos alimentan la revisión sin sumar éxitos ni dudas como correcciones', async (t) => {
+  const { entries, data, tick, writes, calls } = setup(t);
+  const evidence = { key: 'prueba', version: 1, profile: 'p', runs: [], sessions: ['s1'], status: 'approved' };
+  data.skill_history = [evidence];
+  data.skill_links = [{ ...evidence, id: 'abc', approved_at: 1, content: 'Versión anterior' }];
+  data.procedures = [];
+  for (const [i, verdict] of ['no cumple', 'no comprobable', 'cumple', 'no cumple'].entries()) {
+    entries.s1.push({ id: i + 3, kind: 'pi.assistant', model: [{ timestamp: i + 3, role: 'assistant',
+      content: [{ type: 'text', text: 'Informe' }], assessments: [{ skill: 'abc', verdict, checks: [verdict] }] }] });
+  }
+  await tick();
+  assert.equal(writes[0].evidence.corrections.length, 2);
+  assert.match(JSON.stringify(calls), /criterio incumplido.*no cumple/);
+});
+
+test('combina un fallo durante la ejecución con un criterio incumplido sin copiar la salida de la herramienta', async (t) => {
+  const { entries, data, tick, writes, calls } = setup(t);
+  const evidence = { key: 'prueba', version: 1, profile: 'p', runs: ['chat:s1:2'], sessions: ['s1'], status: 'approved' };
+  data.skill_history = [evidence];
+  data.skill_links = [{ ...evidence, id: 'abc', approved_at: 1, baseline: null, content: 'Anterior' }];
+  data.procedures = [];
+  const add = (id, role, extra) => entries.s1.push({
+    id, kind: 'pi.' + role, model: [{ role, timestamp: id, content: [], ...extra }],
+  });
+  const error = { toolName: 'fs_read', isError: true, content: [{ type: 'text', text: 'detalle privado' }] };
+  add(3, 'tool-result', error);
+  add(4, 'assistant', { content: [{ id: 'a', name: 'skills_read', arguments: { skill_id: 'abc' } }] });
+  add(5, 'tool-result', { toolName: 'skills_read', toolCallId: 'a' });
+  add(6, 'tool-result', error);
+  add(7, 'assistant', { outcome: 'fallo', content: [{ type: 'text', text: 'Informe' }],
+    assessments: [{ skill: 'abc', verdict: 'no cumple' }] });
+  add(8, 'tool-result', error);
+  await tick();
+  assert.equal(writes[0].evidence.corrections.length, 2);
+  assert.match(JSON.stringify(calls), /fallo de herramienta.*fs_read.*criterio incumplido/);
+  assert.equal(writes[0].evidence.baseline, undefined);
+  assert.doesNotMatch(JSON.stringify(calls), /detalle privado/);
+});
+
+test('dos correcciones de una habilidad manual proponen revisar únicamente la versión usada', async (t) => {
+  const { state, entries, data, profile, tick, writes } = setup(t);
+  const id = 'b'.repeat(24);
+  const hash = 'd'.repeat(64);
+  data.procedures = [];
+  state.SkillUsageDoc = { sessions: { s1: true }, stats: { [id + ':1:' + hash]: { uses: 1 } } };
+  const bridge = shared.deps.bridge;
+  const review = { hash, editable: true, skill: { name: 'cierre' }, versions: [{ number: 2, approved_at: 1 }] };
+  shared.deps.bridge = async (method, params) => method === 'agent_skill_review'
+    ? { review: params.portable ? { hash, portable_body: 'Lee los importes.' } : review }
+    : bridge(method, params);
+  entries.s1.push(
+    { id: 3, kind: 'pi.assistant', model: [{ timestamp: 3, content: [{ id: 'a', name: 'skills_read', arguments: { skill_id: id } }] }] },
+    { id: 4, kind: 'pi.tool-result', model: [{ timestamp: 4, toolName: 'skills_read', toolCallId: 'a' }] },
+    { id: 5, kind: 'pi.assistant', model: [{ timestamp: 5, outcome: 'exito', skillUses: [{ id, hash, number: 1 }] }] },
+    ...['Nunca omitas la fecha', 'En vez de azul usa verde'].map((content, i) => ({
+      id: 6 + i, kind: 'pi.user', model: [{ timestamp: 6 + i, role: 'user', content }],
+    })),
+  );
+  const collect = () => require('../electron/agent-skill-evidence').collect(state, profile, data, new AbortController().signal);
+  assert.deepEqual(await collect(), []);
+  review.versions[0].number = 1;
+  await tick();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].evidence.corrections.length, 2);
+  assert.deepEqual(writes[0].evidence.runs, ['usage:s1:5']);
 });
 
 test('un borrador rechazado no vuelve a consumir tokens con la misma evidencia', async (t) => {

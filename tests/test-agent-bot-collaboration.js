@@ -145,7 +145,7 @@ async function main() {
     if (method.startsWith('agent_internal_memory_')) return {};
     return require('./helpers/session-cleanup')(method);
   };
-  const faux = fauxProvider({ models: [{ id: 'faux-1' }] });
+  const faux = fauxProvider({ models: [{ id: 'faux-1' }, { id: 'faux-2' }] });
   runtime._internal._providerOverrides.set('faux', faux.provider);
   faux.setResponses(
     Array.from({ length: 10 }, () => (context) => {
@@ -172,6 +172,23 @@ async function main() {
         description: '',
         ...params,
       });
+    const personal = (await runtime.handlers.agent_profiles_list()).profiles.find((item) => item.primary);
+    assert.equal(personal?.name, 'Asistente personal');
+    const remove = (id) => runtime.handlers.agent_profile_delete({ id });
+    await assert.rejects(remove(personal.id), /no se puede borrar/);
+    await assert.rejects(save({ ...personal, primary: false }), /otro Bot/);
+    const instructions = 'x'.repeat(16_000);
+    const model = { provider: 'faux', model: 'faux-2' };
+    const { profile: custom } = await save({ name: 'Especialista', instructions, model });
+    assert.equal(custom.instructions, instructions);
+    await assert.rejects(save({ ...custom, instructions: instructions + 'x' }), /16000/);
+    const create = (override) => runtime.handlers.agent_session_create({ provider: 'workspace', profile_id: custom.id, ...override });
+    const { session: own } = await create();
+    assert.equal(own.model, 'faux-2');
+    const { session: changed } = await runtime.handlers.agent_session_model_set({ id: own.id, provider: 'faux', model: 'faux-1' });
+    assert.equal(changed.model, 'faux-1');
+    assert.equal((await create()).session.model, 'faux-2');
+    assert.equal((await create({ provider: 'faux', model: 'faux-1' })).session.model, 'faux-1');
     const { profile: finance } = await save({
       name: 'Finanzas',
       primary: true,
@@ -192,6 +209,8 @@ async function main() {
     });
     const listed = (await runtime.handlers.agent_profiles_list()).profiles;
     assert.equal(promoted.primary, true);
+    await assert.rejects(remove(personal.id), /no se puede borrar/);
+    await assert.rejects(remove(promoted.id), /no se puede borrar/);
     assert.equal(listed.filter((profile) => profile.primary).length, 1, 'solo un Bot es el principal');
     assert.equal(listed.find((profile) => profile.id === finance.id).primary, undefined);
     await assert.rejects(save({ name: 'Raro', share_chats: 'sí' }), /pueden leer/);

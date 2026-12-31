@@ -116,7 +116,7 @@ async function main() {
     let prefix = latest('agent.cache_prefix');
     assert(prefix && prefix.event === 'agent.cache_prefix' && prefix.break === 'initial'
       && prefix.messages === 1 && prefix.tools === 1 && prefix.system_blocks === 1
-      && prefix.system_json_chars > 0,
+      && prefix.system_json_chars > 0 && prefix.tools_json_chars > 0,
     'la primera petición abre el prefijo con system, tools e historial contados');
     assert(/^[0-9a-f]{16}$/.test(prefix.system_hash) && /^[0-9a-f]{16}$/.test(prefix.tools_hash)
       && /^[0-9a-f]{16}$/.test(prefix.history_hash) && /^[0-9a-f]{16}$/.test(prefix.session),
@@ -144,6 +144,16 @@ async function main() {
     prefix = latest('agent.cache_prefix');
     assert(prefix.break === 'none' && prefix.messages === 2 && prefix.previous_messages === 1,
       'mover cache_control y ampliar el historial conserva el prefijo');
+
+    const { SYSTEM_PROMPT, withCurrentInstructions } = require('../electron/agent-prompts');
+    const base = { role: 'system', sections: { instructions: '<instructions>\n' + SYSTEM_PROMPT + '\n</instructions>' } };
+    const visual = user('Crea un dashboard');
+    for (const history of [[visual], [visual, assistant, user('Gracias')]]) {
+      const [header, ...messages] = withCurrentInstructions([base, ...history]);
+      assert(JSON.stringify(messages[0]).includes('<rendering>'), 'la guía se añade al primer pedido visual');
+      await send(api, queue, 'cache-telemetry-visual', { system: system(header.sections.instructions), tools, messages });
+    }
+    assert(latest('agent.cache_prefix').break === 'none', 'el turno sin visualización conserva el prefijo completo');
 
     const openRouter = 'cache-telemetry-openrouter-claude';
     await send(api, queue, openRouter, { tools, messages: [user('encargo visible', true)] });

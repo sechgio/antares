@@ -6,3 +6,4 @@
 *.tsx text eol=lf
 *.json text eol=lf
 *.css text eol=lf
+cua-driver/LICENSE.txt text eol=lf

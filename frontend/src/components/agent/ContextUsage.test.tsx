@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import contextPolicy from '../../../../shared/agent-context.json';
 import ContextUsage, { formatCost, formatTokens } from './ContextUsage';
 
@@ -82,4 +82,63 @@ it('formatea tokens y coste', () => {
   expect(formatCost(0.0031)).toBe('$0,0031');
   expect(formatCost(1.5)).toBe('$1,50');
   expect(formatCost(0.00001)).toBe('<$0,0001');
+});
+
+it('solicita compactación y desactiva la acción mientras está en curso', () => {
+  const onCompact = vi.fn();
+  const { rerender } = render(<ContextUsage usage={null} onCompact={onCompact} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Compactar contexto' }));
+  expect(onCompact).toHaveBeenCalledOnce();
+  rerender(<ContextUsage usage={null} onCompact={onCompact} compacting />);
+  expect(screen.getByRole('button', { name: 'Compactar contexto' })).toBeDisabled();
+});
+
+it('muestra el origen y permite cambiar y restablecer el umbral de la conversación', () => {
+  const onThreshold = vi.fn();
+  const thresholds = { warn: 4500, compact: 4915, min: 575, max: 5735, source: 'workspace' as const };
+  const { rerender } = render(<ContextUsage usage={null} thresholds={thresholds} onThreshold={onThreshold} />);
+  expect(screen.getByText(/Espacio de trabajo/)).toBeVisible();
+  expect(screen.queryByRole('spinbutton')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Guardar' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Editar umbral/ }));
+  const input = screen.getByRole('spinbutton', { name: /Umbral/ });
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue(4915);
+  fireEvent.change(input, { target: { value: '6000' } });
+  expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(onThreshold).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toBeVisible();
+  fireEvent.change(input, { target: { value: '4000' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+  expect(onThreshold).toHaveBeenCalledWith(4000);
+  rerender(<ContextUsage usage={null} thresholds={{ ...thresholds, compact: 4000, source: 'session' }} onThreshold={onThreshold} />);
+  expect(screen.getByText(/Esta conversación/)).toBeVisible();
+  expect(screen.getByRole('button', { name: /Editar umbral/ })).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: /Editar umbral/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Restablecer' }));
+  expect(onThreshold).toHaveBeenCalledWith(null);
+});
+
+it('permite cancelar una edición y guardar otra con Intro sin duplicar el valor', () => {
+  const change = vi.fn();
+  render(<ContextUsage usage={null} thresholds={{ warn: 65000, compact: 76800, min: 500, max: 90000 }} onThreshold={change} />);
+  const edit = () => screen.getByRole('button', { name: /Editar umbral/ });
+  expect(edit()).toHaveTextContent('76.800 tokens');
+  for (const method of ['Escape', 'Cancelar']) {
+    fireEvent.click(edit());
+    const input = screen.getByRole('spinbutton');
+    expect(input).toHaveValue(76800);
+    expect(screen.queryByText(/76.800 tokens/)).toBeNull();
+    fireEvent.change(input, { target: { value: '65000' } });
+    if (method === 'Escape') fireEvent.keyDown(input, { key: 'Escape' });
+    else fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(edit()).toHaveFocus();
+    expect(change).not.toHaveBeenCalled();
+  }
+  fireEvent.click(edit());
+  const input = screen.getByRole('spinbutton');
+  fireEvent.change(input, { target: { value: '64000' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(change).toHaveBeenCalledExactlyOnceWith(64000);
 });

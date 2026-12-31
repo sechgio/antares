@@ -51,7 +51,7 @@ async function delegationAnswer(child) {
 
 function delegationOutcome(child, entries) {
   const filed = child.delegation?.report;
-  if (!filed) return latestTaskOutcome(entries);
+  if (!filed) return latestTaskOutcome(entries, child.delegation?.handoff?.review);
   return { kind: filed.outcome === 'succeeded' ? 'done' : 'blocked', output: filed.summary, reported: true };
 }
 
@@ -74,7 +74,7 @@ function delegationCompletion(child, outcome) {
     completion.question = String(outcome.question).slice(0, MAX_QUESTION_CHARS);
   if (!child.last_error && outcome.reason) completion.reason = String(outcome.reason).slice(0, MAX_STOP_REASON_CHARS);
   if (child.last_error) completion.error = unmarked(child.last_error).slice(0, MAX_STOP_REASON_CHARS);
-  return completion;
+  return require('./agent-handoff').pendingReview(completion, outcome);
 }
 
 async function delegationSnapshot(child) {
@@ -167,7 +167,10 @@ async function delegationState(state, child) {
     const inbox = await tx.doc(shared.deps.pi.InboxDoc, child.conversationId);
     return !live.run && !inbox.items.length;
   }, ctx());
-  if (!idle) return 'running';
+  if (!idle) {
+    await require('./agent-delegation-idle').notify(child);
+    return 'running';
+  }
   const current = (await sessions())[child.id] || child;
   if (settledReport(current.delegation)) return 'settled';
   return continuationStep(state, current);
@@ -490,10 +493,5 @@ async function collectDelegations(state, childId) {
 }
 
 module.exports = {
-  delegationAnswer,
-  delegationReport,
-  deferredDelivery,
-  deferDelegations,
-  collectDelegations,
-  continuationStep,
+  delegationAnswer, delegationReport, deferredDelivery, deferDelegations, collectDelegations, continuationStep,
 };

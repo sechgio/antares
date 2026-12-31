@@ -22,7 +22,7 @@ async function main() {
       if (params.revision === catalog.revision)
         return { unchanged: true, revision: catalog.revision, credential_redaction: true };
       return {
-        tools: catalog.tools.map((tool) => ({ ...tool })),
+        tools: catalog.tools.map((tool) => ({ ...tool, inputSchema: { type: 'object', properties: {} } })),
         revision: catalog.revision,
         credential_redaction: true,
       };

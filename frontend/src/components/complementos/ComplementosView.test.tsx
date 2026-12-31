@@ -5,6 +5,7 @@ import { connectionsApi, type ConnectionProviderSpec } from '../../api/connectio
 import { mcpApi } from '../../api/mcpApi';
 import bundledCatalog from '../../../../shared/connections-catalog.json';
 import ComplementosView from './ComplementosView';
+import SkillHistory from './SkillHistory';
 
 const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
@@ -113,27 +114,58 @@ it('normaliza las vocales acentuadas al crear una habilidad', async () => {
 });
 
 
-it('muestra el diff de una habilidad pendiente y la aprueba con su hash', async () => {
-  const skill = { id: 'd'.repeat(24), review_id: 'd'.repeat(24), review_status: 'pending' as const, name: 'pdf-review', description: 'Revisa documentos PDF' };
-  vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({
+it('permite reintentar si falla la confirmación protegida sin actualizar el catálogo', async () => {
+  const skill = { id: '1'.repeat(24), review_id: '2'.repeat(24), review_status: 'pending' as const,
+    name: 'resumen', description: 'Resume documentos' };
+  const list = vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({
     skills: [skill], library: 'C:/skills', warnings: [], truncated: false,
   });
-  const review = vi.spyOn(agentApi, 'agentSkillReview').mockResolvedValue({
-    review: {
-      skill, hash: 'e'.repeat(64), pending: true,
-      files: [{ path: 'SKILL.md', status: 'modified', preview: '-Antes\n+Instrucción nueva', truncated: false, added_lines: 1, removed_lines: 1 }],
-    },
-  });
-  const approve = vi.spyOn(agentApi, 'agentSkillApprove').mockResolvedValue({ skill: { ...skill, review_status: 'approved' }, approved: true });
+  const hash = 'a'.repeat(64);
+  vi.spyOn(agentApi, 'agentSkillReview').mockResolvedValue({ review: { skill, hash, pending: true, files: [] } });
+  const approve = vi.spyOn(agentApi, 'agentSkillApprove')
+    .mockRejectedValueOnce(new Error('No se pudo confirmar'))
+    .mockResolvedValueOnce({ skill, approved: false });
   render(<ComplementosView />);
   fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
-  fireEvent.click(await screen.findByRole('button', { name: /Revisar$/ }));
+  const trigger = await screen.findByRole('button', { name: /Revisar$/ });
+  fireEvent.click(trigger);
+  await waitFor(() => expect(addToast).toHaveBeenCalledWith({ type: 'error', message: 'No se pudo confirmar' }));
+  expect(trigger).toBeEnabled();
+  fireEvent.click(trigger);
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(2));
+  expect(approve).toHaveBeenLastCalledWith(skill.review_id, hash);
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(addToast).toHaveBeenCalledTimes(1);
+});
 
-  expect(await screen.findByText('Revisar habilidad')).toBeInTheDocument();
-  expect(screen.getByText('Instrucción nueva')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Aprobar habilidad' }));
-  await waitFor(() => expect(approve).toHaveBeenCalledWith(skill.id, 'e'.repeat(64)));
-  expect(review).toHaveBeenCalledWith(skill.id);
+it('abre una sola revisión protegida y actualiza el catálogo solo al aprobar la versión revisada', async () => {
+  const skill = { id: 'c'.repeat(24), review_id: 'd'.repeat(24), review_status: 'pending' as const, name: 'pdf-review', description: 'Revisa documentos PDF' };
+  const list = vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({
+    skills: [skill], library: 'C:/skills', warnings: [], truncated: false,
+  });
+  const hash = 'e'.repeat(64);
+  const review = vi.spyOn(agentApi, 'agentSkillReview').mockResolvedValue({
+    review: { skill, hash, pending: true, files: [] },
+  });
+  const approve = vi.spyOn(agentApi, 'agentSkillApprove')
+    .mockRejectedValueOnce(new Error('Acción cancelada'))
+    .mockResolvedValue({ skill: { ...skill, review_status: 'approved' }, approved: true });
+  render(<ComplementosView />);
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
+  const trigger = await screen.findByRole('button', { name: /Revisar$/ });
+  trigger.focus();
+  fireEvent.click(trigger);
+  await waitFor(() => expect(approve).toHaveBeenCalledWith(skill.review_id, hash));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(trigger).toHaveFocus();
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(addToast).not.toHaveBeenCalled();
+
+  fireEvent.click(trigger);
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  expect(approve).toHaveBeenCalledTimes(2);
+  expect(review).toHaveBeenCalledWith(skill.review_id);
+  expect(addToast).toHaveBeenCalledWith({ type: 'success', message: 'Habilidad «pdf-review» aprobada' });
 });
 
 it('agrupa las pendientes y filtra por estado de revisión', async () => {
@@ -167,7 +199,10 @@ it('abre el detalle de una habilidad activa con su origen y ubicación', async (
     }],
     library: 'C:/skills', warnings: [], truncated: false,
   });
-  const review = vi.spyOn(agentApi, 'agentSkillReview');
+  const review = vi.spyOn(agentApi, 'agentSkillReview').mockResolvedValue({
+    review: { skill: { id: 'g'.repeat(24), name: 'minutas', description: 'Redacta minutas' },
+      hash: 'f'.repeat(64), pending: false, files: [], body: '## Pasos' },
+  });
   render(<ComplementosView />);
   fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
   fireEvent.click(await screen.findByRole('button', { name: /minutas/ }));
@@ -175,11 +210,12 @@ it('abre el detalle de una habilidad activa con su origen y ubicación', async (
   const dialog = await screen.findByRole('dialog', { name: 'minutas' });
   expect(within(dialog).getByText('C:/skills/minutas/SKILL.md')).toBeInTheDocument();
   expect(within(dialog).getByText('Biblioteca')).toBeInTheDocument();
-  expect(review).not.toHaveBeenCalled();
+  expect(review).toHaveBeenCalledWith('g'.repeat(24));
+  expect(screen.queryByRole('button', { name: 'Aprobar habilidad' })).toBeNull();
 });
 
 it.each(['approve','edit','dismiss'] as const)('revisa el borrador y confirma la decisión %s con su hash',async action=>{
- const row={name:'cierre-mensual',description:'Conciliar el padrón',hash:'b'.repeat(64),key:'a'.repeat(64),content:'## Pasos\nComparar importes',frequency:3,last:1700000000000,sessions:3,verified:2,diff:'-Anterior\n+Nuevo'};
+ const row={source_layer:'procedural' as const,evidence_ids:['proc-1','run-2'],name:'cierre-mensual',description:'Conciliar el padrón',hash:'b'.repeat(64),key:'a'.repeat(64),content:'## Pasos\nComparar importes',frequency:3,last:1700000000000,sessions:3,verified:2,diff:'-Anterior\n+Nuevo'};
  vi.spyOn(agentApi,'agentSkillsList').mockResolvedValue({skills:[],library:'',warnings:[],truncated:false,suggestions:[row]});
  const decide=vi.spyOn(agentApi,'agentSkillDecide').mockResolvedValue({approved:action!=='dismiss'});
  render(<ComplementosView/>);
@@ -187,8 +223,10 @@ it.each(['approve','edit','dismiss'] as const)('revisa el borrador y confirma la
  const section=await screen.findByRole('region',{name:'Sugeridas'});
  expect(section).toHaveTextContent('3 sesiones');
  fireEvent.click(within(section).getByRole('button',{name:/cierre-mensual/}));
- const dialog=screen.getByRole('dialog');
+ const dialog=within(section).getByRole('region',{name:row.name});
  expect(dialog).toHaveTextContent('Comparar importes');
+ fireEvent.click(within(dialog).getByText('Evidencia · Procedimental'));
+ expect(dialog).toHaveTextContent('proc-1 · run-2');
  expect(dialog).toHaveTextContent('Anterior');
  if(action==='edit'){
    fireEvent.click(within(dialog).getByRole('button',{name:'Editar y aprobar'}));
@@ -197,4 +235,87 @@ it.each(['approve','edit','dismiss'] as const)('revisa el borrador y confirma la
  expect(decide).not.toHaveBeenCalled();
  fireEvent.click(within(dialog).getByRole('button',{name:action==='dismiss'?'Descartar':action==='edit'?'Guardar y aprobar':'Aprobar'}));
  await waitFor(()=>expect(decide).toHaveBeenCalledWith({key:row.key,hash:row.hash,action,...(action==='edit'&&{content:'Contenido revisado'})}));
+});
+
+it('espera tres resultados en ambas versiones e identifica mejoras y empates', () => {
+  const restore = vi.fn();
+  const version = (number: number, uses: number, successes: number) => ({
+    number, hash: String(number).repeat(64), approved_at: 1000, origin: 'user' as const,
+    metrics: { uses, successes, corrections: 0, measured: 0, tokens: 0 },
+  });
+  const { rerender } = render(<SkillHistory restore={restore} versions={[version(1, 2, 2), version(2, 3, 1)]} />);
+  expect(screen.getByText(/al menos 3 usos/)).toBeVisible();
+  rerender(<SkillHistory restore={restore} versions={[version(1, 3, 1), version(2, 2, 2)]} />);
+  expect(screen.getByText(/al menos 3 usos/)).toBeVisible();
+  rerender(<SkillHistory restore={restore} versions={[version(1, 3, 1), version(2, 3, 2)]} />);
+  expect(screen.getByText(/mejoró/)).toBeVisible();
+  rerender(<SkillHistory restore={restore} versions={[version(1, 3, 2), version(2, 6, 4)]} />);
+  expect(screen.getByText(/se mantuvo/)).toBeVisible();
+  expect(restore).not.toHaveBeenCalled();
+});
+
+it('compara las métricas y permite revisar o cancelar la restauración antes de guardar', async () => {
+  const skill = { id: 'a'.repeat(24), name: 'resumen', description: 'Resume', author: 'Ana' };
+  const hash = 'b'.repeat(64);
+  const metrics = { uses: 4, successes: 4, measured: 3, tokens: 360, corrections: 0 };
+  const versions = [
+    { number: 1, hash: 'a'.repeat(64), origin: 'repetition' as const, approved_at: 1000, metrics,
+      description: 'Resume todo', body: 'Incluye las notas.' },
+    { number: 2, hash, origin: 'corrections' as const, approved_at: 2000,
+      metrics: { ...metrics, successes: 2, corrections: 2, tokens: 690 } },
+  ];
+  const review = { skill, hash, pending: false, editable: true, files: [], body: 'Omite las notas.', versions };
+  vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({ skills: [skill], library: '', warnings: [], truncated: false });
+  vi.spyOn(agentApi, 'agentSkillReview').mockResolvedValue({ review });
+  const save = vi.spyOn(agentApi, 'agentSkillCreate').mockResolvedValue({ skill });
+  render(<ComplementosView />);
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
+  fireEvent.click(await screen.findByRole('button', { name: /resumen/ }));
+  const current = within(await screen.findByLabelText('Versión 2'));
+  expect(current.getByText('230')).toBeVisible();
+  expect(current.getByText('2')).toBeVisible();
+  expect(screen.getByText(/empeoró.*Considera volver a la versión 1/)).toBeVisible();
+  const restore = () => {
+    fireEvent.click(screen.getByText('Historial de versiones'));
+    expect(within(screen.getByLabelText('Versión 1')).getByText('120')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Restaurar versión 1' }));
+  };
+  restore();
+  fireEvent.click(screen.getByRole('button', { name: 'Volver al historial' }));
+  restore();
+  expect(screen.getByRole('group', { name: 'Cambios del archivo' })).toHaveTextContent('Incluye las notas.');
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Aprobar restauración' }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith({
+    name: 'resumen', description: 'Resume todo', body: 'Incluye las notas.', expected_revision_id: hash,
+  }));
+});
+
+it('renderiza las instrucciones, prepara una prueba y muestra diferencias antes de aprobar la edición', async () => {
+  const skill = { id: 'b'.repeat(24), name: 'minutas', description: 'Resume', provenance: 'library' };
+  const hash = 'a'.repeat(64);
+  vi.spyOn(agentApi, 'agentSkillsList').mockResolvedValue({ skills: [skill], library: '', warnings: [], truncated: false });
+  vi.spyOn(agentApi, 'agentSkillReview').mockResolvedValue({
+    review: { skill, hash, pending: false, files: [], editable: true, body: '## Pasos\nLee.' },
+  });
+  const save = vi.spyOn(agentApi, 'agentSkillCreate').mockResolvedValue({ skill });
+  const trial = vi.fn();
+  render(<ComplementosView onTrySkill={trial} />);
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Personalizar' })).getByRole('button', { name: 'Habilidades' }));
+  const open = async () => fireEvent.click(await screen.findByRole('button', { name: /minutas/ }));
+  await open();
+  expect(await screen.findByRole('heading', { name: 'Pasos' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Probar' }));
+  expect(trial).toHaveBeenCalledWith(skill);
+  await open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Editar' }));
+  fireEvent.change(screen.getByLabelText('Instrucciones'), { target: { value: 'Resume.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ver cambios' }));
+  expect(screen.getByText('Lee.')).toBeVisible();
+  expect(screen.getByText('Resume.')).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Aprobar versión' }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith({
+    name: 'minutas', description: 'Resume', body: 'Resume.', expected_revision_id: hash,
+  }));
 });

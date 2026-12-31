@@ -2,7 +2,11 @@ import type { AgentProfile, AgentToolCall } from '../../api/agentApi';
 import Button from '../ui/Button';
 import { BotAvatar } from './AgentAvatar';
 
-export type AgentProfileProposal = Pick<AgentProfile, 'id' | 'name' | 'description' | 'instructions'>;
+export type AgentProfileProposal = Pick<AgentProfile, 'id' | 'name' | 'description' | 'instructions' | 'skill_ids'> & { tools?: string[] };
+
+function suggestions(value: unknown) {
+  return Array.isArray(value) && value.length <= 32 && value.every(item => typeof item === 'string') ? value : undefined;
+}
 
 export function readProfileProposal(call: AgentToolCall): AgentProfileProposal | null {
   if (call.name !== 'profile_propose' || call.status !== 'done' || !call.result) return null;
@@ -26,7 +30,7 @@ export function readProfileProposal(call: AgentToolCall): AgentProfileProposal |
       !('instructions' in proposal) ||
       typeof proposal.instructions !== 'string' ||
       !proposal.instructions.trim() ||
-      proposal.instructions.length > 4000
+      proposal.instructions.length > 16_000
     )
       return null;
     return {
@@ -34,6 +38,8 @@ export function readProfileProposal(call: AgentToolCall): AgentProfileProposal |
       name: proposal.name,
       description: proposal.description,
       instructions: proposal.instructions,
+      ...('tools' in proposal && { tools: suggestions(proposal.tools) }),
+      ...('skill_ids' in proposal && { skill_ids: suggestions(proposal.skill_ids) }),
     };
   } catch {
     return null;

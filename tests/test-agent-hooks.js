@@ -89,7 +89,7 @@ async function main() {
     assert.ok(!rendered.includes('HOOK_OTRO'), 'un hook de otra herramienta no se aplica');
     assert.ok(!rendered.includes('HOOK_INICIO'), 'los hooks de delegación no se mezclan con el uso de herramientas');
 
-    const delegated = await tasks.delegate(profile, { agent: profile.id, task: 'HOOKS: revisa el contrato' },
+    const delegated = await tasks.delegate(profile, { agent: profile.id, task: 'HOOKS: revisa el contrato', done_when: 'Informe con evidencia' },
       parent.id, api, {});
     const childConv = await conversation(delegated.session_id);
     await tasks.start();

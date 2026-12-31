@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Hand, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Check, ChevronRight, Hand, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { AgentApprovalRules, AgentPermissionMode, AgentFileRule } from '../../api/agentApi';
 import Button from '../ui/Button';
 import ToolPermissions, { type ToolPermissionProps } from './ToolPermissions';
@@ -10,7 +10,7 @@ import { MENU_CHECK, MENU_ROW, usePickerPopover } from './composerMenu';
 const MODES = [
   { value: 'ask', label: 'Solicitar aprobación', description: 'Pregunta antes de acciones sensibles y webs', Icon: Hand },
   { value: 'auto', label: 'Aprobar por mí', description: 'Pregunta lo sensible; la web va sola', Icon: ShieldCheck },
-  { value: 'full', label: 'Acceso completo', description: 'El terminal y otras acciones protegidas siempre piden aprobación', Icon: ShieldAlert },
+  { value: 'full', label: 'Acceso completo', description: 'Actúa sin preguntar y puede acceder a todo el equipo con PowerShell. Bloquea y explica lo que requiera confirmación.', Icon: ShieldAlert },
 ] satisfies { value: AgentPermissionMode; label: string; description: string; Icon: typeof Hand }[];
 
 function permissionSummaries(rules: AgentApprovalRules, globalRules: AgentApprovalRules) {
@@ -55,13 +55,7 @@ export default function PermissionPicker({ toolPermissions, value, onChange, onF
   }, [positioned, popupRef]);
 
   const handleKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-      menu.triggerRef.current?.focus();
-      return;
-    }
+    menu.dismissOnKey(event);
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault();
       const items = Array.from(popupRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"], [role="menuitem"]') ?? []);
@@ -98,7 +92,7 @@ export default function PermissionPicker({ toolPermissions, value, onChange, onF
       <span className="agent-composer-option-detail" data-warning={value === 'full' || pending > 0 || undefined} aria-hidden="true">
         {pending > 0 ? `${pending} por aprobar` : selected.label}
       </span>
-      <ChevronDown size={12} className="agent-composer-option-chevron" aria-hidden="true" />
+      <ChevronRight size={14} aria-hidden="true" />
     </Button>
     {isOpen && createPortal(
       <div

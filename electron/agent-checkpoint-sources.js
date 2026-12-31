@@ -3,7 +3,7 @@
 const { historyDocument } = require('./agent-session-history');
 const { redactSecrets } = require('./agent-compaction');
 const { turnInput } = require('./agent-turn-input');
-const { normalized } = require('./agent-ledger');
+const { normalized, correctionScope, formatRequest } = require('./agent-ledger');
 const { shared } = require('./agent-shared');
 
 const approval = /^(?:apruebo|acepto|decido|elijo|confirmo|approved|i (?:approve|choose|confirm))\b/i;
@@ -23,8 +23,10 @@ function cite(job, message, receipt, updates) {
       changes.rules_remove.push(...updates.rules_remove.filter((text) => key.includes(normalized(text))));
       continue;
     }
-    quotes.add(quote);
-    quotes.add(line.trim());
+    if (!correctionScope(quote) && !formatRequest(quote)) {
+      quotes.add(quote);
+      quotes.add(line.trim());
+    }
     if (approval.test(key)) approvals.add(key);
     if (updates.rules_add.some((text) => normalized(text) === key)) changes.rules_add.push(quote);
   }

@@ -1,9 +1,15 @@
 import { Fragment } from 'react';
-import { CornerDownLeft, Plug, Sparkles } from 'lucide-react';
+import { CornerDownLeft, Plug, Sparkles, AtSign, Command, Plus } from 'lucide-react';
 import Button from '../ui/Button';
 import { ProviderGlyph } from '../connections/connectionIcons';
 import { BotAvatar } from './AgentAvatar';
-import type { useAgentComposerSuggestions } from './useAgentComposerSuggestions';
+import type { ComposerOption, useAgentComposerSuggestions } from './useAgentComposerSuggestions';
+
+const groupNames = { bot: 'Bots · solo lectura', connector: 'Complementos', skill: 'Skills' };
+const labels: Record<string, string> = { bot: 'Bots y conectores para mencionar', skill: 'Skills disponibles', add: 'Adjuntar o conectar' };
+
+const groupName = (option: ComposerOption) => option.kind === 'entry' ? option.group : groupNames[option.kind];
+const menuIcons: Record<string, typeof Plus> = { add: Plus, skill: Command, bot: AtSign };
 
 export function AgentComposerSuggestions({
   suggestions,
@@ -24,17 +30,14 @@ export function AgentComposerSuggestions({
             ref={suggestionsRef}
             id={listboxId}
             role="listbox"
-            aria-label={autocomplete.id === 'bot' ? 'Bots y conectores para mencionar' : 'Skills disponibles'}
+            aria-label={labels[autocomplete.id]}
             className="max-h-72 overflow-y-auto"
           >
             {autocomplete.options.map((option, index) => {
               const previous = autocomplete.options[index - 1];
-              const heading =
-                option.kind !== 'skill' && option.kind !== previous?.kind
-                  ? option.kind === 'bot'
-                    ? 'Bots · solo lectura'
-                    : 'Complementos'
-                  : null;
+              const group = groupName(option);
+              const heading = previous && groupName(previous) === group ? null : group;
+              const Icon = menuIcons[autocomplete.id];
               return (
                 <Fragment key={optionId(option)}>
                   {heading && (
@@ -53,7 +56,15 @@ export function AgentComposerSuggestions({
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => pickSuggestion(option, autocomplete)}
                   >
-                    {option.kind === 'skill' ? (
+                    {option.kind === 'entry' ? (
+                      <>
+                        <Icon size={16} aria-hidden="true" className="shrink-0 text-[var(--text-secondary)]" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-base">{option.label}</span>
+                          <span className="block truncate text-sm text-[var(--text-muted)]" title={option.detail}>{option.detail}</span>
+                        </span>
+                      </>
+                    ) : option.kind === 'skill' ? (
                       <>
                         <span className="flex size-5 shrink-0 items-center justify-center text-[var(--text-secondary)]">
                           <Sparkles size={16} />
@@ -104,8 +115,8 @@ export function AgentComposerSuggestions({
             })}
             {autocomplete.options.length === 0 && (
               <p className="px-2.5 py-1.5 text-sm text-[var(--text-secondary)]">
-                {autocomplete.id === 'bot'
-                  ? 'Sin bots ni conectores coincidentes. Continúa con tu mensaje.'
+                {autocomplete.id !== 'skill'
+                  ? 'No hay coincidencias. Continúa con tu mensaje.'
                   : skills === null
                     ? 'Cargando skills…'
                     : 'Sin skills coincidentes. Añádelas en Complementos o continúa con tu mensaje.'}

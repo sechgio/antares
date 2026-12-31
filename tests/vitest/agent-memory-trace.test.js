@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import loop from '../../electron/agent-loop.js';
+import capture from '../../electron/agent-memory-capture.js';
+import policy from '../../electron/agent-session-memory.js';
 import trace from '../../electron/agent-memory-trace.js';
 
 const { envelopeToolResults } = loop;
@@ -15,6 +17,34 @@ describe('memoria consultada', () => {
     content: [{ type: 'text', text: JSON.stringify({ items: [{ ...search, content: 'Referencia sintética' }] }) }],
   };
   const message = { role: 'user', content: 'Busca la referencia.' };
+
+  it('limita las herramientas sin ampliar permisos y excluye la captura incluso tras reactivar', () => {
+    const session = { id: 's', memory_mode: 'read-only' };
+    const read = trace.filterMemoryTools(session, name => name !== 'memory_explain', []);
+    expect(read('memory_search')).toBe(true);
+    expect(read('memory_explain')).toBe(false);
+    expect(read('memory_remember')).toBe(false);
+    expect(read('memory_forget')).toBe(false);
+    expect(trace.canLearn(session, null)).toBe(false);
+    expect(trace.allowsMemory(session, { memory_scope: 'none' })).toBe(false);
+    expect(trace.allowsMemory({ memory_mode: 'none' }, null)).toBe(false);
+    expect(trace.canLearn({ id: 's' }, null)).toBe(true);
+    session.memory_exclusions = [[10]];
+    policy.setMemoryMode(session, 'default');
+    const messages = [1, 12, Date.now() + 1].map(ts => ({ id: ts, ts, role: 'user', content: 'Un dato' }));
+    expect(capture.captureEvidence(messages, session).map(row => row.id)).toEqual(['1', String(messages[2].ts)]);
+    expect(capture.captureEvidence([{ ...messages[0], content: 'Guarda mi contraseña 1234' }], session)).toEqual([]);
+  });
+
+  it('los episodios de sessions_search solo llegan al turno que los pidió', () => {
+    const episode = { ...result, toolName: 'sessions_search',
+      content: [{ type: 'text', text: JSON.stringify({ episodes: [{ excerpt: 'Informe privado' }] }) }] };
+    const request = envelopeToolResults([episode, message, episode]);
+    const sent = traceRequest(request, request, 1, true, [], {});
+    expect(JSON.stringify(sent[0])).not.toContain('Informe privado');
+    expect(JSON.stringify(sent[2])).toContain('Informe privado');
+    expect(JSON.stringify(traceRequest(request, request, 1, false, [], {}))).not.toContain('Informe privado');
+  });
 
   it.each(['memory_search', 'memory_explain'])('muestra fechas locales de %s solo al modelo autorizado', (toolName) => {
     const created_at = new Date(2026, 11, 18, 23, 59, 30).getTime();

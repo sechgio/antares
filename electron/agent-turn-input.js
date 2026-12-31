@@ -31,8 +31,9 @@ function fileReadQuestion(text, fileAttached = false) {
 }
 
 function fileListQuestion(text) {
-  return /\b(?:lista|enumera|list)\b[^.\n]{0,80}\b(?:archivos|carpeta|directorio|files|folder)\b/i.test(text) &&
-    simpleFileRequest(text);
+  const listing = /\b(?:lista|enumera|list)\b[^.\n]{0,80}\b(?:archivos|carpeta|directorio|files|folder)\b/i.test(text);
+  const counting = /\b(?:cuenta (?:los )?|cu[aá]ntos )archivos\b/i.test(text);
+  return (listing || counting) && simpleFileRequest(text);
 }
 
 function pdfQuestion(text) {
@@ -59,7 +60,8 @@ function localReadHint(text, tools, fileAttached) {
     /\b(?:lista|enumera|fotos|archivos|carpeta|directorio)\b/i.test(text) && /\.\w{1,6}\b/.test(text);
   if (together) return 'Si necesitas ambas, llama a fs_list y fs_read en la misma ronda para las rutas conocidas. ' +
     'Si basta, da cada resultado pedido una sola vez con los nombres exactos y su extensión, sin abrir el archivo de nuevo.';
-  if (name === 'fs_list') return use + ' Usa path="." para la carpeta activa. Avisa si se truncó.';
+  if (name === 'fs_list') return use + ' Usa path="." para la carpeta activa. file_count cuenta todos los archivos directos sin filtrar. ' +
+    'Si faltan nombres, sigue con offset=next_offset. Avisa si se truncó el listado y no pudiste completarlo.';
   return use + (fileAttached ? ' Lee en paralelo los adjuntos independientes.' : '') +
     ' Si basta la lectura, responde solo con los datos pedidos. Si falta alguno, cita la evidencia literal sin especular.';
 }

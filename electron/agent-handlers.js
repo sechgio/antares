@@ -23,6 +23,17 @@ function httpApprovalDetail(approval) {
   return [`${method} ${url}`, json_body];
 }
 
+function approvalMessage(method, fileWrite) {
+  if (method === 'script_run') return '¿Ejecutar este script de solo lectura?';
+  if (method === 'shell_run') return '¿Ejecutar este comando de PowerShell?';
+  if (method === 'shell_job_start') return '¿Ejecutar este comando de PowerShell en segundo plano?';
+  if (method === 'mail_send') return '¿Enviar este correo?';
+  if (fileWrite) return method === 'fs_edit'
+    ? '¿Permitir que el agente edite este archivo?'
+    : '¿Permitir que el agente escriba este archivo?';
+  return `¿Permitir que el agente ejecute ${method}?`;
+}
+
 function approvalDialogOptions(approval, params, mail, fileWrite) {
   const { remember, grant_app, rule } = params;
   const { params: effect, context } = approval;
@@ -31,8 +42,10 @@ function approvalDialogOptions(approval, params, mail, fileWrite) {
     .filter((value) => typeof value === 'string' && value)
     .map((value) => JSON.stringify(value))
     .join('\n');
-  if (detail.length > 1800) throw new Error('La acción supera el tamaño del diálogo de aprobación');
-  const scope = fileWrite && rule
+  if (detail.length > 1800) throw new Error('La acción supera el límite de la revisión');
+  const scope = params.temporary
+    ? 'Permitir durante 15 minutos en este chat · ' + approval.method + ' · ' + approval.temporary_scope
+    : fileWrite && rule
     ? 'Se permitirá esta acción y las siguientes del canal Archivos en esta conversación, dentro de las ubicaciones autorizadas.'
     : remember || grant_app || rule
     ? `La decisión también puede guardar un permiso para futuras acciones del canal ${approval.channel}.`
@@ -44,9 +57,7 @@ function approvalDialogOptions(approval, params, mail, fileWrite) {
     cancelId: 1,
     noLink: true,
     title: 'Aprobar acción del agente',
-    message: mail ? '¿Enviar este correo?' : fileWrite
-      ? (approval.method === 'fs_edit' ? '¿Permitir que el agente edite este archivo?' : '¿Permitir que el agente escriba este archivo?')
-      : `¿Permitir que el agente ejecute ${approval.method}?`,
+    message: approvalMessage(approval.method, fileWrite),
     detail: mail
       ? [
           'Cuenta: ' + mail.account, 'Para: ' + mail.to.join(', '), 'Cc: ' + mail.cc.join(', '),
@@ -59,35 +70,82 @@ function approvalDialogOptions(approval, params, mail, fileWrite) {
   };
 }
 
-async function _approveAgentAction(params, handler) {
+function reviewedMessage(approval, message) {
+  if (approval.method === 'mail_send') {
+    const mail_draft = require('./agent-mail').editDraft(approval.context.mail_draft, message);
+    return { params: { draft_id: approval.params.draft_id, reviewed_message: message },
+      context: { ...approval.context, mail_draft } };
+  }
+  if (approval.method !== 'slack_post' || typeof message.channel !== 'string' || typeof message.text !== 'string')
+    throw new Error('Mensaje no válido');
+  return { params: { channel: message.channel, text: message.text }, context: approval.context };
+}
+
+function reviewFiles(approval, selected, options) {
+  const items = [approval, ...approval.batch];
+  const files = items.filter(item => selected.includes(item.call_id));
+  if (!files.length || files.length !== selected.length) throw new Error('Selección de archivos no válida');
+  options.message = `¿Confirmar cambios en ${files.length} de ${items.length} archivos?`;
+  options.detail = files.map(item => JSON.stringify(item.resources[0].path) + '\n' +
+    (item.params.content ?? JSON.stringify(item.params))).join('\n\n');
+}
+
+function prepareApproval(approval, params) {
   const { approval_id, remember, grant_app, channel, rule } = params;
+  if ((channel !== undefined || rule !== undefined) && (channel !== approval.channel || rule !== 'allow')) {
+    throw new Error('La regla no coincide con la aprobación pendiente');
+  }
+  const { temporary, selected, message } = params;
+  const decision = { approval_id, ...(remember && { remember }), ...(grant_app && { grant_app }),
+    ...(channel && { channel, rule }) };
+  if (temporary) {
+    if (!approval.temporary_scope || approval.manual_only || selected || remember || rule || grant_app)
+      throw new Error('La acción no admite un permiso temporal');
+    decision.temporary = true;
+  }
+  if (message) decision.revision = reviewedMessage(approval, message);
+  const reviewed = { ...approval, ...decision.revision };
+  const mail = approval.method === 'mail_send' ? reviewed.context?.mail_draft : null;
+  if (approval.method === 'mail_send' && (!mail || remember || grant_app || rule !== undefined || channel !== undefined)) {
+    throw new Error('El envío de correo requiere una aprobación individual del borrador');
+  }
+  const fileWrite = approval.channel === 'files' && ['fs_write', 'fs_edit'].includes(approval.method);
+  const options = approvalDialogOptions(reviewed, params, mail, fileWrite);
+  if (approval.method === 'slack_post') {
+    if (rule || remember || grant_app) throw new Error('Slack requiere aprobación individual');
+    options.message = '¿Publicar este mensaje en Slack?';
+    options.detail = [reviewed.context.account, reviewed.params.channel, reviewed.params.text].join('\n');
+  }
+  if (temporary) options.buttons[0] = 'Permitir durante 15 minutos';
+  if (fileWrite && !selected) options.detail += '\n\n' + (approval.params.content ?? JSON.stringify(approval.params));
+  if (selected) {
+    if (!fileWrite || !approval.batch?.length || rule || remember || grant_app) throw new Error('Grupo de archivos no válido');
+    reviewFiles(approval, selected, options);
+    decision.selected = selected;
+    decision.excludeFirst = !selected.includes(approval.call_id);
+  }
+  return { decision, options };
+}
+
+async function _approveAgentAction(input, handler) {
+  const params = { ...input };
+  const { approval_id, remember, grant_app } = params;
   if (typeof approval_id !== 'string' || !approval_id ||
       (remember !== undefined && typeof remember !== 'boolean') ||
       (grant_app !== undefined && typeof grant_app !== 'boolean')) {
     throw new Error('Aprobación no válida');
   }
-  if (_agentApprovalInFlight) throw new Error('Ya hay una confirmación del agente abierta');
+  if (_agentApprovalInFlight) throw new Error('Ya hay una confirmación del agente pendiente');
   _agentApprovalInFlight = true;
   try {
     const { _callBackend } = require('./ipc-router');
     const { approval } = await _callBackend('agent_internal_approval_status', { approval_id });
     if (!approval || approval.status !== 'pending') throw new Error('La aprobación ya no está pendiente');
-    if ((channel !== undefined || rule !== undefined) && (channel !== approval.channel || rule !== 'allow')) {
-      throw new Error('La regla no coincide con la aprobación pendiente');
-    }
-    const mail = approval.method === 'mail_send' ? approval.context?.mail_draft : null;
-    if (approval.method === 'mail_send' && (!mail || remember || grant_app || rule !== undefined || channel !== undefined)) {
-      throw new Error('El envío de correo requiere una aprobación individual del borrador');
-    }
-    const fileWrite = approval.channel === 'files' && ['fs_write', 'fs_edit'].includes(approval.method);
-    const options = approvalDialogOptions(approval, params, mail, fileWrite);
-    const { dialog } = require('electron');
+    const { decision, options } = prepareApproval(approval, params);
     const win = require('./window-manager').getMainWindow();
-    const { response } = fileWrite && process.platform === 'win32'
-      ? await require('./agent-file-confirmation').confirmAgentFile(win, approval_id, options)
-      : await dialog.showMessageBox(win, options);
+    const { response } = await require('./confirmation-bar').confirmInApp(win, options);
     if (response !== 0) throw new Error('Aprobación cancelada');
-    return await handler(params);
+    return await handler(decision);
   } finally {
     _agentApprovalInFlight = false;
   }
@@ -110,7 +168,19 @@ async function credentialsAction(input) {
   return _callBackend('agent_internal_lease', { action: 'revoke', session_id: session.id, id: input.id });
 }
 
+function saveEmbeddings(input) {
+  return require('./agent-action-review').reviewAction('agent_embeddings_set', input, (settings) => {
+    const win = require('./window-manager').getMainWindow();
+    if (!win || win.isDestroyed()) throw new Error('La ventana del agente no está disponible');
+    const handle = win.getNativeWindowHandle();
+    const hwnd = handle.length === 8 ? handle.readBigUInt64LE() : handle.readUInt32LE();
+    return require('./ipc-router')._callBackend('agent_internal_embeddings_set', { ...settings, parent: String(hwnd) });
+  });
+}
+
 const windowActions = {
+  agent_embeddings_set: saveEmbeddings,
+  agent_link_preview: ({ url }) => require('./agent-link-preview').linkPreview(url),
   agent_browser: (params) => require('./agent-browser').browserAction(params),
   agent_credentials: credentialsAction,
   agent_file_approval_card: (params) => require('./agent-file-approval-card').fileApprovalCard(params),
@@ -138,7 +208,14 @@ async function handleAgentCall(method, params) {
   const handler = runtime.handlers[method];
   if (!handler) throw new Error(`Método de agente no soportado: ${method}`);
   if (method === 'agent_approve') return await _approveAgentAction(input, handler);
-  return await handler(input);
+  return require('./agent-action-review').reviewAction(method, input, handler);
+}
+
+function pageDocument({ page, size }) {
+  const markdown = typeof page.markdown === 'string' ? page.markdown : undefined;
+  const summary = page.summary || markdown?.split('\n').find(line => line.trim() && !line.startsWith('#'))
+    || (page.rows?.length ? `${page.rows.length} filas · ${page.columns.length} columnas` : undefined);
+  return { markdown, size, summary: summary?.slice(0, 220) };
 }
 
 async function artifactAction(params) {
@@ -149,12 +226,13 @@ async function artifactAction(params) {
     const { artifact } = await _callBackend('agent_internal_artifact_action', params);
     return { saved_id: artifact.id };
   }
-  if (['review', 'versions', 'restore', 'save_design_adjustments'].includes(params.action))
+  if (['review', 'versions', 'restore', 'revision_detail', 'save_markdown', 'save_design_adjustments'].includes(params.action))
     return _callBackend('agent_internal_artifact_action', params);
   const file = await _callBackend('agent_internal_artifact_action', { ...params, action: 'file' });
   if (file.page) {
-    if (params.action === 'preview') return { html: require('./agent-pages').preview(file.page, params.color_scheme), sha256: file.sha256 };
-    if (params.action === 'embed') return { url: await require('./agent-preview').embedPage(file.page, params.color_scheme),
+    const document = pageDocument(file);
+    if (params.action === 'preview') return { ...document, html: require('./agent-pages').preview(file.page, params.color_scheme), sha256: file.sha256 };
+    if (params.action === 'embed') return { ...document, url: await require('./agent-preview').embedPage(file.page, params.color_scheme),
       ...(file.page.living_ui ? { code: { html: file.page.html, script: file.page.script } } : {}),
       sha256: file.sha256, ...(typeof file.design_current === 'boolean' ? { design_current: file.design_current } : {}) };
     if (params.action !== 'open') throw new Error('Las páginas interactivas se abren dentro de Agent');

@@ -1,6 +1,9 @@
 import schema from '../../../../shared/canvas-schema.json';
 
-export const CANVAS_DOCUMENT_VERSION = schema.documentVersion as number;
+if (schema.documentVersion !== 2) {
+  throw new Error(`El esquema de Canvas v${schema.documentVersion} no coincide con el lector v2.`);
+}
+export const CANVAS_DOCUMENT_VERSION: 2 = schema.documentVersion;
 
 export class UnsupportedCanvasVersionError extends Error {
   constructor(readonly foundVersion: number) {

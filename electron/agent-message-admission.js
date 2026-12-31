@@ -33,8 +33,7 @@ async function applyAdmission(tx, state, current, intent, submission) {
   for (const entry of intent.modules) modules.set(entry.id, { ...entry });
   current.modules = [...modules.values()].slice(-12);
   current.updated_at = Math.max(current.updated_at || 0, intent.at);
-  if ((current.title === 'Conversación' || current.title === current.profile?.name) && intent.title)
-    current.title = intent.title;
+  require('./agent-titles').updateTitle(current, intent.title);
 }
 
 async function finalizeRequest(state, session, requestId) {
@@ -126,7 +125,7 @@ async function prepareAdmission(
     const intent = {
       sessionId: session.id,
       conversationId: session.conversationId,
-      title: title ?? content.slice(0, 60),
+      title: title ?? require('./agent-titles').shortTitle(content),
       modules,
       attachments,
       at: Date.now(),

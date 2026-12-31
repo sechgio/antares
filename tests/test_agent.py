@@ -26,6 +26,39 @@ def test_gated_methods_exclude_readonly_and_denied():
     assert len(gated) > 0
 
 
+def test_large_output_pages_are_scoped_and_survive_restart(tmp_path):
+    from backend.core.agent import agent_tools
+
+    store = _store(tmp_path)
+    _, record = store.dispatch_claim("s1", "c1", "fs_read", {}, None)
+    full = "inicio" + '😀"\\\n' * 24_998 + "!!"
+    assert len(full) == 100_000
+    store.dispatch_finish("s1", "c1", record["op_id"], "succeeded", full)
+    store = _store(tmp_path)
+    summary = store.get_dispatch("s1", "c1")["summary"]
+    assert len(summary) <= 6000
+    data = json.loads(summary)
+    assert data["preview"].startswith("inicio") and data["tail"].endswith("!!")
+    assert data["total_chars"] == len(full)
+    args = {"output_id": data["output_id"]}
+    with pytest.raises(ValueError):
+        agent_tools.run("shell_output", args, store, "s2")
+    result = ""
+    while True:
+        page = agent_tools.run("shell_output", args, store, "s1")
+        result += page["content"]
+        if page["next_offset"] is None:
+            break
+        assert page["next_offset"] == len(result)
+        args["offset"] = page["next_offset"]
+    assert result == full
+
+
+def test_catalog_omits_undocumented_methods():
+    for spec in agent_chat.local_tool_specs():
+        assert not spec["description"].endswith(("(solo lectura)", "(efecto: requiere aprobación del usuario)"))
+
+
 def test_tool_specs_cover_readonly_and_gated():
     specs = agent_chat.tool_specs()
     by_name = {s["name"]: s for s in specs}
@@ -206,6 +239,7 @@ def test_agent_reports_timeout_without_retrying_the_action(tmp_path, monkeypatch
     runner = agent.AgentRunner(_store(tmp_path), lambda method: lambda params: {"ok": True})
     result = json.loads(runner._execute({"name": "formats", "params": {}}))
     assert "puede seguir ejecutándose" in result["error"]
+    assert result["uncertain"] and result["effect_state"] == "unknown"
     scheduler.submit_light.assert_called_once()
     future.cancel.assert_called_once()
 

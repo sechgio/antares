@@ -318,6 +318,10 @@ jobs:
         if: ${{ !cancelled() && matrix.shard == 3 }}
         run: node scripts/agent-eval.js --mock --timeout 30
 
+      - name: Require general agent benchmarks
+        if: ${{ !cancelled() && matrix.shard == 3 }}
+        run: bun run eval:agent
+
       - name: Upload simulated agent evaluation
         if: always() && matrix.shard == 3
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -617,6 +621,10 @@ jobs:
       - name: Require the agent evaluation to meet its threshold
         if: ${{ !cancelled() && matrix.shard == 3 }}
         run: node scripts/agent-eval.js --mock --timeout 30
+
+      - name: Require general agent benchmarks
+        if: ${{ !cancelled() && matrix.shard == 3 }}
+        run: bun run eval:agent
 
   verify:
     name: Lint, audit, and test (Windows)

@@ -1,8 +1,10 @@
 'use strict';
 
+const copy = require('../shared/agent-approval-copy.json');
 const FORM_ORIGIN = 'https://antares-file-approval.invalid';
 const ACTIONS = new Map([
   [`${FORM_ORIGIN}/once`, 'once'],
+  [`${FORM_ORIGIN}/temporary`, 'temporary'],
   [`${FORM_ORIGIN}/files`, 'files'],
   [`${FORM_ORIGIN}/deny`, 'deny'],
 ]);
@@ -17,6 +19,8 @@ function escapeHtml(value) {
 }
 
 function approvalPage(approval, dark) {
+  const risk = copy.risk[approval.risk] ? 'Riesgo ' + copy.risk[approval.risk] : copy.unknownRisk;
+  const scope = !approval.manual_only && !approval.reviewReason && approval.temporary_scope;
   const editing = approval.method === 'fs_edit';
   const file = approval.resources?.[0]?.path || approval.params.path;
   const payload = editing
@@ -28,7 +32,9 @@ function approvalPage(approval, dark) {
         },
       ]
     : approval.params.content;
-  const changes = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
+  const changes = Array.isArray(payload)
+    ? payload.map(item => 'Antes\n' + item.old + '\n\nDespués' + (item.replace_all ? ' (todas las coincidencias)' : '') + '\n' + item.new).join('\n\n')
+    : payload;
   return `<!doctype html><html lang="es" style="color-scheme:${dark ? 'dark' : 'light'}">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action ${FORM_ORIGIN}">
@@ -36,13 +42,13 @@ function approvalPage(approval, dark) {
 <style>
 * { box-sizing: border-box; }
 body { margin: 0; padding: 12px; height: 100vh; display: flex; }
-article { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; padding: 12px;
+article { overflow: auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; padding: 12px;
   background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, CanvasText 20%, Canvas);
   border-radius: 12px; font: 13px/1.4 system-ui, sans-serif; }
 h1, p, pre { margin: 0; }
 h1 { font-size: 15px; }
 p { color: color-mix(in srgb, CanvasText 78%, Canvas); }
-pre { min-height: 0; flex: 1; overflow: auto; padding: 7px; border-radius: 5px;
+pre { min-height: 62px; flex: 1; overflow: auto; padding: 7px; border-radius: 5px;
   background: color-mix(in srgb, CanvasText 6%, Canvas); white-space: pre-wrap; overflow-wrap: anywhere; }
 form { display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
 button { font: inherit; border: 1px solid color-mix(in srgb, CanvasText 22%, Canvas); border-radius: 7px;
@@ -52,12 +58,18 @@ button:focus-visible, pre:focus-visible { outline: 2px solid Highlight; outline-
 button:last-child { background: CanvasText; color: Canvas; }
 </style>
 <article>
-<h1>${editing ? 'Editar un archivo' : 'Escribir un archivo'}</h1>
-<p>Permite esta acción o guarda el permiso para archivos autorizados de este chat.</p>
+<h1>${copy[approval.method]}</h1>
+<p>${escapeHtml(approval.rule_label || 'Confirmación necesaria')} · ${escapeHtml(risk)}${approval.risk_reason ? ' · ' + escapeHtml(approval.risk_reason) : ''}</p>
+<p>${approval.undo_possible ? copy.undo : copy.noUndo}</p>
+${approval.reviewReason ? `<p>Revisor de seguridad · ${escapeHtml(approval.reviewReason)}</p>` : ''}
 <pre tabindex="0" aria-label="Archivo y cambios">${escapeHtml(file)}\n\n${escapeHtml(changes ?? '')}</pre>
+<details><summary>Detalles técnicos</summary>${escapeHtml(approval.method)}</details>
+<input id="reason" maxlength="1000" aria-label="Qué hacer en su lugar" placeholder="${copy.alternative}">
+${scope ? `<p style="overflow-wrap:anywhere">15 min · Esta herramienta en ${escapeHtml(scope)} · Este chat</p>` : ''}
 <form method="post">
   <button formaction="${FORM_ORIGIN}/deny">Rechazar</button>
-  <button formaction="${FORM_ORIGIN}/files">Permitir archivos en este chat</button>
+  ${scope ? `<button formaction="${FORM_ORIGIN}/temporary">${copy.temporary}</button>` : ''}
+  ${approval.manual_only ? '' : `<button formaction="${FORM_ORIGIN}/files">Permitir archivos en este chat</button>`}
   <button formaction="${FORM_ORIGIN}/once">Permitir una vez</button>
 </form>
 </article></html>`;
@@ -69,7 +81,7 @@ function matchesRequest(approval, request) {
     approval.session_id === request.session_id &&
     approval.status === 'pending' &&
     approval.channel === 'files' &&
-    FILE_METHODS.has(approval.method) &&
+    !approval.batch?.length && FILE_METHODS.has(approval.method) &&
     typeof approval.fingerprint === 'string' &&
     !!approval.fingerprint
   );
@@ -182,8 +194,14 @@ async function applyChoice(card, action) {
     }
     const params = { approval_id: approval.id };
     if (action === 'deny') {
-      await runtime.handlers.agent_deny(params);
+      const reason = await view.webContents.executeJavaScriptInIsolatedWorld(999, [
+        { code: "document.getElementById('reason').value.trim()" },
+      ]);
+      await runtime.handlers.agent_deny({ ...params, ...(reason && { reason }) });
+    } else if (action === 'temporary' && current.temporary_scope && !current.manual_only) {
+      await runtime.handlers.agent_approve({ ...params, temporary: true });
     } else {
+      if (action !== 'once' && (action !== 'files' || current.manual_only)) throw new Error('Permiso no disponible');
       await runtime.handlers.agent_approve(
         action === 'files' ? { ...params, channel: 'files', rule: 'allow' } : params,
       );
@@ -230,6 +248,8 @@ async function fileApprovalCard(request) {
       closeCard(card);
       return { opened: false };
     }
+    const review = require('./agent-shared').shared.approvalReviews.get(approval.id);
+    if (review?.reason) approval.reviewReason = review.reason;
     const { dark } = await measure(card);
     if (active !== card) return { opened: false };
     const { WebContentsView } = require('electron');

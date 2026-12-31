@@ -45,6 +45,7 @@ export interface AgentPolicyPreviewRow {
   label: string;
   decision: 'allow' | 'ask' | 'block';
   alwaysAsk: boolean;
+  ruleLabel?: string;
 }
 
 export function _resetCanvasHistoryTransportForTests(): void {

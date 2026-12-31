@@ -32,6 +32,7 @@ function makeBridge() {
       case 'agent_internal_activity': return { attention: state.attention };
       case 'agent_internal_profile_usage': return { tokens: 0 };
       case 'agent_internal_memory_context': return { context: '', items: [] };
+      case 'agent_internal_memory_capture_input': return { since_ts: Date.now() };
       case 'agent_internal_artifacts':
         return { artifacts: [], questions: [], context: { files: [], accounts: [], workspace: null } };
       case 'agent_internal_workspace_set': return { workspace: params.path || null };
@@ -133,8 +134,76 @@ async function approveOther(state, method) {
   await runtime.handlers.agent_approve({ approval_id: pending().id });
 }
 
+async function planScript(fauxAssistantMessage, fauxToolCall) {
+  const { bridge, state } = makeBridge();
+  const planBridge = async (method, params) => {
+    if (method === 'agent_internal_tools') {
+      const result = await bridge(method, params);
+      result.tools.push({ name: 'task_plan', kind: 'backend', module: 'plan', gated: false,
+        replay_safe: false, inputSchema: require('./helpers/agent-tool-schema').backendSchema('task_plan') });
+      return result;
+    }
+    if (method === 'agent_internal_approval_ensure' && params.method === 'task_plan')
+      return require('./helpers/manual-approval')(params);
+    if (method === 'agent_internal_dispatch' && params.name === 'task_plan') {
+      state.dispatchLog.push(params.call_id);
+      const result = require('node:child_process').execFileSync('uv',
+        ['run', '--locked', '--extra', 'dev', 'python', '-c',
+          'import json,sys;from backend.core.agent.task_plan import update;print(json.dumps(update(json.load(sys.stdin))))'],
+        { input: JSON.stringify(params.params), encoding: 'utf8', windowsHide: true });
+      return { result };
+    }
+    return bridge(method, params);
+  };
+  await openFaux([
+    fauxAssistantMessage([fauxToolCall('script_run', { language: 'python', script: [
+      "await call_tool('task_plan', {'goal':'Calcular','done_when':'Suma 15','constraints':['Solo datos locales'],'steps':[{'id':'a','title':'Sumar','status':'in_progress'}]})",
+      "total = 10 + 5",
+      "await call_tool('task_plan', {'updates':[{'id':'a','status':'done','evidence':str(total)}]})",
+    ].join('\n') })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('El total es 15.'),
+  ], planBridge);
+  const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+  await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['task_plan', 'script_run'] });
+  await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Calcula el total con Python y registra los pasos' });
+  await approveOther(state, 'script_run');
+  assert(await waitIdle(session.id), 'termina el script con cambios de plan');
+  const { plan } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+  assert(new Set(state.dispatchLog).size === 2, 'el backend recibió dos cambios independientes');
+  assert(plan.steps[0].status === 'done' && plan.steps[0].evidence === '15', 'el chat muestra el último estado');
+  assert(plan.done_when === 'Suma 15' && plan.constraints[0] === 'Solo datos locales', 'el parche conserva los criterios');
+  await runtime.shutdown();
+}
+
 async function main() {
   const { fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai');
+  {
+    const { bridge, state } = makeBridge();
+    const script = (language, script) =>
+      fauxAssistantMessage([fauxToolCall('script_run', { language, script })], { stopReason: 'toolUse' });
+    await openFaux([
+      script('python', "await call_tool('canvas_list', {})"),
+      script('javascript', 'return await tools.call("canvas_list", {})'),
+      fauxAssistantMessage('Lecturas terminadas'),
+      script('python', '1 + 1'),
+      fauxAssistantMessage('Fin'),
+    ], bridge);
+    const { session: { id } } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_tools_set({ session_id: id, names: ['canvas_list', 'script_run'] });
+    await runtime.handlers.agent_session_permissions_set({ id, permission_mode: 'full' });
+    await runtime.handlers.agent_message_send({ session_id: id, content: 'Lee el catálogo con Python y JavaScript' });
+    assert(await waitFor(async () => state.approvals.size ||
+      !(await runtime.handlers.agent_turn_status({ session_id: id })).running), 'el turno responde');
+    assert(state.approvals.size === 0, 'Acceso completo ejecuta ambos scripts sin abrir solicitudes');
+    assert(state.dispatches.length === 2 && state.dispatches.every(item => item.method === 'canvas_list'),
+      'se ejecutan ambas lecturas internas');
+    await runtime.handlers.agent_session_permissions_set({ id, permission_mode: 'ask' });
+    await runtime.handlers.agent_message_send({ session_id: id, content: 'Calcula con Python' });
+    await approveOther(state, 'script_run');
+    assert(await waitIdle(id), 'al volver a solicitar aprobación el script espera la decisión');
+    await runtime.shutdown();
+  }
+  await planScript(fauxAssistantMessage, fauxToolCall);
   {
     const { bridge, state } = makeBridge();
     await openFaux([
@@ -194,6 +263,26 @@ async function main() {
     assert(payload.result && /bloqueó/.test(payload.result.denied),
       'la regla deny del canal se aplica dentro del script');
     assert(state.dispatchLog.length === 0, 'una lectura denegada no llega al dispatch');
+    const denied = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(denied.messages.at(-1).outcome === 'requiere_accion', 'capturar la denegación no verifica el lote');
+    await runtime.shutdown();
+  }
+  {
+    const { bridge, state } = makeBridge();
+    await openFaux([
+      fauxAssistantMessage([fauxToolCall('script_run', {
+        language: 'python',
+        script: "rows = []\nfor i in range(2):\n    rows.append(await call_tool('canvas_list', {}))\nrows",
+      })], { stopReason: 'toolUse' }),
+      fauxAssistantMessage('Dos lecturas realizadas'),
+    ], bridge);
+    const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
+    await runtime.handlers.agent_tools_set({ session_id: session.id, names: ['canvas_list', 'script_run'] });
+    await runtime.handlers.agent_message_send({ session_id: session.id, content: 'Procesa el catálogo en Python' });
+    await approveOther(state, 'script_run');
+    assert(await waitIdle(session.id), 'el lote Python termina');
+    const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
+    assert(state.dispatches.length === 2 && messages.at(-1).outcome === 'exito', 'Python ejecuta dos lecturas autorizadas y queda verificado');
     await runtime.shutdown();
   }
   {

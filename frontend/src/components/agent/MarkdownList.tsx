@@ -5,7 +5,10 @@ export interface MarkdownListItem {
   depth: number;
   kind: 'ul' | 'ol';
   start?: number;
+  continuation?: string;
 }
+
+type RenderStep = (text: string, key: string, tail: boolean) => ReactNode;
 
 type ListNode = {
   item: MarkdownListItem;
@@ -49,10 +52,16 @@ function groupNodes(nodes: ListNode[]) {
   return groups;
 }
 
+function continuation(node: ListNode, key: string, render: RenderStep, cursor: ReactNode) {
+  if (!node.item.continuation) return node.children.length ? null : cursor;
+  return render(node.item.continuation, key, !!cursor && !node.children.length);
+}
+
 function renderNodes(
   nodes: ListNode[],
   keyPrefix: string,
   renderInline: RenderInline,
+  renderStep: RenderStep,
   cursor?: ReactNode,
   nested = false,
 ) {
@@ -76,9 +85,8 @@ function renderNodes(
               {node.item.kind === 'ul'
                 ? itemContent(node.item, itemKey, renderInline)
                 : renderInline(node.item.text, itemKey)}
-              {node.children.length > 0
-                ? renderNodes(node.children, itemKey, renderInline, tailCursor, true)
-                : tailCursor}
+              {continuation(node, itemKey, renderStep, tailCursor)}
+              {node.children.length > 0 && renderNodes(node.children, itemKey, renderInline, renderStep, tailCursor, true)}
             </li>
           );
         })}
@@ -89,14 +97,16 @@ function renderNodes(
 
 export default function MarkdownList({
   items,
+  renderStep,
   renderInline,
   itemKey,
   cursor,
 }: {
   items: MarkdownListItem[];
+  renderStep: RenderStep;
   renderInline: RenderInline;
   itemKey: string;
   cursor?: ReactNode;
 }) {
-  return <>{renderNodes(listTree(items), itemKey, renderInline, cursor)}</>;
+  return <>{renderNodes(listTree(items), itemKey, renderInline, renderStep, cursor)}</>;
 }

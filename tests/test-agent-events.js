@@ -340,7 +340,7 @@ async function main() {
         })], { stopReason: 'toolUse' });
       }
       return fauxAssistantMessage([fauxToolCall('agent_delegate', {
-        agent: profile.id, task: 'Verifica los documentos',
+        agent: profile.id, task: 'Verifica los documentos', done_when: 'Informe con evidencia',
       })], { stopReason: 'toolUse' });
     };
     faux.setResponses(Array.from({ length: 10 }, () => respond));
@@ -401,7 +401,7 @@ async function main() {
         return fauxAssistantMessage('Control en marcha');
       }
       if (!source.includes('"toolName":"agent_delegate"')) return fauxAssistantMessage([
-        fauxToolCall('agent_delegate', { agent: controller.id, task: 'Investiga con control' })], { stopReason: 'toolUse' });
+        fauxToolCall('agent_delegate', { agent: controller.id, task: 'Investiga con control', done_when: 'Informe con evidencia' })], { stopReason: 'toolUse' });
       return fauxAssistantMessage('Delegación con control creada');
     };
     slow = true;
@@ -417,6 +417,7 @@ async function main() {
     assert.equal(listedControl.delegations.length, 1, 'agent_check enumera las delegaciones pendientes o en marcha');
     assert.equal(listedControl.delegations[0].session_id, controlChild.id);
     assert.equal(listedControl.delegations[0].state, 'trabajando');
+    await require('./helpers/agent-delegation-stall')(controlTasks, controlParent.id, controlChild.id);
     await runtime.handlers.agent_message_send({ session_id: controlParent.id, content: 'Comprueba y actualiza el control', request_id: 'control-actions' });
     await idle(controlParent.id);
     const controlCalls = (await runtime.handlers.agent_messages_list({ session_id: controlParent.id })).messages
@@ -456,7 +457,7 @@ async function main() {
         return fauxAssistantMessage('Delegación detenida');
       }
       if (!source.includes('"toolName":"agent_delegate"')) return fauxAssistantMessage([
-        fauxToolCall('agent_delegate', { agent: controller.id, task: 'Investiga para detener' })], { stopReason: 'toolUse' });
+        fauxToolCall('agent_delegate', { agent: controller.id, task: 'Investiga para detener', done_when: 'Informe con evidencia' })], { stopReason: 'toolUse' });
       return fauxAssistantMessage('Delegación para detener creada');
     };
     slow = true;
@@ -468,6 +469,8 @@ async function main() {
     assert.ok(stopChild, 'la delegación que se detendrá existe');
     await until(async () => (await runtime.handlers.agent_sessions_list()).sessions
       .find((item) => item.id === stopChild.id).delegation.status === 'working');
+    await require('./helpers/agent-delegation-stall').autonomous(controlTasks, stopParent.id, stopChild.id);
+    await idle(stopParent.id);
     await runtime.handlers.agent_message_send({ session_id: stopParent.id, content: 'Detén el encargo', request_id: 'stop-request' });
     await idle(stopParent.id);
     const stopCall = (await messages(stopParent.id)).messages

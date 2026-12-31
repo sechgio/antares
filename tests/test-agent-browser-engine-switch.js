@@ -252,6 +252,10 @@ async function main() {
     browser.setEngine('chrome');
     assert(browser.sessionOpenContext({ url: 'nuevo.example' }) === null, 'con un perfil dedicado tampoco');
     sessionAvailable = true;
+    const bar = { confirmInApp: async () => ({ response: 1 }) };
+    stubModule('electron/confirmation-bar', bar);
+    await require('node:assert/strict').rejects(browser.setEngine('chrome-session'), { code: 'SESSION_CONFIRM_DENIED' });
+    bar.confirmInApp = async () => ({ response: 0 });
     await browser.setEngine('chrome-session');
     const pedido = browser.sessionOpenContext({ url: 'nuevo.example/ruta' });
     assert(
@@ -284,9 +288,8 @@ async function main() {
       'la aprobación de web_open guarda la página para «Permitir siempre»',
     );
 
-    const electronStub = require('electron');
     browser.setEngine('edge');
-    electronStub.dialog = { showMessageBox: async () => ({ response: 1 }) };
+    bar.confirmInApp = async () => ({ response: 1 });
     let refused = null;
     try {
       await browser.setEngine('chrome-session');
@@ -301,21 +304,21 @@ async function main() {
       'cancelar la confirmación deja el navegador del agente como estaba',
     );
     let asked = null;
-    electronStub.dialog = {
-      showMessageBox: async (_win, options) => {
-        asked = options;
-        return { response: 0 };
-      },
+    let confirmations = 0;
+    bar.confirmInApp = async (_win, options) => {
+      confirmations++;
+      asked = options;
+      return { response: 0 };
     };
     const accepted = await browser.setEngine('chrome-session');
     assert(
       accepted.engine.id === 'chrome-session' &&
+        confirmations === 1 &&
         asked &&
         asked.cancelId === 1 &&
         /sesión de Chrome/i.test(asked.message),
       'aceptar la confirmación adjunta tu sesión de Chrome con cancelación por defecto',
     );
-    delete electronStub.dialog;
 
     const viewsBefore = views.length;
     const tabsBefore = tabs.length;

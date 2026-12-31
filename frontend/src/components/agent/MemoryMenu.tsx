@@ -1,19 +1,21 @@
-import { Fragment, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Brain, Flag } from 'lucide-react';
+import { Fragment, useRef, useState } from 'react';
+import { ChevronDown, Flag, Pin, Search, Trash2 } from 'lucide-react';
 import { agentApi, type AgentMemoryItem, type AgentProfile } from '../../api/agentApi';
 import { errorMessage } from '../../utils/errors';
-import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { useDialog } from '../../hooks/useDialog';
 import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
-import { WithHoverTooltip } from '../ui/HoverTooltip';
 import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
 import { METHOD_LABELS } from './methodLabels';
 import { memoryCorrection, memoryText } from './memoryCorrection';
+import MemoryPopover from './MemoryPopover';
+import MemoryChanges from './MemoryChanges';
+import { MemoryPanel, MemoryResults } from './MemoryPanel';
+import MemoryConsolidations from './MemoryConsolidations';
 import MemoryRecipients from './MemoryRecipients';
-import { searchKey, matchesMemory } from './memoryFilter';
+import { LAYERS, searchKey, matchesMemory } from './memoryFilter';
+import { inactiveReason, MemoryProvenance, MemoryHistory, TOPICS } from './MemoryHistory';
 
 const KIND_LABELS: Record<AgentMemoryItem['kind'], string> = {
   preference: 'Preferencia',
@@ -32,22 +34,20 @@ const WORKSTREAM_OPTIONS = [
 ] as const;
 const ENTITY_OPTIONS = [
   { value: 'persona', label: 'Persona' }, { value: 'obra', label: 'Obra' },
+  { value: 'organizacion', label: 'Organización' }, { value: 'proyecto', label: 'Proyecto' },
+  { value: 'cliente', label: 'Cliente' }, { value: 'lugar', label: 'Lugar' },
+  { value: 'herramienta', label: 'Herramienta' }, { value: 'otro', label: 'Otro' },
   { value: 'ot', label: 'OT' }, { value: 'nis', label: 'NIS' },
 ] as const;
 
 function isPendingConfirmation(item: AgentMemoryItem): boolean {
   return item.confidence === 'inferred' && item.status === 'active' &&
-    (item.kind === 'fact' || item.kind === 'preference' || item.kind === 'rule');
+    (['fact', 'preference', 'rule'].includes(item.kind) ||
+      (item.kind === 'procedure' && item.source.via === 'reflection'));
 }
 
 function needsUser(item: AgentMemoryItem): boolean {
   return item.kind === 'workstream' && item.status === 'active' && item.workstream_status === 'necesita_usuario';
-}
-
-function inactiveReason(item: AgentMemoryItem): string {
-  if (item.status === 'disabled') return 'Desactivado';
-  if (item.status === 'superseded') return `Reemplazado: ${item.reason ?? 'hay una versión más reciente'}`;
-  return `Suspendido: ${item.reason ?? 'revísalo antes de reutilizarlo'}`;
 }
 
 function memorySharing(item: AgentMemoryItem, profiles: AgentProfile[]) {
@@ -64,39 +64,15 @@ function sortMemoryItems(items: AgentMemoryItem[]): AgentMemoryItem[] {
     Number(isPendingConfirmation(b)) - Number(isPendingConfirmation(a)) || Number(needsUser(b)) - Number(needsUser(a)));
 }
 
-function sourceText(item: AgentMemoryItem): string {
-  if (item.source.message_id && item.source.session_id) {
-    return `Mensaje ${item.source.message_id} · chat ${item.source.session_id}`;
-  }
-  if (item.source.kind === 'user') {
-    return item.source.reverted_to ? `Restaurado a la versión ${item.source.reverted_to}` : 'Corregido por ti en Memoria';
-  }
-  const receipts = item.source.op_ids?.length ?? 0;
-  return receipts ? `Aprendido de ${receipts} comprobante${receipts === 1 ? '' : 's'}` : 'Origen del mensaje no verificable';
+function trackEdit(action: string, sessionId?: string) {
+  return sessionId && (action === 'edit' || action === 'revert') ? { session_id: sessionId } : {};
 }
 
-function MemoryProvenance({ item, profiles }: { item: AgentMemoryItem; profiles: AgentProfile[] }) {
-  const owner = profiles.find((profile) => profile.id === item.profile_id)?.name;
-  const scope = owner ? `Bot ${owner}` : item.profile_id ? 'Bot no disponible' : 'Memoria general';
-  const expired = item.status === 'active' && !!item.expires_at && item.expires_at <= Date.now();
-  const confidence = expired ? 'Caducado' : item.confidence === 'confirmed' ? 'Confirmado' :
-    item.confidence === 'inferred' ? 'Inferido' : '';
-  const used = item.last_used_at ? new Date(item.last_used_at).toLocaleString('es') : '';
-  return (
-    <>
-      <p className="text-2xs text-[var(--text-muted)]">{sourceText(item)}</p>
-      <p className="text-2xs text-[var(--text-muted)]">
-        {scope}{confidence && ` · ${confidence}`}
-      </p>
-      {used && (
-        <p className="text-2xs text-[var(--text-muted)]">
-          Seleccionado para el modelo {used}
-          {item.last_used_version ? ` · v${item.last_used_version}` : ''}
-          {item.last_used_session_id ? ` · chat ${item.last_used_session_id}` : ''}
-        </p>
-      )}
-    </>
-  );
+function RemoveMemory({ onClick }: { onClick: () => void }) {
+  return <Button variant="ghost" size="none" className="ml-auto size-7 hover:!text-[var(--accent-red)]"
+    title="Borrar definitivamente" aria-label="Borrar definitivamente" onClick={onClick}>
+    <Trash2 size={14} aria-hidden="true" />
+  </Button>;
 }
 
 export default function MemoryMenu({ profiles = [], sections, sessionId, onTrialQueued }: {
@@ -105,12 +81,20 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
 }) {
   const { addToast } = useToast();
   const { confirm } = useDialog();
+  const [view, setView] = useState(0);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<AgentMemoryItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [kindFilter, setKindFilter] = useState('');
   const [search, setSearch] = useState('');
   const query = searchKey(search.trim());
   const visibleItems = items.filter((item) => matchesMemory(item, query, kindFilter, profiles, sections));
+  const clearFilters = () => {
+    setSearch('');
+    setKindFilter('');
+    searchInput.current?.focus();
+  };
   const [editing, setEditing] = useState<{
     id: string; text: string; date?: string;
     workstream?: Pick<Extract<AgentMemoryItem, { kind: 'workstream' }>, 'workstream_status' | 'next_step'> & { needs: string };
@@ -120,33 +104,28 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
   const [savingShare, setSavingShare] = useState(false);
   const [trial, setTrial] = useState<{ id: string; sample: string } | null>(null);
   const [startingTrial, setStartingTrial] = useState(false);
-  const menu = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>({
-    align: 'end',
-    estimatedWidth: 340,
-    estimatedHeight: 360,
-    maxHeightCap: 480,
-    stopEscapePropagation: true,
-  });
 
   const load = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       setItems(sortMemoryItems((await agentApi.agentMemoryList()).items));
     } catch (err) {
-      addToast({ message: errorMessage(err, 'No se pudo leer la memoria del agente'), type: 'error' });
+      setLoadError(errorMessage(err, 'No se pudo leer la memoria del agente'));
     } finally {
       setLoading(false);
     }
   };
 
-  const toggle = () => {
-    if (!menu.isOpen) void load();
-    menu.toggle();
+  const openPanel = () => {
+    setItems([]);
+    setEditing(null);
+    void load();
   };
 
   const apply = async (params: Parameters<typeof agentApi.agentMemoryUpdate>[0]) => {
     try {
-      const { item } = await agentApi.agentMemoryUpdate(params);
+      const { item } = await agentApi.agentMemoryUpdate({ ...params, ...trackEdit(params.action, sessionId) });
       setItems((prev) => sortMemoryItems(prev.map((i) => (i.id === item.id ? item : i))));
       setEditing(null);
     } catch (err) {
@@ -156,9 +135,9 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
 
   const remove = async (item: AgentMemoryItem) => {
     const ok = await confirm({
-      title: 'Borrar recuerdo',
-      description: `Se borrará «${item.title}» con todas sus versiones. El historial de los chats se conserva.`,
-      confirmLabel: 'Borrar',
+      title: 'Borrar definitivamente',
+      description: `Se eliminarán «${item.title}», sus versiones, sus notas y sus entradas de búsqueda. No podrás restaurarlo. Pueden quedar copias en chats, diarios, propuestas, auditorías o respaldos. Se conservan huellas sin texto para excluir versiones retiradas.`,
+      confirmLabel: 'Borrar definitivamente',
       type: 'destructive',
     });
     if (!ok) return;
@@ -183,7 +162,7 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
     }
   };
 
-  const queueTrial = async (item: AgentMemoryItem, sample: string) => {
+  const queueTrial = async (item: AgentMemoryItem, sample: string, close: () => void) => {
     if (!sessionId || !sample.trim()) return;
     setStartingTrial(true);
     try {
@@ -191,7 +170,7 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
         session_id: sessionId, kind: 'queue', procedure_id: item.id, procedure_version: item.version, content: sample.trim(),
       });
       setTrial(null);
-      menu.close();
+      close();
       onTrialQueued?.();
     } catch (err) {
       addToast({ message: errorMessage(err, 'No se pudo iniciar la prueba'), type: 'error' });
@@ -201,55 +180,41 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
   };
 
   return (
-    <>
-      <WithHoverTooltip label="Memoria del agente">
-        <Button
-          ref={menu.triggerRef}
-          variant="none"
-          size="none"
-          aria-label="Memoria del agente"
-          aria-haspopup="dialog"
-          aria-expanded={menu.isOpen}
-          onClick={toggle}
-          className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]"
-        >
-          <Brain size={14} />
-        </Button>
-      </WithHoverTooltip>
-      {menu.isOpen && createPortal(
-        <div
-          ref={menu.popupRef}
-          role="dialog"
-          aria-label="Memoria del agente"
-          className="fixed z-menu-raised flex flex-col gap-2 rounded-2xl border border-[var(--border-medium)] bg-[var(--bg-elevated)] p-3 shadow-lg"
-          style={{
-            top: menu.position?.top ?? -9999,
-            left: menu.position?.left ?? -9999,
-            width: 340,
-            maxHeight: menu.position?.maxHeight ?? 480,
-            visibility: menu.position ? 'visible' : 'hidden',
-          }}
-        >
-          <p className="shrink-0 text-2xs font-semibold uppercase tracking-eyebrow text-[var(--text-muted)]">Memoria del agente</p>
-          <p className="shrink-0 text-xs leading-relaxed text-[var(--text-secondary)]">
-            La memoria es local. Cada perfil conserva sus propios recuerdos; los recuerdos globales anteriores siguen disponibles.
-            {' '}Tu pedido actual tiene prioridad; después, las indicaciones del agente y, por último, las preferencias de memoria.
-          </p>
-          <Input type="search" aria-label="Buscar recuerdos" placeholder="Buscar recuerdos" value={search}
-            className="w-full shrink-0 text-xs" onChange={(event) => setSearch(event.target.value)} />
-          <select aria-label="Filtrar por tipo de memoria" value={kindFilter} className={SELECT_CLASS}
-            onChange={(event) => setKindFilter(event.target.value)}>
-            <option value="">Todos los tipos</option>
-            <option value="shared">Compartidos con Bots</option>
-            {Object.entries(KIND_LABELS).map(([value, label]) => <option key={value} value={value}>{value === 'journal' ? 'Entradas del diario' : label}</option>)}
-          </select>
-          <ul className="custom-scrollbar min-h-0 space-y-2 overflow-y-auto">
+    <MemoryPopover onOpen={openPanel}>
+      {(close, activeTab) => (
+        <MemoryPanel view={view} onView={setView} activeTab={activeTab} close={close}
+          error={loadError} retry={load}>
+          {view === 2 ? <MemoryChanges items={items} close={close}
+            restore={(id, version) => apply({ id, action: 'revert', version })} /> :
+          view === 1 ? <MemoryConsolidations profiles={profiles} refresh={load} /> : <>
+          <div className="memory-panel-filters">
+            <div className="relative">
+              <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Input ref={searchInput} type="search" aria-label="Buscar recuerdos" placeholder="Buscar recuerdos" value={search}
+                onChange={(event) => setSearch(event.target.value)} />
+            </div>
+            <div className="relative">
+              <select aria-label="Filtrar por tipo de memoria" value={kindFilter}
+                onChange={(event) => setKindFilter(event.target.value)}>
+                <option value="">Todos los tipos</option>
+                <optgroup label="Capas">
+                  {Object.entries(LAYERS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </optgroup>
+                <option value="archived">Archivados</option>
+                <option value="shared">Compartidos con Bots</option>
+                {Object.entries(TOPICS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                <option value="persona">Personas</option>
+                {Object.entries(KIND_LABELS).map(([value, label]) => <option key={value} value={value}>{value === 'journal' ? 'Entradas del diario' : label}</option>)}
+              </select>
+              <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+            </div>
+          </div>
+          <MemoryResults loading={loading} query={query} filter={kindFilter} clear={clearFilters} count={visibleItems.length} />
+          <ul className="memory-panel-list custom-scrollbar relative min-h-0 space-y-2 overflow-y-auto empty:hidden">
             {visibleItems.map((item, index) => {
               const pending = isPendingConfirmation(item);
               const previousPending = index > 0 && isPendingConfirmation(visibleItems[index - 1]);
               const text = memoryText(item);
-              const older = item.versions.filter((v) => v.version < item.version);
-              const previous = older[older.length - 1];
               const { targets, shared, canShare } = memorySharing(item, profiles);
               return (
                 <Fragment key={item.id}>
@@ -263,20 +228,20 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
                     Confirmados y diario
                   </li>
                 )}
-                <li key={item.id} className="space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-2.5 py-2 text-xs">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[var(--text-muted)]">{KIND_LABELS[item.kind]}</span>
+                <li key={item.id} className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] p-3 text-sm leading-relaxed">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="rounded-md bg-[var(--bg-input)] px-1.5 py-0.5 text-[var(--text-secondary)]">{item.memory_type ? TOPICS[item.memory_type] : KIND_LABELS[item.kind]}</span>
                     {!!item.essential && <span className="rounded-sm bg-[var(--bg-input)] px-1 text-2xs uppercase tracking-eyebrow text-[var(--text-secondary)] font-semibold" title="Se inyecta en cada conversación aunque no mencione el tema">Fijado</span>}
-                    <span className="min-w-0 flex-1 truncate font-medium text-[var(--text-primary)]">{item.title}</span>
-                    <span className="tabular-nums text-[var(--text-muted)]">v{item.version}</span>
+                    <span className="ml-auto tabular-nums text-[var(--text-secondary)]">v{item.version}</span>
                   </div>
+                  <p className="text-base font-semibold leading-snug">{item.title}</p>
                   {item.status !== 'active' && (
                     <p className="text-[var(--accent-yellow)]">
                       {inactiveReason(item)}
                     </p>
                   )}
                   {item.kind === 'journal' && item.date && (
-                    <p className="tabular-nums text-2xs text-[var(--text-muted)]">{item.date}</p>
+                    <p className="tabular-nums text-2xs text-[var(--text-muted)]"><span>{item.date}</span> · {item.id}</p>
                   )}
                   {editing?.id === item.id ? (
                     <>
@@ -363,9 +328,16 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
                     </ol>
                   )}
                   {pending && <p className="text-2xs text-[var(--accent-yellow)]">
-                    {item.kind === 'rule' ? 'Confirma la regla para aplicarla en cada turno.' : 'Inferido: confírmalo, corrígelo o descártalo.'}
+                    {item.source.via === 'reflection'
+                      ? (item.source.journal_ids?.length ?? 0) >= 2
+                        ? `Lección de ${item.source.journal_ids?.length} tareas. Confírmala para que el agente la use.`
+                        : 'Confirma esta lección para que el agente la use.'
+                      : item.kind === 'rule' ? 'Confirma la regla para aplicarla en cada turno.' : 'Inferido: confírmalo, corrígelo o descártalo.'}
                   </p>}
-                  <MemoryProvenance item={item} profiles={profiles} />
+                  <details className="memory-panel-origin">
+                    <summary className="cursor-pointer py-1 text-xs text-[var(--text-secondary)]">Origen y uso</summary>
+                    <MemoryProvenance close={close} item={item} profiles={profiles} />
+                  </details>
                   {shared.length > 0 && <p className="text-2xs text-[var(--text-secondary)]">
                     Compartido con {shared.map((id) => profiles.find((profile) => profile.id === id)?.name ?? 'perfil no disponible').join(', ')}
                   </p>}
@@ -384,12 +356,17 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
                         placeholder="Ejemplo con el que quieres probar el procedimiento"
                         onChange={(event) => setTrial({ id: item.id, sample: event.target.value })} />
                       <Button size="sm" variant="secondary" disabled={startingTrial || !trial.sample.trim()}
-                        onClick={() => void queueTrial(item, trial.sample)}>Probar con lecturas</Button>
+                        onClick={() => void queueTrial(item, trial.sample, close)}>Probar con lecturas</Button>
                       <Button size="sm" variant="ghost" disabled={startingTrial} onClick={() => setTrial(null)}>Cancelar</Button>
                     </div>
                   )}
-                  <div className="flex flex-wrap gap-1">
-                    {editing?.id === item.id ? (
+                  <div className="memory-panel-actions flex flex-wrap items-center gap-1 border-t border-[var(--border-subtle)] pt-2">
+                    {item.pending_conflict ? (
+                      <>
+                        <Button size="sm" variant="secondary" onClick={() => setView(1)}>Revisar conflicto</Button>
+                        <RemoveMemory onClick={() => void remove(item)} />
+                      </>
+                    ) : editing?.id === item.id ? (
                       <>
                         <Button size="sm" variant="secondary" disabled={!editing.text.trim() ||
                           (editing.workstream?.workstream_status === 'activo' && !editing.workstream.next_step.trim()) ||
@@ -428,15 +405,16 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
                             id: item.id, profileIds: targets.filter((profile) => shared.includes(profile.id)).map((profile) => profile.id),
                           })}>Compartir</Button>
                         )}
-                        {sessionId && item.kind === 'procedure' && item.status === 'active' && trial?.id !== item.id && (
+                        {sessionId && item.kind === 'procedure' && !pending && item.status === 'active' && trial?.id !== item.id && (
                           <Button size="sm" variant="ghost" onClick={() => setTrial({ id: item.id, sample: '' })}>
                             Probar procedimiento
                           </Button>
                         )}
                         {(item.kind === 'fact' || item.kind === 'preference') && (
-                          <Button size="sm" variant="ghost" aria-pressed={!!item.essential}
+                          <Button size="none" variant="ghost" className="size-7 aria-pressed:text-[var(--accent-text)]"
+                            title={item.essential ? 'Desfijar' : 'Fijar'} aria-label={item.essential ? 'Desfijar' : 'Fijar'} aria-pressed={!!item.essential}
                             onClick={() => void apply({ id: item.id, action: item.essential ? 'unpin' : 'pin' })}>
-                            {item.essential ? 'Desfijar' : 'Fijar'}
+                            <Pin size={14} aria-hidden="true" />
                           </Button>
                         )}
                         <Button size="sm" variant="ghost" onClick={() => setEditing({
@@ -450,12 +428,8 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
                         <Button size="sm" variant="ghost" onClick={() => void apply({ id: item.id, action: item.status === 'active' ? 'disable' : 'enable' })}>
                           {item.status === 'active' ? 'Desactivar' : 'Activar'}
                         </Button>
-                        {previous && (
-                          <Button size="sm" variant="ghost" onClick={() => void apply({ id: item.id, action: 'revert', version: previous.version })}>
-                            Volver a v{previous.version}
-                          </Button>
-                        )}
-                        <Button size="sm" variant="ghost" onClick={() => void remove(item)}>Borrar</Button>
+                        <RemoveMemory onClick={() => void remove(item)} />
+                        <MemoryHistory item={item} restore={version => void apply({ id: item.id, action: 'revert', version })} />
                       </>
                     )}
                   </div>
@@ -464,20 +438,9 @@ export default function MemoryMenu({ profiles = [], sections, sessionId, onTrial
               );
             })}
           </ul>
-          {visibleItems.length === 0 && (
-            <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-              {loading
-                ? 'Cargando memoria…'
-                : query ? 'No hay recuerdos que coincidan.'
-                : kindFilter ? 'No hay recuerdos de este tipo.' : 'El agente aún no ha guardado recuerdos.'}
-            </p>
-          )}
-          <p className="shrink-0 text-2xs leading-relaxed text-[var(--text-muted)]">
-            Los recuerdos orientan al agente; no conceden permisos y cada acción sigue el modo de permisos de la conversación.
-          </p>
-        </div>,
-        document.body,
+          </>}
+        </MemoryPanel>
       )}
-    </>
+    </MemoryPopover>
   );
 }

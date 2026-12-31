@@ -27,8 +27,11 @@ async function main() {
     return () => { holdDispatch = null; release(); };
   };
   const bridge = async (method, params) => {
+    if (method === 'agent_internal_approval_ensure' && params.method === 'agent_room') {
+      return require('./helpers/manual-approval')(params);
+    }
     if (method === 'agent_internal_tools') return { tools: [
-      { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object', properties: {} } },
+      { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: require('./helpers/agent-tool-schema').probeSchema({ page: 'integer' }) },
     ] };
     if (method === 'agent_internal_dispatch') {
       reads += 1;
@@ -105,7 +108,7 @@ async function main() {
     }
     const { session: parent } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
     const delegate = (name, task, taskId) => tasks.delegate(saved[name],
-      { agent: saved[name].id, task }, parent.id,
+      { agent: saved[name].id, task, done_when: 'Conclusión registrada en sala' }, parent.id,
       { taskId, agent: async () => ({ tools: [{ name: 'canvas_list' }] }) }, {});
 
     await tasks.start();

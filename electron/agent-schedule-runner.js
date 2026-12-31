@@ -15,7 +15,6 @@ const {
   canContinueTask,
   submitContinuation,
   TASK_REPORT_PROMPT,
-  consecutiveFailures,
 } = require('./agent-task-utils');
 const { isRecurring, nextOccurrence } = require('./agent-schedule');
 const queue = require('./agent-queue');
@@ -35,7 +34,7 @@ const {
   taskRunDelivery,
 } = require('./agent-task-control');
 
-const MAX_CONSECUTIVE_FAILURES = 3;
+const { recordFailureAndCheckHalt, unavailable } = require('./agent-routine-safety');
 
 let timer = null;
 const activePasses = new Map();
@@ -43,23 +42,6 @@ let stopping = false;
 let claimToken = null;
 let reconciled = false;
 let reconciling = null;
-
-function recordFailureAndCheckHalt(current, entry) {
-  const { status, error } = recordRun(current, entry);
-  if (status === 'uncertain' && !isRecurring(current)) {
-    transition(current, 'uncertain', error);
-    return true;
-  }
-  const streak = consecutiveFailures(current.runs);
-  if (streak < MAX_CONSECUTIVE_FAILURES) return false;
-  current.last_error =
-    `Se detuvo tras ${streak} fallos consecutivos; ejecútalo a mano cuando esté resuelto. Último error: ${error}`.slice(
-      0,
-      MAX_STOP_REASON_CHARS,
-    );
-  transition(current, 'blocked', current.last_error);
-  return true;
-}
 
 async function listTasks(params = {}) {
   return queue.listTasks(params, ensureReconciled);
@@ -158,7 +140,8 @@ async function settleScheduledTask(state, session, task) {
 }
 
 async function settleScheduledResult(state, session, task, submission, requestId, at) {
-  const outcome = await require('./agent-artifact-verification').taskResult(session, task, await submissionOutcome(session, submission));
+  const result = await submissionOutcome(session, submission, !isRecurring(task));
+  const outcome = await require('./agent-artifact-verification').taskResult(session, task, result);
   const turn = shared.turns.get(session.conversationId);
   const acceptance = deliveryAcceptance(outcome, {
     recurring: isRecurring(task),
@@ -182,6 +165,7 @@ async function settleScheduledResult(state, session, task, submission, requestId
     }
     if (acceptance === 'blocked') {
       transition(current, 'blocked', outcome.reason);
+      if (unavailable(outcome.reason)) current.paused = true;
       delete current.question;
       if (outcome.output) current.output = outcome.output;
       recordRun(current, {
@@ -296,7 +280,7 @@ async function tickScheduled(state) {
       midnight.setHours(24, 0, 0, 0);
       await state.harness.commit(async (tx) => {
         const current = (await tx.doc(state.TasksDoc)).tasks[task.id];
-        if (current.status === 'pending') current.retry_at = midnight.getTime();
+        require('./agent-routine-safety').deferBudget(current, midnight.getTime());
       }, ctx());
       continue;
     }
@@ -309,6 +293,7 @@ async function tickScheduled(state) {
         return beginTaskRun(current, { claimToken });
       }, ctx());
       if (!runId) continue;
+      await require('./agent-productivity').checkAdmission(session);
       await require('./agent-provider-registry').ensureProvider(session.provider, session.model);
       const conv = await conversation(session.id);
       await require('./agent-projection').ensureWatcher(session);

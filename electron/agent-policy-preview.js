@@ -1,7 +1,7 @@
 'use strict';
 
-const { approvalGate, autoApprovalSource, MANUAL_ONLY } = require('./agent-policy-engine');
-const { NEVER_AUTO_APPROVE } = require('./agent-tool-gating');
+const { NEVER_AUTO_APPROVE, resolvePermission } = require('./agent-tool-permissions');
+const { shared } = require('./agent-shared');
 
 const SAMPLES = new Map([
   ['fs_read', { label: 'Leer un archivo autorizado', gated: false }],
@@ -35,18 +35,19 @@ const SAMPLES = new Map([
   ['desktop_focus', { label: 'Enfocar una ventana del escritorio' }],
 ]);
 
-function policyPreview({ mode, sampleActions = [...SAMPLES.keys()] }) {
+function policyPreview({ mode, session = {}, globalRules = shared.globalRules, sampleActions = [...SAMPLES.keys()] }) {
   return sampleActions.map((action) => {
     const sample = SAMPLES.get(action);
     if (!sample) throw new Error('Ejemplo de permiso desconocido');
     const { name = action, label, gated = true, rule } = sample;
-    const neverAutoApprove = NEVER_AUTO_APPROVE.has(name);
-    const manualOnly = MANUAL_ONLY.has(name);
-    const gate = approvalGate({ name, gated, mode, rule });
-    const autoSource =
-      gate === 'review' && autoApprovalSource({ mode, rule, neverAutoApprove, webAllowed: () => false });
-    const decision = gate === 'review' ? (autoSource && !manualOnly ? 'allow' : 'ask') : gate;
-    return { action, label, decision, alwaysAsk: decision === 'ask' && (neverAutoApprove || manualOnly) };
+    const spec = shared.toolSpecs.get(name) ?? {
+      name, gated, module: 'computer', kind: name.startsWith('web_') ? 'native' : 'backend',
+    };
+    const policy = resolvePermission(spec, { ...session, permission_mode: mode },
+      rule ? { ...globalRules, terminal: rule } : globalRules);
+    const decision = policy.level === 'always_allow' ? 'allow' : policy.level === 'blocked' || mode === 'full' ? 'block' : 'ask';
+    const global = !rule && policy.globalRule && policy.source === 'channel';
+    return { action, label, decision, ...(global ? { ruleLabel: 'Regla global del canal' } : {}), alwaysAsk: decision === 'ask' && NEVER_AUTO_APPROVE.has(name) };
   });
 }
 

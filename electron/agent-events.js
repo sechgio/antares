@@ -18,7 +18,8 @@ const TOOL = {
     + 'kind=time espera seconds (1-900). kind=file espera a que una ruta del espacio de trabajo o autorizada exista '
     + 'o cambie (condition=exists|changed; changed por defecto). kind=autoimg_operation espera a que termine la '
     + 'operación en curso y devuelve idle si no hay ninguna. kind=delegation espera a una conversación hija creada '
-    + 'con agent_delegate y devuelve su resultado. kind=shell_job espera a que termine un job de shell_job_start; '
+    + 'con agent_delegate y devuelve su resultado o un aviso inactive tras 10 minutos sin actividad. '
+    + 'kind=shell_job espera a que termine un job de shell_job_start; '
     + 'si la espera vence, el job sigue y puedes volver a esperar o cancelarlo. kind=gmail_new espera un correo nuevo '
     + 'de Gmail que cumpla query (solo metadatos; usa gmail_get para el cuerpo). kind=outlook_new hace lo mismo con '
     + 'Microsoft, filtrando por from y subject_contains. kind=github_run espera a que termine una ejecución de GitHub '
@@ -394,7 +395,7 @@ async function evaluateDelegation(record) {
     const inbox = await tx.doc(shared.deps.pi.InboxDoc, child.conversationId);
     return !live.run && !(inbox.items || []).length;
   }, ctx());
-  if (!idle) return { done: false, state: { status: job.status, working: true } };
+  if (!idle) return require('./agent-delegation-tools').waitingDelegation(child, record.id);
   return evaluateIdleChild(child);
 }
 

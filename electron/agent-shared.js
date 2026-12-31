@@ -192,7 +192,16 @@ function planFromParams(params) {
     });
   }
   if (!steps.length) return null;
-  return { goal: neutralizePlanText(String(params.goal || '').trim()), steps };
+  return planMetadata(params, steps);
+}
+
+function planMetadata(params, steps) {
+  return {
+    goal: neutralizePlanText(String(params.goal || '').trim()), steps,
+    ...(params.done_when && { done_when: neutralizePlanText(String(params.done_when)).slice(0, PLAN_CONTRACT.max_done_when_chars) }),
+    ...(Array.isArray(params.constraints) && { constraints: params.constraints.slice(0, PLAN_CONTRACT.max_constraints)
+      .map(value => neutralizePlanText(String(value)).slice(0, PLAN_CONTRACT.max_constraint_chars)) }),
+  };
 }
 
 async function savePlan(sessionId, plan) {

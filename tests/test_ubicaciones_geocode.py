@@ -9,6 +9,7 @@ import pytest
 from PIL import Image, ImageFont
 
 from backend.core.excel_table import write_table
+from backend.core.exceptions import DatabaseError
 from backend.core.ubicaciones import composer
 from backend.core.ubicaciones import geocode as geo
 from backend.handlers import ubicaciones as ubi
@@ -35,6 +36,60 @@ def _clean_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(geo, "_GEOCODE_MIN_INTERVAL_S", 0)
     monkeypatch.setattr(geo, "user_data_path", lambda rel: tmp_path / rel)
     ubi._clear_ubicaciones_caches()
+
+
+@pytest.mark.parametrize("version", [99, True, "1"])
+def test_incompatible_cache_survives_reads_and_writes_even_when_warm(version) -> None:
+    path = geo._cache_path()
+    geo._cache_put("old", (10, 20))
+    original = json.dumps({"v": version, "extra": 7, "entries": {"old": {"lat": 1, "lon": 2}}}).encode()
+    path.write_bytes(original)
+    with pytest.raises(DatabaseError):
+        geo._cache_get("old")
+    with pytest.raises(DatabaseError):
+        geo._cache_put("new", (30, 40))
+    assert path.read_bytes() == original
+    geo._clear_geocode_state()
+    with pytest.raises(DatabaseError):
+        geo._cache_get("old")
+    with pytest.raises(DatabaseError):
+        geo._cache_put("new", None)
+    assert path.read_bytes() == original
+
+    path.write_text('{"v":1,"entries":{}}', encoding="utf-8")
+    geo._cache_put("new", (30, 40))
+    geo._clear_geocode_state()
+    assert geo._cache_get("new") == (True, (30, 40))
+
+
+@pytest.mark.parametrize("payload", [{"v": 1}, {"entries": []}, {"entries": {"x": 3}}])
+def test_cache_does_not_replace_unknown_structure(payload) -> None:
+    original = json.dumps(payload).encode()
+    geo._cache_path().write_bytes(original)
+    with pytest.raises(DatabaseError):
+        geo._cache_put("other", None)
+    assert geo._cache_path().read_bytes() == original
+
+
+@pytest.mark.parametrize("lat,lon", [(91, 0), (-91, 0), (0, 181), (0, -181)])
+def test_cache_rejects_coordinates_outside_provider_limits(lat, lon) -> None:
+    entry = {"lat": lat, "lon": lon}
+    geo._cache_path().write_text(json.dumps({"v": 1, "entries": {"x": entry}}), encoding="utf-8")
+    assert geo._cache_get("x") == (False, None)
+
+
+def test_legacy_cache_keeps_valid_entries_and_metadata_after_restart() -> None:
+    path = geo._cache_path()
+    entry = {"lat": 90, "lon": -180, "source": "local"}
+    path.write_text(json.dumps({"entries": {"old": entry}, "extra": 7}), encoding="utf-8")
+    assert geo._cache_get("old") == (True, (90, -180))
+    geo._cache_put("new", (-90, 180))
+    geo._clear_geocode_state()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["v"] == 1
+    assert saved["extra"] == 7
+    assert saved["entries"]["old"] == entry
+    assert geo._cache_get("new") == (True, (-90, 180))
 
 
 def test_build_geocode_query_joins_non_empty_fields() -> None:

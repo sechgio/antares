@@ -19,6 +19,17 @@ it('interpreta solo el progreso de la sesión activa', () => {
   expect(parsed).toMatchObject({ key: 'shell_job:j1', source: 'shell_job', output: 'Compilando…' });
 });
 
+it('una actualización repetida o atrasada no mueve ni sustituye el progreso nuevo', () => {
+  const active = [item('a', 'start'), item('b', 'start')];
+  const event = { session_id: 's', source: 'subagent', id: 'a', event: 'step', seq: 4, detail: 'Cuatro' };
+  const current = mergeAgentProgress(active, parseAgentProgress('s', event)!);
+  expect(current.map(entry => entry.id)).toEqual(['a', 'b']);
+  expect(current[0].detail).toBe('Cuatro');
+  for (const seq of [3, 4]) {
+    expect(mergeAgentProgress(current, parseAgentProgress('s', { ...event, seq, detail: 'Otro' })!)).toBe(current);
+  }
+});
+
 it('conserva las filas activas al superar el límite', () => {
   let items: AgentProgressItem[] = [];
   for (let index = 0; index < PROGRESS_LIMIT + 2; index += 1) {

@@ -38,7 +38,17 @@ function validRows(rows: unknown): rows is (string | number | null)[][] {
 
 const table = z.object({
   title,
-  columns: z.array(z.string()).min(1),
+  columns: z.array(z.union([z.string(), z.object({ name: text, type: z.enum(['text', 'number', 'currency', 'date', 'link']), unit: title })])).min(1),
+  source: title, footnote: title, sample: z.boolean().optional(),
+  totals: z.array(z.union([z.string(), z.number(), z.null()])).optional(),
+  chart: z.object({
+    type: z.enum(['bar', 'line', 'pie']).optional(),
+    label: z.number().int().min(0),
+    value: z.number().int().min(0),
+    order: z.enum(['asc', 'desc']).optional(),
+    valueLabels: z.boolean().optional(),
+    alt: title,
+  }).optional(),
   rows: z
     .unknown()
     .refine(validRows)
@@ -62,8 +72,12 @@ export const parseFormPanel = parser(form);
 export const parseTablePanel = parser(table);
 export const parsePagePanel = parser(page);
 export const parsePageAdjustments = parser(adjustments);
-export const parseQuestionItems = parser(z.array(question).min(1).max(3));
-export const parseQuestionResult = parser(z.object({ answers: dictionary(z.string()) }));
+export const parseQuestionItems = parser(z.array(question).min(1).max(8)
+  .refine(items => new Set(items.map(item => item.id)).size === items.length));
+export const parseQuestionResult = parser(z.object({
+  answers: dictionary(z.string()), omitted: z.array(text).optional(), resolved: z.array(text).optional(),
+  assumptions: dictionary(text).optional(),
+}));
 
 export const parsePanel = parser(
   z.discriminatedUnion('type', [

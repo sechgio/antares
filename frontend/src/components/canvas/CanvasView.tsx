@@ -3,6 +3,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import { agentApi } from '../../api/agentApi';
+import { useCanvasOpenRequest } from './hooks/useCanvasOpenRequest';
 import { registerAgentCanvasEditor } from '../agent/canvasEditor';
 import { WithHoverTooltip } from '@/components/ui/HoverTooltip';
 import './canvas.css';
@@ -78,12 +79,9 @@ import {
 import { childIdsOf, expandWithDescendants, isLayerContainer } from './ops/layerTree';
 import {
   collectDocumentColors,
-  DEFAULT_LINE_STROKE_PX,
   clampOpacity,
-  lineHeightMmFromStrokePx,
-  strokeWeightForNewLine,
 } from './ops/layerStyle';
-import { applyPathToLayer, ensureLinePath, pathFromDrag } from './ops/pathGeometry';
+import { ensureLinePath } from './ops/pathGeometry';
 import { toggleLineClosed } from './ops/pathEditGestures';
 import {
   filterSelectionToPage,
@@ -92,13 +90,14 @@ import {
   setActivePageLayers,
   syncImagesPerPage,
 } from './ops/pages';
-import { applyGridToImageSlots, applyLivePanelLayerChange } from './ops/gridLayout';
-import { logoSideHasConflict, withAssignedLogoSide } from './ops/logoSide';
-import { isClickPlace, placeRectCssVars, type DrawRect } from './ops/drawHelpers';
+import { applyLivePanelLayerChange } from './ops/gridLayout';
+import { logoSideHasConflict } from './ops/logoSide';
+import { isPlaceableTool, placeLayer } from './ops/placeLayer';
+import type { DrawRect } from './ops/drawHelpers';
 import { clampGuidePos, moveGuide } from './ops/guides';
 import { selectionBounds } from './ops/selectionTransform';
 import { instantiateComponent, bakeInstanceOverrides, findComponentMaster, syncComponentFromLayer } from './ops/components';
-import { buildSpatialIndex } from './ops/spatialIndex';
+import { buildCanvasContextMenu } from './editor/buildCanvasContextMenu';
 import { syncLinkedStylesFromLayer } from './ops/syncLinkedStyles';
 import {
   applyStyleToLayers,
@@ -119,11 +118,7 @@ import {
   writeBoolLS,
   writeLeftPanelWidth,
 } from './ops/panelChrome';
-import {
-  canFocusFieldBinding,
-  canInlineEditLayer,
-  type InlineEditStartOpts,
-} from './ops/inlineEdit';
+import type { InlineEditStartOpts } from './ops/inlineEdit';
 import { cloneDocument } from './ops/document';
 import { autosaveDelayForDoc } from './utils/autosave';
 import { usePdfImport } from './hooks/usePdfImport';
@@ -136,42 +131,26 @@ import {
   type CanvasDocument,
   type CanvasDocumentSummary,
   type CanvasLayer,
-  type CanvasLayerType,
   type CanvasMode,
   type CanvasStyleKind,
   type CanvasTool,
   type LayerCssVars,
-  newId,
 } from './types';
-import { isTextualLayerType, type AutoLayoutContainerType } from './layerKinds';
+import { isTextualLayerType } from './layerKinds';
 import Button from '@/components/ui/Button';
 
 const GeneratePanel = lazy(() => import('./editor/GeneratePanel'));
 
-type PlaceableTool = Exclude<CanvasTool, 'select' | 'hand'>;
-
 const CANVAS_OWNED_SHELL_CHORDS = ['ctrl+0', 'ctrl+shift+g', 'ctrl+shift+i', 'ctrl+shift+v'] as const;
 
-const DEFAULT_SIZES: Partial<Record<PlaceableTool, { w: number; h: number }>> = {
-  rect: { w: 50, h: 40 },
-  ellipse: { w: 40, h: 40 },
-  line: { w: 60, h: lineHeightMmFromStrokePx(DEFAULT_LINE_STROKE_PX) },
-  arrow: { w: 50, h: 24 },
-  polygon: { w: 40, h: 40 },
-  star: { w: 40, h: 40 },
-  diamond: { w: 40, h: 40 },
-  hexagon: { w: 40, h: 40 },
-  pentagon: { w: 40, h: 40 },
-  text: { w: 60, h: 8 },
-  field: { w: 70, h: 8 },
-  logo: { w: 45, h: 16 },
-  image: { w: 50, h: 40 },
-  imageSlot: { w: 80, h: 60 },
-  grid: { w: 170, h: 120 },
-  table: { w: 170, h: 40 },
-  checkbox: { w: 6, h: 6 },
-  signature: { w: 60, h: 20 },
-};
+function selectionOpacity(layers: CanvasLayer[], selectedIds: ReadonlySet<string>) {
+  const selected = layers.filter((layer) => selectedIds.has(layer.id));
+  if (!selected.length) return undefined;
+  const first = selected[0].cssVars['--opacity'];
+  if (!selected.every((layer) => layer.cssVars['--opacity'] === first)) return null;
+  const opacity = Number(first ?? '100');
+  return Number.isFinite(opacity) ? clampOpacity(opacity) : undefined;
+}
 
 function renderFindBar(open: boolean, bar: React.JSX.Element) {
   return open ? bar : null;
@@ -890,97 +869,20 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
         )
       : null;
 
-  const addLayerAt = useCallback((type: PlaceableTool, rect: DrawRect) => {
-    const document = historyDocRef.current;
-    const layerType = type as Exclude<CanvasLayerType, AutoLayoutContainerType>;
-    let layer = createLayer(layerType);
-    if (layerType === 'logo') {
-      layer = withAssignedLogoSide(layer, document.layers);
-    }
-    layer.pageIndex = pageIndexRef.current;
-    const defaults = DEFAULT_SIZES[type] ?? { w: 40, h: 30 };
-    const useDefault = isClickPlace(rect) || (rect.w === 0 && rect.h === 0);
-    const w = useDefault ? defaults.w : Math.max(type === 'line' ? 1 : 4, rect.w);
-    const h = useDefault ? defaults.h : Math.max(4, rect.h);
-    const x = rect.x;
-    const y = rect.y;
-    layer.cssVars = {
-      ...layer.cssVars,
-      ...placeRectCssVars(x, y, w, h),
-    };
-    if (type === 'ellipse') {
-      layer.cssVars['--border-radius'] = '50%';
-    }
-    if (type === 'line') {
-      const strokePx = strokeWeightForNewLine();
-      layer.cssVars['--background-color'] = 'transparent';
-      layer.cssVars['--fill-visible'] = '0';
-      layer.cssVars['--border-width'] = `${strokePx}px`;
-      layer.cssVars['--border-color'] = layer.cssVars['--border-color'] || '#000000';
-      layer.cssVars['--stroke-align'] = 'center';
-      layer.cssVars['--stroke-visible'] = '1';
-      layer.cssVars['--stroke-opacity'] = layer.cssVars['--stroke-opacity'] || '100';
-      layer.cssVars['--stroke-start'] = layer.cssVars['--stroke-start'] || 'none';
-      layer.cssVars['--stroke-end'] = layer.cssVars['--stroke-end'] || 'none';
-      if (!useDefault && rect.x0 != null && rect.y0 != null && rect.x1 != null && rect.y1 != null) {
-        const drag = pathFromDrag(rect.x0, rect.y0, rect.x1, rect.y1);
-        layer = applyPathToLayer(layer, drag.path, drag.originX, drag.originY);
-      } else {
-        const endX = useDefault ? defaults.w : Math.max(1, w);
-        const midY = Math.max(1, lineHeightMmFromStrokePx(strokePx));
-        layer = applyPathToLayer(
-          layer,
-          { points: [{ x: 0, y: midY }, { x: endX, y: midY }], closed: false },
-          x,
-          y,
-        );
-      }
-    }
-    let layers = [...document.layers, layer];
-    if (type === 'grid') {
-      const slots: CanvasLayer[] = [];
-      const cols = layer.meta?.cols ?? 2;
-      const rows = layer.meta?.rows ?? 2;
-      for (let i = 0; i < cols * rows; i += 1) {
-        const slot = createLayer('imageSlot', {
-          name: `Foto ${i + 1}`,
-          pageIndex: pageIndexRef.current,
-          parentId: layer.id,
-          meta: { index: i },
-        });
-        slots.push(slot);
-      }
-      layers = applyGridToImageSlots([...layers, ...slots], layer.id);
-    }
-    setHistoryDocument(
-      syncImagesPerPage({
-        ...document,
-        layers,
-        fields:
-          type === 'field' && layer.meta?.key
-            ? [
-                ...document.fields.filter((f) => f.key !== layer.meta!.key),
-                { id: newId(), key: layer.meta.key, label: layer.meta.key },
-              ]
-            : document.fields,
-      }),
-    );
-    setSelectedIds([layer.id]);
-    setTool('select');
-    if (type === 'text') {
-      beginEditWithBaseline(cloneDocument({ ...document, layers }), layer.id);
-    }
-    flashStatus(`Capa «${layer.name}» creada`, 1500);
-  }, [beginEditWithBaseline, flashStatus, historyDocRef, setHistoryDocument]);
-
   const onStageDrawLayer = useCallback(
     (drawTool: CanvasTool, rect: DrawRect) => {
-      if (drawTool === 'select' || drawTool === 'hand' || drawTool === 'lasso' || drawTool === 'bend' || drawTool === 'cut') {
-        return;
+      if (!isPlaceableTool(drawTool)) return;
+      const document = historyDocRef.current;
+      const { layer, next } = placeLayer(document, pageIndexRef.current, drawTool, rect);
+      setHistoryDocument(next);
+      setSelectedIds([layer.id]);
+      setTool('select');
+      if (drawTool === 'text') {
+        beginEditWithBaseline(cloneDocument({ ...document, layers: next.layers }), layer.id);
       }
-      addLayerAt(drawTool, rect);
+      flashStatus(`Capa «${layer.name}» creada`, 1500);
     },
-    [addLayerAt],
+    [beginEditWithBaseline, flashStatus, historyDocRef, pageIndexRef, setHistoryDocument],
   );
 
   const onStageStartPathEdit = useCallback((id: string) => {
@@ -1008,54 +910,17 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
 
   const onStageContextMenu = useCallback(
     (layerId: string | null, x: number, y: number, pointMm?: { x: number; y: number }) => {
-      const doc = historyDocRef.current;
-      const sel = selectedIdsRef.current;
-      const pageIdx = pageIndexRef.current;
-      const pageLayersNow = indexLayersByPage(doc.layers).get(pageIdx) ?? [];
-      const layer = layerId ? doc.layers.find((l) => l.id === layerId) : null;
-      const pageCount = getPageCount(doc);
-      const underCursor = pointMm
-        ? buildSpatialIndex(pageLayersNow)
-            .hitTest(pointMm.x, pointMm.y)
-            .map((id) => doc.layers.find((l) => l.id === id))
-            .filter((l): l is CanvasLayer => Boolean(l))
-            .map((l) => ({ id: l.id, name: l.name }))
-        : undefined;
-      setContextMenu({
-        x,
-        y,
-        layerId,
-        locked: Boolean(layer?.locked),
-        visible: layer?.visible !== false,
-        isContainer: Boolean(layer && isLayerContainer(layer)),
-        canGroup: sel.length >= 2 && (layerId ? sel.includes(layerId) : false),
-        canUngroup: layer?.type === 'group' || layer?.type === 'component',
-        canPaste: true,
-        canPasteProps: Boolean(propsClipboardRef.current),
-        hasParent: Boolean(layer?.parentId),
-        underCursor,
-        pageTargets:
-          pageCount > 1
-            ? Array.from({ length: pageCount }, (_, i) => i)
-                .filter((i) => i !== pageIdx)
-                .map((i) => ({
-                  index: i,
-                  label: doc.pages?.[i]?.name ?? `Página ${i + 1}`,
-                }))
-            : undefined,
-        canMatchGridSlotSize:
-          layer?.type === 'imageSlot' &&
-          Boolean(layer.parentId) &&
-          doc.layers.some((l) => l.id === layer.parentId && l.type === 'grid'),
-        editKind: canInlineEditLayer(layer)
-          ? 'text'
-          : canFocusFieldBinding(layer)
-            ? 'field'
-            : null,
-        refIsText: layer ? isTextualLayerType(layer.type) : false,
-      });
+      setContextMenu(
+        buildCanvasContextMenu(historyDocRef.current, pageIndexRef.current, selectedIdsRef.current, {
+          x,
+          y,
+          layerId,
+          pointMm,
+          canPasteProps: Boolean(propsClipboardRef.current),
+        }),
+      );
     },
-    [],
+    [historyDocRef, pageIndexRef, selectedIdsRef],
   );
 
   const onRename = (name: string) => {
@@ -1144,15 +1009,10 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     return b ? { x: b.x, y: b.y } : null;
   }, [history.document.layers, selectedContentIds]);
 
-  const bulkOpacityValue = useMemo(() => {
-    const sel = history.document.layers.filter((l) => selectedContentIdSet.has(l.id));
-    if (sel.length === 0) return undefined;
-    const first = sel[0].cssVars['--opacity'];
-    const allSame = sel.every((l) => l.cssVars['--opacity'] === first);
-    if (!allSame) return null;
-    const n = Number(first ?? '100');
-    return Number.isFinite(n) ? clampOpacity(n) : undefined;
-  }, [history.document.layers, selectedContentIdSet]);
+  const bulkOpacityValue = useMemo(
+    () => selectionOpacity(history.document.layers, selectedContentIdSet),
+    [history.document.layers, selectedContentIdSet],
+  );
 
   const onMoveLayer = useCallback(
     (draggedId: string, targetId: string, position: LayerTreeDropPosition) => {
@@ -1161,24 +1021,12 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
     [history.document.layers, setAllLayers],
   );
 
-  const onOpenDocRef = useRef(onOpenDoc);
+  const onSidebarOpenDoc = useCanvasOpenRequest(onOpenDoc);
   const isOpenDirtyRef = useLiveRef(isOpenDirty);
-  onOpenDocRef.current = onOpenDoc;
-  useEffect(() => {
-    const openRequested = () => {
-      const id = sessionStorage.getItem('agent:open:canvas');
-      if (!id) return;
-      sessionStorage.removeItem('agent:open:canvas');
-      void onOpenDocRef.current(id);
-    };
-    openRequested();
-    window.addEventListener('agent:open-module', openRequested);
-    return () => window.removeEventListener('agent:open-module', openRequested);
-  }, []);
   useEffect(() => registerAgentCanvasEditor({
     get: () => history.documentRef.current,
     dirty: isOpenDirty,
-    open: (id) => { void onOpenDocRef.current(id); },
+    open: onSidebarOpenDoc,
     applyLayers: async (params) => {
       const current = history.documentRef.current;
       if (isOpenDirtyRef.current()) throw new Error('Canvas tiene cambios sin guardar');
@@ -1209,15 +1057,10 @@ export default function CanvasView({ active = true }: { active?: boolean }) {
       if (!await onSave({ silent: true })) throw new Error('No se pudo guardar Canvas; la edición se conserva para revisarla');
       return { id: current.id, updatedAt: history.documentRef.current.updatedAt, fields_changed: Object.keys(values).length };
     },
-  }), [history, isOpenDirty, isOpenDirtyRef, onSave, handleConflict, refreshList, flashStatus]);
+  }), [history, isOpenDirty, isOpenDirtyRef, onSidebarOpenDoc, onSave, handleConflict, refreshList, flashStatus]);
   const onNewRef = useRef(onNew);
   onNewRef.current = onNew;
   onDeleteDocRef.current = onDeleteDoc;
-
-  const onSidebarOpenDoc = useCallback((id: string) => {
-    void onOpenDocRef.current(id);
-  }, []);
-
 
   const [isTemplatePickerOpen, setIsTemplatePickerOpen] = useState(false);
 

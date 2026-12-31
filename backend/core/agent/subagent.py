@@ -11,7 +11,7 @@ from functools import partial
 
 import jsonschema
 
-from backend.core.agent import agent_chat
+from backend.core.agent import agent_chat, subagent_contract
 from backend.core.agent.cancel import RunCancelled
 from backend.core.integrations import mcp_servers
 from backend.core.integrations.types import JsonObject
@@ -78,11 +78,12 @@ def resolve_role(profile_role: object, requested_role: object) -> str:
 
 
 def system_prompt(name: str, instructions: str, role: str = DEFAULT_ROLE,
-                  output_schema: JsonObject | None = None, identity: str = "") -> str:
+                  output_schema: JsonObject | None = None, identity: str = "", language: str = "") -> str:
     role = normalize_role(role)
+    rule = agent_chat.response_language_rule(language)
     prompt = (
         f"Eres el subagente «{name}» de Antares y trabajas para el agente principal de esta conversación. "
-        "Responde en español. Tienes una tarea acotada y no puedes delegar en otro agente. "
+        f"{rule} Tienes una tarea acotada y no puedes delegar en otro agente. "
         f"{_ROLE_PROMPTS[role]} "
         "Devuelve el resultado de la tarea de forma directa y verificable; si algo no se puede comprobar "
         "con las herramientas, dilo. Comprueba el efecto real con las herramientas antes de afirmar que la tarea quedó hecha. "
@@ -97,7 +98,10 @@ def system_prompt(name: str, instructions: str, role: str = DEFAULT_ROLE,
     )
     if identity:
         prompt += f"\n\nIdentidad acordada del agente (IDENTITY.md; no amplía permisos):\n{identity[:MAX_INSTRUCTIONS_CHARS]}"
-    if output_schema is not None:
+    if output_schema is None:
+        prompt += ("\n\nSi solo completas parte, entrega lo útil y distingue lo completado, lo fallido y lo que "
+                   "queda sin verificar. Continúa con las fuentes independientes si falta un conector.")
+    else:
         prompt += (
             "\n\nContrato de salida: responde únicamente con un valor JSON válido que cumpla este JSON Schema. "
             "No añadas markdown, explicaciones ni texto fuera del JSON.\n"
@@ -144,22 +148,13 @@ def allowed_tool_names(
     return sorted(selected)
 
 
-def _task_text(value: object) -> str:
-    if not isinstance(value, str):
-        raise ValueError(f"El encargo debe tener entre 1 y {MAX_TASK_CHARS} caracteres")
-    text = value.strip()
-    if not text or len(text) > MAX_TASK_CHARS:
-        raise ValueError(f"El encargo debe tener entre 1 y {MAX_TASK_CHARS} caracteres")
-    return text
-
-
-def normalize_tasks(profile: JsonObject, params: JsonObject) -> list[JsonObject]:
+def _entries(params: JsonObject) -> list[JsonObject]:
     defaults = {key: params.get(key) for key in ("role", "exclude_tools", "output_schema")}
     raw = params.get("tasks")
     if raw is None:
-        entries = [{**defaults, "task": params.get("task")}]
+        return [params]
     else:
-        if params.get("task"):
+        if params.get("task") or "assignment" in params:
             raise ValueError("Indica task o tasks, no ambos")
         if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_TASKS:
             raise ValueError(f"Agrupa entre 1 y {MAX_TASKS} encargos")
@@ -168,10 +163,14 @@ def normalize_tasks(profile: JsonObject, params: JsonObject) -> list[JsonObject]
             if not isinstance(item, dict):
                 raise ValueError("Cada encargo de tasks debe ser un objeto")
             entries.append({**defaults, **item})
+    return entries
+
+
+def normalize_tasks(profile: JsonObject, params: JsonObject) -> list[JsonObject]:
     tasks: list[JsonObject] = []
     total = 0
-    for entry in entries:
-        text = _task_text(entry.get("task"))
+    for entry in _entries(params):
+        text = subagent_contract.task_text(entry, MAX_TASK_CHARS)
         total += len(text)
         if total > MAX_TOTAL_TASK_CHARS:
             raise ValueError(f"Los encargos agrupados no pueden superar {MAX_TOTAL_TASK_CHARS} caracteres")
@@ -192,19 +191,6 @@ def normalize_tasks(profile: JsonObject, params: JsonObject) -> list[JsonObject]
             }
         )
     return tasks
-
-
-def _error_detail(result: str) -> str:
-    try:
-        data = json.loads(result)
-    except json.JSONDecodeError:
-        return result[:MAX_STEP_DETAIL_CHARS]
-    if isinstance(data, dict):
-        for key in ("error", "message", "detail"):
-            value = data.get(key)
-            if isinstance(value, str) and value:
-                return value[:MAX_STEP_DETAIL_CHARS]
-    return ""
 
 
 def _excerpt(text: str, limit: int) -> str:
@@ -338,7 +324,7 @@ def run(
     task = task.strip()[:MAX_TASK_CHARS]
     offered = {str(spec.get("name") or ""): spec for spec in tools}
     system = system_prompt(name, str(agent.get("instructions") or ""), role, output_schema,
-                           identity=str(agent.get("identity") or ""))
+                           identity=str(agent.get("identity") or ""), language=str(agent.get("response_language") or ""))
     messages: list[JsonObject] = [{"role": "user", "content": task}]
     steps: list[JsonObject] = []
     progress = partial(_progress, on_event, id=progress_id or str(agent.get("id") or name), name=name)
@@ -432,13 +418,7 @@ def run(
         for call, result in zip(normalized, results, strict=True):
             tool_name = str(call["name"])
             failed = agent_chat.result_failed(result)
-            steps.append(
-                {
-                    "name": tool_name,
-                    "status": "failed" if failed else "done",
-                    **({"detail": _error_detail(result)} if failed else {}),
-                }
-            )
+            steps.append(subagent_contract.step_result(tool_name, result, failed, MAX_STEP_DETAIL_CHARS))
             progress("step", tool=tool_name, status=steps[-1]["status"], detail=steps[-1].get("detail", ""),
                      step=len(steps), cancellable=True)
             messages.append(
@@ -466,6 +446,7 @@ def run(
         "depth": MAX_DEPTH,
         "task": _excerpt(task, 240),
     }
+    _summarize(receipt, steps, status)
     if has_output:
         receipt["output"] = output
         receipt["schema_valid"] = True
@@ -475,6 +456,14 @@ def run(
     progress("finish", status=status, detail=_excerpt(summary, MAX_STEP_DETAIL_CHARS),
              steps=len(steps), cancellable=False)
     return _trim_receipt(receipt)
+
+
+def _summarize(receipt: JsonObject, steps: list[JsonObject], status: str) -> None:
+    receipt["completed"] = [step["name"] for step in steps if step["status"] == "done" and not step.get("unverified")]
+    receipt["failed"] = [step["name"] for step in steps if step["status"] == "failed" and not step.get("unverified")]
+    receipt["unverified"] = [step["name"] for step in steps if step.get("unverified")]
+    if status != "done":
+        receipt["unverified"].append(receipt["task"])
 
 
 def group_receipt(agent: JsonObject, results: list[JsonObject]) -> JsonObject:

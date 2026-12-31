@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { TemporaryGrants } from './AgentApprovalPrompt';
+import { agentApi } from '../../api/agentApi';
 import { ApprovalCard, MessageRow } from './AgentTimeline';
 
 afterEach(cleanup);
@@ -32,7 +34,7 @@ it('distingue una sola escritura de la regla para archivos del chat', () => {
   }} />);
   expect(screen.getByText('Archivo: C:\\Trabajo\\progreso.txt')).toBeVisible();
   expect(screen.queryByText('Ruta: progreso.txt')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Permitir una vez' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Revisar cambios' }));
   expect(onDecide).toHaveBeenCalledExactlyOnceWith('a1', true);
   expect(onRule).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Permitir archivos en este chat' }));
@@ -92,4 +94,74 @@ it('no duplica el recibo mientras la aprobación sigue pendiente', () => {
     id: 'call-3', name: 'fs_write', params: {}, gated: true, status: 'pending', channel: 'files',
   }] }} />);
   expect(screen.queryByRole('group', { name: 'Recibo de la acción' })).not.toBeInTheDocument();
+});
+
+it('permite excluir un archivo y solo envía una decisión', () => {
+  const decide = vi.fn();
+  render(<ApprovalCard busy={false} onDecide={decide} approval={{
+    id: 'a', session_id: 's', call_id: 'c1', method: 'fs_write', params: { path: 'a.txt', content: 'uno' },
+    status: 'pending', created_at: 1, decided_at: null, channel: 'files',
+    batch: [{ call_id: 'c2', resources: [{ path: 'b.txt' }], params: { content: 'dos' }, fingerprint: 'hash', risk: 'medium' }],
+  }} />);
+  expect(screen.getByText(/Riesgo medio/)).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'b.txt' }));
+  const send = screen.getByRole('button', { name: /Revisar selección/ });
+  fireEvent.click(send);
+  fireEvent.click(send);
+  expect(decide).toHaveBeenCalledExactlyOnceWith('a', true, { selected: ['c1'] });
+});
+
+it('revoca solo el permiso mostrado y deja de ofrecerlo al expirar', async () => {
+  vi.useFakeTimers();
+  const revoke = vi.spyOn(agentApi, 'agentTemporaryGrants').mockResolvedValue({ grants: [] });
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  try {
+    const grant = { method: 'fs_write', scope: 'C:/Proyecto', key: 'archivo', expires_at: Date.now() + 900000 };
+    render(<TemporaryGrants sessionId="s1" grants={[grant]} refresh={refresh} />);
+    expect(screen.getByText(/Expira a las/)).toBeVisible();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Revocar' })); });
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('s1', 'archivo');
+    expect(refresh).toHaveBeenCalledOnce();
+    act(() => { vi.advanceTimersByTime(900000); });
+    expect(screen.getByText('Permiso vencido')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Revocar' })).toBeNull();
+  } finally {
+    revoke.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it('envía el motivo opcional al rechazar', () => {
+  const decide = vi.fn();
+  render(<ApprovalCard busy={false} onDecide={decide} approval={{
+    id: 'a', session_id: 's', call_id: 'c1', method: 'fs_write', params: { path: 'a.txt' },
+    status: 'pending', created_at: 1, decided_at: null, channel: 'files',
+  }} />);
+  fireEvent.change(screen.getByLabelText(/Qué hacer/), { target: { value: 'Solo resume' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Rechazar esta acción' }));
+  expect(decide).toHaveBeenCalledExactlyOnceWith('a', false, { reason: 'Solo resume' });
+});
+
+it('muestra un solo estado al descartar el envío de un borrador', () => {
+  render(<MessageRow msg={{ role: 'assistant', content: '', ts: 1, tool_calls: [{
+    id: 'msg', name: 'mail_send', params: { draft_id: 'gmail:abc' }, gated: true, status: 'denied',
+    result: 'El usuario rechazó esta acción.',
+  }] }} />);
+  expect(screen.getByText(/Envío descartado/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Enviar' })).toBeNull();
+});
+
+it('la tarjeta de Slack revisa el canal y el texto sin dar permisos permanentes', () => {
+  const decide = vi.fn();
+  render(<ApprovalCard busy={false} onDecide={decide} approval={{
+    id: 's', session_id: 'chat', call_id: 'call', method: 'slack_post', manual_only: true,
+    params: { channel: 'C001', text: 'Hola' }, context: { account: 'Equipo' },
+    status: 'pending', created_at: 1, decided_at: null, channel: 'mensajes',
+  }} />);
+  expect(screen.getByText(/Remitente · Equipo/)).toBeVisible();
+  expect(screen.getByLabelText('Canal de Slack')).toHaveValue('C001');
+  expect(screen.queryByRole('button', { name: /15 minutos/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText('Cuerpo'), { target: { value: 'Hola equipo' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+  expect(decide).toHaveBeenCalledExactlyOnceWith('s', true, { message: { channel: 'C001', text: 'Hola equipo' } });
 });

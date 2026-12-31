@@ -68,11 +68,13 @@ function prefixSegments(payload) {
     index += 1;
   }
   const historyHashes = messages.slice(index).map(messageDigest);
+  const toolsJson = stableJson(payload?.tools ?? [], CACHE_CONTROL);
   return {
     systemHash: digest(system.map(messageDigest)),
     systemBlocks: system.length,
     systemJsonChars: system.reduce((total, part) => total + stableJson(part, CACHE_CONTROL).length, 0),
-    toolsHash: digest(payload && payload.tools !== undefined ? payload.tools : []),
+    toolsJsonChars: toolsJson.length,
+    toolsHash: textDigest(toolsJson),
     toolCount: Array.isArray(payload && payload.tools) ? payload.tools.length : 0,
     historyHashes,
     historyHash: digest(historyHashes),
@@ -156,6 +158,7 @@ function recordRequest(sessionId, model, context, payload, retention) {
     system_blocks: current.systemBlocks,
     system_json_chars: current.systemJsonChars,
     tools: current.toolCount,
+    tools_json_chars: current.toolsJsonChars,
     system_hash: current.systemHash.slice(0, 16),
     tools_hash: current.toolsHash.slice(0, 16),
     history_hash: current.historyHash.slice(0, 16),
@@ -280,6 +283,10 @@ function withCacheTelemetry(api) {
   return { ...api, stream: wrap(api.stream), streamSimple: wrap(api.streamSimple) };
 }
 
+function contextLayers(id, counts) {
+  emit('agent.context_layers', { session: textDigest(id).slice(0, 16), ...counts });
+}
+
 function checkpointUsage(id, before, after, ledgerTokens, attempt) {
   const counts = (usage) => {
     const { cache_read, cache_write, input } = usageCounts(usage);
@@ -290,4 +297,4 @@ function checkpointUsage(id, before, after, ledgerTokens, attempt) {
   });
 }
 
-module.exports = { usageCounts, contextChanges, checkpointUsage, requestKind, withCacheTelemetry, emit };
+module.exports = { contextLayers, usageCounts, contextChanges, checkpointUsage, requestKind, withCacheTelemetry, emit };

@@ -58,10 +58,8 @@ async function main() {
 
   {
     const dialogs = [];
+    stubModule('electron/confirmation-bar', { confirmInApp: async (win, opts) => { dialogs.push(opts); return { response: 1 }; } });
     const router = loadIpcRouter({
-      electron: {
-        dialog: { showMessageBox: async (win, opts) => { dialogs.push(opts); return { response: 1 }; } },
-      },
       windowManager: { getMainWindow: () => ({ destroyed: false }) },
       ready: true,
     });
@@ -178,10 +176,8 @@ async function main() {
       }) + '\n')));
       return true;
     };
+    stubModule('electron/confirmation-bar', { confirmInApp: async (win, opts) => { dialogs.push(opts); return { response }; } });
     const router = loadIpcRouter({
-      electron: {
-        dialog: { showMessageBox: async (win, opts) => { dialogs.push(opts); return { response }; } },
-      },
       windowManager: { getMainWindow: () => ({ destroyed: false }) },
       backend: { getProcess: () => proc },
     });
@@ -195,9 +191,9 @@ async function main() {
     await assert.rejects(
       () => router._callBackend('mcp_server_add', params),
       /cancelada/,
-      'cancelar la confirmación nativa bloquea el registro MCP stdio',
+      'cancelar la confirmación integrada bloquea el registro MCP stdio',
     );
-    assert.strictEqual(dialogs.length, 1, 'mcp_server_add stdio pide confirmación nativa');
+    assert.strictEqual(dialogs.length, 1, 'mcp_server_add stdio pide confirmación integrada');
     assert.equal(dialogs[0].buttons[0], 'Autorizar intérprete de comandos');
     assert.match(dialogs[0].detail, /"powershell\.exe" "-NoProfile" "-Command" "Write-Output x"/);
     assert.match(dialogs[0].detail, new RegExp(approval.files[0].sha256));
@@ -230,13 +226,10 @@ async function main() {
     const loadAgentHandlers = (dialogResponse) => {
       calls.length = 0;
       dialogs.length = 0;
-      stubModule('electron', {
-        dialog: { showMessageBox: async (win, opts) => { dialogs.push(opts); return { response: dialogResponse }; } },
-      });
-      stubModule('electron/agent-file-confirmation', {
-        confirmAgentFile: async (_win, id, opts) => {
-          assert.equal(id, 'pending-1');
-          dialogs.push({ ...opts, alignedWithChat: true });
+      stubModule('electron/confirmation-bar', {
+        confirmInApp: async (win, opts) => {
+          assert.ok(win);
+          dialogs.push(opts);
           return { response: dialogResponse };
         },
       });
@@ -249,6 +242,7 @@ async function main() {
           agent_policy_rules_set: async (params) => { calls.push(['policy', params]); return { ok: true }; },
           agent_approve: async (params) => { calls.push(['approval', params]); return { ok: true }; },
           agent_tasks_save: async (params) => { calls.push(['task', params]); return { ok: true }; },
+          agent_profile_save: async (params) => { calls.push(['profile', params]); return { ok: true }; },
         },
       });
       evictModule('electron/agent-handlers');
@@ -296,7 +290,7 @@ async function main() {
     assert.match(dialogs[0].detail, /ubicaciones autorizadas/);
     assert.match(dialogs[0].detail, /Trabajo/);
     assert.deepEqual(dialogs[0].buttons, ['Permitir archivos en este chat', 'Cancelar']);
-    assert.equal(Boolean(dialogs[0].alignedWithChat), process.platform === 'win32');
+    assert.equal(dialogs.length, 1, 'la escritura usa una única franja de confirmación');
     handlers = loadAgentHandlers(0);
     const once = { approval_id: 'pending-1' };
     await handlers.handleAgentCall('agent_approve', once);
@@ -304,10 +298,40 @@ async function main() {
     await handlers.handleAgentCall('agent_approve', request);
     assert.deepEqual(calls, [['approval', once], ['approval', request]]);
 
+    for (const method of ['shell_run', 'shell_job_start']) {
+      Object.assign(approval, { method, channel: 'terminal', params: { command: 'Get-ChildItem' } });
+      for (const response of [1, 0]) {
+        handlers = loadAgentHandlers(response);
+        const decision = handlers.handleAgentCall('agent_approve', once);
+        if (response === 1) await assert.rejects(decision, /cancelada/);
+        else await decision;
+        assert.equal(dialogs.length, 1);
+        assert.equal(dialogs[0].defaultId, dialogs[0].cancelId);
+        assert.match(dialogs[0].message, /PowerShell/);
+        assert.match(dialogs[0].detail, /Get-ChildItem/);
+        assert.deepEqual(calls, response === 1 ? [] : [['approval', once]]);
+      }
+    }
+
     const draft = { session_id: 's1', content: 'Revisar documentos' };
     await assert.rejects(() => handlers.handleAgentCall('agent_tasks_save', { ...draft, apps: ['editor'] }), /requiere/);
-    await handlers.handleAgentCall('agent_tasks_save', draft);
+    handlers = loadAgentHandlers(1);
+    await assert.rejects(handlers.handleAgentCall('agent_tasks_save', draft), /cancelada/);
+    assert.equal(calls.length, 0);
+    assert.match(dialogs[0].detail, /Revisar documentos/);
+    handlers = loadAgentHandlers(0);
+    const firstSave = handlers.handleAgentCall('agent_tasks_save', draft);
+    await assert.rejects(handlers.handleAgentCall('agent_tasks_save', draft), /pendiente/);
+    await firstSave;
+    assert.equal(calls.length, 1);
     assert.deepStrictEqual(calls.at(-1), ['task', draft]);
+    handlers = loadAgentHandlers(1);
+    const agent = { name: 'Revisor', tools: [], flow_routines: [{ content: 'Comprobar el total', every_minutes: 60 }] };
+    await assert.rejects(handlers.handleAgentCall('agent_profile_save', agent), /cancelada/);
+    assert.match(dialogs[0].detail, /Herramientas · Ninguna/);
+    assert.match(dialogs[0].detail, /Rutinas sin activar · 1/);
+    assert.match(dialogs[0].detail, /Comprobar el total/);
+    assert.equal(calls.length, 0);
   }
 
   finish();

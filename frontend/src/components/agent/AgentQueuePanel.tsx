@@ -65,34 +65,56 @@ function canScheduleTrial(task: AgentTask) {
   );
 }
 
-export function TaskReplyBox({ question, busy, onSubmit }: {
+const replyStyles = {
+  inline: {
+    label: (question?: string) => question,
+    wrapper: 'space-y-2',
+    question: 'break-words text-sm font-medium',
+    input: 'block w-full !border-[var(--border-medium)] !bg-[var(--bg-surface)]',
+    button: 'disabled:!text-[var(--text-primary)] motion-safe:enabled:active:scale-[0.97]',
+  },
+  panel: {
+    label: replyQuestion,
+    wrapper: 'w-full space-y-1.5 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-yellow)_40%,transparent)] bg-[var(--bg-input)] px-3 py-2',
+    question: 'break-words text-sm text-[var(--accent-yellow)]',
+    input: 'w-full',
+    button: '',
+  },
+};
+
+function replyQuestion(question?: string) {
+  return question ? 'Espera tu respuesta: ' + question : 'Espera tu respuesta.';
+}
+
+export function TaskReplyBox({ question, busy, onSubmit, inline }: {
   question?: string;
   busy: boolean;
   onSubmit: (response: string) => void;
+  inline?: boolean;
 }) {
   const [draft, setDraft] = useState('');
+  const text = draft.trim();
+  const disabled = busy || !text;
   const submit = () => {
-    const text = draft.trim();
-    if (!text) return;
+    if (disabled) return;
     onSubmit(text);
     setDraft('');
   };
+  const styles = inline ? replyStyles.inline : replyStyles.panel;
   return (
-    <div className="w-full space-y-1.5 rounded-lg border border-[color:color-mix(in_srgb,var(--accent-yellow)_40%,transparent)] bg-[var(--bg-input)] px-3 py-2">
-      <p className="break-words text-sm text-[var(--accent-yellow)]">
-        Espera tu respuesta{question ? `: ${question}` : '.'}
-      </p>
+    <div className={styles.wrapper}>
+      <p className={styles.question}>{styles.label(question)}</p>
       <Textarea
         aria-label="Respuesta para el encargo"
         rows={2}
         maxLength={4000}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
-        className="w-full"
+        className={styles.input}
         placeholder="Escribe tu respuesta…"
       />
       <div className="flex justify-end">
-        <Button size="sm" disabled={busy || !draft.trim()} onClick={submit}>
+        <Button size="sm" disabled={disabled} onClick={submit} className={styles.button}>
           Responder
         </Button>
       </div>

@@ -59,6 +59,13 @@ function isPresence(value: unknown): value is CanvasPresence {
     && (value.mode === 'viewing' || value.mode === 'editing');
 }
 
+function incomingPresence(value: unknown): CanvasPresence | null {
+  if (!isRecord(value)) return null;
+  const { presence_ref: reference, ...presence } = value;
+  if ('presence_ref' in value && !isNonEmptyString(reference)) return null;
+  return isPresence(presence) ? presence : null;
+}
+
 function isSavedEvent(value: unknown, documentId: string): value is CanvasDocumentSavedEvent {
   if (!isRecord(value)) return false;
   return hasExactKeys(value, ['type', 'documentId', 'updatedAt', 'updatedBy'])
@@ -74,9 +81,10 @@ export function collaboratorsFromPresence(state: unknown): CanvasCollaborator[] 
 
   return Object.entries(state).flatMap(([presenceKey, entries]) => {
     if (!Array.isArray(entries)) return [];
-    return entries.flatMap((entry) => (
-      isPresence(entry) ? [{ ...entry, presenceKey }] : []
-    ));
+    return entries.flatMap((entry) => {
+      const presence = incomingPresence(entry);
+      return presence ? [{ ...presence, presenceKey }] : [];
+    });
   });
 }
 
@@ -153,27 +161,40 @@ export async function subscribeCanvasDocument(
   let closed = false;
   let currentPresence = presence;
   let trackedMode: CanvasPresence['mode'] | null = null;
+  let pending: Promise<boolean> | undefined;
+  let connection = 0;
   let authSubscription: { unsubscribe: () => void } | null = null;
+
+  async function publish(next: CanvasPresence, generation: number): Promise<boolean> {
+    if (closed || generation !== connection || next.mode !== currentPresence.mode) return false;
+    if (trackedMode === next.mode) return true;
+    trackedMode = null;
+    try {
+      const result = await channel.track(next);
+      if (closed || generation !== connection || result !== 'ok') return false;
+      trackedMode = next.mode;
+      return true;
+    } catch {
+      console.warn('No se pudo publicar la presencia en Canvas.');
+      return false;
+    }
+  }
+
+  function isCurrentPresence(generation: number, initial: CanvasPresence) {
+    return !closed && generation === connection && initial === currentPresence;
+  }
 
   const subscription: CanvasRealtimeSubscription = {
     async updatePresence(nextPresence) {
       if (closed || !isPresence(nextPresence)) return false;
-      if (trackedMode === nextPresence.mode) {
-        currentPresence = nextPresence;
-        return true;
-      }
-
       currentPresence = nextPresence;
-      try {
-        const result = await channel.track(currentPresence);
-        if (result === 'ok') {
-          trackedMode = currentPresence.mode;
-          return true;
-        }
-      } catch {
-        console.warn('No se pudo publicar la presencia en Canvas.');
-      }
-      return false;
+      const generation = connection;
+      const send = () => publish(nextPresence, generation);
+      const request = pending ? pending.then(send) : send();
+      pending = request;
+      const tracked = await request;
+      if (pending === request) pending = undefined;
+      return tracked;
     },
 
     async close() {
@@ -209,9 +230,12 @@ export async function subscribeCanvasDocument(
       handlers.onStatus(mappedStatus);
       if (mappedStatus !== 'live') return;
 
+      const generation = ++connection;
       trackedMode = null;
-      void subscription.updatePresence(currentPresence).then((tracked) => {
-        if (!tracked && !closed) handlers.onStatus('error');
+      pending = undefined;
+      const initial = currentPresence;
+      void subscription.updatePresence(initial).then((tracked) => {
+        if (!tracked && isCurrentPresence(generation, initial)) handlers.onStatus('error');
       });
     });
   } catch {

@@ -8,6 +8,7 @@ const { connectionErrorResult } = require('./cloud-connector-common');
 const { uncertainDestination } = require('./agent-computer-evidence');
 const {
   shared,
+  ctx,
   bridge,
   aborted,
   sessions,
@@ -17,9 +18,10 @@ const {
   providerCallId,
   dispatchTaskId,
 } = require('./agent-shared');
+const { temporalQuery, WORK_CODE } = require('./agent-history-query');
 const sessionSearch = require('./session-search');
 const { allowsMemory, datedMatch } = require('./agent-memory-trace');
-const { authorized, compactedRange, historyDocument, historyRedactor, revalidate } = require('./agent-session-history');
+const { termIndex, authorized, compactedRange, historyDocument, historyRedactor, revalidate } = require('./agent-session-history');
 const { noteDbOp } = require('./turn-log');
 const {
   allToolSpecs,
@@ -28,6 +30,7 @@ const {
   nativeTools,
   browserProfileId,
   nativeContext,
+  profileFilter,
   sessionProfile,
   toolEnabled,
 } = require('./agent-tool-registry');
@@ -46,9 +49,19 @@ function dispatchCatalogTool(name, args, sessionId, api, context) {
 }
 
 async function toolDispatchContext(spec, sessionId, args) {
+  if (spec.name === 'ask_user') {
+    const session = await requireSession(sessionId);
+    const turn = shared.turnRuns.get(session.conversationId);
+    const { harness, WorkDoc } = shared.state;
+    if (!WorkDoc || !allowsMemory(session, await sessionProfile(session))) return { context: { turn } };
+    const doc = await harness.snapshot(WorkDoc, ctx());
+    const item = require('./agent-work-context').activeItem(doc, session);
+    const resolved = require('./agent-ledger').resolvedQuestions(doc, session, item, args.questions);
+    return { context: { turn, resolved } };
+  }
   if (spec.kind === 'native') return { context: await nativeContext(spec.name, sessionId, args) };
   if (spec.name === 'memory_remember') {
-    const citation = await require('./agent-memory-jobs').rememberSource(sessionId, args.content);
+    const citation = await require('./agent-memory-jobs').rememberSource(sessionId, args.content, args.kind);
     if (citation) return { context: citation };
   }
   return {};
@@ -56,8 +69,7 @@ async function toolDispatchContext(spec, sessionId, args) {
 
 let indexSearch = Promise.resolve();
 
-async function collectSessionHistory(candidates, { automatic, ranked, words, limit, context, current, range, redact }) {
-  const matches = [];
+async function collectSessionHistory(candidates, { automatic, temporal, identifier, context, current, range, redact }) {
   const docs = [];
   let searched = 0;
   let truncated = automatic && candidates.length > 12;
@@ -73,27 +85,9 @@ async function collectSessionHistory(candidates, { automatic, ranked, words, lim
       const page = await conv.entries(session === current ? range : {}, automatic ? 100 : 500, cursor, context);
       for (const entry of page.items) {
         const document = historyDocument(entry, session, automatic, redact);
-        if (!document) continue;
-        const { message, text: safe } = document;
-        if (ranked) {
-          docs.push(document);
-          continue;
-        }
-        const normalized = normal(safe);
-        if (!words.every((word) => normalized.includes(word))) continue;
-        const start = Math.max(0, normalized.indexOf(words[0]) - 80);
-        matches.push({
-          session_id: session.id,
-          title: session.title && redact(session.title),
-          message_id: entry.id,
-          role: message.role,
-          ts: message.timestamp || 0,
-          excerpt: `${start ? '…' : ''}${safe.slice(start, start + 300)}${safe.length > start + 300 ? '…' : ''}`,
-        });
-        if (matches.length >= limit) {
-          truncated = true;
-          break;
-        }
+        if (!document || (temporal && !temporal.includes(document.ts))) continue;
+        if (identifier && termIndex(normal(document.text), identifier) < 0) continue;
+        docs.push(document);
       }
       cursor = page.next;
       if (performance.now() - sliceStartedAt >= SESSION_HISTORY_SLICE_MS) {
@@ -101,16 +95,14 @@ async function collectSessionHistory(candidates, { automatic, ranked, words, lim
         if (context?.abortSignal?.aborted) throw aborted();
         sliceStartedAt = performance.now();
       }
-      if (matches.length >= limit) break;
       if (!cursor) break;
     }
     if (cursor) truncated = true;
-    if (matches.length >= limit) break;
   }
-  return { matches, docs, searched, truncated };
+  return { docs, searched, truncated };
 }
 
-async function searchSessions(args, currentSessionId, context, automatic = false, selected) {
+function sessionSearchOptions(args) {
   if (args.include_current !== undefined && typeof args.include_current !== 'boolean')
     throw validation('include_current debe ser verdadero o falso');
   const query = typeof args.query === 'string' ? args.query.trim() : '';
@@ -119,12 +111,18 @@ async function searchSessions(args, currentSessionId, context, automatic = false
   if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw validation('El límite debe estar entre 1 y 10');
   if (args.session_id !== undefined && typeof args.session_id !== 'string')
     throw validation('Indica una conversación válida');
-  const words = normal(query).split(/\s+/);
-  const ranked = sessionSearch.available();
+  return { query, limit };
+}
+
+async function searchSessions(args, currentSessionId, context, automatic = false, selected) {
+  const { query, limit } = sessionSearchOptions(args);
+  const temporal = temporalQuery(query);
+  const text = temporal?.text ?? query;
+  const words = normal(text).split(/\s+/).filter(Boolean);
   const map = await sessions();
   const current = map[currentSessionId];
   const profile = await sessionProfile(current);
-  if (!allowsMemory(current, profile))
+  if (!allowsMemory(current, profile) || profileFilter(profile)?.('sessions_search') === false)
     return { matches: [], searched_sessions: 0, truncated: false };
   const range = args.include_current !== false && (!args.session_id || args.session_id === currentSessionId)
     ? await compactedRange(current, context) : null;
@@ -132,23 +130,45 @@ async function searchSessions(args, currentSessionId, context, automatic = false
   const candidates = pool
     .filter((session) => authorized(current, session) && (session !== current || range))
     .sort((first, second) => (second.updated_at || 0) - (first.updated_at || 0));
-  const { redact, selection } = await historyRedactor(current, profile, selected);
-  const { matches, docs, searched, truncated } = await collectSessionHistory(candidates, {
-    automatic, ranked, words, limit, context, current, range, redact,
+  const { redact, selection, semantic } = await historyRedactor(current, profile, selected);
+  const exact = (automatic && args.exactWork) || text.match(WORK_CODE)?.[0] === text;
+  const identifier = exact ? normal(text) : '';
+  const matches = [];
+  const { docs, searched, truncated } = await collectSessionHistory(candidates, {
+    automatic, temporal, identifier, context, current, range, redact,
   });
   let wasTruncated = truncated;
-  if (ranked) {
+  if (docs.length || sessionSearch.available()) {
     const started = performance.now();
     const search = indexSearch.then(() =>
-      sessionSearch.searchIndexed(path.join(shared.state.dir, 'session-search.sqlite'), query, docs, { limit, automatic }),
+      sessionSearch.searchIndexed(path.join(shared.state.dir, 'session-search.sqlite'), text, docs, {
+        limit: temporal?.latest ? undefined : limit, automatic,
+      }),
     );
     indexSearch = search.catch(() => null);
-    const order = await search;
+    let order = await search;
     noteDbOp('session_search', performance.now() - started);
-    const picked = order
-      ? order.map(({ index, snippet }) => ({ ...docs[index], excerpt: snippet }))
-      : docs.filter((doc) => words.every((word) => normal(doc.text).includes(word)));
-    for (const doc of picked.slice(0, limit)) {
+    order ??= docs.flatMap((doc, index) =>
+      words.every((word) => normal(doc.text).includes(word)) ? [{ index }] : []);
+    if (semantic && text && !identifier) {
+      try {
+        order = await sessionSearch.hybridOrder(docs, order, async (batch) => {
+          const visible = await revalidate(current, selection, 'sessions_search');
+          if (context?.abortSignal?.aborted) throw aborted();
+          if (!batch.every((chunk) => visible(chunk.session))) throw validation('Cambió el acceso al historial');
+          const result = await bridge('agent_internal_memory_similarity', {
+            query: redact(text).slice(0, 200), texts: batch.map((chunk) => chunk.text),
+          });
+          return result.scores;
+        });
+      } catch {
+        if (context?.abortSignal?.aborted) throw aborted();
+        console.warn('No se pudo ordenar el historial por similitud. Se usará la búsqueda por palabras.');
+      }
+    }
+    const picked = order.map(({ index, snippet }) => ({ ...docs[index], excerpt: snippet || undefined }));
+    if (temporal?.latest) picked.sort((a, b) => b.ts - a.ts);
+    for (const doc of picked.slice(0, temporal?.latest ? 1 : limit)) {
       const start = Math.max(0, normal(doc.text).indexOf(words[0]) - 80);
       matches.push({
         session_id: doc.session.id,
@@ -163,12 +183,39 @@ async function searchSessions(args, currentSessionId, context, automatic = false
     }
     wasTruncated = wasTruncated || picked.length > limit;
   }
-  const visible = await revalidate(current, automatic ? undefined : selection);
+  const episodes = [];
+  if (!automatic && candidates.length) {
+    const permitted = await revalidate(current, selection, 'sessions_search');
+    const eligible = candidates.filter((session) => permitted(session) && !session.incognito_periods?.length);
+    const ids = new Set(eligible.map((session) => session.id));
+    const matched = [...new Set(matches.map((match) => match.session_id).filter((id) => ids.has(id)))];
+    const sessionIds = [...new Set([...matched, ...ids])].slice(0, 500);
+    const result = sessionIds.length ? await bridge('agent_internal_memory_episodes', {
+      session_id: current.id, profile_id: current.profile?.id, memory_scope: profile?.memory_scope ?? null,
+      session_ids: sessionIds, matched_sessions: matched, query, limit,
+    }) : {};
+    for (const episode of result.episodes ?? []) {
+      if (sessionIds.includes(episode.session_id))
+        episodes.push({ ...episode, excerpt: redact(episode.excerpt), kind: 'journal' });
+    }
+    wasTruncated ||= eligible.length > sessionIds.length;
+  }
+  const visible = await revalidate(current, selection, 'sessions_search');
   return {
     matches: matches.filter((match) => visible(map[match.session_id])).map((match) => datedMatch(match, automatic)),
+    ...(episodes.length && { episodes: episodes.filter(row => visible(map[row.session_id])) }),
     searched_sessions: searched,
     truncated: wasTruncated,
   };
+}
+
+async function scheduleFromChat(args, sessionId, api, approvalId) {
+  const tasks = require('./agent-tasks');
+  if (!require('./agent-routine-safety').requiresReview(args)) return tasks.schedule(args, sessionId, api);
+  const { approval } = await bridge('agent_internal_approval_status', { approval_id: approvalId });
+  if (approval?.status !== 'approved' || approval.source !== 'manual' || approval.session_id !== sessionId)
+    throw new Error('Esta rutina necesita tu aprobación individual.');
+  return tasks.schedule(args, sessionId, { taskId: api.taskId, reviewed: true });
 }
 
 async function dispatchMeta(spec, args, sessionId, api, context, options = {}) {
@@ -194,7 +241,7 @@ async function dispatchMeta(spec, args, sessionId, api, context, options = {}) {
   }
   let text;
   try {
-    text = JSON.stringify(await require('./agent-tasks').schedule(args || {}, sessionId, api));
+    text = JSON.stringify(await scheduleFromChat(args || {}, sessionId, api, approvalId));
   } catch (err) {
     text = JSON.stringify({ error: String((err && err.message) || err).slice(0, 500) });
   }
@@ -210,6 +257,32 @@ async function dispatchMeta(spec, args, sessionId, api, context, options = {}) {
 function mailDraftChanged(approval, request) {
   return approval?.status === 'approved' && approval.source === 'manual' &&
     approval.context?.mail_draft?.sha256 !== request.context.mail_draft.sha256;
+}
+
+function hasMessageRevision(approval, request) {
+  return approval?.original_params && require('node:util').isDeepStrictEqual(approval.original_params, request.params);
+}
+
+async function applyMessageRevision(spec, request) {
+  if (['mail_send', 'slack_post'].includes(spec.name) && request.approval_id) {
+    const { approval } = await bridge('agent_internal_approval_status', { approval_id: request.approval_id });
+    if (hasMessageRevision(approval, request)) {
+      request.params = approval.params;
+      request.context = await nativeContext(spec.name, request.session_id, request.params);
+    }
+  }
+}
+
+async function waitForMailRevision(request, next, context) {
+  let current = next;
+  while (current?.status === 'pending') {
+    await waitForDecision(next.id, context);
+    ({ approval: current } = await bridge('agent_internal_approval_status', { approval_id: next.id }));
+  }
+  if (current?.status !== 'approved') throw new Error(require('./agent-tool-approval').rejected(current || {}));
+  if (hasMessageRevision(current, request)) {
+    request.params = current.params;
+  }
 }
 
 async function renewMailApproval(request, context) {
@@ -235,12 +308,7 @@ async function renewMailApproval(request, context) {
     shared.liveApprovals.add(next.id);
     require('./agent-projection').notifyChanged(session.conversationId);
     try {
-      let current = next;
-      while (current?.status === 'pending') {
-        await waitForDecision(next.id, context);
-        ({ approval: current } = await bridge('agent_internal_approval_status', { approval_id: next.id }));
-      }
-      if (current?.status !== 'approved') return;
+      await waitForMailRevision(request, next, context);
       request.context = await nativeTools().nativeToolContext(request.name, request.session_id, request.params);
     } finally {
       shared.liveApprovals.delete(next.id);
@@ -249,6 +317,7 @@ async function renewMailApproval(request, context) {
 }
 
 async function dispatchNative(spec, request, context, runId) {
+  await applyMessageRevision(spec, request);
   if (spec.name === 'mail_send') await renewMailApproval(request, context);
   let first = await bridge('agent_internal_dispatch', { ...request, native: true, gated: !!spec.gated });
   while (first.busy) {
@@ -286,7 +355,7 @@ async function dispatchNative(spec, request, context, runId) {
     });
     text = JSON.stringify(result === undefined ? null : result);
   } catch (err) {
-    uncertain = err?.uncertain === true;
+    uncertain = require('./agent-method-recovery').uncertainTransport(spec, err);
     text =
       connectionErrorResult(err) ||
       JSON.stringify({
@@ -297,7 +366,7 @@ async function dispatchNative(spec, request, context, runId) {
         ...(Number.isFinite(err?.retryAfterMs)
           ? { retry_after_ms: Math.round(clampRetryAfterMs(err.retryAfterMs)) }
           : {}),
-        ...(uncertain ? { interrupted: true, uncertain: true } : {}),
+        ...(uncertain ? { interrupted: true, uncertain: true, effect_state: 'unknown' } : {}),
         ...uncertainDestination(spec.name, request, err),
       });
   }

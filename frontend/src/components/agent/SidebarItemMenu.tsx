@@ -107,7 +107,7 @@ export default function SidebarItemMenu({
   onNewConversation?: () => void;
   onSettings?: () => void;
   onRename: (name: string) => Promise<void>;
-  onDelete: () => void;
+  onDelete?: () => void;
   onCopied: (success: boolean) => void;
 }) {
   const bot = onSettings !== undefined;
@@ -161,7 +161,7 @@ export default function SidebarItemMenu({
       void writeClipboard(id).then(() => onCopied(true), () => onCopied(false));
     }));
     const hide = item(hidden ? <Eye size={16} /> : <EyeOff size={16} />, hidden ? 'Mostrar en la barra lateral' : 'Ocultar de la barra lateral', act(() => onHidden(!hidden)));
-    const remove = item(<Trash2 size={16} />, bot ? 'Eliminar bot' : 'Eliminar', act(onDelete), true);
+    const remove = () => onDelete && <>{SEPARATOR}{item(<Trash2 size={16} />, bot ? 'Eliminar bot' : 'Eliminar', act(onDelete), true)}</>;
     if (organizing) {
       return (
         <>
@@ -183,8 +183,7 @@ export default function SidebarItemMenu({
         {copy}
         {mark}
         {item(<ChevronRight size={16} />, 'Organizar', () => setOrganizing(true))}
-        {SEPARATOR}
-        {remove}
+        {remove()}
       </>
     );
   };

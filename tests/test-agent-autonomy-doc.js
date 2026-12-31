@@ -28,7 +28,7 @@ test('AUTONOMY.md coincide con los permisos base del catálogo y cabe en agentPr
   const expected = {
     ask: ['allow', 'allow', 'ask', 'ask', 'ask', 'ask', 'ask', 'deny', 'deny'],
     auto: ['allow', 'allow', 'allow', 'ask', 'ask', 'ask', 'ask', 'deny', 'deny'],
-    full: ['allow', 'allow', 'allow', 'ask', 'automatic', 'ask', 'ask', 'deny', 'deny'],
+    full: ['allow', 'allow', 'allow', 'deny', 'automatic', 'deny', 'deny', 'deny', 'deny'],
   };
   for (const [mode, decisions] of Object.entries(expected)) {
     const rows = policyPreview(mode, byName);
@@ -39,7 +39,8 @@ test('AUTONOMY.md coincide con los permisos base del catálogo y cabe en agentPr
     );
     const markdown = autonomyDocument(mode, rows);
     assert.match(markdown, /^# AUTONOMY\.md\nModo /);
-    assert.match(markdown, /Siempre pregunta por pagos, contraseñas y herramientas NEVER_AUTO_APPROVE/);
+    if (mode === 'full') assert.match(markdown, /No solicites aprobaciones. Explica cada bloqueo/);
+    else assert.match(markdown, /Siempre pregunta por pagos, contraseñas y herramientas NEVER_AUTO_APPROVE/);
     assert.match(markdown, /El usuario paga/);
     for (const line of markdown.split('\n').filter((text) => /^(Actúa|Continúa)/.test(text))) {
       assert.ok(!rows.some((row) => ['ask', 'deny'].includes(row.decision) && line.includes(row.example)));

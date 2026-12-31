@@ -66,7 +66,7 @@ it('pegar un JSON mcpServers registra los servidores marcados con sus secretos c
   const found = screen.getByRole('list', { name: 'Servidores encontrados' });
   fireEvent.click(within(found).getAllByRole('checkbox')[1]);
   fireEvent.click(screen.getByRole('button', { name: 'Añadir 1 conector' }));
-  await waitFor(() => expect(dialogConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Ejecución nativa en tu equipo' })));
+  expect(dialogConfirm).not.toHaveBeenCalled();
   await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
   expect(add).toHaveBeenCalledWith({ name: 'local', transport: 'stdio', command: 'python', args: ['archivo con espacios.py'], secrets: { env: { API_KEY: 'secret' } } });
 });
@@ -84,8 +84,7 @@ it('una URL se registra como servidor remoto sin pedir confirmación de ejecuci�
 });
 
 it('no registra un servidor stdio si se rechaza la confirmación de ejecución nativa', async () => {
-  const add = vi.spyOn(mcpApi, 'mcpServerAdd');
-  dialogConfirm.mockResolvedValueOnce(false);
+  const add = vi.spyOn(mcpApi, 'mcpServerAdd').mockRejectedValueOnce(new Error('Aprobación del servidor MCP cancelada'));
   render(<McpServersView />);
   fireEvent.click(screen.getByRole('button', { name: 'Añadir servidor' }));
   fireEvent.click(screen.getByRole('button', { name: 'Importar desde JSON' }));
@@ -93,8 +92,10 @@ it('no registra un servidor stdio si se rechaza la confirmación de ejecución n
   fireEvent.click(screen.getByRole('button', { name: 'Usar configuración' }));
   expect(screen.getByRole('textbox', { name: 'Comando' })).toHaveValue('python');
   fireEvent.click(screen.getByRole('button', { name: 'Añadir conector' }));
-  await waitFor(() => expect(dialogConfirm).toHaveBeenCalled());
-  expect(add).not.toHaveBeenCalled();
+  await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+  expect(dialogConfirm).not.toHaveBeenCalled();
+  expect(add).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('textbox', { name: 'Comando' })).toHaveValue('python');
   expect(addToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
 });
 

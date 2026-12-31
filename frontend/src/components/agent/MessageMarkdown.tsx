@@ -13,6 +13,7 @@ import ErrorBoundary from '../ui/ErrorBoundary';
 import { httpsSource, NO_REFERENCES, plainInlineText as plainCell, referencesIn } from './markdownSyntax';
 import { parseBlocks, splitMarkdownBlocks, visibleBlocks, type Block } from './markdownBlocks';
 import { isOpenUiLanguage, OpenUiBlock, VisualPlaceholder, VISUAL_LABELS } from './markdownVisuals';
+import { VerifiedFiles, useVerifiedFiles } from './verifiedFiles';
 import { FilePreviewContext, HtmlOpenContext, localPreviewResource } from './filePreviewContext';
 
 const ChatVisual = lazy(() => import('./ChatVisual'));
@@ -24,10 +25,12 @@ type MarkdownData = { references: ReadonlyMap<string, string>; columns: Readonly
 const HTML_NAME = /(?<![^\s(¿¡"'«“])([\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.html?)(?=$|[\s),;:!?"'»”]|\.(?=\s|$))/giu;
 
 function useInline(references: MarkdownData['references']): RenderInline {
+  const verified = useContext(VerifiedFiles);
   const preview = useContext(FilePreviewContext);
   const openHtml = useContext(HtmlOpenContext);
   function resource(key: string, href: string, label: string, content: ReactNode, className?: string, title?: string) {
     const local = localPreviewResource(href);
+    if (local && verified && !verified.has(local)) return <span key={key}>{content}</span>;
     if (openHtml && local && /\.html?$/i.test(local)) {
       return <Button key={key} variant="none" size="none" className="agent-link max-w-full text-left [overflow-wrap:anywhere]"
         data-html-link="" title="Abrir en el navegador" aria-label={`Abrir ${label} en el navegador`} onClick={() => openHtml(local)}>
@@ -52,6 +55,8 @@ function useInline(references: MarkdownData['references']): RenderInline {
     return text.split(INLINE).map((token, index) => {
       const key = `${prefix}-${index}`;
       if (index % 2 === 0) {
+        if (verified) return token.split(/(?<![\p{L}\p{N}_./\\-])([\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.[a-z0-9]{2,5})(?![\p{L}\p{N}_])/giu)
+          .map((part, i) => verified.has(part) ? resource(key + '-' + i, part, part, part) : part);
         if (!openHtml || !/\.htm/i.test(token)) return token;
         return token.split(HTML_NAME).map((part, i) => i % 2 ? resource(`${key}-${i}`, part, part, part) : part);
       }
@@ -220,11 +225,16 @@ function MarkdownTable({ headers, rows, align, columns, cursor, writing, inline 
   </div>;
 }
 
-type MessageProps = { text: string; streaming?: boolean; dashboards?: boolean; messageId?: number };
+type MessageProps = { text: string; staticCode?: boolean; streaming?: boolean; dashboards?: boolean; messageId?: number };
 const MarkdownPart = memo(function MarkdownPart({ text, streaming, references, columns, ...options }:
   MessageProps & MarkdownData & { streaming: boolean; editingPending: boolean }) {
   const inline = useInline(references);
   const blocks = visibleBlocks(text, streaming);
+  const renderStep = (body: string, key: string, tail: boolean): ReactNode => (
+    <div className="mt-1 min-w-0 space-y-1">
+      <MarkdownPart key={key} text={body} streaming={tail} references={references} columns={columns} {...options} />
+    </div>
+  );
   return blocks.map((block, index) => {
     const key = `b${index}`;
     const last = streaming && index === blocks.length - 1;
@@ -234,9 +244,10 @@ const MarkdownPart = memo(function MarkdownPart({ text, streaming, references, c
         return <MarkdownTable key={key} {...block} columns={columns} cursor={cursor} inline={inline} writing={last && !text.endsWith('\n')} />;
       case 'ul':
       case 'ol':
-        return <MarkdownList key={key} items={block.items} renderInline={inline} itemKey={key} cursor={cursor} />;
+        return <MarkdownList key={key} items={block.items} renderStep={renderStep} renderInline={inline} itemKey={key} cursor={cursor} />;
       case 'code': {
         const { lang, open, text: source } = block;
+        if (options.staticCode) return <MarkdownCodeBlock key={key} {...block} cursor={cursor} />;
         if (isOpenUiLanguage(lang)) return <OpenUiBlock key={key} block={block} enabled={options.dashboards}
           streaming={streaming} editingPending={options.editingPending} cursor={cursor} messageId={options.messageId} />;
         if (!lang || !VISUAL_LABELS[lang]) return <MarkdownCodeBlock key={key} {...block} cursor={cursor} />;
@@ -263,6 +274,12 @@ const MarkdownPart = memo(function MarkdownPart({ text, streaming, references, c
 });
 
 function MessageMarkdown({ text, streaming = false, ...options }: MessageProps) {
+  text = text.replace(/\[([^\]\n]*)\]\(<?((?:attachment|adj|sandbox):[^)\n]+?)>?\)/gi,
+    (_, label: string, href: string) => {
+      const name = localPreviewResource(href);
+      return name ? '[' + (label || name) + '](<' + encodeURI(name) + '>)' : label || href.split('/').pop() || '';
+    });
+  const verified = useVerifiedFiles(text, streaming);
   const references = useMemo(() => referencesIn(text), [text]);
   const columns = useMemo(() => tableColumnsIn(text), [text]);
   const parts = splitMarkdownBlocks(text) ?? [text];
@@ -271,7 +288,7 @@ function MessageMarkdown({ text, streaming = false, ...options }: MessageProps) 
       references={part.includes('][') ? references : NO_REFERENCES} columns={part.includes('|') ? columns : NO_COLUMNS}
       streaming={streaming && index === parts.length - 1} />;
   }
-  return <div className="agent-markdown min-w-0">{parts.map(renderPart)}</div>;
+  return <VerifiedFiles.Provider value={verified}><div className="agent-markdown min-w-0">{parts.map(renderPart)}</div></VerifiedFiles.Provider>;
 }
 
 export default memo(MessageMarkdown);

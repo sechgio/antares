@@ -6,16 +6,20 @@ import Button from '../ui/Button';
 import { channelLabel } from './channels';
 import { METHOD_LABELS } from './methodLabels';
 
+function deniedReceipt(result = '') {
+  if (/bloqueó el canal/i.test(result)) return 'Bloqueado por regla';
+  if (/rechazó esta acción/i.test(result)) return 'Rechazado por ti';
+  return 'Rechazado';
+}
+
 function receiptState(call: AgentToolCall): string {
   if (call.recovered) return 'Recuperado';
-  const deniedText = call.status === 'denied' ? call.result ?? '' : '';
-  if (/bloqueó el canal/i.test(deniedText)) return 'Bloqueado por regla';
-  if (/rechazó esta acción/i.test(deniedText)) return 'Rechazado por ti';
-  if (call.status === 'denied') return 'Rechazado';
+  if (call.status === 'denied') return deniedReceipt(call.result ?? '');
   if (call.status === 'failed') return 'Falló';
   if (call.status === 'interrupted') return 'Interrumpido';
   if (call.status === 'submitted') return 'Enviado';
   if (call.status === 'running' || call.status === 'queued') return 'En curso';
+  if (call.approval_source === 'temporary') return 'Permiso de 15 minutos';
   if (call.approval_source === 'rule') return 'Permitido por regla';
   if (call.approval_source === 'web') return 'Permitido por regla web';
   if (call.approval_source === 'full') return 'Permitido por acceso completo';

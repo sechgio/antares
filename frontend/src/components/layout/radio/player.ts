@@ -15,6 +15,7 @@ import { appendStreamAudio, releaseAudioElement, storedVolumeState, toggleMute }
 const STALL_TIMEOUT_MS = 30_000;
 const RETRY_DELAY_MS = 3_000;
 const MAX_RETRIES = 2;
+const MAX_PLAIN_STREAMS = 32;
 
 export interface RadioPlayer {
   station: Atom<Station>;
@@ -57,6 +58,36 @@ export function createPlayer(): RadioPlayer {
   const bus = new BroadcastChannel('antares:radio:playback');
   const windowId = crypto.randomUUID();
 
+  function rememberPlainStream(url: string) {
+    plainStreams.delete(url);
+    plainStreams.add(url);
+    if (plainStreams.size > MAX_PLAIN_STREAMS) {
+      const oldest = plainStreams.values().next();
+      if (!oldest.done) plainStreams.delete(oldest.value);
+    }
+  }
+
+  function prefersPlainStream(url: string) {
+    if (!plainStreams.has(url)) return false;
+    rememberPlainStream(url);
+    return true;
+  }
+
+  function connectMeter(element: HTMLAudioElement) {
+    audioContext ??= new AudioContext();
+    if (!analyser) {
+      analyser = audioContext.createAnalyser();
+      analyser.fftSize = waveformData.length;
+    }
+    source = audioContext.createMediaElementSource(element);
+    output = audioContext.createGain();
+    output.gain.value = volume.get() / 100;
+    source.connect(analyser);
+    analyser.connect(output);
+    output.connect(audioContext.destination);
+    return audioContext.resume();
+  }
+
   function stop(nextStatus: PlayerStatus = 'paused') {
     generation++;
     window.clearTimeout(timeout);
@@ -65,7 +96,6 @@ export function createPlayer(): RadioPlayer {
     output?.disconnect();
     output = null;
     source = null;
-    analyser = null;
     if (audioContext?.state === 'running') void audioContext.suspend();
     audio = releaseAudioElement(audio);
     status.set(nextStatus);
@@ -80,7 +110,7 @@ export function createPlayer(): RadioPlayer {
     storage.set('station', next);
     status.set('connecting');
     bus.postMessage({ type: 'play', sender: windowId });
-    const metered = analyse && !plainStreams.has(next.url);
+    const metered = analyse && !prefersPlainStream(next.url);
     meterMode.set(metered ? 'levels' : 'activity');
     const element = appendStreamAudio(metered ? 1 : volume.get() / 100);
     audio = element;
@@ -90,7 +120,7 @@ export function createPlayer(): RadioPlayer {
     const fail = () => {
       if (!current()) return;
       if (metered) {
-        plainStreams.add(next.url);
+        rememberPlainStream(next.url);
         void play(next, false);
       } else if (retries < MAX_RETRIES) {
         retries++;
@@ -123,16 +153,7 @@ export function createPlayer(): RadioPlayer {
     element.src = next.url;
     try {
       if (metered) {
-        audioContext ??= new AudioContext();
-        analyser = audioContext.createAnalyser();
-        analyser.fftSize = waveformData.length;
-        source = audioContext.createMediaElementSource(element);
-        output = audioContext.createGain();
-        output.gain.value = volume.get() / 100;
-        source.connect(analyser);
-        analyser.connect(output);
-        output.connect(audioContext.destination);
-        await audioContext.resume();
+        await connectMeter(element);
         if (!current()) return;
       }
       await element.play();
@@ -180,11 +201,11 @@ export function createPlayer(): RadioPlayer {
   };
 
   function waveform(columns: number): number[] {
-    if (!analyser || !audioContext || status.get() !== 'live') {
+    if (!source || !analyser || status.get() !== 'live') {
       return new Array(columns).fill(0);
     }
     analyser.getFloatTimeDomainData(waveformData);
-    const span = Math.floor(audioContext.sampleRate * 0.004);
+    const span = Math.floor(analyser.context.sampleRate * 0.004);
     let start = 0;
     for (let i = 1; i < waveformData.length - span; i++) {
       if (waveformData[i - 1] < 0 && waveformData[i] >= 0) {
@@ -204,7 +225,9 @@ export function createPlayer(): RadioPlayer {
   function dispose() {
     disposed = true;
     stop();
+    plainStreams.clear();
     bus.close();
+    analyser = null;
     if (audioContext) void audioContext.close();
   }
 

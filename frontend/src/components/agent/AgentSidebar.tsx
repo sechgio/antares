@@ -9,6 +9,7 @@ import { BotAvatar } from './AgentAvatar';
 import SidebarItemMenu, { arrangeSidebar, toggleId } from './SidebarItemMenu';
 import type { useAgentSidebar } from './useAgentSidebar';
 import { DEFAULT_BOT, profileEditorProps } from './useAgentSidebar';
+import { canDeleteProfile } from './profileDefaults';
 import { BotHoverCard, SessionRow, SidebarGroupLabel, SidebarSearch, botActivityAge, botReplyPreview } from './AgentSidebarRows';
 
 const AGENT_ROW_HEIGHT = 56;
@@ -109,6 +110,8 @@ export function AgentSidebar({
   sessionId,
   selectSession,
   openDecision,
+  flows,
+  pending,
   decisions,
   renameSession,
   removeSession,
@@ -121,6 +124,8 @@ export function AgentSidebar({
   openProfileSession: (profile: AgentProfile) => Promise<void>;
   sessionId: string;
   selectSession: (id: string) => void;
+  flows: ReactNode;
+  pending: ReactNode;
   openDecision: (id: string, decision: AgentInboxItem) => void;
   decisions: AgentInboxItem[];
   renameSession: (id: string, title: string) => Promise<void>;
@@ -271,7 +276,7 @@ export function AgentSidebar({
                     onSettings={() => setEditing(profile)}
                     onNewConversation={startConversation}
                     onRename={(name) => renameProfile(profile, name)}
-                    onDelete={() => void removeProfile(profile)}
+                    onDelete={canDeleteProfile(profile) ? () => void removeProfile(profile) : undefined}
                     className={`agent-profile-row group relative mb-1 flex h-[52px] shrink-0 items-center gap-0.5 rounded-xl ps-2 pe-9 transition-colors duration-100 ${rowFill} ${menu.hidden ? 'opacity-60' : ''}`}
                   >
                     <BotHoverCard profile={profile} reply={reply} now={botClock}>
@@ -333,7 +338,7 @@ export function AgentSidebar({
                     void newSession(profile);
                   }}
                   onRename={(name) => renameProfile(profile, name)}
-                  onDelete={() => void removeProfile(profile)}
+                  onDelete={canDeleteProfile(profile) ? () => void removeProfile(profile) : undefined}
                   tile
                   className={`group relative flex min-w-0 flex-col items-center rounded-2xl px-1 pb-2 pt-2.5 transition-colors ${active ? 'bg-[var(--bg-input)]' : 'hover:bg-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)]'} ${menu.hidden ? 'opacity-60' : ''}`}
                 >
@@ -576,6 +581,10 @@ export function AgentSidebar({
               </section>
             );
           })()}
+        </div>
+        <div role="group" aria-label="Accesos de Bots" className="mx-1 mb-1 flex shrink-0 gap-1 whitespace-nowrap">
+          {flows}
+          {pending}
         </div>
       </aside>
     </>

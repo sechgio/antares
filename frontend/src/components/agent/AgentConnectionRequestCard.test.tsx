@@ -80,7 +80,7 @@ it('retira la confirmación si falla la consulta y permite reintentar', async ()
 it('abre Complementos para conectar y, ya conectada, pide continuar una sola vez', async () => {
   const providers = vi
     .spyOn(connectionsApi, 'connectionsProviders')
-    .mockResolvedValue({ providers: [notion(false)], categories: [] });
+    .mockResolvedValue({ providers: [{ ...notion(false), description: 'Consultar páginas', scopes: ['pages.read'] }], categories: [] });
   const onOpen = vi.fn();
   const onContinue = vi.fn();
   render(
@@ -90,13 +90,19 @@ it('abre Complementos para conectar y, ya conectada, pide continuar una sola vez
       onContinue={onContinue}
     />,
   );
+  expect(await screen.findByText(/Consultar páginas/)).toBeVisible();
+  expect(screen.getByText(/pages.read/)).toBeVisible();
   fireEvent.click(await screen.findByRole('button', { name: 'Conectar' }));
   expect(onOpen).toHaveBeenCalledWith('notion');
   expect(screen.getByText('Leer tus notas')).toBeInTheDocument();
 
   providers.mockResolvedValue({ providers: [notion(true)], categories: [] });
   act(() => listeners.forEach((listener) => listener('connections.changed', { provider: 'notion' })));
-  fireEvent.click(await screen.findByRole('button', { name: 'Continuar' }));
+  const button = await screen.findByRole('button', { name: 'Continuar' });
+  expect(screen.getByText('Ya conecté Notion. Continúa con la tarea.')).toBeVisible();
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(onContinue).toHaveBeenCalledTimes(1);
   expect(onContinue).toHaveBeenCalledWith('Ya conecté Notion. Continúa con la tarea.');
   expect(screen.getByRole('button', { name: /Enviado/ })).toBeDisabled();
 });

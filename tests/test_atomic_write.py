@@ -276,6 +276,15 @@ def test_exclusive_tmp_rejects_precreated_temp_file(tmp_path: Path, monkeypatch)
     assert not dest.exists()
 
 
+def test_long_revision_name_fits_when_the_temporary_suffix_would_exceed_max_path(tmp_path: Path) -> None:
+    directory = tmp_path / ("a" * max(1, 168 - len(str(tmp_path))))
+    revision = directory / ("b" * 64 + ".json")
+    atomic_write.atomic_write_text(revision, "primera")
+    atomic_write.atomic_write_text(revision, "segunda")
+    assert revision.read_text(encoding="utf-8") == "segunda"
+    assert list(directory.iterdir()) == [revision]
+
+
 def test_atomic_write_text_rejects_precreated_temp_file(tmp_path: Path, monkeypatch) -> None:
     fixed_hex = "1" * 32
 

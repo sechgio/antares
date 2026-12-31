@@ -4,12 +4,11 @@ from typing import Any
 
 import pytest
 
+from backend.core.agent import task_plan
 from backend.handlers.agent_internal import _tools
 
 # @external(Provider SDKs) El soporte de estas claves varía según el proveedor y el modo de validación.
 COMPOSITION_KEYS = frozenset({"oneOf", "anyOf", "allOf", "not", "const", "$ref"})
-
-KNOWN_NESTED = frozenset({"design_preflight"})
 
 
 def composition_paths(node: Any, path: str = "") -> list[str]:
@@ -45,5 +44,17 @@ def test_native_tool_specs_are_flat() -> None:
     specs = native_specs()
     assert len(specs) > 50
     offenders = {name: paths for name, schema in specs.items() if (paths := composition_paths(schema))}
-    assert set(offenders) - KNOWN_NESTED == set(), offenders
-    assert set(offenders) >= KNOWN_NESTED, "Una excepción ya es plana: quítala de KNOWN_NESTED."
+    assert offenders == {}
+
+
+def test_plan_requires_steps_or_changes_to_an_existing_plan() -> None:
+    properties = native_specs()["task_plan"]["properties"]
+    assert properties["steps"]["minItems"] == properties["updates"]["minItems"] == 1
+    for invalid in ({}, {"goal": "Informe"}, {"steps": [{"title": "Leer"}]}, {"goal": "Informe", "steps": []}):
+        with pytest.raises(ValueError, match="objetivo y al menos un paso"):
+            task_plan.update(invalid)
+    plan = task_plan.update({"goal": "Informe", "steps": [{"id": "a", "title": "Leer", "status": "pending"}]})["plan"]
+    with pytest.raises(ValueError, match="pasos que cambian"):
+        task_plan.update({**plan, "updates": []})
+    updated = task_plan.update({**plan, "updates": [{"id": "a", "status": "in_progress"}]})
+    assert updated["plan"]["steps"][0]["status"] == "in_progress"

@@ -39,17 +39,18 @@ def test_missing_damaged_and_unreadable_memory_audit(store):
 def test_compaction_candidates_become_expiring_inferred_memories(store, monkeypatch, reopen_memory):
     mem = memory.memory_for(store)
     mem.context("s1", "inicio", VERSIONS)
-    candidate = {"kind": "preference", "title": "Formato", "content": "Prefiere los informes en PDF"}
+    candidate = {"message_id": "m1", "kind": "preference", "title": "Formato", "content": "Prefiere los informes en PDF"}
     counts = mem.promote("s1", [candidate,
-                              {"kind": "fact", "title": "Proveedor", "content": "api_key: sk-abcdefghijklmnopqrstu"},
-                              {"kind": "fact", "title": "formato", "content": "Otra redacción del mismo título"},
-                              {"kind": "fact", "title": "Entrega", "content": "prefiere los informes en PDF"},
+                              {"message_id": "m4", "kind": "fact", "title": "Proveedor", "content": "api_key: sk-abcdefghijklmnopqrstu"},
+                              {"message_id": "m2", "kind": "fact", "title": "formato", "content": "Otra redacción del mismo título"},
+                              {"message_id": "m3", "kind": "fact", "title": "Entrega", "content": "prefiere los informes en PDF"},
                               {"kind": "procedure", "title": "Pasos", "content": "Genera y envía"}])
     assert counts == {"promoted": 1, "updated": 0, "deduplicated": 2, "rejected": 2}
     item = mem.items()[0]
     assert item["confidence"] == "inferred" and item["source"]["via"] == "compaction"
     assert item["expires_at"] - memory._now() > 29 * 86400000
-    assert "Prefiere los informes en PDF" in mem.context("s2", "informes", VERSIONS)["context"]
+    assert "Formato" in mem.context("s2", "informes", VERSIONS)["context"]
+    assert mem.search("informes", session_id="s2")[0]["content"] == candidate["content"]
     assert mem.promote("s1", [candidate]) == {"promoted": 0, "updated": 0, "deduplicated": 1, "rejected": 0}
     later = memory._now() + 31 * 86400000
     monkeypatch.setattr(memory, "_now", lambda: later)
@@ -61,7 +62,7 @@ def test_compaction_candidates_become_expiring_inferred_memories(store, monkeypa
     reloaded = reopen_memory()
     assert reloaded.items()[0]["expires_at"] is None
     monkeypatch.setattr(memory, "MAX_ITEMS", len(mem.items()) + memory.AUTO_HEADROOM)
-    assert mem.promote("s1", [{"kind": "fact", "title": "Sede", "content": "La sede está en Lima"}])["rejected"] == 1
+    assert mem.promote("s1", [{"message_id": "m5", "kind": "fact", "title": "Sede", "content": "La sede está en Lima"}])["rejected"] == 1
     assert mem.remember("s1", {"kind": "fact", "title": "Sede", "content": "La sede está en Lima"})["kind"] == "fact"
     mem.context("s3", "inicio", VERSIONS, profile_id="p1", memory_scope="none")
     with pytest.raises(ValueError, match="no usa memoria"):
@@ -108,7 +109,8 @@ def test_dreaming_promotes_corroborated_journal_facts_and_archives_the_batch(sto
     oficina = next(item for item in mem.items() if item["title"] == "Oficina")
     assert oficina["profile_id"] == "p1" and oficina["confidence"] == "inferred"
     assert oficina["expires_at"] > memory._now()
-    assert oficina["source"] == {"kind": "agent", "via": "dreaming", "journal_ids": both}
+    assert oficina["source"] == {"kind": "agent", "via": "dreaming", "journal_ids": both,
+                                 "source_layer": "episodic", "evidence_ids": both}
     assert view[stale["id"]]["status"] == "suspended" and view[corrected["id"]]["status"] == "active"
     assert view[first["id"]]["consolidated_at"] and view[second["id"]]["consolidated_at"]
     assert not view[old["id"]].get("consolidated_at") and not view[other["id"]].get("consolidated_at")
@@ -125,7 +127,7 @@ def test_dreaming_promotes_corroborated_journal_facts_and_archives_the_batch(sto
 def test_memory_promotion_handlers_reach_the_store(store):
     agent_internal.HANDLERS["agent_internal_memory_context"]({"session_id": "s1", "text": "inicio"})
     counts = agent_internal.HANDLERS["agent_internal_memory_promote"](
-        {"session_id": "s1", "items": [{"kind": "fact", "title": "Dato", "content": "Contenido del dato"}]})
+        {"session_id": "s1", "items": [{"kind": "fact", "title": "Dato", "content": "Contenido del dato", "message_id": "m1"}]})
     assert counts["promoted"] == 1
     dream = agent_internal.HANDLERS["agent_internal_memory_dream_input"]({"profile_id": "p1", "days": 7})
     assert dream["journals"] == [] and dream["memories"] == []
@@ -242,7 +244,7 @@ def test_capture_respects_confirmation_and_manual_edits(store, reopen_memory, ki
     item = mem.remember("s1", {"kind": kind, "title": "Oficina", "content": "Lima"})
     confirmed = mem.update(item["id"], {"action": "confirm"})
     other = mem.remember("s2", {"kind": kind, "title": "Oficina", "content": "Piura"})
-    proposal = [{"title": "Oficina", "content": "Cusco"}]
+    proposal = [{"message_id": "m1", "title": "Oficina", "content": "Cusco"}]
     facts, preferences = (proposal, []) if kind == "fact" else ([], proposal)
     counts = mem.capture("s1", None, facts, preferences, up_to_ts=100)
     assert counts["deduplicated"] == 1 and counts["updated"] == 0
@@ -291,7 +293,7 @@ def test_dreaming_does_not_supersede_user_confirmed_memory(store):
 def test_rejection_list_blocks_repromotion(store, reopen_memory):
     mem = memory.memory_for(store)
     mem.context("s1", "inicio", VERSIONS, profile_id="p1")
-    candidate = {"kind": "preference", "title": "Formato", "content": "Prefiere los informes en PDF"}
+    candidate = {"message_id": "m1", "kind": "preference", "title": "Formato", "content": "Prefiere los informes en PDF"}
     assert mem.promote("s1", [candidate])["promoted"] == 1
     item = mem.items()[0]
     assert mem.update(item["id"], {"action": "discard"})["status"] == "disabled"
@@ -299,7 +301,7 @@ def test_rejection_list_blocks_repromotion(store, reopen_memory):
     reloaded = reopen_memory()
     reloaded.context("s1", "inicio", VERSIONS, profile_id="p1")
     assert reloaded.promote("s1", [candidate])["rejected"] == 1
-    rephrased = {"kind": "preference", "title": "Entregables", "content": "Prefiere informes en PDF para entregas"}
+    rephrased = {"message_id": "m2", "kind": "preference", "title": "Entregables", "content": "Prefiere informes en PDF para entregas"}
     assert reloaded.promote("s1", [rephrased])["rejected"] == 1
 
 
@@ -381,7 +383,7 @@ def test_context_applies_mmr_decay_and_user_budget(store):
     mem.remember("s1", {"kind": "fact", "title": "Carpeta azul", "content": "El proyecto azul usa la carpeta norte"})
     distinct = mem.remember("s1", {"kind": "fact", "title": "Proveedor azul", "content": "El proveedor azul factura por correo"})
     context = mem.context("s1", "proyecto azul carpeta proveedor", VERSIONS)
-    assert context["context"].count("carpeta norte") == 1
+    assert "carpeta norte" not in context["context"] and len(context["items"]) == 2
     assert distinct["id"] in context["items"]
 
     mem.remember("s1", {"kind": "fact", "title": "Ciudad reciente", "content": "La sede es Lima"})
@@ -393,4 +395,4 @@ def test_context_applies_mmr_decay_and_user_budget(store):
     mem.remember("s1", {"kind": "preference", "title": "Preferencia extensa", "content": "x" * 1100})
     mem.remember("s1", {"kind": "preference", "title": "Preferencia adicional", "content": "y" * 700})
     capped = mem.context("s1", "", VERSIONS)["context"]
-    assert ("Preferencia extensa" in capped) != ("Preferencia adicional" in capped)
+    assert "Preferencias (2)" in capped and "x" * 1100 not in capped and "y" * 700 not in capped

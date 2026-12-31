@@ -41,6 +41,13 @@ assert.equal(fallback.reported, true);
 const prose = latestTaskOutcome([answer('Listo, sin reporte')]);
 assert.equal(prose.kind, 'done');
 assert.equal(prose.reported, false, 'un párrafo suelto no cuenta como cierre declarado');
+for (const outcome of ['fallo', 'requiere_accion']) {
+  const final = answer('Listo');
+  Object.assign(final.model[0], { outcome, summary: 'Falta comprobar el archivo' });
+  const task = latestTaskOutcome([report('{"kind":"done"}'), final]);
+  assert.equal(task.kind, 'blocked');
+  assert.equal(task.reason, 'Falta comprobar el archivo');
+}
 
 console.log('[PASS] task_report: último terminal válido, corrección tras error y fallback textual.');
 

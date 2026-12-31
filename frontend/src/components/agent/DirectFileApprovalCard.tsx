@@ -7,7 +7,7 @@ import Button from '../ui/Button';
 export function supportsDirectFileApproval(approval: AgentApproval) {
   return (
     window.electronAPI?.agentFileApprovalCardAvailable === true &&
-    approval.channel === 'files' &&
+    !approval.batch?.length && approval.channel === 'files' &&
     (approval.method === 'fs_write' || approval.method === 'fs_edit')
   );
 }
@@ -90,7 +90,7 @@ export default function DirectFileApprovalCard({
   return (
     <div
       id={`agent-file-approval-${viewId}`}
-      className="grid h-[236px] place-items-center rounded-xl border border-[var(--border-subtle)]"
+      className="grid h-[328px] place-items-center rounded-xl border border-[var(--border-subtle)]"
     >
       <Button
         size="sm"

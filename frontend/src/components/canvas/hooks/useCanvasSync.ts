@@ -20,6 +20,7 @@ export type SyncConflictChoice = 'use-remote' | 'keep-local';
 
 const REALTIME_PULL_DEBOUNCE_MS = 350;
 const REALTIME_PULL_RETRY_DELAYS_MS = [1000, 2000, 4000] as const;
+const PRESENCE_RETRY_MS = 1000;
 
 interface UseCanvasSyncOptions {
   historyDocRef: React.MutableRefObject<CanvasDocument>;
@@ -59,6 +60,10 @@ function isLaterTimestamp(next: string, previous?: string | null): boolean {
   return Number.isNaN(previousMs) || nextMs > previousMs;
 }
 
+function collaborationStatus(status: CanvasRealtimeStatus, presenceFailed: boolean): CanvasRealtimeStatus {
+  return presenceFailed && status === 'live' ? 'error' : status;
+}
+
 export function useCanvasSync({
   historyDocRef,
   isOpenDirty,
@@ -75,6 +80,7 @@ export function useCanvasSync({
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<CanvasSyncStatus>('idle');
   const [realtimeStatus, setRealtimeStatus] = useState<CanvasRealtimeStatus>('idle');
+  const [presenceFailed, setPresenceFailed] = useState(false);
   const [collaborators, setCollaborators] = useState<CanvasCollaborator[]>([]);
 
   const currentDocumentId = documentId ?? historyDocRef.current.id;
@@ -92,6 +98,7 @@ export function useCanvasSync({
   onRemoteDocumentAppliedRef.current = onRemoteDocumentApplied;
   const realtimeSubscriptionRef = useRef<CanvasRealtimeSubscription | null>(null);
   const presenceIdentityRef = useRef<CanvasPresence | null>(null);
+  const presenceRevisionRef = useRef(0);
   const pendingRealtimeTimestampRef = useRef<string | null>(null);
   const pendingRealtimePullRef = useRef(false);
   const realtimePullInFlightRef = useRef(false);
@@ -327,6 +334,8 @@ export function useCanvasSync({
   }, []);
 
   const handleRealtimeStatus = useCallback((status: CanvasRealtimeStatus) => {
+    presenceRevisionRef.current += 1;
+    setPresenceFailed(false);
     const wasLive = realtimeLiveRef.current;
     const reconnecting = status === 'live' && realtimeEverLiveRef.current && !wasLive;
     if (status === 'live') {
@@ -360,6 +369,7 @@ export function useCanvasSync({
       const subscription = realtimeSubscriptionRef.current;
       realtimeSubscriptionRef.current = null;
       presenceIdentityRef.current = null;
+      setPresenceFailed(false);
       setCollaborators([]);
       void subscription?.close();
     };
@@ -434,10 +444,23 @@ export function useCanvasSync({
     if (identity.mode === mode) return;
     const nextPresence = { ...identity, mode };
     presenceIdentityRef.current = nextPresence;
-    void subscription.updatePresence(nextPresence).then((updated) => {
-      if (!updated) setRealtimeStatus('error');
-    });
-  }, [currentOpenDirty]);
+    const revision = ++presenceRevisionRef.current;
+    let retry: number | undefined;
+    const publish = async (canRetry: boolean) => {
+      if (revision !== presenceRevisionRef.current) return;
+      const updated = await subscription.updatePresence(nextPresence);
+      if (revision !== presenceRevisionRef.current) return;
+      setPresenceFailed(!updated);
+      if (!updated && canRetry) {
+        retry = window.setTimeout(() => void publish(false), PRESENCE_RETRY_MS);
+      }
+    };
+    void publish(true);
+    return () => {
+      presenceRevisionRef.current += 1;
+      window.clearTimeout(retry);
+    };
+  }, [active, currentDocumentId, currentOpenDirty, documentReady]);
 
   useEffect(() => {
     if (!active) return;
@@ -458,7 +481,7 @@ export function useCanvasSync({
     runCloudSync,
     syncing,
     syncStatus,
-    realtimeStatus,
+    realtimeStatus: collaborationStatus(realtimeStatus, presenceFailed),
     collaborators,
   };
 }

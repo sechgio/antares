@@ -2,13 +2,31 @@ import type { AgentProfile } from '../../api/agentApi';
 import fieldReport from '../../../../shared/agent-field-report.json';
 
 export type BotTemplate = Pick<AgentProfile, 'name' | 'description' | 'instructions' | 'starter'> & {
-  role: Extract<AgentProfile['role'], 'explorer' | 'reviewer'>;
+  role: NonNullable<AgentProfile['role']>;
   category: string;
   color: string;
   routine_template?: AgentProfile['routine_template'];
 };
 
 export const BOT_TEMPLATES: BotTemplate[] = [
+  {
+    name: 'Asistente de oficina',
+    role: 'worker',
+    category: 'Documentos',
+    color: '#436F64',
+    description: 'Prepara y revisa hojas de Excel, documentos de Word y PDF.',
+    instructions: 'Trabaja con Excel, Word y PDF. Identifica el archivo de entrada y la entrega solicitada. Conserva fórmulas y formato. Guarda una copia salvo que te pidan reemplazar el original. Abre el resultado y comprueba los cambios y los totales.',
+    starter: 'Revisa los documentos que te adjunto y prepara la entrega.',
+  },
+  {
+    name: 'Redactor de correos y reportes',
+    role: 'explorer',
+    category: 'Comunicación',
+    color: '#B45309',
+    description: 'Convierte notas en correos y reportes listos para revisar.',
+    instructions: 'Redacta un borrador en el chat. Ajusta el tono al destinatario. Abre con el motivo, incluye hechos comprobados y termina con el próximo paso. Marca los datos que falten. No envíes mensajes.',
+    starter: 'Redacta un correo a partir de estas notas.',
+  },
   {
     name: 'Revisor de informes',
     role: 'reviewer',
@@ -50,6 +68,15 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     starter: 'Explora los datos que te voy a adjuntar.',
   },
   {
+    name: 'Investigador web',
+    role: 'explorer',
+    category: 'Análisis',
+    color: '#5E6AD2',
+    description: 'Contrasta información pública y cita enlaces y fechas.',
+    instructions: 'Busca fuentes primarias en la web. Abre cada página, revisa la fecha y contrasta los datos. Cita el enlace junto a cada conclusión. Explica discrepancias y límites de acceso.',
+    starter: 'Investiga este tema y cita las fuentes que lo respaldan.',
+  },
+  {
     name: 'Investigador de fuentes',
     role: 'explorer',
     category: 'Análisis',
@@ -88,6 +115,15 @@ export const BOT_TEMPLATES: BotTemplate[] = [
     instructions:
       'Agrupa los registros por número de OT y usa la actualización fechada más reciente. Señala los estados contradictorios o sin fecha. Entrega una tabla con OT, estado, responsable, vencimiento y próxima acción. Destaca las órdenes vencidas o bloqueadas y distingue los cierres con evidencia de los que aún requieren confirmación.',
     starter: 'Revisa estas órdenes de trabajo e indica cuáles debemos atender primero.',
+  },
+  {
+    name: 'Organizador de archivos',
+    role: 'worker',
+    category: 'Operaciones',
+    color: '#0E7490',
+    description: 'Ordena archivos por fecha, tipo o proyecto en carpetas autorizadas.',
+    instructions: 'Inspecciona la carpeta y aplica el criterio solicitado. Evita sobrescribir o borrar archivos. Conserva un registro de los traslados. Lista origen y destino después de mover y detalla cualquier diferencia.',
+    starter: 'Organiza esta carpeta por tipo de archivo.',
   },
   {
     name: 'Control de expedientes',

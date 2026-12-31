@@ -30,6 +30,7 @@ const {
   taskRunDelivery,
 } = require('./agent-task-control');
 
+const { trackEventResult } = require('./agent-routine-safety');
 const MAX_QUEUE_ITEMS = 50;
 const MAX_QUEUE_ITEMS_PER_TURN = 5;
 
@@ -243,6 +244,7 @@ async function settleQueueTask(state, session, task, claimToken) {
       status: cancelled ? 'failed' : 'uncertain',
       ...(error ? { error } : {}),
     });
+    trackEventResult(doc, current);
     pauseAfterOutcome(doc, current, needsContinuation ? 'continuation' : cancelled ? 'cancelled' : 'failed', at);
   }, ctx());
 }
@@ -254,7 +256,7 @@ function pauseAfterOutcome(doc, task, reason, at) {
 }
 
 async function settleQueueResult(state, session, task, submission, at) {
-  const outcome = await require('./agent-artifact-verification').taskResult(session, task, await submissionOutcome(session, submission));
+  const outcome = await require('./agent-artifact-verification').taskResult(session, task, await submissionOutcome(session, submission, true));
   const turn = shared.turns.get(session.conversationId);
   const acceptance = deliveryAcceptance(outcome, {
     openSteps: (turn?.remaining || []).length > 0 || (turn?.failed || []).length > 0,
@@ -283,6 +285,7 @@ async function settleQueueResult(state, session, task, submission, at) {
       if (outcome.output) current.output = outcome.output;
       current.last_error = outcome.reason;
       recordRun(current, { at, due_at: dueAt, status: 'blocked', silent: !!current.silent, error: outcome.reason });
+      trackEventResult(doc, current);
       pauseAfterOutcome(doc, current, 'failed', at);
       return;
     }
@@ -290,11 +293,13 @@ async function settleQueueResult(state, session, task, submission, at) {
       const error = deliveryEvidenceIssue(acceptance) || 'Quedaron pasos del plan sin cerrar.';
       transition(current, 'uncertain', error);
       recordRun(current, { at, due_at: dueAt, status: 'uncertain', silent: !!current.silent, error });
+      trackEventResult(doc, current);
       return;
     }
     transition(current, outcome.kind === 'noop' ? 'delivered' : 'to_verify', deliveryEvidenceWarning(outcome));
     delete current.question;
     recordDelivery(doc, current, { at, due_at: dueAt, outcome });
+    trackEventResult(doc, current);
     return true;
   }, ctx());
   if (delivered && !task.origin_session_id && !task.silent && outcome.kind !== 'noop')
@@ -388,6 +393,7 @@ async function submitQueueTask(state, session, task, runId) {
         status: 'uncertain',
         error: message,
       });
+      trackEventResult(doc, current);
       if (!doc.queues?.[current.session_id]?.paused) {
         doc.queues = doc.queues || {};
         doc.queues[current.session_id] = {
@@ -405,6 +411,13 @@ async function canStartQueueTask(task, session) {
   if (isFieldReport(task)) return true;
   const toolRegistry = require('./agent-tool-registry');
   const budget = await toolRegistry.unattendedBudget(await toolRegistry.sessionProfile(session));
+  if (budget.exhausted && task.origin_task_id) {
+    const { harness, TasksDoc } = shared.state;
+    await harness.commit(async (tx) => {
+      const parent = (await tx.doc(TasksDoc)).tasks[task.origin_task_id];
+      if (parent?.trigger) require('./agent-routine-safety').deferBudget(parent);
+    }, ctx());
+  }
   return !budget.exhausted;
 }
 

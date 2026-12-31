@@ -3,6 +3,8 @@ import { AppWindow, ExternalLink, Maximize2, Save } from 'lucide-react';
 import { agentApi } from '../../api/agentApi';
 import { useLiveRef } from '../../hooks/useLiveRef';
 import { useToastAction } from '../../hooks/useToastAction';
+import MessageMarkdown from './MessageMarkdown';
+import { RevisionControls } from './RevisionControls';
 import { PanelTool, PanelViewer } from './PanelViewer';
 import { parsePageAdjustments, type PageAdjustments, type PagePanelProps } from './panelSchemas';
 
@@ -151,7 +153,7 @@ export function usePageActions(session_id: string, artifact_id: string, sha256?:
   return { request, open };
 }
 
-type Page = { kind: 'loading' | 'failed' } | { kind: 'ready'; url: string; sha256?: string; design_current?: boolean };
+type Page = { kind: 'loading' | 'failed' } | { kind: 'ready'; url: string; sha256?: string; design_current?: boolean; markdown?: string; summary?: string; size?: number };
 
 export function PagePanel({ props, sessionId }: { props: PagePanelProps; sessionId: string }) {
   const toast = useToastAction();
@@ -180,9 +182,10 @@ export function PagePanel({ props, sessionId }: { props: PagePanelProps; session
     height => setClipped(height > PAGE_INLINE_MAX), editable ? setAdjustments : undefined);
   const select = (sha256?: string) => setRevision({ original: props.sha256, sha256 });
   async function save() {
-    if (!editable || !current.sha256) return;
+    const hash = current?.sha256;
+    if (!editable || !hash) return;
     await toast(async () => {
-      const result = await agentApi.agentArtifactAction({ ...request, sha256: current.sha256, action: 'save_design_adjustments', adjustments });
+      const result = await agentApi.agentArtifactAction({ ...request, sha256: hash, action: 'save_design_adjustments', adjustments });
       if (!result.sha256) throw new Error('El guardado no devolvió la revisión del diseño');
       select(result.sha256);
     }, { success: 'Ajustes de diseño guardados', error: 'No se pudieron guardar los ajustes de diseño', rethrow: false });
@@ -192,7 +195,19 @@ export function PagePanel({ props, sessionId }: { props: PagePanelProps; session
   const inlineSave = !full && saveButton;
   const showCurrentVersion = current?.design_current === false;
   const expand = () => setFull(true);
+  const info = current && <div className="text-sm text-[var(--text-secondary)]">
+    <p className="truncate">{props.title} · {current.markdown ? 'Markdown' : 'Página'}
+      {current.size !== undefined && ' · ' + Math.ceil(current.size / 1024) + ' KiB'} · v{sha256?.slice(0, 7)}</p>
+    {current.summary && <p className="truncate">{current.summary}</p>}
+  </div>;
+  if (current?.markdown !== undefined) return <section aria-label={`Página ${props.title}`} className="agent-panel space-y-2">
+    {info}
+    <div className="max-h-96 overflow-y-auto"><MessageMarkdown text={current.markdown} /></div>
+    <RevisionControls key={sha256} request={request} onSaved={select} />
+  </section>;
   return <section aria-label={`Página ${props.title}`} className="agent-panel agent-panel__page">
+    {info}
+    <RevisionControls key={sha256} request={request} onSaved={select} />
     {page.kind === 'failed' && <p role="status" className="agent-panel__note">Esta versión de la página ya no está disponible.</p>}
     {page.kind === 'loading' && <div className="agent-panel__skeleton" style={{ height: PAGE_HEIGHT.initial }} aria-busy="true" />}
     {current && <>

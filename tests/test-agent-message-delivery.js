@@ -134,11 +134,16 @@ async function verifyDuringGeneration(faux, fauxAssistantMessage, steer) {
     const sent = await send(update, 'update', steer ? 'steer' : undefined);
     const replayed = await send(update, 'update', steer ? 'steer' : undefined);
     assert.equal(replayed.receipt.submission_id, sent.receipt.submission_id);
-    assert.equal(signal.aborted, steer, 'solo la indicación inmediata interrumpe la generación');
+    assert.equal(signal.aborted, false, 'una corrección conserva la generación y se aplica en el límite seguro');
     release.resolve();
     await until(() => revisedRequest, 5000);
     await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: session.id })).running);
     assert.ok(revisedRequest.includes(initial) && revisedRequest.includes(update));
+    if (steer) {
+      const first = await runtime.handlers.agent_message_status({ session_id: session.id, request_id: 'initial' });
+      const second = await runtime.handlers.agent_message_status({ session_id: session.id, request_id: 'update' });
+      assert.ok(first.answer_id && first.answer_id === second.answer_id, 'la corrección se resuelve en el mismo turno');
+    }
     assert.equal(revisedRequest.includes(firstAnswer), !steer);
     const { messages } = await runtime.handlers.agent_messages_list({ session_id: session.id });
     assert.deepEqual(messages.filter(({ role }) => role === 'user').map(({ content }) => content), [initial, update]);
@@ -221,7 +226,7 @@ async function main() {
     await tasks.stop();
     await verifyDuringGeneration(faux, fauxAssistantMessage, true);
     await verifyDuringGeneration(faux, fauxAssistantMessage, false);
-    console.log('[PASS] Una indicación inmediata interrumpe el borrador y conserva el encargo; un envío en cola espera.');
+    console.log('[PASS] La corrección conserva el turno y un envío en cola espera.');
     faux.setResponses(Array.from({ length: 20 }, () => respond));
     const { profile } = await runtime.handlers.agent_profile_save({
       name: 'Revisor', instructions: 'FASE6: prepara el informe', tools: null,
@@ -264,7 +269,7 @@ async function main() {
     assert.doesNotMatch(input, /turn_order=mentions/);
     await until(async () => !(await runtime.handlers.agent_turn_status({ session_id: parent.id })).running);
 
-    const delegated = await tasks.delegate(profile, { agent: profile.id, task: 'FASE6: prepara el informe' },
+    const delegated = await tasks.delegate(profile, { agent: profile.id, task: 'FASE6: prepara el informe', done_when: 'Informe con evidencia' },
       parent.id, apiFor('fase6-turno-1', 'call-1'), {});
     await tasks.start();
     await until(async () => (await messages(parent.id)).delegations?.[0]?.running === true);

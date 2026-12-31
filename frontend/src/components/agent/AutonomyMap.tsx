@@ -85,7 +85,8 @@ export default function AutonomyMap({
                   <tr key={row.action} className="border-t border-[var(--border-subtle)]">
                     <th scope="row" className="px-3 py-2 text-left font-medium">
                       {row.label}{' '}
-                      {row.alwaysAsk && (
+                      {row.ruleLabel && <span className="block text-xs font-normal">{row.ruleLabel}</span>}
+                      {preview.every(column => column.some(item => item.action === row.action && item.alwaysAsk)) && (
                         <span className="block text-xs font-normal text-[var(--text-muted)]">Siempre pregunta</span>
                       )}
                     </th>

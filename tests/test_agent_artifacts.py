@@ -89,6 +89,91 @@ def test_full_receipt_and_question_isolation(tmp_path):
     assert store.questions_for("s1") == []
 
 
+def test_four_questions_distinguish_files_and_only_default_presentation(tmp_path):
+    store = agent.AgentStore(tmp_path / "store")
+    for folder in ("Ventas", "Compras"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "abril.pdf").touch()
+    files = sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.glob("*/abril.pdf"))
+    items = [
+        {"id": "file", "prompt": "¿Qué archivo uso?", "options": files},
+        {"id": "date", "prompt": "¿Qué significa 03/04?", "reason": "Falta la fecha del recordatorio"},
+        {"id": "format", "prompt": "¿En qué formato?", "kind": "format", "assumption": "PDF",
+         "recommended": "PDF", "options": ["PDF", "DOCX"]},
+        {"id": "extra", "prompt": "¿Qué anexo incluyo?"},
+    ]
+    store.add_question("s", "q", {"questions": items})
+    pending = store.questions_for("s")[0]["questions"]
+    assert len(pending) == 4
+    assert pending[0]["options"] == ["Compras/abril.pdf", "Ventas/abril.pdf"]
+    assert pending[2]["recommended"] == pending[2]["assumption"] == "PDF"
+    for invalid in ({"assumption": "3 de abril"}, {"options": ["abril.pdf", "abril.pdf"]},
+                    {"recommended": "Inventado", "options": files}, {"reason": 42}):
+        with pytest.raises(ValueError):
+            store.add_question("s", "bad", {"questions": [{**items[1], **invalid}]})
+
+
+def test_answers_survive_restart_but_omissions_only_last_one_turn(tmp_path):
+    store = agent.AgentStore(tmp_path)
+    items = [{"id": "file", "prompt": "¿Qué archivo?", "options": ["A", "B"]},
+             {"id": "date", "prompt": "¿Qué fecha?"},
+             {"id": "format", "prompt": "Formato", "kind": "format", "assumption": "PDF"}]
+    store.add_question("s", "first", {"questions": items}, {"turn": 1})
+    with pytest.raises(ValueError):
+        store.answer_question("s", "first", {"file": "A"})
+    result = store.answer_question("s", "first", {"file": "A", "date": "", "format": ""})
+    assert result["answers"] == {"file": "A"}
+    assert result["omitted"] == ["date", "format"]
+    with pytest.raises(ValueError):
+        store.answer_question("s", "first", {"file": "B", "date": "", "format": ""})
+    store = agent.AgentStore(tmp_path)
+    repeated = [{**items[0], "id": "other", "prompt": "Qué   archivo"}, *items[1:]]
+    same = store.add_question("s", "again", {"questions": repeated}, {"turn": 1})
+    assert same["status"] == "answered" and same["answers"] == {"other": "A"}
+    assert same["omitted"] == ["date", "format"]
+    assert same["assumptions"] == {"format": "PDF"}
+    retry = store.add_question("s", "with-options", {"questions": [
+        {**items[1], "options": ["3 de abril", "4 de marzo"]},
+        {"id": "new-format", "prompt": "Formato", "kind": "required"},
+    ]}, {"turn": 1})
+    assert retry["status"] == "answered" and retry["omitted"] == ["date", "new-format"]
+    assert not retry["assumptions"]
+    store.add_question("s", "next", {"questions": repeated}, {"turn": 2})
+    assert [q["id"] for q in store.questions_for("s")[0]["questions"]] == ["date", "format"]
+    assert store.answer_question("s", "next", {"date": "", "format": "DOCX"})["answers"] == {"other": "A", "format": "DOCX"}
+    store.add_question("different", "new", {"questions": repeated}, {"turn": 2, "resolved": ["date"]})
+    assert [q["id"] for q in store.questions_for("different")[0]["questions"]] == ["other", "format"]
+    changed = [{**items[0], "options": ["C", "D"]}]
+    assert store.add_question("s", "changed", {"questions": changed})["status"] == "pending"
+
+
+@pytest.mark.parametrize("kind", ["pdf", "image"])
+def test_history_failure_keeps_published_files(sample, monkeypatch, kind):
+    from PIL import Image
+
+    from backend.core.exceptions import DatabaseError
+
+    store, path, _ = sample
+
+    def fail(*args):
+        raise OSError("Disco lleno")
+
+    monkeypatch.setattr(agent.artifact_versions, "_write_index", fail)
+    if kind == "image":
+        path = path.with_suffix(".png")
+        Image.new("RGB", (2, 2)).save(path)
+    with pytest.raises(DatabaseError, match="historial"):
+        if kind == "image":
+            artifacts.show_images(store, "s1", {"images": [{"path": str(path)}]})
+        else:
+            artifacts.backend_pdf(store, "s1", "sellador_apply", {"saved_path": str(path)}, "op2")
+
+    reopened = agent.AgentStore(store.base_dir)
+    _, published = reopened.artifacts_for("s1")
+    _, _, copy = artifacts.verified_file(reopened, "s1", {"artifact_id": published["id"]})
+    assert copy != path and copy.read_bytes() == path.read_bytes()
+
+
 def test_backend_pdf_is_registered_without_large_inline_payload(sample):
     store, path, _ = sample
     result = artifacts.backend_pdf(store, "s1", "sellador_apply", {"pdf_base64": base64.b64encode(path.read_bytes()).decode("ascii"),
@@ -315,6 +400,41 @@ def test_restore_recovers_exact_bytes_and_updates_the_record(tmp_path):
     assert history["revisions"][-1]["provenance"]["restored_from"] == 1
     artifacts.action(store, "s1", {"artifact_id": artifact["id"], "action": "restore", "revision": 2})
     assert json.loads(path.read_text(encoding="utf-8"))["content"][0]["text"] == "versión dos"
+
+
+def test_restore_rolls_back_files_and_hashes_if_catalog_write_fails(tmp_path, monkeypatch):
+    import hashlib
+
+    store = agent.AgentStore(tmp_path / "agent")
+    root = store.drafts_dir("s1")
+    root.mkdir(parents=True)
+    paths = [root / "a.pdf", root / "b.pdf"]
+    for version in (1, 2):
+        content = f"v{version}".encode()
+        for path in paths:
+            path.write_bytes(content)
+        files = [{"path": str(path), "name": path.name, "sha256": hashlib.sha256(content).hexdigest()} for path in paths]
+        store.add_artifact("s1", {"id": "pair", "kind": "page", "template_revision": str(version), "files": files},
+                           expected_revision="1" if version == 2 else None)
+    request = {"artifact_id": "pair", "action": "restore", "revision": 1}
+
+    def fail(*args):
+        raise OSError("Disco lleno")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(agent, "atomic_write_json", fail)
+        with pytest.raises(OSError, match="Disco lleno"):
+            artifacts.action(store, "s1", request)
+
+    reopened = agent.AgentStore(store.base_dir)
+    assert store.artifacts_for("s1") == reopened.artifacts_for("s1")
+    for index in range(2):
+        _, _, path = artifacts.verified_file(reopened, "s1", {**request, "file_index": index})
+        assert path.read_bytes() == b"v2"
+    assert artifacts.action(reopened, "s1", request)["restored"] == 2
+    assert all(path.read_bytes() == b"v1" for path in paths)
+    artifacts.action(reopened, "s1", {**request, "revision": 2})
+    assert all(path.read_bytes() == b"v2" for path in paths)
 
 
 def test_restore_rejects_foreign_sessions_and_bad_revisions(sample):

@@ -41,13 +41,14 @@ def test_ambiguous_reports_and_one_off_template_stay_outside_memory(store):
     params = {"profile_id": "bot", "work_session_ids": ["north"]}
     selected = mem.context("new", "Informe mensual", {}, **params)
     assert {entry["id"] for entry in selected["consulted"]} == {template["id"], decision["id"]}
-    assert {"Formato N-1", "Revisar anexos A"} <= set(line.split(" — ")[-1] for line in selected["context"].splitlines())
+    assert "Formato N-1" not in selected["context"] and "Revisar anexos A" not in selected["context"]
+    assert {v["content"] for v in mem.search("Informe mensual", session_id="new")} == {"Formato N-1", "Revisar anexos A"}
     assert other["id"] not in {entry["id"] for entry in mem.search("Informe mensual", session_id="new")}
     assert not mem.context("new", "Zyzzyva", {}, **params)["consulted"]
     assert not mem.context("new", "Informe mensual", {}, profile_id="bot", work_session_ids=[])["consulted"]
     with pytest.raises(ValueError, match="indicación puntual"):
         mem.remember("new", {"kind": "preference", "title": "Plantilla", "content": "Hoy usa otra plantilla"})
-    capture = mem.capture("new", None, [], [{"title": "Plantilla", "content": "Hoy usa otra plantilla"}], 100)
+    capture = mem.capture("new", None, [], [{"message_id": "m1", "title": "Plantilla", "content": "Hoy usa otra plantilla"}], 100)
     assert capture["rejected"] == 1
     assert {item["id"] for item in mem.items()} == {template["id"], decision["id"], other["id"]}
 

@@ -17,7 +17,7 @@ async function main() {
   const tasks = require('../electron/agent-tasks');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'antares-delegation-phase2-'));
   const bridge = async (method, params) => {
-    if (method === 'agent_internal_approval_ensure' && ['agent_delegate', 'agent_read'].includes(params.method)) {
+    if (method === 'agent_internal_approval_ensure' && ['agent_delegate', 'agent_read', 'task_report'].includes(params.method)) {
       return require('./helpers/manual-approval')(params);
     }
     if (method === 'agent_internal_tools') return { tools: [
@@ -48,6 +48,12 @@ async function main() {
     const input = lastUser(context);
     const source = JSON.stringify(context.messages);
     if (input.startsWith(shared.CHECK_MARKER)) return fauxAssistantMessage('');
+    if (/Retoma y responde CONTINUACIÓN|SEGUNDA PARTE|SOLO_DIRECTO|Continúa con la tercera parte/.test(input)
+        && context.messages.at(-1)?.toolName !== 'task_report') {
+      if (context.messages.at(-1)?.toolName !== 'canvas_list')
+        return fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' });
+      return fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' });
+    }
     if (input.includes('Continúa con la tercera parte tras el bloqueo')) return fauxAssistantMessage('Tercera parte terminada');
     if (input.includes('SOLO_CONTINUO')) {
       continuoSources.push(source);
@@ -73,7 +79,7 @@ async function main() {
     }
     if (input.includes('Delega directo')) {
       return callCount(context, 'agent_delegate') < 4 ? fauxAssistantMessage([fauxToolCall('agent_delegate', {
-        agent: direct.id, task: 'SOLO_DIRECTO: comprueba el expediente', max_rounds: 2, idle_minutes: 0,
+        agent: direct.id, task: 'SOLO_DIRECTO: comprueba el expediente', done_when: 'Informe con evidencia', max_rounds: 2, idle_minutes: 0,
       })], { stopReason: 'toolUse' }) : fauxAssistantMessage('Delegación directa creada');
     }
     if (input.includes('Resultado del agente Continuo')) {
@@ -83,7 +89,7 @@ async function main() {
     if (input.includes('Resultado del agente Forkeador')) return fauxAssistantMessage('Fork recibido');
     if (input.includes('Delega con continuación')) {
       return callCount(context, 'agent_delegate') < 1 ? fauxAssistantMessage([fauxToolCall('agent_delegate', {
-        agent: writer.id, task: 'SOLO_CONTINUO: investiga los documentos',
+        agent: writer.id, task: 'SOLO_CONTINUO: investiga los documentos', done_when: 'Informe con evidencia',
         max_rounds: 2, idle_minutes: 0, nudge: 'Retoma y responde CONTINUACIÓN',
       })], { stopReason: 'toolUse' }) : fauxAssistantMessage('Delegación creada');
     }
@@ -95,7 +101,7 @@ async function main() {
     if (input.includes('Contexto heredado de la conversación principal')) return fauxAssistantMessage('Contexto asimilado');
     if (input.includes('Delega con fork')) {
       return callCount(context, 'agent_delegate') < 3 ? fauxAssistantMessage([fauxToolCall('agent_delegate', {
-        agent: forker.id, task: 'SOLO_FORK: revisa lo heredado', fork: true,
+        agent: forker.id, task: 'SOLO_FORK: revisa lo heredado', done_when: 'Informe con evidencia', fork: true,
       })], { stopReason: 'toolUse' }) : fauxAssistantMessage('Fork delegado');
     }
     return fauxAssistantMessage('Sin encargo');
@@ -216,7 +222,7 @@ async function main() {
     await runtime.handlers.agent_session_reasoning_set({ id: thinkingParent.id, reasoning_effort: 'high' });
     const stopped = new AbortController();
     stopped.abort();
-    await assert.rejects(tasks.delegate(pensador, { agent: pensador.id, task: 'Revisa con calma' }, thinkingParent.id,
+    await assert.rejects(tasks.delegate(pensador, { agent: pensador.id, task: 'Revisa con calma', done_when: 'Informe con evidencia' }, thinkingParent.id,
       { taskId: 'p2-effort', agent: async () => ({ tools: [{ name: 'canvas_list' }] }) }, { abortSignal: stopped.signal }), /cancelado/);
     const state = runtime._internal.state();
     const thinkingChild = Object.values((await state.harness.snapshot(state.SessionsDoc, state.ctx)).sessions)

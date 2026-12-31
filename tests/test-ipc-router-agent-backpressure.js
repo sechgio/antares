@@ -51,6 +51,34 @@ function fixture(t, blockedWrites = 1) {
   };
 }
 
+test('la presión de memoria solo reintenta consultas del agente y respeta la espera indicada', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { proc, router, writes, reply } = fixture(t, 0);
+  const status = 'agent_internal_approval_status';
+  const provider = 'agent_internal_provider';
+  const decide = 'agent_internal_approval_decide';
+  const pressure = (index) => {
+    const error = { category: 'MEMORY_PRESSURE', message: 'Memoria baja', details: { retry_after_ms: 2000, reason: 'memory_pressure' } };
+    proc.stdout.emit('data', Buffer.from(JSON.stringify({ id: writes[index].id, error }) + '\n'));
+  };
+  const result = Promise.allSettled([status, provider, decide].map((method) => router._callBackend(method, {})));
+  await new Promise(setImmediate);
+  [0, 1, 2].forEach(pressure);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(1999);
+  await new Promise(setImmediate);
+  assert.equal(writes.length, 3);
+  t.mock.timers.tick(1);
+  await new Promise(setImmediate);
+  assert.deepEqual(writes.map((r) => r.method), [status, provider, decide, status, provider]);
+  reply(3);
+  pressure(4);
+  const [checked, unavailable, mutation] = await result;
+  assert.equal(checked.value, status);
+  assert.equal(unavailable.reason.category, 'MEMORY_PRESSURE');
+  assert.equal(mutation.reason.category, 'MEMORY_PRESSURE');
+});
+
 test('una pausa breve conserva el orden de las consultas y envía una mutación una sola vez', async (t) => {
   const { proc, writes, reply, router, pending } = fixture(t, 2);
   const methods = ['panel_aviso_corte_compute_match', 'version', 'theme_save', 'theme_get'];

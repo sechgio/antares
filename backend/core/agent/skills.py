@@ -9,7 +9,6 @@ import logging
 import ntpath
 import os
 import re
-import time
 from collections.abc import Collection
 from dataclasses import dataclass
 from functools import lru_cache
@@ -17,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from backend.core.agent import computer_files, modules
+from backend.core.agent import computer_files, modules, skill_versions, starter_skills
 from backend.core.integrations.types import JsonObject
 from backend.utils.atomic_write import atomic_output_file, atomic_write_json
 
@@ -53,14 +52,19 @@ TOOL_SPECS: list[JsonObject] = [
         "description": (
             "Skills · skill_create (efecto: requiere aprobación): guarda una skill nueva en la biblioteca local para "
             "reutilizarla en conversaciones futuras. Úsala cuando el usuario lo pida o cuando un encargo repetible "
-            "termine con comprobante; sugiérelo y espera su confirmación. No sobrescribe skills existentes."
+            "termine con comprobante; sugiérelo y espera su confirmación. Para editar una skill de biblioteca "
+            "lee primero SKILL.md y pasa su revision_id como expected_revision_id."
         ),
         "inputSchema": {"type": "object", "properties": {
             "name": {"type": "string", "maxLength": 64,
                      "description": "Nombre en minúsculas, números o guiones; será el nombre de la carpeta"},
-            "description": {"type": "string", "maxLength": _MAX_DESCRIPTION},
+            "expected_revision_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "description": {"type": "string", "maxLength": _MAX_DESCRIPTION,
+                            "description": "Empieza con «Usa cuando…» y delimita «No uses cuando…»."},
             "content": {"type": "string",
-                        "description": "Instrucciones completas en Markdown (máximo 64 KiB)"},
+                        "description": "Markdown (máximo 64 KiB). Numera los pasos, explica cómo actuar si faltan datos "
+                                       "o falla un paso. Termina con ## Resultado y el formato exacto de entrega, "
+                                       "por ejemplo «Secciones: Resumen | Fuentes», «Tabla: Nombre | Total», «Lista» o «JSON»."},
         }, "required": ["name", "description", "content"]},
     },
 ]
@@ -291,9 +295,32 @@ def _management_skills(library: Path, grants: dict[str, JsonObject]) -> tuple[li
     return sorted(merged.values(), key=lambda skill: (skill.name, str(skill.path))), list(dict.fromkeys(warnings)), truncated
 
 
+def _management_entries(catalog: list[_Skill], library: Path, grants: dict[str, JsonObject]) -> list[JsonObject]:
+    shared, *external = _levels(None)
+    home = Path(os.path.abspath(os.environ.get("SKILLS_HOME") or "skills"))
+    agents = Path(os.path.abspath(os.environ.get("AGENTS_HOME") or "agents"))
+    shared_roots = {shared, agents / "_shared" / "skills"}
+    entries = []
+    for skill in catalog:
+        root = skill.path.parent.parent
+        if root == library:
+            origin = "library"
+        elif root in shared_roots:
+            origin = "shared"
+        elif root in external:
+            origin = "external"
+        elif root.parent == home or (root.name == "skills" and root.parent.parent == agents):
+            origin = "profile"
+        else:
+            origin = _provenance(skill.path, grants, library, library, (), None)
+        entries.append({**_public_entry(skill, _listed_review(skill, library)), "location": str(skill.path),
+                        "provenance": origin})
+    return entries
+
+
 def management_catalog(library: Path, grants: dict[str, JsonObject]) -> JsonObject:
     catalog, warnings, truncated = _management_skills(library, grants)
-    entries = [{**_public_entry(skill, _listed_review(skill, library)), "location": str(skill.path)} for skill in catalog]
+    entries = _management_entries(catalog, library, grants)
     return {"skills": entries, "library": str(library), "warnings": warnings, "truncated": truncated}
 
 
@@ -374,14 +401,7 @@ def _remove_skill_folder(folder: Path) -> None:
         logger.warning("No se pudo retirar la carpeta tras el fallo al guardar la habilidad.")
 
 
-def create(library: Path, name: object, description: object, content: object = "") -> JsonObject:
-    """Crea una skill local y devuelve su entrada de catálogo.
-
-    Único contrato para el alta desde la herramienta `skill_create` y desde
-    Complementos → Habilidades: mismas validaciones, ninguna sobrescritura y
-    escritura atómica.
-    """
-    safe = _skill_name(name)
+def encode_skill(safe: str, description: object, content: object, *, header: str = "") -> bytes:
     if not isinstance(description, str) or not description.strip() or len(description) > _MAX_DESCRIPTION:
         raise ValueError(f"La descripción debe contener entre 1 y {_MAX_DESCRIPTION} caracteres")
     description = description.strip()
@@ -389,10 +409,8 @@ def create(library: Path, name: object, description: object, content: object = "
         raise ValueError("Las instrucciones de la skill deben ser texto")
     if "\x00" in description or "\x00" in content:
         raise ValueError("La skill no admite caracteres nulos")
-    target = create_target(safe, library)
-    folder = target.parent
     try:
-        metadata = yaml.safe_dump({"name": safe, "description": description},
+        metadata = header or yaml.safe_dump({"name": safe, "description": description},
                                   allow_unicode=True, sort_keys=False).strip()
         body = content.rstrip()
         data = f"---\n{metadata}\n---\n" + (f"{body}\n" if body else "")
@@ -401,6 +419,20 @@ def create(library: Path, name: object, description: object, content: object = "
         raise ValueError("No se pudo preparar el contenido de la skill") from None
     if len(encoded) > _MAX_BYTES:
         raise ValueError(f"La skill excede {_MAX_BYTES // 1024} KiB")
+    return encoded
+
+
+def create(library: Path, name: object, description: object, content: object = "") -> JsonObject:
+    """Crea una skill local y devuelve su entrada de catálogo.
+
+    Único contrato para el alta desde la herramienta `skill_create` y desde
+    Complementos → Habilidades: mismas validaciones, ninguna sobrescritura y
+    escritura atómica.
+    """
+    safe = _skill_name(name)
+    encoded = encode_skill(safe, description, content)
+    target = create_target(safe, library)
+    folder = target.parent
     try:
         folder.mkdir(parents=True, exist_ok=True)
         _publish(target, encoded)
@@ -411,7 +443,7 @@ def create(library: Path, name: object, description: object, content: object = "
     except OSError as err:
         _remove_skill_folder(folder)
         raise ValueError(f"No se pudo guardar la skill: {err}") from None
-    return {"id": _skill_id(target), "name": safe, "description": description}
+    return {"id": _skill_id(target), "name": safe, "description": str(description).strip()}
 
 
 def _external_homes() -> tuple[Path, ...]:
@@ -542,6 +574,10 @@ def _public_entry(skill: _Skill, state: JsonObject) -> JsonObject:
     if skill.author:
         entry["author"] = skill.author
     entry["review_id"] = state["id"]
+    if state["approved"]:
+        from backend.core.agent.memory import LAYERS
+
+        entry["layer"] = LAYERS["skill"]
     entry["review_status"] = "approved" if state["approved"] else "pending"
     return entry
 
@@ -555,10 +591,11 @@ def library_catalog(library: Path) -> JsonObject:
 
 def _diff_preview(before: str, after: str) -> JsonObject:
     diff = list(difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=2))
+    body = diff[2:]
     shown = diff[:_REVIEW_DIFF_LINES]
     return {"preview": "\n".join(shown), "truncated": len(diff) > _REVIEW_DIFF_LINES,
-            "added_lines": sum(1 for line in diff if line.startswith("+") and not line.startswith("+++")),
-            "removed_lines": sum(1 for line in diff if line.startswith("-") and not line.startswith("---"))}
+            "added_lines": sum(1 for line in body if line.startswith("+")),
+            "removed_lines": sum(1 for line in body if line.startswith("-"))}
 
 
 def _review_diffs(record: JsonObject | None, snapshot: JsonObject) -> list[JsonObject]:
@@ -589,8 +626,12 @@ def _review_diffs(record: JsonObject | None, snapshot: JsonObject) -> list[JsonO
     return rows
 
 
+def _valid_library_id(skill_id: object) -> bool:
+    return isinstance(skill_id, str) and re.fullmatch(r"[a-f0-9]{24}", skill_id) is not None
+
+
 def _review_candidate(skill_id: object, grants: dict[str, JsonObject], library: Path) -> _Skill:
-    if not isinstance(skill_id, str) or not re.fullmatch(r"[a-f0-9]{24}", skill_id):
+    if not _valid_library_id(skill_id):
         raise ValueError("Indica la skill devuelta por el catálogo")
     catalog, _, _ = _management_skills(library, grants)
     for skill in catalog:
@@ -599,21 +640,79 @@ def _review_candidate(skill_id: object, grants: dict[str, JsonObject], library: 
     raise ValueError("Skill desconocida; actualiza el catálogo")
 
 
-def review_detail(skill_id: object, grants: dict[str, JsonObject], library: Path) -> JsonObject:
+def _portable_body(state: JsonObject, portable: bool) -> JsonObject:
+    from backend.core.agent import memory, skill_suggestions
+
+    snapshot = state["snapshot"]
+    if not portable or not state["approved"] or len(snapshot["entries"]) != 1:
+        return {}
+    text = snapshot["files"].get("SKILL.md", "")
+    body = re.sub(r"\A---\r?\n.*?\r?\n---(?:\r?\n|$)", "", text, count=1, flags=re.S).strip()
+    if not body or len(body) > 16000 or memory._SECRET_RE.search(body) or skill_suggestions._PRIVATE.search(body):
+        return {}
+    return {"portable_body": body}
+
+
+def _import_warnings(text: str) -> list[str]:
+    warnings = []
+    other = re.search(r"\b(Cursor|Claude Code|Codex|Windsurf|Copilot|VS Code|Gemini CLI|ChatGPT|Cline)\b", text, re.I)
+    if other:
+        warnings.append(f"Hay referencias a {other[1]}. Revisa si las instrucciones sirven en Antares.")
+    if re.search(r"\b(?:permisos?|permissions?|sudo|administrador|administrator|allowed-tools|"
+                 r"full access|grant access|acceso (?:total|completo)|autoriza\w*)\b", text, re.I):
+        warnings.append("Puede solicitar permisos. Aprobar la habilidad no concede accesos.")
+    return warnings
+
+
+def review_detail(skill_id: object, grants: dict[str, JsonObject], library: Path, *, portable: bool = False) -> JsonObject:
+    return _review_source(starter_skills.detail(library, skill_id, manage=True), skill_id, grants, library, portable)
+
+
+def _review_source(starter: JsonObject | None, skill_id: object, grants: dict[str, JsonObject], library: Path, portable: bool) -> JsonObject:
+    from backend.core.agent import memory
+
+    if starter:
+        if portable:
+            del starter["body"]
+        return starter
     skill = _review_candidate(skill_id, grants, library)
     state = _review_state(skill, library)
-    return {"skill": _public_entry(skill, state), "hash": state["snapshot"]["hash"],
-            "pending": not state["approved"], "files": _review_diffs(state["record"], state["snapshot"])}
+    files = state["snapshot"]["files"]
+    text = files.get("SKILL.md", "")
+    body = re.sub(r"\A---\r?\n.*?\r?\n---(?:\r?\n|$)", "", text, count=1, flags=re.S)
+    result: JsonObject = {"skill": _public_entry(skill, state), "hash": state["snapshot"]["hash"],
+                          "pending": not state["approved"], "files": _review_diffs(state["record"], state["snapshot"])}
+    if portable:
+        return {**result, **_portable_body(state, portable)}
+    if state["approved"]:
+        from backend.core.agent.skill_suggestions import approval_source
+
+        result["skill"].update(approval_source(library, skill.id, result["hash"]))
+        result["versions"] = skill_versions.history(library, state["id"], state["record"],
+                                                   skill.path.parent.parent == library)
+    if memory._SECRET_RE.search(text) or any(memory._SECRET_RE.search(row["preview"]) for row in result["files"]):
+        raise ValueError("El archivo contiene posibles secretos. Retíralos antes de revisarlo.")
+    return {**result, "body": body, "warnings": _import_warnings("\n".join(files.values())),
+            "editable": skill.path.parent.parent == library and state["approved"]}
 
 
 def approve_path(target: Path, library: Path) -> None:
     snapshot = _snapshot_tree(target.parent)
-    _write_review(library, _skill_id(target), {"version": 1, "hash": snapshot["hash"],
-                                              "entries": snapshot["entries"], "files": snapshot["files"],
-                                              "approved_at": int(time.time() * 1000)})
+    skill_id = _skill_id(target)
+    record = skill_versions.approved_record(library, skill_id, _read_review(library, skill_id), snapshot)
+    _write_review(library, skill_id, record)
 
 
-def approve(skill_id: object, expected_hash: object, grants: dict[str, JsonObject], library: Path) -> JsonObject:
+def approve(skill_id: object, expected_hash: object, grants: dict[str, JsonObject], library: Path,
+            *, source: JsonObject | None = None) -> JsonObject:
+    from backend.core.agent import skill_suggestions
+
+    with skill_suggestions._lock:
+        return _approve(skill_id, expected_hash, grants, library, source)
+
+
+def _approve(skill_id: object, expected_hash: object, grants: dict[str, JsonObject], library: Path,
+             source: JsonObject | None) -> JsonObject:
     if not isinstance(expected_hash, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_hash):
         raise ValueError("El hash de revisión no es válido")
     skill = _review_candidate(skill_id, grants, library)
@@ -621,16 +720,18 @@ def approve(skill_id: object, expected_hash: object, grants: dict[str, JsonObjec
     snapshot = state["snapshot"]
     if snapshot["hash"] != expected_hash:
         raise ValueError("La skill cambió durante la revisión; vuelve a abrir el diff")
-    record = {"version": 1, "hash": snapshot["hash"], "entries": snapshot["entries"],
-              "files": snapshot["files"], "approved_at": int(time.time() * 1000)}
+    record = skill_versions.approved_record(library, state["id"], state["record"], snapshot, source)
     _write_review(library, state["id"], record)
     return {"skill": _public_entry(skill, _review_state(skill, library)), "approved": True}
 
 
 def resolve(skill_id: object, grants: dict[str, JsonObject], workspace: Path, library: Path,
             *, agent_id: str | None = None) -> JsonObject:
-    if not isinstance(skill_id, str) or not re.fullmatch(r"[a-f0-9]{24}", skill_id):
+    if not _valid_library_id(skill_id):
         raise ValueError("Skill desconocida; elige una del catálogo")
+    starter = starter_skills.detail(library, skill_id)
+    if starter:
+        return {"id": skill_id, "name": starter["skill"]["name"], "notice": _NOTICE, "warning": None}
     levels = _levels(agent_id)
     candidates, _, _ = _candidates(grants, workspace, library, levels)
     candidate = next((item for item in candidates if _skill_id(item) == skill_id), None)
@@ -654,18 +755,57 @@ def resolve(skill_id: object, grants: dict[str, JsonObject], workspace: Path, li
     return {"id": skill.id, "name": skill.name, "warning": warning, "notice": _NOTICE}
 
 
-def create_from_tool(params: JsonObject, library: Path) -> JsonObject:
+def _skill_content(params: JsonObject) -> str:
     content = params.get("content")
     if not isinstance(content, str) or not content.strip():
         raise ValueError("Indica las instrucciones de la skill")
+    return content
+
+
+def create_from_tool(params: JsonObject, library: Path) -> JsonObject:
+    content = _skill_content(params)
+    if "expected_revision_id" in params:
+        from backend.core.agent import skill_edits
+        return {"updated": True, **skill_edits.save(library, params)}
     target = create_target(params.get("name"), library)
     skill = create(library, params.get("name"), params.get("description"), content)
     return {"created": True, "name": skill["name"], "id": skill["id"], "path": str(target),
             "library": str(target.parent.parent)}
 
 
+def _validate_read_path(relative: object, offset: object) -> None:
+    if not isinstance(relative, str) or not relative or len(relative) > 240 or "\x00" in relative \
+            or ":" in relative or relative[0] in "\\/" or ntpath.isabs(relative) \
+            or ".." in relative.replace("\\", "/").split("/"):
+        raise ValueError("El archivo debe ser una ruta relativa dentro de la skill")
+    if type(offset) is not int or offset < 0:
+        raise ValueError("El offset debe ser un entero no negativo")
+
+
+def _selected_skill_id(params: JsonObject, skill_ids: list[str] | None) -> object:
+    skill_id = params.get("skill_id")
+    if skill_ids is not None and skill_id not in skill_ids:
+        raise ValueError("Esta skill no está habilitada para el agente")
+    return skill_id
+
+
+def _matching_skills(query: str, candidates: list[_Skill], skill_ids: list[str] | None) -> list[_Skill]:
+    words = query.split()
+    matches = []
+    for candidate_skill in candidates:
+        if skill_ids is not None and candidate_skill.id not in skill_ids:
+            continue
+        fold = str.lower if candidate_skill.id.startswith("profile:") else str.casefold
+        positive = re.split(r"\b(?:no (?:la )?uses?|no usar|evita cuando|do not use)\b", candidate_skill.description,
+                            maxsplit=1, flags=re.I)[0]
+        if all(fold(word) in fold(f"{candidate_skill.name} {positive}") for word in words):
+            matches.append(candidate_skill)
+    return matches
+
+
 def run(name: str, params: JsonObject, grants: dict[str, JsonObject], workspace: Path, library: Path,
-        *, agent_id: str | None = None, profile_skills: list[JsonObject] | None = None) -> JsonObject:
+        *, agent_id: str | None = None, profile_skills: list[JsonObject] | None = None,
+        skill_ids: list[str] | None = None) -> JsonObject:
     if name == "skill_create":
         return create_from_tool(params, library)
     levels = _levels(agent_id)
@@ -679,34 +819,34 @@ def run(name: str, params: JsonObject, grants: dict[str, JsonObject], workspace:
             raise ValueError("El límite debe estar entre 1 y 20")
         catalog, warnings, truncated = _catalog(grants, workspace, library, levels)
         profile_root = levels[0] if agent_id is not None else None
-        words = query.split()
-        matches = []
-        for candidate_skill in [*portable, *catalog]:
-            fold = str.lower if candidate_skill.id.startswith("profile:") else str.casefold
-            if all(fold(word) in fold(f"{candidate_skill.name} {candidate_skill.description}") for word in words):
-                matches.append(candidate_skill)
+        matches = _matching_skills(query, [*portable, *catalog], skill_ids)
+        starters = starter_skills.matches(library, query, skill_ids)
+        total = len(matches) + len(starters)
         return computer_files.fit({
             "skills": [{**_public_entry(skill, _review_state(skill, library)),
                         "description": (computer_files.utf16_slice(skill.description, 0, 240)
                                         if skill.id.startswith("profile:") else skill.description[:240]), "location": str(skill.path),
                         "provenance": "profile" if skill.id.startswith("profile:")
                         else _provenance(skill.path, grants, workspace, library, levels, profile_root)}
-                       for skill in matches[:limit]],
-            "total": len(matches), "truncated": truncated or len(matches) > limit,
+                       for skill in matches[:limit]] + starters[:max(0, limit - len(matches))],
+            "total": total, "truncated": truncated or total > limit,
             "library": str(library), "warnings": warnings, "notice": _NOTICE,
         }, utf16=profile_skills is not None)
     if name == "skills_read":
-        skill_id = params.get("skill_id")
+        skill_id = _selected_skill_id(params, skill_ids)
         relative = params.get("file_path", "SKILL.md")
         offset = params.get("offset", 0)
         if not isinstance(skill_id, str) or not (re.fullmatch(r"[a-f0-9]{24}", skill_id) or skill_id.startswith("profile:")):
             raise ValueError("Indica el id devuelto por skills_list")
-        if not isinstance(relative, str) or not relative or len(relative) > 240 or "\x00" in relative \
-                or ":" in relative or relative[0] in "\\/" or ntpath.isabs(relative) \
-                or ".." in relative.replace("\\", "/").split("/"):
-            raise ValueError("El archivo debe ser una ruta relativa dentro de la skill")
-        if type(offset) is not int or offset < 0:
-            raise ValueError("El offset debe ser un entero no negativo")
+        _validate_read_path(relative, offset)
+        starter = starter_skills.detail(library, skill_id)
+        if starter:
+            if relative != "SKILL.md":
+                raise ValueError("La habilidad inicial solo contiene SKILL.md")
+            text = starter["body"]
+            return {"id": skill_id, "name": starter["skill"]["name"], "file_path": relative,
+                    "content": text[offset:], "offset": offset, "total_chars": len(text),
+                    "next_offset": None, "provenance": "starter", "notice": _NOTICE}
         if skill_id.startswith("profile:"):
             skill = next((item for item in portable if item.id == skill_id), None)
             if skill is None:
@@ -729,7 +869,8 @@ def run(name: str, params: JsonObject, grants: dict[str, JsonObject], workspace:
             except (OSError, ValueError):
                 raise ValueError("La skill ya no está disponible; consulta skills_list y comprueba sus permisos") from None
             text = _read(skill.path.parent / relative.replace("\\", "/"), grants, workspace, library, levels)
-        if not _review_state(skill, library)["approved"]:
+        state = _review_state(skill, library)
+        if not state["approved"]:
             raise ValueError("La skill está pendiente de revisión en Complementos → Habilidades")
         portable_page = skill_id.startswith("profile:")
         total = len(text.encode("utf-16-le", errors="surrogatepass")) // 2 if portable_page else len(text)
@@ -743,6 +884,11 @@ def run(name: str, params: JsonObject, grants: dict[str, JsonObject], workspace:
                   "provenance": "profile" if portable_page
                   else _provenance(skill.path, grants, workspace, library, levels, levels[0] if agent_id is not None else None),
                   **({} if portable_page else {"notice": _NOTICE})}
+        if skill.path.parent.parent == library and not portable_page and relative == "SKILL.md":
+            if state["snapshot"]["files"].get("SKILL.md") != text:
+                raise ValueError("La habilidad cambió durante la lectura")
+            result["revision_id"] = state["snapshot"]["hash"]
+            result["approval_number"] = len(skill_versions.approvals(library, state["id"], state["record"]))
         while computer_files.serialized_size(result, utf16=portable_page) > 5600:
             end = offset + (end - offset) * 3 // 4
             result.update(content=chunk(end), next_offset=end if end < total else None)

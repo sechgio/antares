@@ -32,6 +32,26 @@ def _cleanup_test_user_data() -> None:
 atexit.register(_cleanup_test_user_data)
 
 
+# @external(GitHub Actions) Medianas JUnit por archivo en Windows, en ms, CI #1769, #1770 y #1772.
+_SLOW_FILE_MS = {
+    "test_scalability_baseline.py": 31510,
+    "test_ai_provider_compatibility.py": 30440,
+    "test_agent_computer.py": 24490,
+    "test_agent_internal.py": 19710,
+    "test_agent_memory.py": 14190,
+    "test_agent_memory_search.py": 13270,
+    "test_agent_memory_integrity.py": 11840,
+    "test_agent_skills.py": 11000,
+    "test_agent_pdf_workflow.py": 10830,
+    "test_agent_memory_harness.py": 8490,
+    "test_agent_memory_dreaming.py": 8440,
+    "test_ubicaciones_static_map.py": 7360,
+    "test_database.py": 7290,
+    "test_agent_template_corpus.py": 6670,
+    "test_mcp_stdio.py": 6320,
+}
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if shard := os.environ.get("ANTARES_PYTEST_SHARD"):
@@ -41,9 +61,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             raise pytest.UsageError(f"Invalid backend shard: {shard}")
         loads = [0] * count
         owner = {}
-        for path in sorted(sizes, key=lambda path: (-sizes[path], path)):
+        weights = {path: _SLOW_FILE_MS.get(Path(path).name, size * 70) for path, size in sizes.items()}
+        for path in sorted(weights, key=lambda path: (-weights[path], path)):
             target = loads.index(min(loads))
-            loads[target] += sizes[path]
+            loads[target] += weights[path]
             owner[path] = target + 1
         selected = [item for item in items if owner[item.path] == index]
         config.hook.pytest_deselected(items=[item for item in items if owner[item.path] != index])

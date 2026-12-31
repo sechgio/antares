@@ -57,6 +57,7 @@ const legacy = {
 };
 const scenario = {
   ...common,
+  steps: legacy.steps,
   mock: validMock,
   attachFiles: (value) => typeof value === 'boolean',
   mockMaxRounds: (value) => Number.isSafeInteger(value) && value > 0,

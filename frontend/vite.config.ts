@@ -8,7 +8,7 @@ import DurationSequencer from './vitest.sequencer.ts';
 
 const parallelTests = process.env.GITHUB_ACTIONS === 'true';
 
-const sharedCjsModulePaths = ['../shared/html-sanitizer.js', '../shared/chart-spec.js'].map((file) =>
+const sharedCjsModulePaths = ['../shared/html-sanitizer.js', '../shared/chart-spec.js', '../shared/response-language.js', '../shared/memory-secrets.js'].map((file) =>
   path.resolve(import.meta.dirname, file),
 );
 

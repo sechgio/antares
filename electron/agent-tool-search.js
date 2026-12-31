@@ -55,6 +55,27 @@ const SEARCH_STOPWORDS = new Set([
   'with',
 ]);
 
+const SYNONYMS = [
+  'buscar busca localizar encuentra encontrar find locate lookup search',
+  'archivo archivos fichero ficheros file files documents documentos',
+  'directorio carpeta directory folder',
+  'listar enumera enumerar lista list',
+  'leer consulta consultar revisar read inspect',
+  'guardar guarda grabar save write escribir',
+  'modificar modifica cambiar editar edit update replace',
+  'quitar eliminar borrar delete remove',
+  'correo correos email mail emails',
+  'enviar envia mandar send',
+  'programa programar agendar recordatorio reminder schedule',
+  'navegador navegar browser browse web',
+  'captura pantalla screenshot screen',
+  'consola terminal powershell shell',
+  'conversacion conversaciones historial chat chats sessions',
+  'recuerdos recordar memoria memory remember',
+  'imprimir imprime impresora print printer',
+].map((group) => group.split(' '));
+const alternatives = new Map(SYNONYMS.flatMap((group) => group.map((word) => [word, group])));
+
 const SPREADSHEET_WORDS = /^(?:excel|xlsx|xlsm|xls|csv|hojas?|concilia\w*)$/;
 const SPREADSHEET_TOOL_BONUS = new Map([
   ['file_read', 5],
@@ -78,9 +99,17 @@ function rankTools(specs, args, enabled) {
     const name = normal(spec.name);
     const hint = hints(spec.module);
     const description = normal(`${spec.label || ''} ${spec.description || ''}`);
+    const terms = new Set((name + ' ' + hint + ' ' + description).split(/[^a-z0-9]+/));
+    const nameTerms = new Set(name.split('_'));
+    if (nameTerms.has('fs')) nameTerms.add('file');
+    const aliasScore = (word) => {
+      const aliases = alternatives.get(word);
+      if (aliases?.some((alias) => nameTerms.has(alias))) return 3;
+      return aliases?.some((alias) => terms.has(alias)) ? 1 : 0;
+    };
     return words.reduce(
       (total, word) =>
-        total + (name.includes(word) ? 3 : 0) + (hint.includes(word) ? 2 : 0) + (description.includes(word) ? 1 : 0),
+        total + (name.includes(word) ? 3 : 0) + (hint.includes(word) ? 2 : 0) + Math.max(description.includes(word) ? 1 : 0, name.includes(word) ? 0 : aliasScore(word)),
       spreadsheetBonus(spec.name, spreadsheetQuery),
     );
   };

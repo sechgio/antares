@@ -34,7 +34,7 @@ async function main() {
       return require('./helpers/manual-approval')(params);
     }
     if (method === 'agent_internal_tools') return { tools: [
-      { name: 'canvas_list', kind: 'backend', gated: false, replay_safe: true, inputSchema: { type: 'object' } },
+      { name: 'canvas_list', kind: 'backend', module: 'documents', gated: false, replay_safe: true, inputSchema: { type: 'object' } },
     ] };
     if (method === 'agent_memory_explain' && params.id === 'procedure-test') {
       return { item: {
@@ -81,10 +81,11 @@ async function main() {
           },
         };
       }
-      return { result: '{}' };
+      return { result: JSON.stringify({ documents: ['Bandeja'] }) };
     }
     if (method === 'agent_internal_dispatch_finish') return { result: params.result };
     if (method === 'agent_internal_memory_context') return { context: '' };
+    if (method === 'agent_internal_memory_capture_input') return { since_ts: Date.now(), memories: [] };
     if (method === 'agent_internal_mentions') return { modules: [], unknown: [], ambiguous: [], context: '' };
     if (method === 'agent_internal_artifacts') return { artifacts: [], questions: [], context: {} };
     if (method === 'agent_internal_activity') return { attention: {} };
@@ -134,8 +135,9 @@ async function main() {
     faux.setResponses([
       (context) => {
         contexts.push(JSON.stringify(context.messages));
-        return fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' });
+        return fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' });
       },
+      fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Bandeja revisada'),
     ]);
     await runtime.handlers.agent_tasks_run({ id: created.scheduled.id });
@@ -263,6 +265,7 @@ async function main() {
     }, ctx());
     faux.setResponses([
       fauxAssistantMessage('Recuperado A'),
+      fauxAssistantMessage([fauxToolCall('canvas_list', {})], { stopReason: 'toolUse' }),
       fauxAssistantMessage([fauxToolCall('task_report', { status: 'done' })], { stopReason: 'toolUse' }),
       fauxAssistantMessage('Recuperado B'),
     ]);

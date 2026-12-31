@@ -1,7 +1,6 @@
 'use strict';
 
 const { createHash, randomUUID } = require('node:crypto');
-const PostalMime = require('postal-mime');
 const cloud = require('./cloud-connector-common');
 const providers = require('./connections-providers');
 const connections = require('./connections-session');
@@ -208,6 +207,7 @@ async function readGmail(request, id) {
     throw new Error('No se pudo revisar el contenido completo del borrador de Gmail');
   }
   const raw = Buffer.from(message.raw, 'base64url');
+  const PostalMime = require('postal-mime');
   const email = await PostalMime.parse(raw, { forceRfc822Attachments: true, maxNestingDepth: 12 });
   const recipients = (list = []) => list.map((recipient) => recipient.address);
   if (email.attachments.some((attachment) => attachment.related || attachment.disposition === 'inline')) {
@@ -274,16 +274,30 @@ async function readOutlook(request, id) {
   };
 }
 
-async function review(value, authorization) {
+function editDraft(draft, changes) {
+  const { to, cc, bcc, subject, body } = changes;
+  const fields = { to, cc, bcc, subject, body };
+  mailContent({ ...fields, body_type: draft.body_type, attachments: [] });
+  const source_sha256 = draft.source_sha256 ?? draft.sha256;
+  return { ...draft, ...fields, source_sha256, sha256: hash(JSON.stringify([source_sha256, fields])) };
+}
+
+function reviewedDraft(original, preview, edits) {
+  if (!edits) return { reviewed: preview, mail: original };
+  const reviewed = editDraft(preview, edits);
+  return { reviewed, mail: mailContent({ ...reviewed, attachments: original.attachments }) };
+}
+
+async function review(value, authorization, edits) {
   const [provider, id] = draftId(value);
   const { account, request } = authorization || (await authorized(provider));
-  const { mail, revision } = await (provider === 'gmail' ? readGmail : readOutlook)(request, id);
+  const { mail: original, revision } = await (provider === 'gmail' ? readGmail : readOutlook)(request, id);
   const preview = {
-    ...mail,
+    ...original,
     provider,
     account,
     draft_id: value,
-    attachments: mail.attachments.map(({ name, type, bytes }) => ({
+    attachments: original.attachments.map(({ name, type, bytes }) => ({
       name,
       type,
       size: bytes.length,
@@ -291,7 +305,8 @@ async function review(value, authorization) {
     })),
   };
   preview.sha256 = hash(JSON.stringify({ ...preview, revision }));
-  const context = { account, account_id: hash(provider + ':' + account), mail_draft: preview };
+  const { reviewed, mail } = reviewedDraft(original, preview, edits);
+  const context = { account, account_id: hash(provider + ':' + account), mail_draft: reviewed };
   Object.defineProperty(context, SEND, {
     value: () =>
       cloud.write(async () => {
@@ -300,14 +315,14 @@ async function review(value, authorization) {
         } else {
           await request('sendMail', { message: graphMessage(mail) });
         }
-        return { submitted: true, draft_id: value, sha256: preview.sha256, draft_retained: provider === 'outlook' };
+        return { submitted: true, draft_id: value, sha256: reviewed.sha256, draft_retained: provider === 'outlook' };
       }),
   });
   return context;
 }
 
 async function context(name, params) {
-  if (name === 'mail_send') return review(params.draft_id);
+  if (name === 'mail_send') return review(params.draft_id, undefined, params.reviewed_message);
   const { account } = await authorized(params.provider);
   return { account };
 }
@@ -348,4 +363,4 @@ async function run(name, params, { dir, approvedContext }) {
 
 const PROVIDERS = ['google', 'microsoft'];
 
-module.exports = { TOOLS, PROVIDERS, context, run };
+module.exports = { TOOLS, PROVIDERS, context, run, editDraft };

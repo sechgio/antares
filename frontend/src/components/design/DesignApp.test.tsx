@@ -246,8 +246,17 @@ describe('DesignApp', () => {
     fireEvent.click(doc.querySelector('h1')!);
     const popover = await screen.findByRole('dialog', { name: 'Comentario para el agente' });
     fireEvent.change(within(popover).getByLabelText('Comentario'), { target: { value: 'Más grande' } });
-    fireEvent.click(within(popover).getByRole('button', { name: /Enviar al chat/ }));
+    confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const send = within(popover).getByRole('button', { name: /Enviar al chat/ });
+    fireEvent.click(send);
+    await within(popover).findByText(/Envío cancelado/);
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('Más grande') }));
+    expect(agent.agentMessageSend).not.toHaveBeenCalled();
+    expect(within(popover).getByLabelText('Comentario')).toHaveValue('Más grande');
+    fireEvent.click(send);
+    fireEvent.click(send);
     await waitFor(() => expect(agent.agentMessageSend).toHaveBeenCalledWith('s9', expect.stringContaining('Más grande'), expect.any(String)));
+    expect(agent.agentMessageSend).toHaveBeenCalledTimes(1);
     const message = agent.agentMessageSend.mock.calls[0][1] as string;
     expect(message).toContain('Detail.html');
     expect(message).toContain('`main > h1`');
@@ -263,6 +272,7 @@ describe('DesignApp', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Boceto' }));
     const box = screen.getByLabelText('Describe lo que quieres generar');
     fireEvent.change(box, { target: { value: 'app de recetas' } });
+    expect(screen.getByText(/Fidelidad: boceto/)).toBeVisible();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled());
     fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(agent.agentMessageSend).toHaveBeenCalled());
@@ -313,7 +323,9 @@ describe('DesignApp', () => {
     expect(saved.boards['Home-copia.html']).toMatchObject({ title: 'Inicio (copia)', w: 390, h: 844, html: saved.boards['Home.html'].html });
 
     fireEvent.click(await screen.findByRole('button', { name: 'Abrir Detail.html' }));
+    confirm.mockResolvedValueOnce(true);
     fireEvent.click(screen.getByRole('button', { name: /Variantes/ }));
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('Crea 3 variantes del artboard Detail.html') }));
     await waitFor(() => expect(agent.agentMessageSend).toHaveBeenCalledWith('s9', expect.stringContaining('Crea 3 variantes del artboard Detail.html'), expect.any(String)));
   });
 

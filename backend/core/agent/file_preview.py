@@ -105,12 +105,12 @@ def _sheet_result(sheets: list[str], sheet: int, page: int, total_rows: int, tot
             "truncated": truncated or total_rows > MAX_ROWS or total_columns > MAX_COLUMNS}
 
 
-def open_xlsx(path: Path, *, read_only: bool) -> Workbook:
+def open_xlsx(path: Path, *, read_only: bool, data_only: bool = True) -> Workbook:
     from openpyxl import load_workbook
 
     _check_zip(path)
     try:
-        return load_workbook(path, read_only=read_only, data_only=True, keep_links=False)
+        return load_workbook(path, read_only=read_only, data_only=data_only, keep_links=False)
     except ValueError as err:
         raise ValueError("No se pudo leer el libro Excel; puede estar dañado") from err
 
@@ -118,11 +118,33 @@ def open_xlsx(path: Path, *, read_only: bool) -> Workbook:
 def _xlsx(path: Path, sheet: int, page: int) -> JsonObject:
     # @external(openpyxl) El modo read_only no expone los rangos combinados ni los anchos de columna.
     layout = path.stat().st_size <= MAX_LAYOUT_BYTES
-    workbook = open_xlsx(path, read_only=not layout)
+    workbook = open_xlsx(path, read_only=not layout, data_only=False)
     try:
-        return _xlsx_page(workbook, sheet, page, layout=layout)
+        result = _xlsx_page(workbook, sheet, page, layout=layout)
+        if result.get("uncalculated"):
+            _cached_values(path, result, sheet)
+        return result
     finally:
         workbook.close()
+
+
+def _cached_values(path: Path, result: JsonObject, sheet: int) -> None:
+    cached = open_xlsx(path, read_only=True)
+    try:
+        start = result["row_start"]
+        rows = list(cached.worksheets[sheet].iter_rows(min_row=start, max_row=start + len(result["rows"]) - 1,
+                                                       max_col=len(result["rows"][0])))
+        missing = []
+        for number, column in result["uncalculated"]:
+            index = number - start
+            cell = rows[index][column] if index < len(rows) else None
+            if cell is None or cell.value is None:
+                missing.append([number, column])
+            else:
+                result["rows"][index][column] = sheet_layout.display(cell.value, cell.number_format)[:MAX_CELL_CHARS]
+        result["uncalculated"] = missing
+    finally:
+        cached.close()
 
 
 def _xlsx_page(workbook: Any, sheet: int, page: int, *, layout: bool) -> JsonObject:
@@ -162,6 +184,8 @@ def _xlsx_page(workbook: Any, sheet: int, page: int, *, layout: bool) -> JsonObj
             styles.append([_palette_index(palette, sheet_layout.cell_style(cell, theme)) if cell is not None else 0
                            for cell in row_cells])
     result = _sheet_result(sheets, sheet, page, total_rows, total_columns, rows, truncated)
+    result["uncalculated"] = [[start + i + 1, j] for i, cells in enumerate(window)
+                              for j, cell in enumerate(cells[:width]) if cell.data_type == "f"]
     if layout:
         result.update(columns=sheet_layout.column_widths(selected, width), heights=heights, styles=styles,
                       palette=palette, merges=[[merged.min_row, merged.min_col - 1, merged.max_row, merged.max_col - 1]
@@ -294,6 +318,23 @@ def _text(path: Path) -> JsonObject:
     return {"kind": "text", "text": text[:MAX_TEXT_CHARS], "truncated": len(text) > MAX_TEXT_CHARS}
 
 
+def _archive(path: Path) -> JsonObject:
+    _check_zip(path)
+    with ZipFile(path) as archive:
+        files = [item for item in archive.infolist() if not item.is_dir()]
+        lines = [f"{len(files)} archivos en el ZIP"]
+        for item in files[:500]:
+            name = "".join(char for char in item.filename[:512] if char.isprintable())
+            lines.append(f"{name}  ·  {item.file_size:,} bytes")
+    text = "\n".join(lines)
+    return {"kind": "text", "text": text[:MAX_TEXT_CHARS], "truncated": len(files) > 500 or len(text) > MAX_TEXT_CHARS}
+
+
+def _is_text(path: Path) -> bool:
+    suffix = path.suffix.lower()
+    return suffix in _TEXT_SUFFIXES or (not suffix and path.name.lower() in {"readme", "license", "makefile", "dockerfile"})
+
+
 def render_file(path: Path, params: JsonObject) -> JsonObject:
     page, sheet = _index(params, "page"), _index(params, "sheet")
     if not path.is_file():
@@ -305,6 +346,8 @@ def render_file(path: Path, params: JsonObject) -> JsonObject:
     try:
         if suffix == ".pdf":
             result = _pdf(path, page)
+        elif suffix == ".zip":
+            result = _archive(path)
         elif suffix in _IMAGE_SUFFIXES:
             result = _image(path)
         elif suffix in {".xlsx", ".xlsm"}:
@@ -315,10 +358,10 @@ def render_file(path: Path, params: JsonObject) -> JsonObject:
             result = _csv(path, sheet, page)
         elif suffix == ".docx":
             result = _docx(path)
-        elif suffix in _TEXT_SUFFIXES or (not suffix and path.name.lower() in {"readme", "license", "makefile", "dockerfile"}):
+        elif _is_text(path):
             result = _text(path)
         else:
-            raise ValueError("Este formato no tiene vista previa; usa PDF, Excel, Word (.docx), imágenes o texto")
+            raise ValueError("Este formato no tiene vista previa; usa PDF, Excel, Word (.docx), ZIP, imágenes o texto")
     except (BadZipFile, OSError, csv.Error, KeyError, ParseError, SyntaxError) as err:
         raise ValueError("No se pudo leer el archivo; puede estar dañado, cifrado o no disponible") from err
     return {"name": path.name, "size": size, **result}

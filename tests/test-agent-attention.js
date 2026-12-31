@@ -63,6 +63,75 @@ test('elige la máxima urgencia sin confundir preposiciones, agradecimientos ni 
     assert.equal(classify(s), 'L2', s);
 });
 
+test('cambia Excel por CSV durante el encargo, actualiza el plan y relee la entrega', async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'method-')));
+  const file = path.join(dir, 'ventas.csv');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const names = ['task_plan', 'fs_write', 'fs_read'];
+  const { backendSchema } = require('./helpers/agent-tool-schema');
+  const calls = [];
+  const dispatch = async (method, args) => {
+    if (method === 'agent_internal_tools') return { tools: names.map(name => ({
+      name, kind: 'backend', gated: name === 'fs_write', replay_safe: name === 'fs_read',
+      module: name === 'task_plan' ? 'plan' : 'computer', inputSchema: backendSchema(name),
+    })) };
+    if (method === 'agent_internal_approval_ensure' && names.includes(args.method))
+      return { approval: { ...args, id: 'manual-' + args.call_id, status: 'approved', source: 'manual' } };
+    if (method !== 'agent_internal_dispatch') return bridge(method, args);
+    const { name, params } = args;
+    calls.push(name);
+    if (name === 'task_plan') {
+      const result = require('node:child_process').execFileSync('uv',
+        ['run', '--locked', '--extra', 'dev', 'python', '-c',
+          'import json,sys;from backend.core.agent.task_plan import update;print(json.dumps(update(json.load(sys.stdin))))'],
+        { windowsHide: true, input: JSON.stringify(params), encoding: 'utf8' });
+      if (calls.length === 1) {
+        started.resolve();
+        await pending.promise;
+      }
+      return { result };
+    }
+    assert.equal(params.path, 'ventas.csv');
+    if (name === 'fs_write') fs.writeFileSync(file, params.content);
+    const sha256 = require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    return { result: JSON.stringify(name === 'fs_write' ? { saved_path: file } : { path: file, criterion: 'file_content', sha256 }) };
+  };
+  const { faux, send, session, answer, fauxToolCall, idle } = await fixture(t, 0, dispatch);
+  await runtime.handlers.agent_tools_set({ session_id: session.id, names });
+  const use = (name, args) => answer([fauxToolCall(name, args)], { stopReason: 'toolUse' });
+  const change = { goal: 'Entregar CSV', updates: [{ id: 'out', title: 'Crear ventas.csv' }] };
+  let input;
+  faux.setResponses([
+    use('task_plan', { goal: 'Entregar Excel', steps: [{ id: 'out', title: 'Crear Excel', status: 'in_progress' }] }),
+    context => { input = context; return use('task_plan', change); },
+    use('fs_write', { path: 'ventas.csv', content: 'Zona,Total\nLima,15\n' }),
+    use('fs_read', { path: 'ventas.csv', verify_content: true }),
+    use('task_plan', { updates: [{ id: 'out', status: 'done', evidence: 'Leí el CSV con Lima,15' }] }),
+    answer('Guardé y comprobé ventas.csv.'),
+  ]);
+  await send('Genera un Excel con los totales de ventas', 'original');
+  try {
+    await Promise.race([started.promise, idle()]);
+    assert.deepEqual(calls, ['task_plan'], 'el plan inicial debe llegar al backend antes de corregirlo');
+    await send('Mejor en CSV', 'revision', 'steer');
+  } finally {
+    pending.resolve();
+  }
+  await idle();
+  const result = await runtime.handlers.agent_messages_list({ session_id: session.id });
+  assert.deepEqual(calls, ['task_plan', 'task_plan', 'fs_write', 'fs_read', 'task_plan']);
+  assert.equal(result.plan.goal, 'Entregar CSV');
+  assert.equal(result.plan.steps[0].status, 'done');
+  assert.equal(result.messages.at(-1).outcome, 'exito');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Zona,Total\nLima,15\n');
+  assert.match(JSON.stringify(input.messages.at(-1)), /fórmulas/);
+  assert.match(result.messages.map(m => m.content).join(' '), /CSV.*fórmulas/);
+});
+
 async function bridge(method, params) {
   if (method === 'agent_internal_approval_ensure' && params.method === 'sessions_search')
     return require('./helpers/manual-approval')(params);
@@ -78,13 +147,13 @@ async function bridge(method, params) {
   return require('./helpers/session-cleanup')(method);
 }
 
-async function fixture(t, batchWindowMs) {
+async function fixture(t, batchWindowMs, dispatch = bridge) {
   const { fauxProvider, fauxAssistantMessage: answer, fauxToolCall } = await import('@earendil-works/pi-ai');
   const { MemoryStorage } = await import('@earendil-works/pi-durable/storage/memory');
   const faux = fauxProvider({ models: [{ id: 'faux-1', contextWindow: 32000, maxTokens: 2048 }] });
   faux.models[0].workingWindow = 32000;
   runtime._internal._providerOverrides.set('faux', faux.provider);
-  await runtime.open({ storage: new MemoryStorage(), bridge, skipImport: true, batchWindowMs });
+  await runtime.open({ storage: new MemoryStorage(), bridge: dispatch, skipImport: true, batchWindowMs });
   t.after(() => runtime.shutdown());
   await require('../electron/agent-tasks').stop();
   const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', model: 'faux-1' });
@@ -243,7 +312,7 @@ test('el delegado compacta al 60 % con su prefijo y sin escribir memoria privada
   });
   const child = await tasks.delegate(
     profile,
-    { task: 'Revisar registros' },
+    { task: 'Revisar registros', done_when: 'Informe con evidencia' },
     session.id,
     { taskId: 'check-delegate', agent: async () => ({ tools: [] }) },
     {},
@@ -297,7 +366,7 @@ test('los dos reintentos de verificación son privados y el tercero devuelve el 
   });
   const child = await tasks.delegate(
     profile,
-    { task: 'Genera el informe' },
+    { task: 'Genera el informe', done_when: 'Informe con evidencia' },
     session.id,
     { taskId: 'repair-test', agent: async () => ({ tools: [] }) },
     {},
@@ -353,6 +422,18 @@ test('tres mensajes admitidos en dos segundos comparten respuesta y conservan re
   const assignment = await require('../electron/agent-work-context').delegationAssignment(session, false);
   assert.match(assignment.origin, /Primero.*Segundo.*Tercero/s);
   assert.ok((await send('Tercero', '3')).duplicate);
+});
+
+test('un cambio a solo simulación bloquea la acción que aún no se ha despachado', async t => {
+  await fixture(t, 0);
+  const { beforeTool } = require('../electron/agent-attention');
+  const call = { name: 'fs_write', arguments: { path: 'venta.txt' } };
+  const item = { mode: 'steer', content: 'Mejor simula el cambio sin modificar nada' };
+  const api = { snapshot: async () => ({ items: [item] }) };
+  const decision = await beforeTool(call, api, {}, () => assert.fail('escritura despachada'));
+  assert.match(decision.block, /planificar/);
+  item.mode = 'followUp';
+  assert.equal(await beforeTool(call, api, {}, () => 'normal'), 'normal');
 });
 
 test('L2 aborta la herramienta activa y Pi recibe la orden sin repetir el efecto', { timeout: 10000 }, async (t) => {
@@ -525,7 +606,7 @@ for (const [level, update] of [
     ]);
     await send('Prepara el informe', '1');
     await until(() => signal);
-    await send(update, '2', 'steer');
+    await send(update, '2', level === 'L0' ? undefined : 'steer');
     assert.equal(signal.aborted, level === 'L2');
     gate.resolve();
     await idle();

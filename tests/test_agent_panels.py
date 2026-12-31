@@ -99,3 +99,19 @@ def test_page_create_emits_a_page_panel(dispatch):
     assert result["panel"] == {"id": panel["id"], "type": "page"}
     assert panel["props"] == {"artifact_id": result["artifact"]["id"], "sha256": result["artifact"]["files"][0]["sha256"],
                               "title": "Avance"}
+
+
+def test_table_reads_only_completed_result_in_session(dispatch):
+    store = agent.get_agent_store()
+    path = store.drafts_dir("s1") / "rows.csv"
+    path.parent.mkdir(exist_ok=True, parents=True)
+    path.write_text("name,value\nA,1\nB,2\n")
+    data = dispatch("first", "file_read", {"path": str(path), "max_rows": 1})
+    assert data["total_rows"] == 2
+    props = {"type": "table", "props": {"result_call_id": "first"}}
+    result = dispatch("second", "panel_show", props)
+    assert result["panel"]["revision"] == 1
+    saved = store.panels_for("s1")[0]["props"]
+    assert saved["rows"] == [["A", "1"]] and saved["sample"]
+    with pytest.raises(ValueError):
+        agent_tools.run("panel_show", props, store, "s2")

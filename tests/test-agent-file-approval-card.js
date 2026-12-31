@@ -19,6 +19,9 @@ test('la tarjeta de archivos decide solo desde su vista y vincula la solicitud v
     session_id: 'chat1',
     status: 'pending',
     fingerprint: 'specific-write',
+    temporary_scope: 'C:\\Proyecto',
+    undo_possible: true,
+    risk: 'medium', risk_reason: 'Reemplaza contenido',
     channel: 'files',
     method: 'fs_write',
     params: { path: 'nota.txt', content: '<script>texto</script>' },
@@ -62,6 +65,9 @@ test('la tarjeta de archivos decide solo desde su vista y vincula la solicitud v
       this.webContents = Object.assign(new EventEmitter(), {
         async loadURL(url) {
           this.page = decodeURIComponent(url.slice(url.indexOf(',') + 1));
+        },
+        async executeJavaScriptInIsolatedWorld(_world, [{ code }]) {
+          return runInNewContext(code, { document: { getElementById: () => ({ value: ' Mejor resume ' }) } });
         },
         setWindowOpenHandler() {},
         isFocused: () => focused,
@@ -114,6 +120,9 @@ test('la tarjeta de archivos decide solo desde su vista y vincula la solicitud v
     assert.equal(shownView.getVisible(), true, 'el borde redondeado no oculta la tarjeta');
     assert.match(shownView.webContents.page, /&lt;script&gt;texto&lt;\/script&gt;/);
     assert.match(shownView.webContents.page, /Proyecto/);
+    assert.match(shownView.webContents.page, /Riesgo medio · Reemplaza contenido/);
+    assert.match(shownView.webContents.page, /Permitir durante 15 minutos/);
+    assert.match(shownView.webContents.page, /deshacer/);
     choice('once');
     now += 500;
     focused = false;
@@ -135,6 +144,21 @@ test('la tarjeta de archivos decide solo desde su vista y vincula la solicitud v
     choice('once');
     assert.match((await failed)[0].error, /No se pudo aplicar/);
     assert.equal(decisions.length, 1);
+    await fileApprovalCard(open);
+    now += 500;
+    const allowed = once(notices, 'done');
+    choice('temporary');
+    await allowed;
+    assert.deepEqual(decisions.at(-1), { approval_id: 'a1', temporary: true });
+
+    approval.manual_only = true;
+    await fileApprovalCard(open);
+    assert.doesNotMatch(shownView.webContents.page, /Permitir durante 15 minutos/);
+    now += 500;
+    const denied = once(notices, 'done');
+    choice('deny');
+    await denied;
+    assert.deepEqual(decisions.at(-1), { approval_id: 'a1', denied: true, reason: 'Mejor resume' });
   } finally {
     await fileApprovalCard(close);
   }

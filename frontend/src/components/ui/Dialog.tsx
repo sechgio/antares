@@ -60,11 +60,53 @@ export function DialogSurface({ children, onClose, onBackdropClose = onClose, la
   return portal ? createPortal(surface, document.body) : surface;
 }
 
+export function InlineReview({ children, labelledBy, onClose, bar = false }: {
+  children: ReactNode; labelledBy: string; onClose: () => void; bar?: boolean;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(function focusReview() {
+    const node = ref.current;
+    const previous = document.activeElement;
+    if (!node) return;
+    const target = bar ? node.querySelector('button') : node;
+    target?.focus({ preventScroll: true });
+    node.scrollIntoView?.({ block: 'nearest' });
+    return function restoreFocus() {
+      if (previous instanceof HTMLElement && previous.isConnected && (node.contains(document.activeElement) || document.activeElement === document.body)) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [bar]);
+
+  useEffect(function bindReviewDismissal() {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && (bar || ref.current?.contains(e.target as Node))) dismissWithEscape(e, onClose, true);
+    };
+    const onOutside = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+    if (bar) window.addEventListener('pointerdown', onOutside, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', onOutside, true);
+    };
+  }, [bar, onClose]);
+
+  return (
+    <section ref={ref} tabIndex={-1} aria-labelledby={labelledBy}
+      className={bar
+        ? 'flex max-h-[40dvh] shrink-0 flex-wrap items-center gap-3 overflow-y-auto border-t border-[var(--border-medium)] bg-[var(--bg-base)] px-5 py-3'
+        : 'mx-auto my-3 w-full max-w-[44rem] rounded-xl border border-[var(--border-medium)] bg-[var(--bg-base)] p-4'}>
+      {children}
+    </section>
+  );
+}
+
 export default function Dialog() {
   const { isOpen, options, closeDialog } = useDialog();
 
-  if (!options) return null;
-  const closing = !isOpen;
+  if (!isOpen || !options) return null;
 
   const {
     title,
@@ -88,19 +130,19 @@ export default function Dialog() {
 
   const isDestructive = type === 'destructive';
 
-  return (
-    <DialogSurface portal onClose={closeDialog} onBackdropClose={handleCancel} labelledBy="app-dialog-title" role="alertdialog"
-      closing={closing} className="max-w-[26rem] p-5">
-      <h3 id="app-dialog-title" className="text-md font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>
-        {title}
-      </h3>
-      {description && (
-        <p className="mt-1.5 text-sm leading-relaxed break-words" style={{ color: 'var(--text-secondary)' }}>
-          {description}
-        </p>
-      )}
-
-      <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+  const review = (
+    <InlineReview bar onClose={handleCancel} labelledBy="app-dialog-title">
+      <div className="min-w-0 flex-[1_1_20rem] break-words">
+        <h3 id="app-dialog-title" className="text-md font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>
+          {title}
+        </h3>
+        {description && (
+          <p className="mt-1.5 text-sm leading-relaxed break-words" style={{ color: 'var(--text-secondary)' }}>
+            {description}
+          </p>
+        )}
+      </div>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {type !== 'alert' && (
           <button
             type="button"
@@ -120,6 +162,8 @@ export default function Dialog() {
           {confirmLabel}
         </button>
       </div>
-    </DialogSurface>
+    </InlineReview>
   );
+  const slot = document.querySelector('[data-settings-confirmation]:not([inert] *)');
+  return slot ? createPortal(review, slot) : review;
 }

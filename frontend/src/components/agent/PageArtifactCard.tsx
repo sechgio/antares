@@ -2,11 +2,17 @@ import { useCallback, useEffect, useState, useTransition } from 'react';
 import { AppWindow, ArrowUpRight } from 'lucide-react';
 import { agentApi, type AgentPageArtifact } from '../../api/agentApi';
 import { usePageActions } from './PageFrame';
+import { RevisionControls } from './RevisionControls';
 import Button from '../ui/Button';
 
-type Preview = { kind: 'loading' | 'unavailable' } | { kind: 'ready'; html: string };
+type Preview = { kind: 'loading' | 'unavailable' } | { kind: 'ready'; html: string; markdown?: string; summary?: string };
 
-export default function PageArtifactCard({ artifact, sessionId }: { artifact: AgentPageArtifact; sessionId: string }) {
+function PageSummary({ preview }: { preview: Preview }) {
+  if (preview.kind !== 'ready' || !preview.summary) return null;
+  return <span className="block truncate text-sm">{preview.summary}</span>;
+}
+
+export default function PageArtifactCard({ artifact, sessionId, onRefresh }: { onRefresh?: () => void; artifact: AgentPageArtifact; sessionId: string }) {
   const { id, title, files } = artifact;
   const sha256 = files[0]?.sha256;
   const { request, open } = usePageActions(sessionId, id, sha256);
@@ -25,10 +31,10 @@ export default function PageArtifactCard({ artifact, sessionId }: { artifact: Ag
     if (!visible || !sha256) return;
     let active = true;
     setPreview({ kind: 'loading' });
-    function show(html?: string) {
-      if (active) setPreview(html ? { kind: 'ready', html } : { kind: 'unavailable' });
+    function show(html?: string, markdown?: string, summary?: string) {
+      if (active) setPreview(html ? { kind: 'ready', html, markdown, summary } : { kind: 'unavailable' });
     }
-    void agentApi.agentArtifactAction({ ...request, action: 'preview' }).then(result => show(result.html), () => show());
+    void agentApi.agentArtifactAction({ ...request, action: 'preview' }).then(result => show(result.html, result.markdown, result.summary), () => show());
     return () => { active = false; };
   }, [sessionId, id, sha256, request.color_scheme, visible]);
 
@@ -39,18 +45,23 @@ export default function PageArtifactCard({ artifact, sessionId }: { artifact: Ag
       <div className="agent-page-card__skeleton"><i /><i /><i /><i /><i /><i /></div>
     </div>;
   }
-  function caption() { return busy ? 'Abriendo…' : sha256 ? 'Página interactiva' : 'Archivo no disponible'; }
-  return <section ref={observe} aria-label={`Página ${title}`} className="agent-page-card">
+  function caption() {
+    if (busy) return 'Abriendo…';
+    if (!sha256) return 'Archivo no disponible';
+    return preview.kind === 'ready' && preview.markdown ? 'Markdown' : 'Página interactiva';
+  }
+  return <><section ref={observe} aria-label={`Página ${title}`} className="agent-page-card">
     <div className="agent-page-card__heading">
       <span className="agent-page-card__icon" aria-hidden="true"><AppWindow size={20} /></span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-base font-medium leading-relaxed text-[var(--text-primary)]">{title}</span>
-        <span className="block text-sm leading-relaxed text-[var(--text-secondary)]">{caption()}</span>
+        <PageSummary preview={preview} />
+        <span className="block text-sm leading-relaxed text-[var(--text-secondary)]">{caption()} · {Math.ceil((files[0]?.size ?? 0) / 1024)} KiB · v{sha256?.slice(0, 7)}</span>
       </span>
       <span className="agent-page-card__open" aria-hidden="true">Abrir <ArrowUpRight size={16} /></span>
     </div>
     <div className="agent-page-card__preview" aria-hidden="true">{thumbnail()}</div>
     <Button variant="none" size="none" className="agent-page-card__button" disabled={busy || !sha256} aria-busy={busy}
       aria-label={`Abrir página ${title}`} onClick={() => startOpening(async () => { await open(); })} />
-  </section>;
+  </section><RevisionControls key={sha256} request={request} onSaved={() => onRefresh?.()} /></>;
 }

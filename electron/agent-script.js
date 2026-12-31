@@ -188,12 +188,20 @@ function toolResultText(result) {
   return { text: parts.join(' ').trim(), parsed: null };
 }
 
+function authorizedArgs(decision, args) {
+  return decision?.arguments ?? args;
+}
+
+function scriptAllowed(spec) {
+  return isReadOnlyTool(spec) || (spec?.name === 'task_plan' && spec.kind === 'backend' && spec.gated === false);
+}
+
 async function runScriptedTool(toolSpec, args, api, context, options = {}) {
   const { callId, signal, beforeTool, executeTool, abortError } = options;
   if (typeof beforeTool !== 'function' || typeof executeTool !== 'function' || typeof abortError !== 'function') {
     throw new Error('runScriptedTool necesita beforeTool, executeTool y abortError');
   }
-  if (!toolSpec || toolSpec.name === SCRIPT_TOOL || !isReadOnlyTool(toolSpec)) {
+  if (!toolSpec || toolSpec.name === SCRIPT_TOOL || !scriptAllowed(toolSpec)) {
     throw new Error(`Herramienta no permitida en ${SCRIPT_TOOL}: ${toolSpec ? toolSpec.name : 'desconocida'}`);
   }
   if (signal && signal.aborted) throw abortError();
@@ -203,7 +211,7 @@ async function runScriptedTool(toolSpec, args, api, context, options = {}) {
   const blocked = await beforeTool({ id: callId, name: toolSpec.name, arguments: args }, nestedApi, nestedContext);
   if (blocked && blocked.block) throw new Error(blocked.block);
   if (signal && signal.aborted) throw abortError();
-  const result = await executeTool(toolSpec, args, nestedApi, nestedContext);
+  const result = await executeTool(toolSpec, authorizedArgs(blocked, args), nestedApi, nestedContext);
   const { text, parsed } = toolResultText(result);
   const failed = result.isError || toolFailure(parsed);
   if (failed) {
@@ -226,7 +234,7 @@ async function dispatchScript(args, sessionId, api, context, host = {}) {
   const tools = [...toolSpecs.values()]
     .filter(
       (tool) =>
-        tool.name !== SCRIPT_TOOL && enabled.has(tool.name) && (!allows || allows(tool.name)) && isReadOnlyTool(tool),
+        tool.name !== SCRIPT_TOOL && enabled.has(tool.name) && (!allows || allows(tool.name)) && scriptAllowed(tool),
     )
     .map((tool) => ({
       name: tool.name,
@@ -235,22 +243,41 @@ async function dispatchScript(args, sessionId, api, context, host = {}) {
     }));
   let sequence = 0;
   const callBase = api.callId || `script-${crypto.randomUUID().slice(0, 8)}`;
-  const callTool = (name, callArgs, { signal } = {}) =>
-    runTool(toolSpecs.get(name), callArgs, api, context, { callId: `${callBase}#script-${++sequence}`, signal });
+  let latestPlan;
+  let planQueue = Promise.resolve();
+  const callTool = (name, callArgs, { signal }) => {
+    const callId = `${callBase}#script-${++sequence}`;
+    const run = () => runTool(toolSpecs.get(name), callArgs, api, context, { callId, signal });
+    if (name !== 'task_plan') return run();
+    const update = async () => {
+      const value = await run();
+      if (value.plan) latestPlan = value.plan;
+      return value;
+    };
+    planQueue = planQueue.then(update, update);
+    return planQueue;
+  };
   const result = await runScript({
     dir: draftsDir(sessionId),
     code: (args || {}).script,
+    language: args?.language,
     tools,
     callTool,
     signal: context && context.abortSignal,
     maxOutputChars: (args || {}).max_output_chars,
   });
-  return { text: JSON.stringify(result) };
+  return { text: JSON.stringify({ ...result, plan: latestPlan }) };
+}
+
+function scriptLanguage(language = 'javascript') {
+  if (!['javascript', 'python'].includes(language)) throw new Error('Usa python o javascript');
+  return language;
 }
 
 async function runScript(options = {}) {
   const code = String(options.code || '');
-  if (!code.trim()) throw new Error('Indica el script de JavaScript que quieres ejecutar');
+  if (!code.trim()) throw new Error('Indica el script que quieres ejecutar');
+  const language = scriptLanguage(options.language);
   if (code.length > SCRIPT_MAX_CHARS) throw new Error(`El script excede ${SCRIPT_MAX_CHARS} caracteres`);
   if (typeof options.callTool !== 'function') throw new Error('script_run necesita el puente de herramientas');
 
@@ -290,6 +317,7 @@ async function runScript(options = {}) {
       execArgv: [],
       workerData: {
         [WORKER_FLAG]: true,
+        language,
         code,
         catalog_json: catalogJson,
         sync_timeout_ms: SYNC_TIMEOUT_MS,
@@ -311,6 +339,7 @@ async function runScript(options = {}) {
     let error = null;
     let timedOut = false;
     let calls = 0;
+    let completed = 0;
     let active = 0;
     const queue = [];
     const controller = new AbortController();
@@ -333,17 +362,14 @@ async function runScript(options = {}) {
         const value = await options.callTool(job.name, job.args, { signal: controller.signal });
         const text = jsonText(value);
         if (text === null) throw new Error('La herramienta devolvió un resultado no serializable');
-        respond(
-          job.id,
-          true,
-          text.length > MAX_TOOL_RESULT_CHARS
-            ? JSON.stringify({
-                truncated: true,
-                total_chars: text.length,
-                preview: text.slice(0, MAX_TOOL_RESULT_CHARS),
-              })
-            : text,
-        );
+        if (text.length > MAX_TOOL_RESULT_CHARS) {
+          respond(job.id, true, JSON.stringify({
+            truncated: true, total_chars: text.length, preview: text.slice(0, MAX_TOOL_RESULT_CHARS),
+          }));
+          return;
+        }
+        completed++;
+        respond(job.id, true, text);
       } catch (failure) {
         const message =
           failure && failure.message ? String(failure.message) : String(failure || 'La herramienta falló');
@@ -415,6 +441,7 @@ async function runScript(options = {}) {
         output_total_chars: outputTotal,
         output_truncated: outputTruncated || outputTotal > displayedOutput.length,
         calls,
+        incomplete_calls: calls - completed,
         duration_ms: durationMs,
         ...(saved.saved_error ? { saved_error: saved.saved_error } : {}),
         ...(timedOut ? { timed_out: true } : {}),

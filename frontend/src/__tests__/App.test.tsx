@@ -258,9 +258,9 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Servidores MCP' })).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Eliminar Servidor de prueba' }));
-    const confirmation = await screen.findByRole('alertdialog', { name: 'Eliminar servidor' });
+    const confirmation = await screen.findByRole('region', { name: 'Eliminar servidor' });
     fireEvent.keyDown(confirmation, { key: 'Escape' });
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(confirmation).not.toBeInTheDocument();
     expect(deleteServer).not.toHaveBeenCalled();
   });
 });

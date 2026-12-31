@@ -22,7 +22,6 @@ import { onNotify } from '../../api/core';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
-import { useDialog } from '../../hooks/useDialog';
 import BrowserAnnotator from './BrowserAnnotator';
 import useAgentBrowserViewport from './useAgentBrowserViewport';
 import { ANNOTATABLE_FILES, fileSource, type AnnotationSource } from './annotationSource';
@@ -156,7 +155,6 @@ export default function AgentBrowserPanel({
   handoverCallId?: string;
 }) {
   const { addToast } = useToast();
-  const { confirm } = useDialog();
   const reportFailure = useCallback((active: boolean, message: string) => {
     if (active) addToast({ type: 'error', message });
   }, [addToast]);
@@ -218,17 +216,6 @@ export default function AgentBrowserPanel({
 
   const chooseEngine = async (engine: string) => {
     menu.close();
-    if (
-      engine === 'chrome-session' &&
-      !(await confirm({
-        title: '¿Usar tu sesión de Chrome?',
-        description:
-          'El agente abrirá su propia pestaña en tu Chrome, con tus sesiones iniciadas. No verá tus otras pestañas y ' +
-          'te pedirá permiso antes de abrir cada sitio nuevo. Chrome también te pedirá confirmación.',
-        confirmLabel: 'Conectar',
-      }))
-    )
-      return;
     try {
       setState(await agentApi.agentBrowserSetEngine(engine));
     } catch (err) {

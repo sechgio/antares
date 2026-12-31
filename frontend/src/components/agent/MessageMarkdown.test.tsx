@@ -64,7 +64,8 @@ it('muestra HTML como texto y limita la navegación a fuentes HTTPS', () => {
   expect(screen.getByRole('link', { name: 'panel' })).toHaveAttribute('target', '_blank');
   expect(screen.getByRole('link', { name: 'panel' })).toHaveAttribute('rel', 'noopener noreferrer');
   expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'panel' })).toHaveAttribute('title', 'https://evil.example.com/');
+  expect(screen.getByRole('link', { name: 'panel' })).toHaveAttribute('href', 'https://evil.example.com/');
+  expect(screen.getByRole('link', { name: 'panel' })).toHaveAccessibleDescription('https://evil.example.com/');
 });
 
 it('resuelve referencias cuando su destino completo llega y conserva otros protocolos como texto', () => {

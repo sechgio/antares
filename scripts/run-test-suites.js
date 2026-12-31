@@ -191,13 +191,12 @@ if (requestedShard && !/^\d+\/\d+$/.test(requestedShard)) {
 const suites = requestedSuite ? [requestedSuite] : ['contracts', 'backend', 'electron', 'turns', 'frontend'];
 
 async function main() {
-  try {
-    for (const suite of suites) await runSuite(suite, requestedShard);
-    console.log('\nAll requested test suites passed.');
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(1);
-  }
+  if (!requestedSuite) run(bunCommand, ['run', 'eval:agent'], ROOT);
+  for (const suite of suites) await runSuite(suite, requestedShard);
+  console.log('\nAll requested test suites passed.');
 }
 
-main();
+main().catch(error => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+});

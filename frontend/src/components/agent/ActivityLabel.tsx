@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { awaitsSomeone, phraseCycle } from './statusPhrase';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { awaitsSomeone, phraseCycle, ConversationLanguage, progressText } from './statusPhrase';
 
 const HOLD_MS = 800;
 
@@ -26,7 +26,8 @@ export function ElapsedTime({ since }: { since?: number }) {
 
 type Roll = { current: string; previous?: string; since: number };
 
-export default function ActivityLabel({ text: shown, className = '' }: { text: string; className?: string }) {
+export default function ActivityLabel({ text, className = '' }: { text: string; className?: string }) {
+  const shown = progressText(text, useContext(ConversationLanguage));
   const [roll, setRoll] = useState<Roll>(() => ({ current: shown, since: Date.now() }));
   const [, wake] = useState(0);
   const [width, setWidth] = useState<number>();

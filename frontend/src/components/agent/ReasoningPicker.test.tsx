@@ -5,6 +5,17 @@ import ReasoningPicker from './ReasoningPicker';
 
 const levels: AgentReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
+it('el modo rápido utiliza el nivel más bajo disponible y permite restablecerlo', () => {
+  const change = vi.fn();
+  const view = render(<ReasoningPicker levels={levels} value="high" model="modelo" onChange={change} disabled={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Razonamiento: Alto' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Modo rápido' }));
+  expect(change).toHaveBeenCalledWith('minimal');
+  view.rerender(<ReasoningPicker levels={levels} value="minimal" model="modelo" onChange={change} disabled={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Restablecer razonamiento a Bajo' }));
+  expect(change).toHaveBeenLastCalledWith('low');
+});
+
 it('mantiene el nivel, el deslizador y el restablecimiento debajo de la fila cuando hay poca altura', () => {
   const change = vi.fn();
   render(<ReasoningPicker levels={levels} value="max" model="modelo" onChange={change} disabled={false} />);

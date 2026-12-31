@@ -1,32 +1,13 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { addToast, confirm, saved, openTab } from './__tests__/agentEditorSetup';
 import { agentApi, type AgentProfile } from '../../api/agentApi';
 import AgentEditor from './AgentEditor';
-
-const { addToast, confirm } = vi.hoisted(() => ({ addToast: vi.fn(), confirm: vi.fn() }));
-vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ addToast }) }));
-vi.mock('../../hooks/useDialog', () => ({ useDialog: () => ({ confirm }) }));
-
-const saved: AgentProfile = {
-  id: 'p1', name: 'Informe mensual', description: 'Cortes', instructions: 'Usa la plantilla de cortes',
-  starter: 'Prepara el informe', tools: ['templates_catalog'], created_at: 1, updated_at: 1,
-};
-
-const openTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 
 it('avisa cuando no se pueden cargar las herramientas', async () => {
   vi.mocked(agentApi.agentToolsList).mockRejectedValueOnce(new Error('offline'));
   await act(async () => { render(<AgentEditor profile={null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
   expect(addToast).toHaveBeenCalledWith({ type: 'error', message: expect.stringContaining('herramientas') });
-});
-
-beforeEach(() => {
-  vi.restoreAllMocks();
-  confirm.mockReset();
-  vi.spyOn(agentApi, 'agentToolsList').mockResolvedValue({ tools: [
-    { name: 'templates_catalog', kind: 'backend', gated: false },
-    { name: 'artifact_print', kind: 'backend', gated: true },
-  ] });
 });
 
 it('crea un agente solo con nombre, color e indicaciones', async () => {
@@ -157,18 +138,6 @@ it('edita los límites de rutinas y permite volver a los valores predeterminados
   expect(save).toHaveBeenNthCalledWith(2, expect.objectContaining({ max_routines: null, routine_min_minutes: null }));
 });
 
-it('elige el alcance de memoria del agente y conserva el guardado', async () => {
-  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
-  await act(async () => { render(<AgentEditor profile={{ ...saved, memory_scope: 'own' }}
-    onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
-  openTab('Memoria');
-  expect(screen.getByText('Usa solo su propia memoria.')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Ninguna' }));
-  expect(screen.getByText('Sin memoria.')).toBeVisible();
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
-  expect(save.mock.calls[0][0]).toMatchObject({ id: saved.id, memory_scope: 'none' });
-});
-
 it('fija y retira el límite en USD con el presupuesto de tokens intacto', async () => {
   const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
   await act(async () => { render(<AgentEditor profile={{ ...saved, daily_tokens: 50000, daily_usd: 1.5 }}
@@ -182,25 +151,6 @@ it('fija y retira el límite en USD con el presupuesto de tokens intacto', async
   fireEvent.change(field, { target: { value: '' } });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
   expect(save.mock.calls[1][0]).toMatchObject({ daily_usd: null, daily_tokens: 50000 });
-});
-
-it('activa y desactiva la consolidación nocturna de memoria del agente', async () => {
-  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
-  await act(async () => { render(<AgentEditor profile={saved} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
-  openTab('Memoria');
-  const toggle = screen.getByRole('switch', { name: 'Consolidar el diario cada noche' });
-  expect(toggle).not.toBeChecked();
-  fireEvent.click(toggle);
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
-  expect(save.mock.calls[0][0]).toMatchObject({ dreaming: true, recency_half_life_days: 14 });
-  fireEvent.change(screen.getByLabelText('Vida media de recencia en días'), { target: { value: '21' } });
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
-  expect(save.mock.calls[1][0]).toMatchObject({ dreaming: true, recency_half_life_days: 21 });
-  fireEvent.click(screen.getByRole('switch', { name: 'Consolidar el diario cada noche' }));
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
-  expect(save.mock.calls[2][0]).toMatchObject({ dreaming: false });
-  fireEvent.click(screen.getByRole('button', { name: 'Ninguna' }));
-  expect(screen.getByRole('switch', { name: 'Consolidar el diario cada noche' })).toBeDisabled();
 });
 
 it('permite empezar solo con nombre y sin abrir las opciones avanzadas', async () => {
@@ -319,6 +269,11 @@ it('ordena las categorías y conserva la selección al quitar el filtro', async 
 
 it.each([
   ['Coordinador de equipo', 'explorer', 'un responsable y un criterio de entrega', 'Coordina a los Bots'],
+  ['Asistente de oficina', 'worker', 'Excel, Word y PDF', 'Revisa los documentos'],
+  ['Investigador web', 'explorer', 'fuentes primarias', 'Investiga'],
+  ['Organizador de archivos', 'worker', 'origen y destino', 'Organiza'],
+  ['Redactor de correos y reportes', 'explorer', 'borrador', 'Redacta'],
+  ['Analista de datos', 'explorer', 'unidades', 'Explora los datos'],
   ['Revisor de informes', 'reviewer', 'Revisa el informe contra sus fuentes', 'Revisa el informe'],
   ['Minutas y acuerdos', 'explorer', 'tabla de acuerdos', 'Prepara una minuta'],
   ['Seguimiento de órdenes de trabajo', 'explorer', 'órdenes vencidas o bloqueadas', 'Revisa estas órdenes de trabajo'],
@@ -447,17 +402,6 @@ it('solo importa un flujo portable cuando el usuario confirma la importación', 
   expect(onSaved).toHaveBeenCalledWith(saved);
 });
 
-it('marca el Bot principal y comparte sus chats con otros Bots solo al activarlo', async () => {
-  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
-  await act(async () => { render(<AgentEditor profile={saved} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
-  openTab('Memoria');
-  expect(screen.getByRole('switch', { name: 'Compartir sus chats con otros Bots' })).not.toBeChecked();
-  fireEvent.click(screen.getByRole('switch', { name: 'Bot principal' }));
-  fireEvent.click(screen.getByRole('switch', { name: 'Compartir sus chats con otros Bots' }));
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Guardar' })); });
-  expect(save.mock.calls[0][0]).toMatchObject({ primary: true, share_chats: true });
-});
-
 it('devuelve el foco al botón de origen al cerrar el editor', async () => {
   const { rerender } = render(<button type="button">Crear bot</button>);
   const trigger = screen.getByRole('button');
@@ -471,4 +415,23 @@ it('devuelve el foco al botón de origen al cerrar el editor', async () => {
   expect(name).toHaveFocus();
   fireEvent.keyDown(name, { key: 'Escape' });
   expect(trigger).toHaveFocus();
+});
+
+it('añade y quita la plantilla sin perder indicaciones y guarda texto editable', async () => {
+  const save = vi.spyOn(agentApi, 'agentProfileSave').mockResolvedValue({ profile: saved });
+  await act(async () => { render(<AgentEditor profile={null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} />); });
+  fireEvent.change(screen.getByLabelText('Nombre del agente'), { target: { value: 'Informe mensual' } });
+  const field = screen.getByLabelText<HTMLTextAreaElement>('Indicaciones del agente');
+  fireEvent.change(field, { target: { value: 'Conservo los originales.' } });
+  const insert = () => fireEvent.click(screen.getByRole('button', { name: 'Añadir plantilla' }));
+  insert();
+  fireEvent.click(screen.getByRole('button', { name: 'Quitar plantilla' }));
+  expect(field.value).toBe('Conservo los originales.');
+  insert();
+  expect(field.value.match(/^## .+$/gm)).toEqual(['## Trabajo', '## De qué parto', '## Cómo trabajo',
+    '## Qué recuerdo', '## Rutinas que puedo ofrecer', '## Reglas']);
+  const instructions = field.value + '\nCompruebo el total.';
+  fireEvent.change(field, { target: { value: instructions } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Crear y chatear' })); });
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ instructions }));
 });

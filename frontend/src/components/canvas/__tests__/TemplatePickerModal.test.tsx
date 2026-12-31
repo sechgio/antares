@@ -99,8 +99,13 @@ describe('TemplatePickerModal', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(props.onClose).not.toHaveBeenCalled();
     expect((input as HTMLInputElement).value).toBe('');
+    expect(document.activeElement).toBe(input);
+    const focusOut = vi.fn();
+    input.addEventListener('focusout', focusOut);
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(focusOut).toHaveBeenCalledTimes(1);
+    expect(focusOut).toHaveBeenCalledBefore(props.onClose);
   });
 
   it('Escape closes the lightbox before the modal', async () => {

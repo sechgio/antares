@@ -22,6 +22,8 @@ const {
   dispatchTaskId,
   providerCallId,
 } = require('./agent-shared');
+const profileOptions = require('./agent-profile-options');
+const { clearOutputs } = require('./agent-tool-outputs');
 const providerRegistry = require('./agent-provider-registry');
 const toolRegistry = require('./agent-tool-registry');
 const agentWork = require('./agent-work');
@@ -222,6 +224,12 @@ async function _open(options = {}) {
       registry,
       SessionsDoc,
       ProfilesDoc,
+      SkillUsageDoc: defineDoc({
+        kind: 'antares.agent.skill-usage',
+        version: 1,
+        scope: 'session',
+        initial: () => ({ stats: {} }),
+      }),
       TasksDoc,
       SettingsDoc,
       PolicyDoc,
@@ -246,8 +254,11 @@ async function _open(options = {}) {
     const policy = await harness.snapshot(PolicyDoc, ctx());
     shared.globalRules = { ...(policy && policy.rules ? policy.rules : {}) };
     shared.globalScopedRules = Array.isArray(policy && policy.scoped_rules) ? policy.scoped_rules.map((rule) => ({ ...rule })) : [];
+    await ensurePersonalProfile(harness, ProfilesDoc);
     await _indexConversations();
     shared.state.stopIdleWrites = projection.observeIdleWrites(harness);
+    if (process.versions.electron && process.platform === 'win32')
+      shared.state.decisions = await require('./agent-decision-notifications').observeDecisions(shared.state);
     await messageAdmission.recoverAdmissions(shared.state);
     await _restoreExecutionContext();
     if (!options.skipImport) {
@@ -323,7 +334,8 @@ async function _indexConversations() {
 const LEGACY_REASONING = ['minimal', 'low', 'medium', 'high'];
 
 function toPublicSession(current) {
-  const { conversationId, style, modules, memory_checkpoint, ...rest } = current;
+  const { conversationId, style, modules, memory_checkpoint, compaction_metrics, compaction_preferences,
+    compaction_threshold_tokens, memory_exclusions, ...rest } = current;
   if (rest.approval_rules && typeof rest.approval_rules === 'object') {
     rest.approval_rules = { ...rest.approval_rules };
   }
@@ -388,6 +400,20 @@ async function sessionsList(params) {
 }
 
 const MAX_PROFILES = 30;
+const PERSONAL_ID = 'antares-personal';
+
+async function ensurePersonalProfile(harness, ProfilesDoc) {
+  await harness.commit(async (tx) => {
+    const { profiles } = await tx.doc(ProfilesDoc);
+    const now = Date.now();
+    profiles[PERSONAL_ID] ??= {
+      id: PERSONAL_ID, name: 'Asistente personal', description: 'Tu asistente para el trabajo diario.',
+      role: 'explorer', instructions: 'Ayuda al usuario con sus tareas y respeta sus preferencias.',
+      starter: '', tools: null, created_at: now, updated_at: now,
+    };
+    if (!Object.values(profiles).some((profile) => profile.primary)) profiles[PERSONAL_ID].primary = true;
+  }, ctx());
+}
 const PROFILE_ROLES = new Set(['explorer', 'reviewer', 'worker']);
 const MEMORY_SCOPES = new Set(['shared-read', 'own', 'none']);
 const BROWSER_MODES = new Set(['auto', 'ephemeral', 'persistent']);
@@ -454,7 +480,8 @@ async function persistProfile(tx, profile, existing, params, proposalId) {
   }
   const current = doc.profiles[profile.id];
   if (existing && !current) throw notFound('El agente ya no existe');
-  if (!existing && Object.keys(doc.profiles).length >= MAX_PROFILES) {
+  if (current?.primary && !profile.primary) throw validation('Elige otro Bot principal antes de cambiar este.');
+  if (!existing && Object.keys(doc.profiles).filter((id) => id !== PERSONAL_ID).length >= MAX_PROFILES) {
     throw validation(`Ya tienes ${MAX_PROFILES} agentes; borra alguno antes de crear otro`);
   }
   const maxRoutines = params.max_routines === undefined ? current?.max_routines : params.max_routines;
@@ -475,7 +502,7 @@ async function persistProfile(tx, profile, existing, params, proposalId) {
   } catch (error) {
     throw validation(error.message);
   }
-  Object.assign(profile, identityFields(params, current));
+  Object.assign(profile, identityFields(params, current), profileOptions.fields(params, current, _text, _takeAttachments));
   const houseRules = params.house_rules === undefined ? current?.house_rules : validateHouseRules(params.house_rules);
   if (houseRules) profile.house_rules = houseRules;
   if (current?.onboarded_at) profile.onboarded_at = current.onboarded_at;
@@ -603,7 +630,7 @@ async function profileSave(params = {}) {
     ...profileAppearance(params, existing),
     description: _text(params.description, 'la descripción', 200),
     role,
-    instructions: _text(params.instructions, 'las instrucciones', 4000),
+    instructions: _text(params.instructions, 'las instrucciones', 16_000),
     starter: _text(params.starter, 'el mensaje inicial', 500),
     tools: Array.isArray(tools) ? [...new Set(tools)] : null,
     ...(deny.length ? { tools_deny: [...new Set(deny)] } : {}),
@@ -655,6 +682,7 @@ async function profileDelete(params = {}) {
   let removed = false;
   await shared.state.harness.commit(async (tx) => {
     const doc = await tx.doc(shared.state.ProfilesDoc);
+    if (id === PERSONAL_ID || doc.profiles[id]?.primary) throw validation('Este agente no se puede borrar.');
     removed = Boolean(doc.profiles[id]);
     delete doc.profiles[id];
     if (doc.usage) delete doc.usage[id];
@@ -709,12 +737,17 @@ function templateProfileParams(validated) {
   };
 }
 
-async function sessionCreate(params) {
-  const provider = params && params.provider;
-  if (typeof provider !== 'string' || !provider) throw validation('Falta el parámetro provider');
-  const info = await providerRegistry.providerInfo(provider);
+async function sessionDefaults(params, savedProfile) {
   const requested = typeof params.model === 'string' ? params.model : '';
+  const preset = !requested && savedProfile?.model;
+  const provider = preset ? preset.provider : params.provider;
+  if (typeof provider !== 'string' || !provider) throw validation('Falta el parámetro provider');
+  return { provider, info: await providerRegistry.providerInfo(provider), requested: preset ? preset.model : requested };
+}
+
+async function sessionCreate(params = {}) {
   const savedProfile = params.profile_id ? (await _profiles())[String(params.profile_id)] : null;
+  const { provider, info, requested } = await sessionDefaults(params, savedProfile);
   const portableProfile = params.profile_id && !savedProfile ? loadAgentProfile(String(params.profile_id)) : null;
   const profile = savedProfile || (portableProfile && { ...portableProfile, id: portableProfile.slug });
   const model = (requested || portableProfile?.model || String(info.default_model || '')).slice(0, 120);
@@ -734,12 +767,13 @@ async function sessionCreate(params) {
   const tools = initialTools && needsOnboarding && !profile?.tools_deny?.includes('profile_onboarding_save')
     ? [...new Set([...initialTools, 'profile_onboarding_save'])]
     : initialTools;
-  await conv.configure({ tools: agentWork.toolSelection(tools) }, ctx());
+  await conv.configure({ tools: agentWork.toolSelection(tools, !profile) }, ctx());
   const now = Date.now();
   const session = {
     id: crypto.randomBytes(6).toString('hex'),
     conversationId: conv.id,
     title: title || 'Conversación',
+    ...(params.title && { title_origin: 'manual' }),
     provider,
     model,
     style: info.style || 'openai_chat',
@@ -751,9 +785,14 @@ async function sessionCreate(params) {
       ? { profile: { id: profile.id, name: profile.name, ...(portableProfile ? { portable: true } : {}) } }
       : {}),
   };
-  await commitSessions((map) => {
+  setMemoryMode(session, params.memory_mode);
+  if (params.incognito === true) {
+    session.incognito = true;
+    session.incognito_periods = [[now]];
+  }
+  await profileOptions.createSessionWithFolders(session.id, savedProfile, () => commitSessions((map) => {
     map[session.id] = session;
-  });
+  }));
   if (portableProfile) shared.state.portableProfiles.set(conv.id, { kind: 'loaded', profile: portableProfile });
   rememberToolMode(session, null);
   shared.convToSession.set(conv.id, session.id);
@@ -789,6 +828,7 @@ async function sessionRename(params) {
   let renamed;
   await commitSessions((map) => {
     map[sessionId].title = title;
+    map[sessionId].title_origin = 'manual';
     renamed = toPublicSession(map[sessionId]);
   });
   return { session: renamed };
@@ -846,6 +886,8 @@ async function sessionReasoningSet(params) {
   }, ctx());
 }
 
+const { setMemoryMode, effectiveScope, blocksLearning } = require('./agent-session-memory');
+
 async function sessionIncognitoSet(params) {
   const sessionId = _text(params.id, 'la conversación', 120, true);
   if (typeof params.incognito !== 'boolean') throw validation('El modo incógnito debe ser verdadero o falso');
@@ -858,6 +900,7 @@ async function sessionIncognitoSet(params) {
     const doc = await tx.doc(shared.state.SessionsDoc);
     const current = doc.sessions[sessionId];
     if (!current || current.deleted) throw notFound(`Conversación no encontrada: ${sessionId}`);
+    setMemoryMode(current, params.memory_mode);
     if (params.incognito && !current.incognito) {
       current.incognito = true;
       current.incognito_periods = [...(current.incognito_periods || []), [Date.now()]];
@@ -1154,6 +1197,9 @@ async function sessionDelete(params) {
     shared.watchers.delete(session.conversationId);
   }
   await deleteSessionAndPlan(sessionId);
+  clearOutputs(shared.state.toolOutputs, sessionId);
+  shared.state.memoryPrefixes?.delete(session.conversationId);
+  shared.state.pendingCompactionMetrics?.delete(sessionId);
   require('./agent-browser').closeConversationSurface(sessionId);
   clearAutonomy(session);
   shared.live.delete(session.conversationId);
@@ -1183,6 +1229,17 @@ function resumeTurnReady(running, pending, stopped, hold, session, planOpen) {
 
 function resumeSummaryReady(running, pending, ready) {
   return !running && pending.length === 0 && ready;
+}
+
+function transcriptContext(session, context, credentialPasses) {
+  return {
+    ...(context?.temporary_grants?.length ? { temporary_grants: context.temporary_grants } : {}),
+    ...(credentialPasses?.length ? { credential_passes: credentialPasses } : {}),
+    modules: session.modules || [],
+    files: (context && context.files) || [],
+    accounts: (context && context.accounts) || [],
+    workspace: (context && context.workspace) || null,
+  };
 }
 
 async function messagesList(params, paged = false) {
@@ -1227,6 +1284,7 @@ async function messagesList(params, paged = false) {
     messages,
     ...(page ? { before: page.before, revision } : {}),
     running,
+    stopping: require('./agent-task-control').stoppingTurn(session.conversationId),
     delegations,
     ...(handoffs.length ? { handoffs } : {}),
     plan,
@@ -1241,19 +1299,10 @@ async function messagesList(params, paged = false) {
     artifacts,
     questions,
     panels: panels || [],
-    context: {
-      ...(credentialPasses?.length ? { credential_passes: credentialPasses } : {}),
-      modules: session.modules || [],
-      files: (context && context.files) || [],
-      accounts: (context && context.accounts) || [],
-      workspace: (context && context.workspace) || null,
-    },
+    context: transcriptContext(session, context, credentialPasses),
     usage: usage || null,
     context_window: contextWindow,
-    compaction_thresholds: compactionPolicy.thresholdsFor(
-      compactionPolicy.policyForWindow(shared.state.compaction, contextWindow),
-      providerRegistry.compactionWindowFor(session),
-    ),
+    compaction_thresholds: require('./agent-compaction-threshold').effectiveThreshold(session),
     compacting: (projection.liveFor(session.conversationId).compactions || []).length > 0,
     ...(budget?.limit ? { token_budget: { limit: budget.limit, used: budget.used } } : {}),
   };
@@ -1300,12 +1349,9 @@ async function memoryShare(params) {
 }
 
 function sessionTitleFrom(content, mentionedBots) {
-  return content
+  return require('./agent-titles').shortTitle(content
     .replace(/@bot:([a-zA-Z0-9_-]+)/g, (token, id) => (mentionedBots.has(id) ? `@${mentionedBots.get(id).name}` : token))
-    .trim()
-    .split('\n')[0]
-    .replace(/\s+/g, ' ')
-    .slice(0, 60);
+  );
 }
 
 function planFromCall(call) {
@@ -1313,7 +1359,7 @@ function planFromCall(call) {
     const normalized = planFromParams(JSON.parse(call.result).plan);
     if (normalized) return normalized;
   } catch {}
-  return planFromParams(call.params);
+  return call.name === 'task_plan' ? planFromParams(call.params) : null;
 }
 
 function _latestPlan(messages, saved) {
@@ -1321,7 +1367,7 @@ function _latestPlan(messages, saved) {
     const calls = messages[i].tool_calls || [];
     for (let j = calls.length - 1; j >= 0; j -= 1) {
       const call = calls[j];
-      if (call.name !== 'task_plan' || call.status !== 'done') continue;
+      if (!['task_plan', 'script_run'].includes(call.name) || call.status !== 'done') continue;
       const plan = planFromCall(call);
       if (plan) return plan;
     }
@@ -1532,6 +1578,7 @@ async function messageStatus(params) {
 
 async function prepareChatSubmission(session, content, requestId, params, { correction, whenBusy }) {
   const sessionId = session.id;
+  await require('./agent-productivity').checkAdmission(session);
   resolvePortableProfile(shared.state.portableProfiles, session.conversationId);
   let artifactsRead = null;
   const readArtifacts = () => (artifactsRead ??= bridge('agent_internal_artifacts', { session_id: sessionId }));
@@ -1574,6 +1621,7 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
         'Activa skills_read en Herramientas del agente para invocar una skill; elegir una skill no habilita herramientas',
       );
     }
+    profileOptions.assertSkill(await toolRegistry.sessionProfile(session), params.skill_id);
     ({ skill } = await bridge('agent_internal_skill_resolve', {
       session_id: sessionId,
       skill_id: String(params.skill_id),
@@ -1632,7 +1680,7 @@ async function prepareChatSubmission(session, content, requestId, params, { corr
     : 'Sin carpeta de trabajo activa: las rutas relativas se resuelven en los borradores de la conversación.';
   const agentConfig = mentionedTools.length || attached.length || skill || session.delegation
     ? await conv.agent(ctx()) : initialAgent;
-  const skillIndex = includeSkills ? skillsIndex(session, agentConfig.tools) : null;
+  const skillIndex = includeSkills ? skillsIndex(session, agentConfig.tools, await toolRegistry.sessionProfile(session), mentionText) : null;
   const delegatedGuidance = session.delegation ? [SKILLS_GUIDE, ...legacyNotes(agentConfig.instructions)] : [];
   const botsNote = botMentionNote(mentionedBots, delegationTool, explicitCollaboration, configuredTools);
   const invokedSkillNote = skill
@@ -1778,6 +1826,7 @@ async function filePreview(params) {
 async function attach(params) {
   const kind = params && params.kind === 'folder' ? 'folder' : 'files';
   let filePaths;
+  let picked = false;
   if (Array.isArray(params?.resources)) {
     filePaths = await _sessionResourcePaths(params);
   } else if (Array.isArray(params?.paths) || Array.isArray(params?.data)) {
@@ -1791,6 +1840,7 @@ async function attach(params) {
     });
     if (!response || response.canceled || !Array.isArray(response.filePaths)) return { attachments: [] };
     filePaths = response.filePaths;
+    picked = true;
   }
   const now = Date.now();
   for (const [id, item] of shared.attachments) {
@@ -1798,7 +1848,7 @@ async function attach(params) {
   }
   const attachments = filePaths.slice(0, MAX_ATTACHMENTS).map((filePath) => {
     const id = crypto.randomBytes(9).toString('hex');
-    shared.attachments.set(id, { path: filePath, kind, created: now });
+    shared.attachments.set(id, { path: filePath, kind, created: now, picked });
     return { id, name: path.basename(filePath), kind };
   });
   return { attachments };
@@ -1940,19 +1990,15 @@ function currentToolVersions() {
   return tools;
 }
 
-let skillCatalogIndex = '';
+let skillCatalogIndex = [];
 let skillCatalogLoad = null;
 
 function loadSkillCatalog(tools) {
   if (skillCatalogLoad || !tools.some((tool) => tool.name === 'skills_read')) return;
-  const load = bridge('agent_skills_list', {})
+  const load = bridge('agent_skills_list', { include_starters: true })
     .then(({ skills = [] }) => {
       if (skillCatalogLoad !== load) return;
-      skillCatalogIndex = skills
-        .filter((skill) => skill.review_status !== 'pending')
-        .slice(0, MAX_INDEXED_SKILLS)
-        .map((skill) => `- ${skill.name} (skill_id ${skill.id}): ${String(skill.description || '').slice(0, 160)}`)
-        .join('\n');
+      skillCatalogIndex = skills.filter((skill) => skill.review_status !== 'pending');
     })
     .catch(() => console.warn('No se pudo actualizar el índice de habilidades.'))
     .finally(() => {
@@ -1961,9 +2007,16 @@ function loadSkillCatalog(tools) {
   skillCatalogLoad = load;
 }
 
-function skillsIndex(session, tools) {
+function skillsIndex(session, tools, profile, text) {
   if (!tools.some((tool) => tool.name === 'skills_read')) return null;
-  const index = skillCatalogIndex;
+  const words = text.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').match(/[a-z]+/g) || [];
+  const index = skillCatalogIndex
+    .filter((skill) => skill.provenance !== 'starter' ||
+      skill.triggers?.every((group) => group.some((prefix) => words.some((word) => word.startsWith(prefix)))))
+    .filter((skill) => !profile?.skill_ids || profile.skill_ids.includes(skill.id))
+    .slice(0, MAX_INDEXED_SKILLS)
+    .map((skill) => `- ${skill.name} (skill_id ${skill.id}): ${String(skill.description || '').slice(0, 160)}`)
+    .join('\n');
   if (!index || shared.skillIndexes.get(session.conversationId) === index) return null;
   return {
     index,
@@ -1974,28 +2027,41 @@ function skillsIndex(session, tools) {
 }
 
 function memoryDependencies(session, profile) {
-  if (session.incognito === true || profile?.memory_scope === 'none') return { tools: [], accounts: {} };
+  if (session.incognito === true || effectiveScope(session, profile) === 'none') return { tools: [], accounts: {} };
   const tools = currentToolVersions();
   const read = tools.find((tool) => tool.name === 'skills_read');
   if (read && toolRegistry.profileFilter(profile)?.(read.name) === false) read.available = false;
   return { tools, accounts: _accounts() };
 }
 
-function memoryContext(session, text, profile, workSessions) {
+function memoryScope(session, profile) {
+  return {
+    profile_id: session.profile?.id,
+    memory_scope: effectiveScope(session, profile),
+    ...(session.memory_mode && { session_mode: session.memory_mode }),
+    incognito: session.incognito === true,
+    private_memory: !session.delegation,
+  };
+}
+
+function memoryContext(session, text, profile, workSessions, feedback) {
   return bridge('agent_internal_memory_context', {
     session_id: session.id,
     text,
     ...memoryDependencies(session, profile),
-    profile_id: session.profile?.id,
-    memory_scope: profile?.memory_scope ?? null,
-    incognito: session.incognito === true,
-    private_memory: !session.delegation,
+    ...memoryScope(session, profile),
     work_session_ids: workSessions,
+    ...(feedback && { feedback }),
   });
 }
 
 async function _promoteCandidates(session, summary) {
   if (session.incognito === true || session.delegation) return;
+  if (blocksLearning(session)) return;
+  await promoteCitedCandidates(session, summary);
+}
+
+async function promoteCitedCandidates(session, summary) {
   try {
     const items = await require('./agent-memory-jobs').citedCompactionItems(session, compactionPolicy.memoryCandidates(summary));
     if (!items.length) return;
@@ -2022,6 +2088,11 @@ function regenerateMemorySnapshot(sessionId) {
   return refresh;
 }
 
+function committedSummary(head) {
+  const content = head.model?.[0]?.content;
+  return compactionPolicy.unwrapCompactionSummary(typeof content === 'string' ? content : content?.[0]?.text);
+}
+
 async function _refreshCommittedMemory(sessionId) {
   const { harness, SessionsDoc } = shared.state;
   const { pi } = shared.deps;
@@ -2038,19 +2109,21 @@ async function _refreshCommittedMemory(sessionId) {
     if (!candidate || candidate.head.id === attempted) return refreshed;
     const { session, head } = candidate;
     attempted = head.id;
-    const content = head.model?.[0]?.content;
-    const summary = compactionPolicy.unwrapCompactionSummary(
-      typeof content === 'string' ? content : content?.[0]?.text,
-    );
+    const summary = committedSummary(head);
     if (!summary) return refreshed;
-    if (!(await _markMemoryCheckpoint(session, head, summary))) continue;
+    const record = await require('./agent-compaction-record').committed(session, head, summary);
+    if (!(await _markMemoryCheckpoint(session, head, summary, record))) continue;
     refreshed = true;
     shared.skillIndexes.delete(session.conversationId);
-    compactionPolicy.recordCommittedCompaction(session, head, summary);
+    compactionPolicy.recordCommittedCompaction(session, head, summary, record?.metrics);
+    if (record) {
+      shared.state.pendingCompactionMetrics.delete(session.id);
+      projection.notifyChanged(session.conversationId);
+    }
   }
 }
 
-async function _markMemoryCheckpoint(session, head, summary) {
+async function _markMemoryCheckpoint(session, head, summary, record) {
   const { harness, SessionsDoc } = shared.state;
   const profile = await toolRegistry.sessionProfile(session);
   if (profile?.memory_scope !== 'none' && !session.incognito && !session.delegation)
@@ -2060,6 +2133,11 @@ async function _markMemoryCheckpoint(session, head, summary) {
     if (!current || current.deleted || (await tx.latestHeadMarker(session.conversationId))?.id !== head.id)
       return false;
     current.memory_checkpoint = head.id;
+    if (record) {
+      current.compaction_metrics ??= {};
+      current.compaction_metrics[head.id] = record.metrics;
+      current.compaction_preferences = record.refs;
+    }
     return true;
   }, ctx());
 }
@@ -2122,7 +2200,7 @@ async function toolsSet(params) {
         await toolRegistry.sessionProfile(session), [...shared.toolSpecs.values()],
         shared.state.models.getModel(session.provider, session.model),
       );
-  await conv.configure({ tools: agentWork.toolSelection(selected) }, ctx());
+  await conv.configure({ tools: agentWork.toolSelection(selected, names === null && !session.profile) }, ctx());
   rememberToolMode(session, names);
   return toolsList(params);
 }
@@ -2143,12 +2221,22 @@ async function turnStatus(params) {
 async function turnCancel(params) {
   const sessionId = String((params && params.session_id) || '');
   const session = await requireSession(sessionId);
+  return require('./agent-task-control').stopTurn(session, params.mode, finishTurnCancellation);
+}
+
+async function finishTurnCancellation(session, stop) {
+  const sessionId = session.id;
   await projection.observeTranscript(session);
   const live = projection.liveFor(session.conversationId);
   const pending = (await bridge('agent_internal_approvals_pending', { session_id: sessionId })).approvals;
   const busy = live.run || live.inbox?.length;
+  const { cancellationOutcome } = require('./agent-turn-outcome');
+  const outcome = cancellationOutcome(live, shared.turns.get(session.conversationId));
   const handover = require('./agent-browser').handoverPending(sessionId);
   const conv = await conversation(sessionId);
+  const control = require('./agent-task-control');
+  await control.waitForStep(stop, live, pending, conv);
+  const summary = control.stoppedSummary(shared.turns.get(session.conversationId), stop.mode);
   const [children] = await Promise.all([
     require('./agent-tasks')
       .cancelDelegations(sessionId)
@@ -2160,6 +2248,7 @@ async function turnCancel(params) {
   ]);
   if (!busy && pending.length === 0 && !children) return { cancelled: false };
   if (pending.length) await bridge('agent_internal_approvals_deny_session', { session_id: sessionId });
+  await control.confirmStop(stop);
   await conv
     .submit(
       {
@@ -2167,7 +2256,9 @@ async function turnCancel(params) {
         entry: {
           kind: NOTICE_KIND,
           data: {
-            text: handover ? `${CANCELLED_NOTE} El paso manual del navegador quedó pendiente de verificación.` : CANCELLED_NOTE,
+            text: [CANCELLED_NOTE, summary, handover && 'El paso manual del navegador quedó pendiente de verificación.'].filter(Boolean).join(' '),
+            ...outcome,
+            summary,
           },
         },
       },
@@ -2176,7 +2267,8 @@ async function turnCancel(params) {
     .catch((cause) => {
       throw new Error('Se detuvo el turno pero no se pudo registrar la cancelación en el chat.', { cause });
     });
-  return { cancelled: true };
+  await conv.waitForIdle(ctx());
+  return { cancelled: true, stopping: false, mode: stop.mode, summary };
 }
 
 function scopedRuleForApproval(approval) {
@@ -2238,8 +2330,24 @@ async function rememberApproval(approval, scopedRule) {
   }
 }
 
+function approvalDecision(params, approvalId, approved, remember) {
+  return {
+    approval_id: approvalId,
+    approve: !!approved && !params.excludeFirst,
+    source: 'manual',
+    ...(!approved && params.reason ? { reason: require('./turn-log').redactText(params.reason) } : {}),
+    ...(approved && params.selected ? { selected: params.selected } : {}),
+    ...(approved && params.revision ? { revision: params.revision } : {}),
+    ...(approved && params.temporary ? { temporary: true } : {}),
+    ...(params.grant_app ? { grant_app: true } : {}),
+    ...(remember ? { remember: true } : {}),
+  };
+}
+
 async function approve(params, approved) {
   const approvalId = String((params && params.approval_id) || '');
+  if (approved && params.temporary && shared.approvalReviews.has(approvalId))
+    throw validation('El revisor solicita una confirmación individual.');
   const channel = typeof params.channel === 'string' ? params.channel : '';
   const rule = params.rule === 'allow' || params.rule === 'deny' ? params.rule : null;
   if ((channel && !rule) || (rule && !channel)) throw validation('Indica el canal y la regla juntos');
@@ -2256,16 +2364,21 @@ async function approve(params, approved) {
       );
     }
     if (remember) scopedRule = scopedRuleForApproval(current);
-    if (rule) await saveSessionRule(String(current.session_id), channel, rule);
+    if (rule) {
+      if (channel !== current.channel) throw validation('La regla no corresponde a la solicitud');
+      validateRules({ [channel]: rule });
+    }
   }
-  const { approval } = await bridge('agent_internal_approval_decide', {
-    approval_id: approvalId,
-    approve: !!approved,
-    source: 'manual',
-    ...(params.grant_app ? { grant_app: true } : {}),
-    ...(remember ? { remember: true } : {}),
-  });
+  const decision = approvalDecision(params, approvalId, approved, remember);
+  const { approval } = await bridge('agent_internal_approval_decide', decision);
   let persistenceError;
+  if (rule) {
+    try {
+      await saveSessionRule(String(approval.session_id), channel, rule);
+    } catch {
+      persistenceError = new Error('Se aplicó la decisión, pero no se pudo guardar la regla del canal.');
+    }
+  }
   if (remember && approval?.status === 'approved') {
     try {
       await rememberApproval(approval, scopedRule);
@@ -2348,7 +2461,7 @@ async function _settleRecoveredApproval(approval) {
       } catch { console.warn('No se pudo liberar el navegador tras la aprobación.'); }
     }
   } else {
-    text = JSON.stringify({ error: 'El usuario rechazó esta acción' });
+    text = JSON.stringify({ error: require('./agent-tool-approval').rejected(approval) });
     isError = true;
     diagnostics = [{ severity: 'info', message: 'denied', code: 'blocked' }];
   }
@@ -2459,9 +2572,11 @@ function instrumentHarness(harness) {
 }
 
 async function shutdown() {
+  shared.state?.decisions?.dispose();
   shared.state?.stopIdleWrites?.();
+  await shared.state?.chatLearning;
+  await shared.state?.skillWrites;
   shared.state?.keepAwake?.dispose();
-  await require('./session-search').closeSearchIndex();
   compactionPolicy.flushAuditSync();
   await compactionPolicy.flushAudit();
   await require('./agent-tasks').stop();
@@ -2473,17 +2588,19 @@ async function shutdown() {
   shared.watchers.clear();
   shared.live.clear();
   toolVersions.clear();
-  skillCatalogIndex = '';
+  skillCatalogIndex = [];
   skillCatalogLoad = null;
   require('./agent-browser').close();
   require('./agent-cua').close();
   if (shared.state) {
     const harness = shared.state.harness;
+    clearOutputs(shared.state.toolOutputs);
     shared.state = null;
     try {
       await harness.close(ctx());
     } catch { console.warn('No se pudo cerrar el almacén de conversaciones.'); }
   }
+  await require('./session-search').closeSearchIndex();
   await flushDbOps();
 }
 
@@ -2533,6 +2650,13 @@ module.exports = {
   handlers: {
     agent_sessions_list: sessionsList,
     agent_session_create: sessionCreate,
+    agent_edit_preview: require('./agent-branches').editPreview,
+    agent_side_chat: require('./agent-branches').sideChat,
+    agent_session_fork: async (params) => {
+      const session = await require('./agent-branches').fork(params);
+      await refreshSessionAutonomy(session);
+      return { session: toPublicSession(session) };
+    },
     agent_session_delete: sessionDelete,
     agent_session_rename: sessionRename,
     agent_session_model_set: sessionModelSet,
@@ -2545,19 +2669,26 @@ module.exports = {
     agent_settings_set: settingsSet,
     agent_run_graph: runGraph,
     agent_session_reasoning_set: sessionReasoningSet,
+    agent_productivity_list: require('./agent-library').productivity,
+    agent_session_budget_set: require('./agent-productivity').setBudget,
+    agent_deliverables_list: require('./agent-library').library,
+    agent_deliverable_reveal: require('./agent-library').reveal,
     agent_messages_list: messagesList,
     agent_messages_page: messagesPage,
     agent_messages_search: messagesSearch,
     agent_message_origin: messageOrigin,
     agent_rooms_list: roomsList,
-    agent_inbox_list: () => require('./agent-work').inboxList(),
+    agent_inbox_list: (params) => require('./agent-work').inboxList(params),
     agent_suggestion_dismiss: (params) => require('./agent-work').dismissSuggestion(params),
     agent_memory_share: memoryShare,
+    agent_memory_feedback: require('./agent-memory-feedback').feedback,
     agent_memory_consulted: require('./agent-memory-trace').consultedMemory,
     agent_message_send: messageSend,
     agent_message_status: messageStatus,
     agent_panel_reply: panelReply,
     agent_handoff: (params) => require('./agent-handoff').action(params),
+    agent_session_threshold_set: require('./agent-compaction-threshold').setThreshold,
+    agent_compact: (params) => compactionPolicy.compactContext(params?.session_id),
     agent_summary_resume: (params) => compactionPolicy.resumeSummary(params && params.session_id),
     agent_tools_list: toolsList,
     agent_tools_set: toolsSet,
@@ -2577,6 +2708,12 @@ module.exports = {
     agent_profile_onboard: profileOnboard,
     agent_template_export: templateExport,
     agent_template_import: templateImport,
+    agent_temporary_grants: async ({ session_id, revoke }) => {
+      await requireSession(session_id);
+      if (revoke) await bridge('agent_internal_grants_revoke', { session_id, temporary_key: revoke });
+      const { temporary_grants = [] } = await bridge('agent_internal_approvals_pending', { session_id });
+      return { grants: temporary_grants };
+    },
     agent_approve: (p) => approve(p, true),
     agent_deny: (p) => approve(p, false),
     agent_effect_undo: effectUndo,

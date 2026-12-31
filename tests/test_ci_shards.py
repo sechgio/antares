@@ -30,6 +30,16 @@ def test_ci_shards_cover_each_item_once(monkeypatch):
     assert unsharded == items
 
 
+def test_slow_files_are_separated_even_when_they_have_few_cases(monkeypatch):
+    slow = ["test_scalability_baseline.py", "test_ai_provider_compatibility.py"]
+    paths = ["new.py"] * 8 + ["other.py"] * 7 + slow
+    for order in (paths, paths[::-1]):
+        items = [Mock(spec=pytest.Item, path=path) for path in order]
+        monkeypatch.setenv("ANTARES_PYTEST_SHARD", "1/2")
+        pytest_collection_modifyitems(Mock(), items)
+        assert {item.path for item in items} == {slow[0]}
+
+
 @pytest.mark.parametrize("shard", ["0/4", "5/4", "1/0", "1/12"])
 def test_invalid_ci_shard_fails(monkeypatch, shard):
     monkeypatch.setenv("ANTARES_PYTEST_SHARD", shard)

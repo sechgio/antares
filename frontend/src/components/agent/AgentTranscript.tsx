@@ -1,5 +1,6 @@
 import { OpenUiEditHistory, editHistoryFor } from './openUiEditHistory';
-import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useAutoLoadOlder, useFirstShownTurn } from './useTranscriptWindow';
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowDown } from 'lucide-react';
 import {
   type AgentDecisionRule,
@@ -21,23 +22,24 @@ import { AgentCredentials } from './AgentCredentialsCard';
 import { ArtifactList } from './ArtifactCard';
 import QuestionCard from './QuestionCard';
 import PanelRenderer from './PanelRenderer';
-import AgentApprovalPrompt from './AgentApprovalPrompt';
-import DirectFileApprovalCard, { supportsDirectFileApproval } from './DirectFileApprovalCard';
+import AgentApprovalPrompt, { TemporaryGrants } from './AgentApprovalPrompt';
+import { supportsDirectFileApproval } from './DirectFileApprovalCard';
 import {
   AssistantTurn,
   dayLabel,
   type TimelineTurn,
 } from './AgentTimeline';
 import AgentHandoffs from './AgentHandoffs';
-import ActivityLabel from './ActivityLabel';
+import ActivityLabel, { ElapsedTime } from './ActivityLabel';
 import { AgentChatIdeas } from './AgentProactive';
 import AgentOnboarding, { AgentWelcome } from './AgentOnboarding';
+import { LatestPreference, ResponseContext, responseScope, excludeFromCases } from './ResponseFeedback';
+import { FeedbackProvider } from './MemoryFeedback';
 import { profileNeedsOnboarding } from './onboardingCatalog';
 import { TranscriptTurn, type TurnActions } from './TranscriptTurn';
 import { useUnreadDivider } from './unreadDivider';
 import type { useAgentTranscript } from './useAgentTranscript';
 
-const FIRST_PAINT_TURNS = 4;
 const TRANSCRIPT_PAUSE_MS = 30 * 60 * 1000;
 const TRANSCRIPT_CLOCK = new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -47,58 +49,6 @@ function transcriptTimeLabel(ts: number, previous?: number): string | null {
   const newDay = !previous || date.toDateString() !== new Date(previous).toDateString();
   if (newDay) return `${dayLabel(ts)} · ${TRANSCRIPT_CLOCK.format(date)}`;
   return ts - previous >= TRANSCRIPT_PAUSE_MS ? TRANSCRIPT_CLOCK.format(date) : null;
-}
-
-function useFirstShownTurn(sessionId: string, transcript: ReturnType<typeof useAgentTranscript>, showsContent: boolean) {
-  const { earlier, historyTarget, listRef, turns } = transcript;
-  const [completeSession, setCompleteSession] = useState('');
-  const [firstPaint, setFirstPaint] = useState({ sessionId, turns: FIRST_PAINT_TURNS });
-  const hasTurns = turns.length > 0;
-  const paintTurns = firstPaint.sessionId === sessionId ? firstPaint.turns : FIRST_PAINT_TURNS;
-  const showAll = earlier || historyTarget !== null || completeSession === sessionId;
-  const firstShown = showAll ? 0 : Math.max(0, turns.length - paintTurns);
-  useEffect(() => {
-    if (!hasTurns || !showsContent) return;
-    let finalFrame: number | undefined;
-    const firstFrame = requestAnimationFrame(() => {
-      finalFrame = requestAnimationFrame(() => startTransition(() => setCompleteSession(sessionId)));
-    });
-    return () => {
-      cancelAnimationFrame(firstFrame);
-      if (finalFrame !== undefined) cancelAnimationFrame(finalFrame);
-    };
-  }, [sessionId, hasTurns, showsContent]);
-  useLayoutEffect(() => {
-    if (historyTarget !== null) setCompleteSession(sessionId);
-    const list = listRef.current;
-    if (showsContent && firstShown > 0 && list && list.clientHeight > 0 && list.scrollHeight <= list.clientHeight) {
-      setFirstPaint({ sessionId, turns: paintTurns + FIRST_PAINT_TURNS });
-    }
-  }, [firstShown, historyTarget, listRef, paintTurns, sessionId, showsContent]);
-  return firstShown;
-}
-
-const PREFETCH_OLDER_PX = 4000;
-
-function useAutoLoadOlder(transcript: ReturnType<typeof useAgentTranscript>, firstShown: number) {
-  const { earlier, before, historyBusy, listRef, turns, visitHistory } = transcript;
-  const cursor = earlier ? earlier.before : before;
-  const failedCursor = useRef<number | null>(null);
-  const latest = useRef({ cursor, historyBusy, firstShown, visitHistory });
-  useLayoutEffect(() => {
-    latest.current = { cursor, historyBusy, firstShown, visitHistory };
-  });
-  const maybeLoadOlder = useCallback(() => {
-    const { cursor, historyBusy, firstShown, visitHistory } = latest.current;
-    const list = listRef.current;
-    if (!list || cursor === null || historyBusy || firstShown > 0 || cursor === failedCursor.current) return;
-    if (list.scrollTop > PREFETCH_OLDER_PX) return;
-    void visitHistory().then((ok) => {
-      if (!ok) failedCursor.current = cursor;
-    });
-  }, [listRef]);
-  useEffect(maybeLoadOlder, [maybeLoadOlder, cursor, historyBusy, firstShown, turns.length]);
-  return maybeLoadOlder;
 }
 
 function UnreadDivider() {
@@ -165,6 +115,21 @@ function firstEntryId(turn?: TimelineTurn) {
   return turn.role === 'user' ? turn.message.id : turn.messages[0].id;
 }
 
+function canSuggestPreference(session: AgentSession | null, transcript: ReturnType<typeof useAgentTranscript>) {
+  return !transcript.earlier && !transcript.changingSession && !transcript.messagesStale &&
+    session?.memory_mode !== 'none' && session?.memory_mode !== 'read-only';
+}
+
+function memoryFeedbackScope(
+  sessionId: string, session: AgentSession | null, profile: AgentProfile | null,
+  { messages, messagesSessionId, attention }: ReturnType<typeof useAgentTranscript>,
+) {
+  const last = messages[messages.length - 1];
+  const enabled = messagesSessionId === sessionId && session && !session.incognito && profile?.memory_scope !== 'none'
+    && session.memory_mode !== 'none' && session.memory_mode !== 'read-only' && last;
+  return { sessionId: enabled ? sessionId : '', revision: [last?.id, last?.ts, attention?.kind].join('/') };
+}
+
 export function AgentTranscript({
   transcript,
   admitting,
@@ -191,6 +156,7 @@ export function AgentTranscript({
   decisions,
   onContinue,
   onOnboarded,
+  onPreferenceSaved,
 }: TurnActions & {
   transcript: ReturnType<typeof useAgentTranscript>;
   admitting: boolean;
@@ -205,7 +171,7 @@ export function AgentTranscript({
   respondPanelStable: (panel: AgentPanel, response: AgentPanelResponse) => Promise<void>;
   deciding: { id: string; approved: boolean } | null;
   decide: (id: string, ok: boolean, opts?: Parameters<typeof agentApi.agentApprove>[1]) => Promise<void>;
-  decideWithRule: (approval: AgentApproval, channel: AgentChannel, rule: AgentDecisionRule) => Promise<void>;
+  decideWithRule: (approval: AgentApproval, channel: AgentChannel, rule: AgentDecisionRule, reason?: string) => Promise<void>;
   refreshAfterFileApproval?: () => void;
   activeProfile: AgentProfile | null;
   onOpenModule: ((module: string, id?: string) => void) | undefined;
@@ -213,6 +179,7 @@ export function AgentTranscript({
   acceptedProposals: Record<string, string>;
   decisions: ReactNode;
   onOnboarded?: (profile: AgentProfile) => void;
+  onPreferenceSaved?: (profile: AgentProfile) => void;
 }) {
   const {
     earlier,
@@ -280,7 +247,11 @@ export function AgentTranscript({
       { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
     );
   }, [showsContent, sessionId, listRef]);
+  const scope = responseScope(session, messagesSessionId, activeProfile, profiles, onPreferenceSaved);
+  const feedback = memoryFeedbackScope(sessionId, session, activeProfile, transcript);
   return (
+    <ResponseContext.Provider value={scope}>
+    <FeedbackProvider {...feedback}>
     <OpenUiEditHistory.Provider value={editHistoryFor(loaded, earlier?.messages, messages)}>
       {progressFailed && <p role="alert">No se pudo actualizar la última lectura de este chat.</p>}
       {session && earlier && (
@@ -377,8 +348,10 @@ export function AgentTranscript({
                 : (first.id ?? turn.key);
             const row = (
               <TranscriptTurn
+                privateChat={excludeFromCases(session, messagesSessionId)}
                 key={`${sessionId}-${turn.role}-${stableKey}`}
                 turn={turn}
+                active={i === turns.length - 1 && attention?.kind === 'working'}
                 timeLabel={transcriptTimeLabel(first.ts, previous?.ts)}
                 peerOpen={!!first.handoff && sessions.some((item) => item.id === first.handoff?.peer_session_id)}
                 current={messagesSessionId === sessionId}
@@ -415,6 +388,7 @@ export function AgentTranscript({
               working
             />
             <ActivityLabel key={attention.turnKey} text={admitting ? 'Enviando tu mensaje' : attention.text} />
+            <ElapsedTime since={[...messages].reverse().find(message => message.role === 'user')?.ts} />
           </div>
         )}
         {showHandoffs(transcript, showHero) && (
@@ -425,25 +399,22 @@ export function AgentTranscript({
         {unplacedPanelReplies.map((panel) => (
           <PanelRenderer key={panel.id} panel={panel} sessionId={sessionId} onRespond={respondPanelStable} />
         ))}
-        {pending.map((a) => {
-          const waitingForFile = directApproval && a !== directApproval && supportsDirectFileApproval(a);
-          const prompt = (
-            <AgentApprovalPrompt
-              approval={a}
-              busy={!!deciding || !!waitingForFile}
-              decision={deciding?.id === a.id ? (deciding.approved ? 'approve' : 'deny') : undefined}
-              onDecide={(id, ok, opts) => void decide(id, ok, opts)}
-              onRule={(channel, rule) => void decideWithRule(a, channel, rule)}
-            />
-          );
-          return (
-            <div key={a.id} id={`agent-approval-${a.id}`}>
-              {a === directApproval && refreshAfterFileApproval
-                ? <DirectFileApprovalCard key={a.id} approval={a} onDecision={refreshAfterFileApproval} fallback={prompt} />
-                : prompt}
-            </div>
-          );
-        })}
+        {messagesSessionId === sessionId && !!context?.temporary_grants?.length && (
+          <TemporaryGrants key={sessionId} sessionId={sessionId} grants={context.temporary_grants}
+            refresh={() => transcript.loadMessages(sessionId, false)} />
+        )}
+        {pending.map((a) => (
+          <AgentApprovalPrompt
+            key={a.id}
+            approval={a}
+            activeFileId={directApproval?.id}
+            onFileDecision={refreshAfterFileApproval}
+            busy={!!deciding}
+            decision={deciding?.id === a.id ? (deciding.approved ? 'approve' : 'deny') : undefined}
+            onDecide={(id, ok, opts) => void decide(id, ok, opts)}
+            onRule={(channel, rule, reason) => void decideWithRule(a, channel, rule, reason)}
+          />
+        ))}
         {turnArtifacts.has(-1) && (
           <div id="agent-turn--1" tabIndex={-1}>
             <ArtifactList
@@ -454,6 +425,7 @@ export function AgentTranscript({
             />
           </div>
         )}
+        <LatestPreference key={`preference:${sessionId}`} messages={messages} active={canSuggestPreference(session, transcript)} />
         <AgentChatIdeas key={sessionId} sessionId={sessionId} settings={activeProfile?.proactive} show={!earlier} />
         {questionTurn === null &&
           questions.map((question) => (
@@ -489,5 +461,7 @@ export function AgentTranscript({
         {announcement && <span key={announcement.key}>{announcement.text}</span>}
       </div>
     </OpenUiEditHistory.Provider>
+    </FeedbackProvider>
+    </ResponseContext.Provider>
   );
 }

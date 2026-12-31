@@ -42,6 +42,63 @@ def batch(tmp_path, monkeypatch):
     return store, source, output, params
 
 
+@pytest.mark.parametrize("guided_mode,images,fields,ready", [
+    (False, [], {"OT": "A", "FECHA_TRABAJO": "2026-12-30"}, False),
+    (False, ["photo"], {"OT": "A"}, False),
+    (True, ["a", "b"], {}, False),
+    (True, [], {}, True),
+])
+def test_consolidated_row_requirements_before_render(monkeypatch, guided_mode, images, fields, ready):
+    from backend.handlers import templates
+
+    monkeypatch.setattr(pdf_workflow, "_batch_template_profile", lambda name: {"image_limit": 1})
+    monkeypatch.setattr(templates, "templates_list", lambda params: {"templates": [{"name": "row.html"}]})
+    monkeypatch.setattr(templates, "template_get", lambda params: {"content": "{{ reports | length }} filas"})
+    result = pdf_workflow._render_html_pdf({
+        "template_name": "row.html", "_html_only": True, "expected_pages": 1,
+        "_guided_contexts": guided_mode, "contexts": [{"data": fields, "images": images}],
+    })
+    if ready:
+        assert result == {"html": "1 filas"}
+    else:
+        assert result == {"ready": False, "reason": "Resuelve todas las filas antes de exportar"}
+
+
+def test_html_evidence_preserves_photo_order_empty_slots_and_explicit_title(tmp_path, monkeypatch):
+    from backend.handlers import templates
+
+    name = "evidencia-volanteo.html"
+    markup = (
+        "{{ title }}{% for page in pages %}|{{ page.cuadrante }}:"
+        "{% for slot in page.slots %}{{ slot.filename if slot else '-' }}{% endfor %}{% endfor %}"
+    )
+    monkeypatch.setattr(templates, "templates_list", lambda params: {"templates": [{"name": name}]})
+    monkeypatch.setattr(templates, "template_get", lambda params: {"content": markup})
+    path = tmp_path / "foto.png"
+    photo(path)
+    refs = [f"flow-image:{i}" for i in range(7)]
+    context = {"title": "A & B"}
+    result = pdf_workflow._render_html_pdf({
+        "template_name": name, "_html_only": True, "context": context,
+        "localImagePaths": {ref: str(path) for ref in refs},
+        "contexts": [{"data": {"cuadrante": "N"}, "images": refs[::-1]}, {"data": {"cuadrante": "S"}}],
+    })
+    assert result == {"html": "A &amp; B|N:654321|N:0-----|S:------"}
+    assert context == {"title": "A & B"}
+
+
+def test_incomplete_notice_stops_before_pdf_conversion(monkeypatch):
+    from backend.handlers import templates
+
+    name = "panel-aviso-corte.html"
+    monkeypatch.setattr(templates, "templates_list", lambda params: {"templates": [{"name": name}]})
+    monkeypatch.setattr(templates, "template_get", lambda params: {"content": "Aviso"})
+    result = pdf_workflow._render_html_pdf({
+        "template_name": name, "contexts": [{"data": {"cuadrante": "N", "fecha_corte": "2026-12-30"}}],
+    })
+    assert result == {"ready": False, "reason": "Completa cuadrante, fecha_corte y motivo de los avisos"}
+
+
 def photo(path, stable=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (24, 24), "red").save(path)

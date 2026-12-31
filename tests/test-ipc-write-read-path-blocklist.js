@@ -2,7 +2,7 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 
-const { assert, finish, counters } = require('./helpers/harness');
+const { assert, finish, counters, stubModule } = require('./helpers/harness');
 const { loadIpcRouter } = require('./helpers/ipc-router');
 const { clearAllowedReadPaths, registerAllowedReadPath } = require('../electron/path-allowlist');
 const { handleDialogCall, _clearAllowedWriteRoots } = require('../electron/dialog-handlers');
@@ -24,6 +24,7 @@ function makeRouter(tmpRoot, docsDir) {
 }
 
 function makeRouterWithDialog(tmpRoot, docsDir, confirmResponse) {
+  stubModule('electron/confirmation-bar', { confirmInApp: async () => ({ response: confirmResponse() }) });
   return loadIpcRouter({
     electron: {
       app: {
@@ -34,9 +35,6 @@ function makeRouterWithDialog(tmpRoot, docsDir, confirmResponse) {
           if (name === 'userData') return tmpRoot;
           throw new Error(`unknown path: ${name}`);
         },
-      },
-      dialog: {
-        showMessageBoxSync: () => confirmResponse(),
       },
     },
   });
@@ -63,7 +61,7 @@ async function run() {
 
     let fileBlocked = '';
     try {
-      router._validateAndResolveWriteParams({ outputPath: toolExe }, null);
+      await router._validateAndResolveWriteParams({ outputPath: toolExe }, null);
     } catch (e) {
       fileBlocked = e.message;
     }
@@ -75,7 +73,7 @@ async function run() {
     const inform = path.join(readDir, 'informe.xlsx');
     let siblingBlocked = '';
     try {
-      router._validateAndResolveWriteParams({ outputPath: inform }, null);
+      await router._validateAndResolveWriteParams({ outputPath: inform }, null);
     } catch (e) {
       siblingBlocked = e.message;
     }
@@ -85,7 +83,7 @@ async function run() {
     );
 
     registerAllowedReadPath(readDir);
-    const accepted = router._validateAndResolveWriteParams({ outputPath: inform }, null);
+    const accepted = await router._validateAndResolveWriteParams({ outputPath: inform }, null);
     assert(
       accepted.outputPath === inform,
       'documento de los que produce Antares bajo directorio registrado se acepta',
@@ -93,7 +91,7 @@ async function run() {
 
     let dirBlocked = '';
     try {
-      router._validateAndResolveWriteParams({ outputPath: path.join(readDir, 'setup.bat') }, null);
+      await router._validateAndResolveWriteParams({ outputPath: path.join(readDir, 'setup.bat') }, null);
     } catch (e) {
       dirBlocked = e.message;
     }
@@ -111,13 +109,13 @@ async function run() {
       },
     };
     await handleDialogCall('dialog_folder', { pickOnly: true }, dialog, { id: 1 });
-    const deniedPreview = router._validateAndResolveWriteParams({ destino: tmpRoot, files: [] }, null, 'preview');
+    const deniedPreview = await router._validateAndResolveWriteParams({ destino: tmpRoot, files: [] }, null, 'preview');
     assert(deniedPreview.destino === undefined, 'preview cannot probe an unapproved directory');
-    const allowedPreview = router._validateAndResolveWriteParams({ destino: customDir, files: [] }, null, 'preview');
+    const allowedPreview = await router._validateAndResolveWriteParams({ destino: customDir, files: [] }, null, 'preview');
     assert(allowedPreview.destino === customDir, 'preview still checks collisions in the selected directory');
     let scriptBlocked = '';
     try {
-      router._validateAndResolveWriteParams(
+      await router._validateAndResolveWriteParams(
         { outputPath: path.join(customDir, 'script.js') },
         null,
       );
@@ -128,7 +126,7 @@ async function run() {
       /tipo de archivo no permitido/.test(scriptBlocked),
       'write root por diálogo no habilita binarios/scripts por el canal silencioso (ipc-bridge-025)',
     );
-    const benign = router._validateAndResolveWriteParams(
+    const benign = await router._validateAndResolveWriteParams(
       { outputPath: path.join(customDir, 'informe.pdf') },
       null,
     );
@@ -141,7 +139,7 @@ async function run() {
     await fs.promises.writeFile(rootOverwrite, 'version-previa');
     const rootAllowRouter = makeRouterWithDialog(tmpRoot, docsDir, () => 0);
     assert(
-      rootAllowRouter._validateAndResolveWriteParams({ outputPath: rootOverwrite }, null).outputPath === rootOverwrite,
+      (await rootAllowRouter._validateAndResolveWriteParams({ outputPath: rootOverwrite }, null)).outputPath === rootOverwrite,
       'bajo write root la sobrescritura sigue exigiendo confirmación y puede aceptarse explícitamente',
     );
     const rootCancelTarget = path.join(customDir, 'cancelable-en-root.xlsx');
@@ -149,7 +147,7 @@ async function run() {
     const rootDenyRouter = makeRouterWithDialog(tmpRoot, docsDir, () => 1);
     let rootOverwriteCancelled = '';
     try {
-      rootDenyRouter._validateAndResolveWriteParams({ outputPath: rootCancelTarget }, null);
+      await rootDenyRouter._validateAndResolveWriteParams({ outputPath: rootCancelTarget }, null);
     } catch (e) {
       rootOverwriteCancelled = e.message;
     }
@@ -162,13 +160,13 @@ async function run() {
       await fs.promises.writeFile(base + extension, 'original');
       let denied = false;
       try {
-        rootDenyRouter._validateAndResolveWriteParams({ [key]: base }, null, method);
+        await rootDenyRouter._validateAndResolveWriteParams({ [key]: base }, null, method);
       } catch (err) {
         denied = /cancelada/.test(err.message);
       }
       assert(denied, `${method} autoriza el nombre que se escribe, incluida la extensión`);
       const fresh = base + '-nuevo';
-      assert(rootDenyRouter._validateAndResolveWriteParams({ [key]: fresh }, null, method)[key] === fresh,
+      assert((await rootDenyRouter._validateAndResolveWriteParams({ [key]: fresh }, null, method))[key] === fresh,
         `${method} admite un archivo nuevo sin cambiar el contrato de entrada`);
     }
 
@@ -180,25 +178,25 @@ async function run() {
       const input = path.join(customDir, '  Informe   final  ');
       const finalPdf = path.join(customDir, 'Informe final.pdf');
       const body = { [key]: input, overwrite: true, _pdf_output_authorization: { destination: toolExe } };
-      const newFile = pdfRouter._validateAndResolveWriteParams(body, null, method);
+      const newFile = await pdfRouter._validateAndResolveWriteParams(body, null, method);
       assert(newFile._pdf_output_authorization?.destination === finalPdf, 'Python receives only the real authorized PDF name');
       assert(newFile._pdf_output_authorization?.existing === null, 'a new PDF has no overwrite authorization');
       await fs.promises.writeFile(finalPdf, 'anterior');
       let denied = false;
       pdfResponse = 1;
       try {
-        pdfRouter._validateAndResolveWriteParams(body, null, method);
+        await pdfRouter._validateAndResolveWriteParams(body, null, method);
       } catch (err) {
         denied = /cancelada/.test(err.message);
       }
       assert(denied, 'the normalized existing PDF requires confirmation');
       pdfResponse = 0;
-      const confirmed = pdfRouter._validateAndResolveWriteParams(body, null, method);
+      const confirmed = await pdfRouter._validateAndResolveWriteParams(body, null, method);
       assert(confirmed._pdf_output_authorization?.existing?.length === 4, 'confirmed overwrite is bound to the existing file');
       pdfResponse = 1;
       let secondDenied = false;
       try {
-        pdfRouter._validateAndResolveWriteParams(body, null, method);
+        await pdfRouter._validateAndResolveWriteParams(body, null, method);
       } catch (err) {
         secondDenied = /cancelada/.test(err.message);
       }
@@ -215,7 +213,7 @@ async function run() {
     if (symlinkCreated) {
       let danglingRejected = '';
       try {
-        router._validateAndResolveWriteParams({ outputPath: dangling }, null);
+        await router._validateAndResolveWriteParams({ outputPath: dangling }, null);
       } catch (e) {
         danglingRejected = e.message;
       }
@@ -234,7 +232,7 @@ async function run() {
     const confirmTarget = path.join(readDir, 'confirmable.xlsx');
     await fs.promises.writeFile(confirmTarget, 'version-previa');
     const allowRouter = makeRouterWithDialog(tmpRoot, docsDir, () => 0);
-    const acceptedOverwrite = allowRouter._validateAndResolveWriteParams(
+    const acceptedOverwrite = await allowRouter._validateAndResolveWriteParams(
       { outputPath: confirmTarget },
       null,
     );
@@ -248,7 +246,7 @@ async function run() {
     const denyRouter = makeRouterWithDialog(tmpRoot, docsDir, () => 1);
     let overwriteCancelled = '';
     try {
-      denyRouter._validateAndResolveWriteParams({ outputPath: cancelTarget }, null);
+      await denyRouter._validateAndResolveWriteParams({ outputPath: cancelTarget }, null);
     } catch (e) {
       overwriteCancelled = e.message;
     }
@@ -259,7 +257,7 @@ async function run() {
 
     const freshTarget = path.join(readDir, 'nuevo-informe.xlsx');
     const freshRouter = makeRouterWithDialog(tmpRoot, docsDir, () => 1);
-    const freshAllowed = freshRouter._validateAndResolveWriteParams({ outputPath: freshTarget }, null);
+    const freshAllowed = await freshRouter._validateAndResolveWriteParams({ outputPath: freshTarget }, null);
     assert(
       freshAllowed.outputPath === freshTarget && !fs.existsSync(freshTarget),
       'un fichero NUEVO no pide confirmación (solo la sobrescritura)',

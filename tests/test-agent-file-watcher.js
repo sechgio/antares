@@ -22,7 +22,10 @@ async function testInventory() {
     await assert.rejects(watcher.syncWatchers(), { code: 'ENOENT' });
     assert.equal(doc.file_versions, undefined);
     assert.equal(watcher._watchers.size, 0);
+    assert.equal(task.paused, true);
     await fs.mkdir(target);
+    await require('../electron/agent-task-control').setTaskPaused({ id: task.id, paused: false });
+    assert.ok(!task.paused);
     await watcher.syncWatchers();
     assert.deepEqual(doc.file_versions.t1, {});
     assert.equal(watcher._watchers.size, 1);

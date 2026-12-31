@@ -1,3 +1,5 @@
+import { createContext } from 'react';
+import { detectedLanguage, languageFor } from '../../../../shared/response-language.js';
 import type { AgentMessage, AgentToolCall } from '../../api/agentApi';
 
 const THINKING_PHRASES = ['Pensándolo bien', 'Dándole vueltas', 'Juntando las piezas'] as const;
@@ -8,6 +10,41 @@ const WORKING_PHRASES = [
   'Encargándose',
   'Avanzando poco a poco',
 ] as const;
+
+export const ConversationLanguage = createContext('es');
+
+export function conversationLanguage(messages: AgentMessage[]) {
+  return messages.reduce((previous, message) => {
+    if (message.role === 'user') return languageFor(message.content, previous);
+    return message.response_language ?? previous;
+  }, 'es');
+}
+
+const progressPairs = [
+  ['Leyendo el archivo', 'Reading the file'], ['Preparando el correo', 'Preparing the email'],
+  ['Esperando resultados', 'Waiting for results'], ['Preparando el documento', 'Preparing the document'],
+  ['Consultando con otro agente', 'Checking with another agent'], ['Necesita tu respuesta', 'Waiting for your reply'],
+  ['Enviando tu mensaje', 'Sending your message'], ['Pensando…', 'Thinking…'], ['Pensó', 'Thought'],
+  ['Reflexionó', 'Reviewed'], ['Leyendo la hoja de Google', 'Reading the spreadsheet'],
+  ['Ejecutando algunos comandos', 'Running commands'], ['Investigando', 'Researching'],
+  ['Trabajando en tu computadora', 'Working on your computer'], ['Navegando por páginas', 'Browsing the web'],
+  ['Preparando el libro de Excel', 'Planning Excel workbook creation'], ['Actualizando la hoja de Google', 'Updating the spreadsheet'],
+  ['Buscando en Gmail', 'Searching Gmail'], ['Buscando en Outlook', 'Searching Outlook'],
+  ['Haciendo clics', 'Interacting with the desktop'], ['Leyendo un poco', 'Reading'], ['Tomando nota', 'Writing'],
+];
+const working: Record<string, string> = { es: 'Trabajando en ello', en: 'Working on it', fr: 'En cours', pt: 'Em andamento',
+  it: 'In corso', de: 'In Bearbeitung', zh: '处理中', ja: '作業中', ru: 'В работе', ar: 'جارٍ العمل', ko: '작업 중' };
+
+export function progressText(text: string, language: string) {
+  if (/^(?:Paso \d+ de \d+|Step \d+ of \d+) · /.test(text)) return text;
+  const pair = progressPairs.find(items => items.includes(text));
+  if (pair) return language === 'en' ? pair[1] : language === 'es' ? pair[0] : working[language] ?? text;
+  const cycle = phraseCycle(text);
+  if (cycle && language === 'en') return cycle === THINKING_PHRASES ? 'Thinking…' : working.en;
+  const found = detectedLanguage(text);
+  if (found === language || (!found && language === 'es')) return text;
+  return working[language] ?? text;
+}
 
 export function heldPhrase(bank: readonly string[], seed: string): string {
   let hash = 0;
@@ -104,8 +141,46 @@ function compactProgress(messages: AgentMessage[], start: number): string | null
   return `Completó ${joinActivityLabels([...completed].map(([terms, quantity]) => `${quantity} ${terms[quantity === 1 ? 0 : 1]}`))}`;
 }
 
+export type VisibleStep = { title: string; status: string; evidence?: string };
+type VisiblePlan = { goal?: string; constraints?: string[]; done_when?: string; steps: VisibleStep[] };
+
+export function latestPlan(calls: AgentToolCall[]): VisiblePlan {
+  for (const call of [...calls].reverse()) {
+    if (!['task_plan', 'script_run'].includes(call.name) || SETTLED_FAILURES.includes(call.status)) continue;
+    let plan = call.params;
+    if (call.result) {
+      try { plan = JSON.parse(call.result)?.plan ?? plan; }
+      catch { if (!plan.steps) continue; }
+    }
+    const { steps, goal, constraints, done_when } = plan;
+    if (!Array.isArray(steps) || !steps.every(step => typeof step?.title === 'string')) continue;
+    return {
+      goal: typeof goal === 'string' ? goal : undefined,
+      constraints: Array.isArray(constraints) ? constraints.filter(c => typeof c === 'string') : undefined,
+      done_when: typeof done_when === 'string' ? done_when : undefined,
+      steps,
+    };
+  }
+  return { steps: [] };
+}
+
+export function latestSteps(calls: AgentToolCall[]): VisibleStep[] {
+  return latestPlan(calls).steps;
+}
+
+export function currentStep(calls: AgentToolCall[], language = 'es') {
+  const steps = latestSteps(calls);
+  let index = steps.findIndex(step => step.status === 'in_progress');
+  if (index < 0) index = steps.findIndex(step => step.status === 'pending');
+  if (index < 0) return null;
+  const prefix = language === 'en' ? `Step ${index + 1} of ${steps.length}` : `Paso ${index + 1} de ${steps.length}`;
+  return prefix + ' · ' + steps[index].title;
+}
+
 export function conversationWorkLabel(messages: AgentMessage[], start: number, calls: AgentToolCall[],
   active: AgentToolCall | undefined, compact: boolean): string {
+  const step = currentStep(calls, conversationLanguage(messages));
+  if (step) return step;
   const status = turnStatus(messages, calls);
   if (compact && !active && !status) return compactProgress(messages, start) ?? 'Trabajando en ello';
   return liveStatus(activityText(active, compact), status);

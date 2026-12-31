@@ -160,7 +160,6 @@ module.exports = [
       [
         'task_plan',
         {
-          action: 'set',
           goal: 'Redactar el Informe Técnico',
           steps: [
             {

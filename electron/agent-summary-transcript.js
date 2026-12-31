@@ -1,5 +1,12 @@
 'use strict';
 
+const COMPACTION_WRAPPER_RE =
+  /^The conversation history before this point was compacted into the following summary:\s*<summary>\s*([\s\S]*?)\s*<\/summary>\s*$/;
+
+function unwrapCompactionSummary(text) {
+  return String(text || '').match(COMPACTION_WRAPPER_RE)?.[1].trim() || null;
+}
+
 function clipMiddle(text, max, marker) {
   if (text.length <= max) return text;
   const half = Math.floor((max - marker.length) / 2);
@@ -33,4 +40,4 @@ function fitSummaryTranscript(parts, priorities, budget, estimate) {
   return [notice, ...parts.flatMap((_, index) => (kept.has(index) ? [kept.get(index)] : []))].join('\n\n');
 }
 
-module.exports = { clipMiddle, fitSummaryTranscript };
+module.exports = { clipMiddle, fitSummaryTranscript, unwrapCompactionSummary };

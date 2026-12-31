@@ -481,6 +481,7 @@ describe('integración con el arranque del agente', () => {
         dir: home,
         bridge,
         skipImport: true,
+        batchWindowMs: 1,
       });
       await require('../../electron/agent-tasks').stop();
     };
@@ -548,7 +549,10 @@ describe('integración con el arranque del agente', () => {
     expect((await handlers.agent_profile_save(edit)).profile.house_rules).toBe(saved.house_rules);
     await runtime.shutdown();
     await open();
-    expect((await handlers.agent_profiles_list()).profiles).toEqual([expect.objectContaining({ house_rules: saved.house_rules })]);
+    expect((await handlers.agent_profiles_list()).profiles).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'antares-personal', primary: true }),
+      expect.objectContaining({ id: saved.id, house_rules: saved.house_rules }),
+    ]));
     expect((await handlers.agent_profile_save({ ...edit, house_rules: '' })).profile).not.toHaveProperty('house_rules');
   }, 30000);
 
@@ -729,15 +733,17 @@ describe('integración con el arranque del agente', () => {
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', profile_id: 'reviewer' });
     expect(session.model).toBe('faux-1');
     let conv = await conversation(session.id);
-    expect((await conv.agent(ctx())).instructions).toContain('Rol: revisar. Tono: claro. Límites: solo lectura.');
-    expect((await conv.agent(ctx())).instructions).toContain('Eres el agente de Antares');
-    expect((await conv.agent(ctx())).instructions).not.toContain('Instrucción del perfil portable');
     for (const restart of [false, true]) {
       if (restart) {
         await runtime.shutdown();
         await f.open();
         conv = await conversation(session.id);
       }
+      const { instructions } = await conv.agent(ctx());
+      expect(instructions).toMatch(/^Eres el asistente de productividad general de Antares\./);
+      expect(instructions).not.toContain('Eres el agente de Antares');
+      expect(instructions).toContain('Rol: revisar. Tono: claro. Límites: solo lectura.');
+      expect(instructions).not.toContain('Instrucción del perfil portable');
       f.faux.setResponses([
         f.fauxAssistantMessage([f.fauxToolCall('skills_list', {})], { stopReason: 'toolUse' }),
         f.fauxAssistantMessage([f.fauxToolCall('skills_read', { skill_id: 'profile:review' })], {
@@ -854,12 +860,15 @@ describe('integración con el arranque del agente', () => {
     const plain = (await runtime.handlers.agent_session_create({ provider: 'faux', profile_id: 'reviewer' })).session;
     const before = (await (await conversation(plain.id)).agent(ctx())).instructions;
     expect(before).toBe(agentInstructions(loadAgentProfile('reviewer')));
-    expect(before).not.toMatch(/SOUL\.md|USER\.md/);
+    expect(before.startsWith(SYSTEM_PROMPT + '\n\n')).toBe(true);
+    expect(before.slice(SYSTEM_PROMPT.length)).not.toMatch(/SOUL\.md|USER\.md/);
     write('reviewer/SOUL.md', 'Tono cercano.');
     write('reviewer/USER.md', 'Prefiere tablas.');
     const { session } = await runtime.handlers.agent_session_create({ provider: 'faux', profile_id: 'reviewer' });
     const text = (await (await conversation(session.id)).agent(ctx())).instructions;
-    const order = ['Tono cercano.', 'Rol: revisar.', 'Prefiere tablas.'].map((part) => text.indexOf(part));
+    const profileText = text.slice(SYSTEM_PROMPT.length);
+    const order = ['SOUL.md', 'Tono cercano.', 'Rol: revisar.', 'USER.md', 'Prefiere tablas.']
+      .map((part) => profileText.indexOf(part));
     expect(text.startsWith(`${SYSTEM_PROMPT}\n\n`)).toBe(true);
     expect(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1]))).toBe(true);
     expect(text).toBe(agentInstructions(loadAgentProfile('reviewer')));

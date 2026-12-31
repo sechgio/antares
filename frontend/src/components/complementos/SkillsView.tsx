@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Plus, Sparkles } from 'lucide-react';
 import { agentApi, type AgentSkill, type AgentSkillCreateParams, type AgentSkillReview, type SkillSuggestion } from '../../api/agentApi';
+import SkillDetail from './SkillDetail';
 import SkillSuggestions from './SkillSuggestions';
-import { parseUnifiedDiff } from '../agent/diffLines';
-import { FileDiff } from '../agent/FileDiff';
 import { errorMessage } from '../../utils/errors';
 import { useToast } from '../../hooks/useToast';
 import Button from '../ui/Button';
@@ -11,7 +10,6 @@ import { DialogSurface } from '../ui/Dialog';
 import Input from '../ui/Input';
 import Textarea from '../ui/Textarea';
 import {
-  CATALOG_GRID,
   CATALOG_PILL,
   CATALOG_ROW,
   CATALOG_WIDTH,
@@ -27,6 +25,7 @@ import {
 } from './catalogParts';
 
 const PROVENANCE_LABEL: Record<string, string> = {
+  starter: 'Antares',
   library: 'Biblioteca',
   profile: 'Perfil',
   shared: 'Compartida',
@@ -37,6 +36,7 @@ const PROVENANCE_LABEL: Record<string, string> = {
 
 type SkillFilter = 'all' | 'pending' | 'approved';
 
+const reviewKey = (skill: AgentSkill) => skill.review_id ?? skill.id;
 const isPending = (skill: AgentSkill) => skill.review_status === 'pending';
 
 let lastCounts: { all: number; pending: number; approved: number } | undefined;
@@ -53,15 +53,16 @@ function loadingGroups(filter: SkillFilter) {
 }
 
 function groupSkills(visible: AgentSkill[], filter: SkillFilter, pendingCount: number) {
-  if (filter === 'all' && pendingCount > 0) {
+  if (filter === 'all' && (pendingCount > 0 || visible.some(skill => skill.enabled === false))) {
     return [
       { id: 'pending', label: 'Pendientes de revisión', items: visible.filter(isPending) },
-      { id: 'active', label: 'Activas', items: visible.filter((skill) => !isPending(skill)) },
+      { id: 'active', label: 'Activas', items: visible.filter((skill) => !isPending(skill) && skill.enabled !== false) },
+      { id: 'disabled', label: 'Desactivadas', items: visible.filter(skill => skill.enabled === false) },
     ].filter((group) => group.items.length > 0);
   }
   const items = filter === 'all'
     ? visible
-    : visible.filter((skill) => isPending(skill) === (filter === 'pending'));
+    : visible.filter((skill) => skill.enabled !== false && isPending(skill) === (filter === 'pending'));
   return items.length ? [{ id: 'all', label: null, items }] : [];
 }
 
@@ -105,56 +106,29 @@ function SkillRow({ skill, reviewBusy, opening, onOpen }: {
   onOpen: () => void;
 }) {
   const pending = isPending(skill);
-  const source = sourceLabel(skill);
+  const source = skill.enabled === false ? 'Desactivada' : sourceLabel(skill);
   return (
     <button
       type="button"
-      onClick={onOpen}
-      disabled={pending && reviewBusy}
+      onClick={reviewBusy ? undefined : onOpen}
+      disabled={reviewBusy && !opening}
+      aria-disabled={reviewBusy}
       title={skill.description}
       className={`group w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:cursor-default ${CATALOG_ROW}`}
     >
       <SkillMark name={skill.name} pending={pending} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-base font-semibold leading-snug text-[var(--text-primary)]">{skill.name}</span>
-        <span className="mt-0.5 block truncate text-xs text-[var(--text-muted)]">{skill.description}</span>
+        <span className="block break-words text-base font-semibold leading-snug text-[var(--text-primary)]">{skill.name}</span>
+        <span className="mt-0.5 line-clamp-2 text-xs text-[var(--text-muted)]">{skill.description}</span>
       </span>
       {pending ? (
         <span className={`${CATALOG_PILL} ${PILL_SOLID} !text-[var(--accent-yellow)] group-disabled:opacity-60`}>
           {opening ? 'Abriendo…' : 'Revisar'}
         </span>
       ) : (
-        <span className="w-[104px] shrink-0 truncate text-right text-xs text-[var(--text-muted)]">{source}</span>
+        <span className="max-w-24 shrink-0 truncate text-right text-xs text-[var(--text-muted)]">{source}</span>
       )}
     </button>
-  );
-}
-
-function SkillDetail({ skill, onClose }: { skill: AgentSkill; onClose: () => void }) {
-  const source = sourceLabel(skill);
-  return (
-    <DialogSurface portal onClose={onClose} labelledBy="skill-detail-title" className="max-w-[30rem] p-6">
-      <div className="flex items-center gap-3.5">
-        <SkillMark name={skill.name} pending={false} />
-        <div className="min-w-0">
-          <h3 id="skill-detail-title" className="truncate text-md font-semibold text-[var(--text-primary)]">{skill.name}</h3>
-          {source && <p className="text-sm text-[var(--text-muted)]">{source}</p>}
-        </div>
-      </div>
-      <p className="mt-4 whitespace-pre-wrap text-base leading-relaxed text-[var(--text-secondary)]">{skill.description}</p>
-      {skill.location && (
-        <div className="mt-4 rounded-xl bg-[var(--bg-input)] px-3.5 py-2.5">
-          <p className="text-xs font-medium text-[var(--text-muted)]">Ubicación</p>
-          <p className="mt-0.5 break-all font-mono text-xs text-[var(--text-secondary)]">{skill.location}</p>
-        </div>
-      )}
-      <p className="mt-4 text-sm text-[var(--text-muted)]">
-        El agente la consulta cuando la tarea encaja con su descripción. Para cambiarla, edita su SKILL.md.
-      </p>
-      <div className="mt-5 flex justify-end">
-        <Button variant="secondary" type="button" onClick={onClose}>Cerrar</Button>
-      </div>
-    </DialogSurface>
   );
 }
 
@@ -169,7 +143,7 @@ function slugifyName(value: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-export default function SkillsView() {
+export default function SkillsView({ onTrySkill }: { onTrySkill?: (skill: AgentSkill) => void }) {
   const { addToast } = useToast();
   const [skills, setSkills] = useState<AgentSkill[]>([]);
   const [library, setLibrary] = useState('');
@@ -185,18 +159,15 @@ export default function SkillsView() {
   const [body, setBody] = useState('');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [reviewing, setReviewing] = useState<AgentSkillReview | null>(null);
-  const [reviewError, setReviewError] = useState('');
   const [reviewLoadingId, setReviewLoadingId] = useState<string | null>(null);
-  const [approving, setApproving] = useState(false);
-  const [detail, setDetail] = useState<AgentSkill | null>(null);
+  const [detail, setDetail] = useState<AgentSkillReview | null>(null);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
       const res = await agentApi.agentSkillsList(true);
       const pending = res.skills.filter(isPending).length;
-      lastCounts = { all: res.skills.length, pending, approved: res.skills.length - pending };
+      lastCounts = { all: res.skills.length, pending, approved: res.skills.filter(s => !isPending(s) && s.enabled !== false).length };
       setSkills(res.skills);
       setSuggestions(res.suggestions ?? []);
       setLibrary(res.library);
@@ -252,34 +223,28 @@ export default function SkillsView() {
     }
   };
 
-  const openReview = async (skill: AgentSkill) => {
-    const reviewId = skill.review_id ?? skill.id;
-    setReviewLoadingId(reviewId);
-    setReviewError('');
-    try {
-      const res = await agentApi.agentSkillReview(reviewId);
-      setReviewing(res.review);
-    } catch (err) {
-      addToast({ message: errorMessage(err, 'No se pudo abrir la revisión de la habilidad'), type: 'error' });
-    } finally {
-      setReviewLoadingId(null);
+  const presentReview = async (skill: AgentSkill, reviewId: string, review: AgentSkillReview) => {
+    if (!review.pending) {
+      setDetail({ ...review, skill: { ...skill, ...review.skill } });
+      return;
     }
+    const result = await agentApi.agentSkillApprove(reviewId, review.hash);
+    if (!result.approved) return;
+    addToast({ message: `Habilidad «${review.skill.name}» aprobada`, type: 'success' });
+    await refresh();
   };
 
-  const approveReview = async () => {
-    if (!reviewing) return;
-    setApproving(true);
-    setReviewError('');
+  const openReview = async (skill: AgentSkill) => {
+    const reviewId = reviewKey(skill);
+    setReviewLoadingId(reviewId);
     try {
-      const skill = reviewing.skill;
-      await agentApi.agentSkillApprove(skill.review_id ?? skill.id, reviewing.hash);
-      addToast({ message: `Habilidad «${skill.name}» aprobada`, type: 'success' });
-      setReviewing(null);
-      await refresh();
+      const { review } = await agentApi.agentSkillReview(reviewId);
+      await presentReview(skill, reviewId, review);
     } catch (err) {
-      setReviewError(errorMessage(err, 'No se pudo aprobar la habilidad'));
+      const message = errorMessage(err, 'No se pudo revisar la habilidad');
+      if (message !== 'Acción cancelada') addToast({ message, type: 'error' });
     } finally {
-      setApproving(false);
+      setReviewLoadingId(null);
     }
   };
 
@@ -297,7 +262,7 @@ export default function SkillsView() {
   const filters: { id: SkillFilter; label: string; count: number }[] = [
     { id: 'all', label: 'Todas', count: skills.length },
     { id: 'pending', label: 'Pendientes', count: pendingCount },
-    { id: 'approved', label: 'Activas', count: skills.length - pendingCount },
+    { id: 'approved', label: 'Activas', count: skills.filter(s => !isPending(s) && s.enabled !== false).length },
   ];
 
   return (
@@ -345,14 +310,14 @@ export default function SkillsView() {
                         <span className="text-sm font-normal tabular-nums text-[var(--text-muted)]">{group.items.length}</span>
                       </SectionHeading>
                     )}
-                    <div className={CATALOG_GRID}>
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,380px),1fr))] gap-x-8 gap-y-1">
                       {group.items.map((skill) => (
                         <SkillRow
                           key={skill.id}
                           skill={skill}
                           reviewBusy={reviewLoadingId !== null}
-                          opening={reviewLoadingId === (skill.review_id ?? skill.id)}
-                          onOpen={() => (isPending(skill) ? void openReview(skill) : setDetail(skill))}
+                          opening={reviewLoadingId === reviewKey(skill)}
+                          onOpen={() => void openReview(skill)}
                         />
                       ))}
                     </div>
@@ -389,39 +354,8 @@ export default function SkillsView() {
         )}
       </div>
 
-      {detail && <SkillDetail skill={detail} onClose={() => setDetail(null)} />}
-
-      {reviewing && (
-        <DialogSurface portal onClose={() => setReviewing(null)} labelledBy="review-skill-title" className="max-w-[44rem] p-6">
-          <h3 id="review-skill-title" className="text-md font-semibold text-[var(--text-primary)]">Revisar habilidad</h3>
-          <p className="mt-1 text-base leading-relaxed text-[var(--text-secondary)]">
-            Revisa los cambios de «{reviewing.skill.name}» antes de permitir que el agente la use.
-          </p>
-          <div className="custom-scrollbar mt-4 max-h-[55vh] space-y-4 overflow-y-auto pr-1">
-            {reviewing.files.map((file) => (
-              <section key={file.path} aria-label={`Cambios en ${file.path}`} className="space-y-1.5">
-                <h4 className="font-mono text-sm text-[var(--text-secondary)]">{file.path}</h4>
-                {file.preview ? (
-                  <FileDiff change={parseUnifiedDiff({ ...file, unchanged: false })} className="max-h-64" />
-                ) : (
-                  <p className="text-sm text-[var(--text-muted)]">Cambio en un archivo que no es texto legible.</p>
-                )}
-                {file.truncated && <p className="text-xs text-[var(--text-muted)]">Diff truncado; revisa el archivo completo antes de aprobar.</p>}
-              </section>
-            ))}
-            {!reviewing.files.length && (
-              <p className="text-base text-[var(--text-secondary)]">No hay diff textual disponible para esta revisión.</p>
-            )}
-          </div>
-          <p role="alert" className="mt-3 min-h-[1lh] text-sm text-[var(--accent-red)]">{reviewError}</p>
-          <div className="mt-5 flex items-center justify-end gap-3">
-            <Button variant="secondary" type="button" onClick={() => setReviewing(null)}>Cancelar</Button>
-            <Button variant="primary" type="button" disabled={approving} onClick={() => void approveReview()}>
-              {approving ? 'Aprobando…' : 'Aprobar habilidad'}
-            </Button>
-          </div>
-        </DialogSurface>
-      )}
+      {detail && <SkillDetail review={detail} source={sourceLabel(detail.skill)} onClose={() => setDetail(null)}
+        onTrySkill={onTrySkill} refresh={refresh} />}
 
       {creating && (
         <DialogSurface portal onClose={() => setCreating(false)} labelledBy="new-skill-title" className="max-w-[30rem] p-6">
@@ -449,7 +383,7 @@ export default function SkillsView() {
                 id="new-skill-description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Para qué sirve esta habilidad"
+                placeholder="Usa cuando… No uses cuando…"
                 rows={2}
                 maxLength={1024}
                 className="w-full"
@@ -461,7 +395,7 @@ export default function SkillsView() {
                 id="new-skill-body"
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                placeholder="Pasos y reglas que el agente debe seguir al usarla…"
+                placeholder={'1. Comprueba los datos.\n2. Si faltan datos o falla un paso, explica cómo continuar.\n\n## Resultado\nSecciones: Resumen | Fuentes'}
                 rows={6}
                 maxLength={55296}
                 className="w-full font-mono"

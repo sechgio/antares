@@ -71,11 +71,14 @@ function sameMessage(left: AgentMessage, right: AgentMessage): boolean {
     left.tool_use_id === right.tool_use_id &&
     left.name === right.name &&
     left.ts === right.ts &&
-    left.partial === right.partial &&
-    left.received === right.received &&
-    left.notice === right.notice &&
+    sameMessageStatus(left, right) &&
     sameMessageDetails(left, right)
   );
+}
+
+function sameMessageStatus(left: AgentMessage, right: AgentMessage) {
+  return left.partial === right.partial && left.received === right.received && left.notice === right.notice &&
+    left.outcome === right.outcome && left.summary === right.summary;
 }
 
 function sameMessageDetails(left: AgentMessage, right: AgentMessage) {

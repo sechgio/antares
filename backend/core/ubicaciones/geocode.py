@@ -11,6 +11,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
+from backend.core.exceptions import DatabaseError
 from backend.core.observability import log_event
 from backend.core.ubicaciones.client import _coerce_coord, _http_get
 from backend.utils.atomic_write import atomic_write_json
@@ -31,7 +32,8 @@ _COUNTRY_RE = re.compile(r"^[a-z]{2}(,[a-z]{2})*$")
 _geocode_http_lock = threading.Lock()
 _geocode_state_lock = threading.Lock()
 _last_request_at = 0.0
-_cache: OrderedDict[str, dict[str, float | bool]] | None = None
+_cache: OrderedDict[str, dict[str, object]] | None = None
+_cache_stamp: tuple[int, int, int] | None = None
 
 
 def _nominatim_url() -> str:
@@ -67,30 +69,54 @@ def _cache_path() -> Path:
     return user_data_path(_GEOCODE_CACHE_FILE)
 
 
-def _load_cache() -> OrderedDict[str, dict[str, float | bool]]:
-    global _cache
-    if _cache is not None:
-        return _cache
-    _cache = OrderedDict()
+def _cache_file_stamp() -> tuple[int, int, int] | None:
+    try:
+        stat = _cache_path().stat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise DatabaseError("No se pudo consultar la caché de ubicaciones") from exc
+    return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+
+def _read_cache_payload() -> tuple[dict[str, object], dict[str, dict[str, object]]]:
     try:
         data = json.loads(_cache_path().read_text(encoding="utf-8"))
-        entries = data.get("entries") if isinstance(data, dict) else None
-        if isinstance(entries, dict):
-            for key, value in entries.items():
-                if isinstance(value, dict):
-                    _cache[str(key)] = value
-    except Exception:
-        logger.debug("Caché de geocoding ilegible; se ignora", exc_info=True)
+    except FileNotFoundError:
+        return {}, {}
+    except (OSError, ValueError) as exc:
+        raise DatabaseError("No se pudo leer la caché de ubicaciones") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("entries"), dict):
+        raise DatabaseError("Formato incompatible de caché de ubicaciones")
+    version = data.get("v", 1)
+    if type(version) is not int or version != 1 or "version" in data:
+        raise DatabaseError("Versión incompatible de caché de ubicaciones")
+    entries = data.pop("entries")
+    if not all(isinstance(value, dict) for value in entries.values()):
+        raise DatabaseError("Entradas incompatibles en la caché de ubicaciones")
+    return data, entries
+
+
+def _load_cache() -> OrderedDict[str, dict[str, object]]:
+    global _cache, _cache_stamp
+    stamp = _cache_file_stamp()
+    if _cache is None or stamp != _cache_stamp:
+        _, entries = _read_cache_payload()
+        _cache = OrderedDict(entries)
+        _cache_stamp = stamp
     return _cache
 
 
 def _save_cache() -> None:
+    global _cache_stamp
     if _cache is None:
         return
+    metadata, _ = _read_cache_payload()
     try:
-        atomic_write_json(_cache_path(), {"v": 1, "entries": dict(_cache)})
-    except Exception:
-        logger.debug("No se pudo persistir la caché de geocoding", exc_info=True)
+        atomic_write_json(_cache_path(), {**metadata, "v": 1, "entries": dict(_cache)})
+        _cache_stamp = _cache_file_stamp()
+    except OSError:
+        logger.warning("No se pudo persistir la caché de geocoding", exc_info=True)
 
 
 def _cache_get(key: str) -> tuple[bool, tuple[float, float] | None]:
@@ -105,8 +131,8 @@ def _cache_get(key: str) -> tuple[bool, tuple[float, float] | None]:
                 return True, None
             del entries[key]
             return False, None
-        lat = _coerce_coord(entry.get("lat"))
-        lon = _coerce_coord(entry.get("lon"))
+        lat = _coerce_coord(entry.get("lat"), limit=90)
+        lon = _coerce_coord(entry.get("lon"), limit=180)
         if lat is None or lon is None:
             del entries[key]
             return False, None

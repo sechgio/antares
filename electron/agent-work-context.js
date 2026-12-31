@@ -115,7 +115,7 @@ async function applyUserChange(tx, state, session, change, submission, at) {
   if (change.itemId && (!item || item.home !== policy.homeOf(session) || !policy.OPEN.has(item.status))) return;
   if (!item && !(await globalLedgerAllowed(tx, state, session))) return;
   if (item && session.updated_at <= at) session.active_work_id = item.id;
-  if (change.key) {
+  if (change.key && ledger.correctionScope(change.text) !== 'turn') {
     const source = {
       session_id: session.id,
       submission_id: submission.id,
@@ -289,6 +289,7 @@ async function turnWork(session, input, global) {
   return {
     ledger: book,
     workId: item.id,
+    doneMeans: item.done_means,
     workVersion: item.version,
     workSince: memorySessions.includes(session.id) ? item.created_at : Infinity,
     query: [item.title, item.description, item.next_step].filter(Boolean).join(' '),

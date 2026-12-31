@@ -219,6 +219,9 @@ async function _renderHtmlToPdf(params = {}, electronModules = {}, slot, webCont
       : PDF_TIMEOUT_MS;
   let timeoutHandle = null;
   let timedOut = false;
+  function checkTimeout() {
+    if (timedOut) throw new Error('Tiempo agotado generando el PDF');
+  }
   const timeoutPromise = new Promise((_resolve, reject) => {
     timeoutHandle = setTimeout(() => {
       timedOut = true;
@@ -315,7 +318,7 @@ async function _renderHtmlToPdf(params = {}, electronModules = {}, slot, webCont
       pageSize: 'A4',
       margins: { marginType: 'none' },
     });
-    if (timedOut) throw new Error('Tiempo agotado generando el PDF');
+    checkTimeout();
 
     if (params.canvas_manifest_b64) {
       pdfBuffer = await embedCanvasManifest(tempDir, pdfBuffer, params.canvas_manifest_b64);
@@ -342,22 +345,24 @@ async function _renderHtmlToPdf(params = {}, electronModules = {}, slot, webCont
     }
 
     await fs.promises.mkdir(path.dirname(outputPath), { recursive: true });
-    if (timedOut) throw new Error('Tiempo agotado generando el PDF');
+    checkTimeout();
     const requestedPath = typeof params.outputPath === 'string' && params.outputPath.trim();
     if (requestedPath) _assertSafePdfOutputPath(outputPath);
     const stagedPath = path.join(path.dirname(outputPath), `.antares-pdf-${crypto.randomUUID()}.tmp`);
     const stagedFile = await fs.promises.open(stagedPath, 'wx');
     try {
       try {
-        if (timedOut) throw new Error('Tiempo agotado generando el PDF');
+        checkTimeout();
         await stagedFile.writeFile(pdfBuffer);
       } finally {
         await stagedFile.close();
       }
-      if (timedOut) throw new Error('Tiempo agotado generando el PDF');
+      checkTimeout();
       if (requestedPath) {
         _assertSafePdfOutputPath(outputPath);
-        electronModules.confirmPdfOutputPath?.(outputPath);
+        await electronModules.confirmPdfOutputPath?.(outputPath);
+        checkTimeout();
+        _assertSafePdfOutputPath(outputPath);
       }
       clearTimeout(timeoutHandle);
       await fs.promises.rename(stagedPath, outputPath);
